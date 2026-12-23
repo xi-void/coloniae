@@ -2,18 +2,42 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
-## M001 boundaries
+## M002 boundaries
 
 | Owner | Responsibility | Boundary |
 |---|---|---|
 | `src/sim.rs` | Integer tick, scheduler phase, seeded gameplay generator, duration accumulator | No window, assets, host clock or file paths. Pacer is driven by the host. A step takes exactly one logical unit. |
+| `src/sim/replay.rs` | Tick-stamped diagnostic commands, ordered outcomes and comparable checkpoints | No input device, saves, wall time or actor actions. |
+| `src/world/query.rs` | Local terrain, site capability and forward land or water steps | Immutable map and rule inputs. Read-only endpoint facts can be supplied for fixtures. No topology writes. |
 | `src/world.rs` | Wrapped six-way topology, typed layers, elevation, object identity | Raw imported planes are a map snapshot. Future live entities use independent stable IDs. |
 | `src/assets/` | Bounded read-only WLD, IFF, map sprite and build-specific metadata adapters | Decode and validate once. Return owned Rust data. No DOS process, writable installation, transmuted structs or build-time asset generation. |
 | `src/render/` | Projection, indexed terrain, sprites, palette presentation and debug overlay | Read immutable terrain and phase. Render effects can be skipped or repeated without changing gameplay. |
 | `src/main.rs` | CLI, window, input, camera, monotonic clock and frame submission | The camera is view state. Future gameplay input becomes ordered commands. |
-| `tests/` and `examples/baseline.rs` | Headless reproducibility and cost measurement | Default tests require no display or game files. Opt in to installed data. |
+| `tests/` and `examples/` | Headless reproducibility and cost measurement | Default tests require no display or game files. Opt in to installed data. |
 
 Use the library directly from tests. Keep the executable a host of the library. Later module names below describe responsibility boundaries. Implement them when there is testable behavior.
+
+### Query boundaries
+
+The executable can inspect a wrapped node without loading sprites or opening a display. `WorldRules::load` decodes ground kinds and decoration blocking flags from the verified installation once. The graphics adapter shares this metadata. `World` keeps the imported planes intact. `Queries` evaluates terrain and site properties on demand from a fixed neighborhood. A site may depend on the southeast entrance, adjacent obstacles and a second ring. Derive entrance availability directly from local flag constraints to avoid recursive site queries and stale editor caches.
+
+Keep potential size, permission to plant a flag, passage, growth, road blocking and player ownership separate. A site can support a house even when a neighboring flag prevents another flag there. `road_step` checks a single proposed forward step for a supplied player. The caller provides the number of preceding water steps. A flag input is a read-only fact indexed by wrapped position, with owner and landing status. M002 creates no flags, roads or IDs. Origin checks, route validation, splitting, military restrictions and territory updates are outside this boundary.
+
+### Two fidelity policies
+
+**Graphics.** The visual target is the installed German Gold Edition. Start with reconstructed Blue Byte C++ and assembly, then check actual data and behavior. RttR is useful for independent hypotheses. Validate them before adoption. The [shifted map experiment](M002_VERIFICATION.md) illustrates why. Preserve observable integer and indexing behavior, including peculiarities that affect pixels. Require evidence before replacing a rendering path.
+
+**Simulation.** Preserve gameplay semantics while modernizing storage, scheduling, algorithms and reliability. The simulation owns time and random decisions. Animation can read phase and object state. An animation action that changes gameplay belongs to the simulation even with no display.
+
+| Presentation boundary | Gold reference and validation priority |
+| --- | --- |
+| Projection and triangle geometry | `game/mapview.cpp:285–343,405–455,505–629,1492–1514`. Check row parity, wrap, height multiplication, one-pixel edge expansion, clipping and integer rounding at negative coordinates. |
+| Texture selection, blending and shading | `game/groundtab.cpp`, `game/mapview.cpp:549–893`, `asm/s2asm_obj03.asm:686–752,847–881`. Preserve set-dependent indices, 8.8 UVs, winding, transparent edges, scan endpoints and lookup order. Compare indexed pixels before RGB expansion when possible. |
+| Height and light | `game/terrain.cpp:909–977`. Keep the stored light for rendering. Use the recovered cursor sequence to validate elevation independently. Confirm arithmetic and clamping before any dynamic relighting. |
+| Objects and environment | `game/mapview.cpp:1104–1170,1624–1650`, `game/objpics.cpp:21–135`, `game/bob.cpp:196–260`, `asm/s2asm_obj11.asm`. Verify hotspot signs, scale, clipping, overlap and shadow order, tree phase, vegetation and water at fixed times. |
+| Palette and time | `game/display.cpp:68–71,124–136`, `game/palette.cpp:198–220,626–694`. Check DAC precision, rotation direction, tick thresholds and cadence against original output. Keep cosmetic time separate from the gameplay clock. |
+
+Use fixed original map identifiers, terrain sets, camera paths, animation phases and palette steps. Compare fresh and cached redraws and store deterministic pixel checksums only. When practical, compare a matching original DOS scene at the same scale, visible area and phase. Record build, inputs and any unmatched conditions. Investigate differences before updating expectations. Keep reference frames local. Log intentional differences in [DEVIATIONS.md](DEVIATIONS.md) and unresolved evidence in [ARCHAEOLOGY.md](ARCHAEOLOGY.md).
 
 ### Presentation choice
 
@@ -30,13 +54,21 @@ Keep indexed pixels through lighting, sprites, shadow remapping and palette cycl
 
 1. The host samples monotonic elapsed time and adds it to the pacer. Each 125 ms yields one step. Limit a single pump to eight steps for responsiveness, retaining whole-step debt and fractional remainder. Headless runs count steps directly. Host time never enters the state transition.
 2. Maintain a long-lived logical tick separately from the Gold scheduling phase. Advance the latter before due work. Reproduce observable work order and test boundary coincidences, including the 11,520-frame cycle. Keep the original poll arithmetic as a reference test only.
-3. At the command milestone, order input by (target tick, sequence), reject duplicates deterministically and record the applied order. Order simultaneous actions by subsystem phase then stable entity/order sequence informed by traces. Use integer quantities, explicit rounding, checked boundaries and reproducible tie-breaks. No dependency on hash iteration, elapsed CPU time or host scheduling.
+3. Order input by (target tick, sequence), reject duplicates deterministically and record the applied order. Order simultaneous actions by subsystem phase then stable entity/order sequence informed by traces. Use integer quantities, explicit rounding, checked boundaries and reproducible tie-breaks. No dependency on hash iteration, elapsed CPU time or host scheduling.
 4. Initialize the gameplay stream from an explicit seed. Only simulation decisions may draw from it. Cosmetic animation is currently a pure function of phase, object and map data. If a later effect needs randomness, derive its independent stream from its own seed. An animation script operation that changes the world is a scheduled gameplay action. A redraw never triggers a production step.
-5. Native replay tests will compare canonical state at checkpoints across hosts, redraw counts, command chunk sizes and save/reload boundaries. Include gameplay generator state, pending orders, phase and entity allocation state. Exclude presentation, metrics and reconstructible caches. Any cache influencing future choices must retain deterministic semantics across rebuilds.
+5. Compare canonical state across redraw counts and command chunk sizes. Extend to multiple hosts and save/reload boundaries once those paths exist. Include gameplay generator state, pending orders, phase and entity allocation state. Exclude presentation, metrics and reconstructible caches. Any cache influencing future choices must retain deterministic semantics across rebuilds.
+
+### M002 replay contract
+
+`Replay::schedule` accepts strictly future ticks, starting at 1. Sequence numbers are unsigned and unique per tick. The ordered map rejects duplicate keys without replacing accepted input. Treat any rejection as an invalid fixture. The simulation increments its clock and phase, then drains only the commands due at that tick, in increasing sequence. Each step returns stamped inputs and outcomes. Callers decide how much trace to retain. The host can render zero or more frames between steps.
+
+Site and road probes are read-only. `DrawForTest` is explicit instrumentation to compare the exact order and value of seeded gameplay draws before actors exist. The viewer never issues it. The order of future gameplay actions relative to actor phases still needs evidence.
+
+A checkpoint retains the full simulation value, including both generator words and feedback, the ordered pending commands and immutable query inputs. Equality compares typed values directly, including world dimensions, input planes, site marks, owner IDs, rules and fixture flags. Shared world references avoid rescanning identical inputs. Separate worlds are compared only at requested checkpoints. Exclude stored lighting, sight, editor figure hints, recomputable site results, scratch, camera, host accumulator, metrics and history. Compare the returned trace separately. These checkpoints borrow the immutable snapshot for this milestone. They are unsuitable for saving to disk. Extend the comparison before introducing mutable gameplay state.
 
 ## Scaling to large economies
 
-Design scenarios for thousands of settlers, hundreds to thousands of buildings and extensive networks. M001 contains no economy. The following are design constraints and candidates for later profiling.
+Design scenarios for thousands of settlers, hundreds to thousands of buildings and extensive networks. M002 contains no economy. The following are design constraints and candidates for later profiling.
 
 - **Roads and flags.** Store explicit segment geometry and bounded directional adjacency. Use stable handles with generations to reject stale references. Maintain endpoint incidence and a reverse index of jobs using each segment. Distinguish topology changes from mutable load costs. An edit invalidates affected reachability and cached paths. Every cached next hop must match ownership, travel mode, graph revision and relevant congestion costs. If dependency coverage is uncertain, recompute. Validate against a simple reference search including equal-cost paths before optimizing.
 - **Transport.** A ware occupies exactly one state, for example store, flag queue, carried or delivered. Track order, destination, next hop, carrier, reserved space and last progress tick. Make transfers atomic at legal handoff points. Preserve segment travel time, eight-slot flag capacity, owner priorities and land/water restrictions. Validate per-ware conservation against production and consumption events.
@@ -51,7 +83,7 @@ For each active order retain the last successful transition, next expected oppor
 
 ## Measurement plan
 
-Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. M001 can measure tick bookkeeping and process RSS. Routing and throughput remain unavailable until real systems exist. Do not extrapolate bookkeeping cost to a settlement.
+Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. M002 measures clock bookkeeping, query replay, CPU rendering and process RSS. Routing and throughput remain unavailable until real systems exist. Do not extrapolate bookkeeping cost to a settlement.
 
 | Scenario family | Checks and measurements as systems arrive |
 |---|---|
@@ -66,6 +98,6 @@ Collect representative results before choosing numerical targets. Compare identi
 
 [The pinned RttR comparison](RTTR_COMPARISON.md) informs the following tests. Its costs, upgrade criteria, network timing and map repairs do not set defaults.
 
-- M002 checks replay with different redraw counts and records the ordering of gameplay draws. Keep binary input and any compatibility repair as distinct stages.
+- M002 checks replay with different redraw counts and records the ordering of instrumented gameplay draws. Keep binary input and any compatibility repair as distinct stages.
 - M003 measures frontier width, repeated edits, failed searches and equal-cost choices. An added shortcut may improve a path even if no previously cached segment changed. Use conservative invalidation until a tighter rule is verified.
 - M004–M005 compare indexed and exhaustive demand, exercise lost reservations and measure event cancellation cost when many producers wake together. Validate queue and inventory contents in checkpoints alongside event counts.

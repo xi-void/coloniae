@@ -1,0 +1,358 @@
+//! Local, read-only queries. See docs/ARCHAEOLOGY.md for the distinction
+//! between Gold's site calculation, a road step and final construction.
+use super::{Direction, Layer, Node, World};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)] // Gold kind indices also address the blend matrix.
+pub enum Ground {
+    Meadow,
+    Savannah,
+    Mountain1,
+    Mountain2,
+    Snow,
+    Swamp,
+    Desert,
+    Water,
+    MountainMeadow,
+    Texture7,
+    Steppe,
+    Lava,
+    Texture17,
+    Texture19,
+}
+
+impl Ground {
+    fn meadow(self) -> bool {
+        matches!(
+            self,
+            Self::Meadow | Self::Savannah | Self::Steppe | Self::MountainMeadow
+        )
+    }
+
+    fn walk(self) -> bool {
+        self.meadow()
+            || matches!(
+                self,
+                Self::Mountain1 | Self::Mountain2 | Self::Desert | Self::Texture7
+            )
+    }
+
+    fn joins(self) -> bool {
+        !matches!(self, Self::Water | Self::Texture17 | Self::Texture19)
+    }
+}
+
+/// Decoded from the installation. Kind 8 includes both fake water and mountain meadow.
+#[derive(PartialEq, Eq)]
+pub struct WorldRules {
+    pub(crate) grounds: [Ground; 23],
+    pub(crate) decor_blocks: [bool; 55],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Terrain(pub [Ground; 6]);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Edge {
+    pub walk: bool,
+    pub swim: bool,
+    pub joins_land: bool,
+}
+
+impl Terrain {
+    pub fn edge(self, d: Direction) -> Edge {
+        let a = self.0[d as usize];
+        let b = self.0[(d as usize + 1) % 6];
+        Edge {
+            walk: a.walk() || b.walk(),
+            swim: a == Ground::Water && b == Ground::Water,
+            joins_land: a.joins() || b.joins(),
+        }
+    }
+
+    pub fn any_swim(self) -> bool {
+        Direction::ALL.into_iter().any(|d| self.edge(d).swim)
+    }
+
+    pub fn any_walk(self) -> bool {
+        self.0.into_iter().any(Ground::walk)
+    }
+
+    pub fn fertile(self) -> bool {
+        self.0
+            .into_iter()
+            .all(|g| g.meadow() && g != Ground::MountainMeadow)
+    }
+
+    pub fn mountain(self) -> bool {
+        self.0
+            .into_iter()
+            .all(|g| matches!(g, Ground::Mountain1 | Ground::Mountain2))
+    }
+
+    pub fn meadow(self) -> bool {
+        self.0.into_iter().all(Ground::meadow)
+    }
+
+    fn excluded(self) -> bool {
+        use Ground::*;
+        // Texture 17 contributes no "any" bit but breaks every "all" predicate.
+        self.0
+            .into_iter()
+            .any(|g| matches!(g, Lava | Snow | Texture19))
+            || self.0 == [Water; 6]
+            || self.0 == [Swamp; 6]
+            || (self.0.contains(&Water) && self.0.contains(&Swamp) && !self.any_walk())
+    }
+}
+
+/// A mine is a separate category. Flag permission is independent of house size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Size {
+    None,
+    Flag,
+    Small,
+    Medium,
+    Large,
+    Mine,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Site {
+    pub size: Size,
+    pub can_flag: bool,
+    pub can_pass: bool,
+    pub can_grow: bool,
+    pub road_blocked: bool,
+    pub marked: bool,
+}
+
+impl Site {
+    pub fn allows(self, request: Size) -> bool {
+        match request {
+            Size::None => false,
+            Size::Flag => self.can_flag,
+            Size::Small => matches!(self.size, Size::Small | Size::Medium | Size::Large),
+            Size::Medium => matches!(self.size, Size::Medium | Size::Large),
+            Size::Large | Size::Mine => self.size == request,
+        }
+    }
+
+    /// Comparison with the stored site byte. Never write back to the map.
+    pub fn encoded(self) -> u8 {
+        self.size as u8
+            | ((!self.can_grow as u8) << 3)
+            | ((!self.can_pass as u8) << 4)
+            | ((!self.can_flag as u8) << 5)
+            | ((self.road_blocked as u8) << 6)
+            | ((self.marked as u8) << 7)
+    }
+}
+
+/// Read-only facts needed at a potential endpoint. No network or placement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flag {
+    pub owner: u8,
+    pub landing: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Road {
+    Land,
+    Water { previous_steps: u16 },
+}
+
+#[derive(Clone, Copy)]
+pub struct Queries<'a> {
+    pub(crate) world: &'a World,
+    pub(crate) rules: &'a WorldRules,
+    pub(crate) flags: Option<&'a BTreeMap<Node, Flag>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Occupancy {
+    Clear,
+    PassOnly,
+    Closed,
+}
+
+impl<'a> Queries<'a> {
+    /// Editor start markers in WLD object data are not runtime flags.
+    pub fn new(world: &'a World, rules: &'a WorldRules) -> Self {
+        Self {
+            world,
+            rules,
+            flags: None,
+        }
+    }
+
+    /// Optional fixture facts, keyed by wrapped coordinates.
+    pub fn with_flags(mut self, flags: &'a BTreeMap<Node, Flag>) -> Self {
+        self.flags = (!flags.is_empty()).then_some(flags);
+        self
+    }
+
+    fn flag(self, n: Node) -> Option<Flag> {
+        self.flags?.get(&self.world.wrap(n)).copied()
+    }
+
+    pub fn terrain(self, n: Node) -> Terrain {
+        // Map::decode validates both texture planes before a World can escape.
+        Terrain(
+            self.world
+                .triangles(n)
+                .map(|id| self.rules.grounds[usize::from(id)]),
+        )
+    }
+
+    fn occupancy(self, n: Node, terrain: Terrain) -> Occupancy {
+        let w = self.world;
+        if terrain.excluded() {
+            return Occupancy::Closed;
+        }
+        let object = w.object(n);
+        let class = object & 0xfc00;
+        if self.flag(n).is_some() || class == 0xc400 {
+            return Occupancy::PassOnly;
+        }
+        let solid_decor = class == 0xc800
+            && self
+                .rules
+                .decor_blocks
+                .get(usize::from(object & 255))
+                .copied()
+                .unwrap_or(true);
+        if solid_decor
+            || object & 0xc000 == 0x4000
+            || matches!(class, 0xcc00 | 0xd000 | 0xdc00 | 0xe400)
+            || w.get(Layer::Sites, n) & 0x80 != 0
+        {
+            Occupancy::Closed
+        } else if w.border(n) {
+            Occupancy::PassOnly
+        } else {
+            Occupancy::Clear
+        }
+    }
+
+    fn near_flag(self, n: Node) -> bool {
+        self.flags.is_some()
+            && Direction::ALL
+                .into_iter()
+                .any(|d| self.flag(self.world.neighbour(n, d)).is_some())
+    }
+
+    fn entrance(self, n: Node) -> bool {
+        if self.world.border(n) {
+            return false;
+        }
+        if let Some(flag) = self.flag(n) {
+            return !flag.landing;
+        }
+        self.occupancy(n, self.terrain(n)) == Occupancy::Clear && !self.near_flag(n)
+    }
+
+    /// Recompute from local facts rather than trusting the editor's cached size.
+    pub fn site(self, n: Node) -> Site {
+        let w = self.world;
+        let terrain = self.terrain(n);
+        let occupancy = self.occupancy(n, terrain);
+        let can_flag = occupancy == Occupancy::Clear && !self.near_flag(n);
+        let mut site = Site {
+            size: if can_flag { Size::Flag } else { Size::None },
+            can_flag,
+            can_pass: occupancy != Occupancy::Closed,
+            can_grow: false,
+            road_blocked: occupancy != Occupancy::Clear || w.get(Layer::Roads, n) != 0,
+            marked: w.get(Layer::Sites, n) & 0x80 != 0,
+        };
+        if site.road_blocked {
+            return site;
+        }
+        let mut tree = false;
+        for d in Direction::ALL {
+            let o = w.object(w.neighbour(n, d));
+            if o & 0xc000 == 0x4000 || matches!(o & 0xfc00, 0xcc00 | 0xd000 | 0xdc00) {
+                return site;
+            }
+            tree |= o & 0xfc00 == 0xc400;
+        }
+        site.can_grow = terrain.fertile();
+        let entrance = w.neighbour(n, Direction::SouthEast);
+        if !self.entrance(entrance) {
+            return site;
+        }
+        let rise = w.elevation(entrance).saturating_sub(w.elevation(n));
+        if terrain.mountain() && rise <= 3 {
+            site.size = Size::Mine;
+        } else if terrain.meadow() && rise <= 1 && w.slope(n) <= 3 {
+            site.size = if tree {
+                Size::Small
+            } else {
+                self.house_size(n)
+            };
+        }
+        site
+    }
+
+    fn house_size(self, n: Node) -> Size {
+        use Direction::*;
+        let w = self.world;
+        let height = w.elevation(n);
+        let mut medium = [West, NorthWest, NorthEast].into_iter().any(|d| {
+            let part = w.neighbour(n, d);
+            w.get(Layer::Roads, part) != 0 || self.flag(part).is_some()
+        });
+        // The twelve vertices of ring two are the six corners and six midpoints.
+        for (i, d) in Direction::ALL.into_iter().enumerate() {
+            let first = w.neighbour(n, d);
+            for second in [d, Direction::ALL[(i + 1) % 6]] {
+                let other = w.neighbour(first, second);
+                if height.abs_diff(w.elevation(other)) > 2 {
+                    return Size::Small;
+                }
+                medium |= w.object(other) & 0xc000 == 0x4000;
+            }
+        }
+        if medium {
+            Size::Medium
+        } else {
+            Size::Large
+        }
+    }
+
+    pub fn may_place(self, n: Node, player: u8, size: Size) -> bool {
+        self.world.owner(n) == Some(player) && self.site(n).allows(size)
+    }
+
+    /// One forward step, including the panel's endpoint ownership check.
+    /// Origin, undo, splitting and final path validation belong to construction.
+    pub fn road_step(self, from: Node, d: Direction, road: Road, player: u8) -> bool {
+        let w = self.world;
+        let to = w.neighbour(from, d);
+        let flag = self.flag(to);
+        if player >= 7 || flag.is_some_and(|f| f.owner != player) {
+            return false;
+        }
+        let edge = self.terrain(from).edge(d);
+        match road {
+            Road::Land => {
+                let destination = self.terrain(to);
+                (destination.any_walk() || edge.walk)
+                    && (flag.is_some()
+                        || (self.occupancy(to, destination) == Occupancy::Clear
+                            && w.get(Layer::Roads, to) == 0))
+            }
+            Road::Water { previous_steps } => {
+                previous_steps < 4
+                    && edge.swim
+                    && (flag.is_some()
+                        || (w.get(Layer::Roads, to) == 0
+                            && w.owner(to) == Some(player)
+                            && !w.border(to)))
+            }
+        }
+    }
+}

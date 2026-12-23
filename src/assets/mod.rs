@@ -1,6 +1,7 @@
 //! Read-only adapters. No asset paths or game data are compiled into the binary.
 mod graphics;
 mod iff;
+mod rules;
 mod shapes;
 mod terrain;
 
@@ -26,7 +27,7 @@ fn read(path: &Path) -> Result<Vec<u8>> {
         .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
     if bytes.len() as u64 > LIMIT {
         return Err(invalid(format!(
-            "{} exceeds M001 size limit",
+            "{} exceeds the 4 MiB read limit",
             path.display()
         )));
     }

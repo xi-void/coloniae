@@ -34,5 +34,5 @@ fn main() {
             println!("{row}");
         }
     }
-    println!("routes and ware throughput unavailable in M001");
+    println!("routes and ware throughput unavailable in this workload");
 }

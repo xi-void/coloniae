@@ -6,9 +6,14 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
-**M001 is complete and verified.** You can open an original map, explore its terrain
-and inspect the simulation clock. Building a settlement, managing an economy, playing
-missions and loading saved games are future milestones.
+**[M002 is complete and verified](docs/M002_VERIFICATION.md).** You can open an
+original map, inspect terrain and building sites, and run deterministic replay tests.
+Building a settlement, managing an economy, playing missions and loading saved
+games are future milestones.
+
+For graphics, the target is the original German Gold presentation, including its
+integer arithmetic and animation timing. For simulation, we preserve gameplay
+semantics while improving determinism, reliability and performance.
 
 ## What works
 
@@ -21,11 +26,16 @@ missions and loading saved games are future milestones.
   There are no simulated settlers yet.
 - The camera crosses map edges. A diagnostic overlay shows FPS, tick count and
   the map node at the center of the window.
+- Local queries classify the six incident triangles, slopes, site capacity, flag
+  eligibility and forward road steps. They do not construct anything.
+- Headless replay fixtures apply commands in tick and sequence order and compare
+  outcomes, pending work and the full seeded simulation state.
 
 The [M001 verification report](docs/M001_VERIFICATION.md) covers Debian x86_64 with
 Intel HD Graphics 520. The viewer rendered 48 of the 49 maps in the test installation
 across all three terrain sets. It rejects the shifted layer in `AKARTE08.WLD` with
-a diagnostic. Pixel accuracy against DOS captures remains unverified.
+a diagnostic. M002 tests competing alignments in memory. Pixel accuracy against
+DOS captures remains unverified.
 
 ## Build on Debian Linux
 
@@ -44,7 +54,7 @@ Clippy for your toolchain. With rustup, run `rustup component add rustfmt clippy
 
 ## Run with an original installation
 
-Supply your own **German Gold Edition V1.51** installation. M001 checks the size
+Supply your own **German Gold Edition V1.51** installation. The loader checks the size
 and build markers of the verified `S2.EXE` dated `Aug 11 1997 15:21:40`. It reads
 terrain and decoration tables from that file without executing it. Other builds
 need separate verification. Keep the installation outside the repository, with
@@ -57,7 +67,14 @@ The viewer opens these files read-only. No original files are included here.
 
 # Select an installation and a winter map
 ./target/release/settlers2-rs --data "$HOME/Games/siedler2" --map DATA/MAPS4/KARTE02.WLD
+
+# Inspect the default start without a display
+./target/release/settlers2-rs --inspect 33 38
 ```
+
+`--inspect X Y` wraps signed map coordinates and prints elevation, flags, ground
+kinds, stored and computed site values, and all six movement edges. Site capacity
+is independent of ownership. A fresh map has no claimed territory.
 
 The viewer looks for the installation in this order — `--data DIR`, the `S2_DATA`
 environment variable, then `$HOME/Games/siedler2`. A relative `--map` path starts
@@ -89,6 +106,7 @@ also run without a display.
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
 cargo test --release --locked -- --include-ignored --nocapture
+cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
 ```
 
@@ -97,7 +115,7 @@ cargo run --release --locked --example viewport
 | Milestone | Scope |
 | --- | --- |
 | M001 · complete | Native viewer, original terrain data and deterministic clock |
-| M002 · proposed | Terrain and placement queries across map seams, deterministic replay fixtures |
+| M002 · complete | Terrain and placement queries across map seams, deterministic replay fixtures |
 | M003–M004 | Flags, roads, routing and the first carrier delivery with finite capacity |
 | M005–M006 | Construction, production chains, a playable settlement economy and native saves |
 | M007 | Territory, military, ships, AI and campaign progression |

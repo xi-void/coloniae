@@ -1,0 +1,331 @@
+//! Tick-ordered headless fixtures. This is an in-memory comparison boundary,
+//! not a file format, an input device or a network protocol.
+use super::Simulation;
+use crate::world::{Direction, Layer, Node, Queries, Road, Site};
+use std::collections::{btree_map::Entry, BTreeMap};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Stamp {
+    pub tick: u64,
+    pub sequence: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Command {
+    Site(Node),
+    RoadStep {
+        from: Node,
+        direction: Direction,
+        road: Road,
+        player: u8,
+    },
+    /// Instrumentation for seeded fixture runs only. Never sent by the viewer.
+    DrawForTest,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    Site(Site),
+    RoadStep(bool),
+    Draw(u16),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Applied {
+    pub stamp: Stamp,
+    pub command: Command,
+    pub outcome: Outcome,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ScheduleError {
+    NotFuture(Stamp),
+    Duplicate(Stamp),
+}
+
+pub struct Replay<'a> {
+    queries: Queries<'a>,
+    sim: Simulation,
+    pending: BTreeMap<Stamp, Command>,
+}
+
+impl<'a> Replay<'a> {
+    pub fn new(queries: Queries<'a>, seed: u32) -> Self {
+        Self {
+            queries,
+            sim: Simulation::with_seed(seed),
+            pending: BTreeMap::new(),
+        }
+    }
+
+    pub fn simulation(&self) -> &Simulation {
+        &self.sim
+    }
+
+    /// The caller assigns sequence numbers. They may restart each tick.
+    /// Reject conflicting input without replacing an earlier command.
+    pub fn schedule(&mut self, stamp: Stamp, command: Command) -> Result<(), ScheduleError> {
+        if stamp.tick <= self.sim.ticks() {
+            return Err(ScheduleError::NotFuture(stamp));
+        }
+        match self.pending.entry(stamp) {
+            Entry::Occupied(_) => Err(ScheduleError::Duplicate(stamp)),
+            Entry::Vacant(slot) => {
+                slot.insert(command);
+                Ok(())
+            }
+        }
+    }
+
+    /// The caller owns the trace so long runs need not retain the entire history.
+    pub fn step(&mut self) -> Vec<Applied> {
+        self.sim.step();
+        let mut applied = Vec::new();
+        while self
+            .pending
+            .first_key_value()
+            .is_some_and(|(key, _)| key.tick == self.sim.ticks())
+        {
+            let (stamp, command) = self.pending.pop_first().unwrap();
+            let outcome = match command {
+                Command::Site(node) => Outcome::Site(self.queries.site(node)),
+                Command::RoadStep {
+                    from,
+                    direction,
+                    road,
+                    player,
+                } => Outcome::RoadStep(self.queries.road_step(from, direction, road, player)),
+                Command::DrawForTest => Outcome::Draw(self.sim.gameplay.draw()),
+            };
+            applied.push(Applied {
+                stamp,
+                command,
+                outcome,
+            });
+        }
+        applied
+    }
+
+    /// Exact typed comparison. Immutable map inputs are borrowed, pending work
+    /// is copied only at explicit checkpoints. No dependence on host hashes.
+    pub fn checkpoint(&self) -> Checkpoint<'a> {
+        Checkpoint {
+            queries: self.queries,
+            sim: self.sim,
+            pending: self.pending.iter().map(|(&s, &c)| (s, c)).collect(),
+        }
+    }
+}
+
+pub struct Checkpoint<'a> {
+    queries: Queries<'a>,
+    sim: Simulation,
+    pending: Vec<(Stamp, Command)>,
+}
+
+impl PartialEq for Checkpoint<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.sim == other.sim
+            && self.pending == other.pending
+            && self.queries.rules == other.queries.rules
+            && self.queries.flags == other.queries.flags
+            && self.same_world(other)
+    }
+}
+impl Eq for Checkpoint<'_> {}
+
+impl Checkpoint<'_> {
+    fn same_world(&self, other: &Self) -> bool {
+        let a = self.queries.world;
+        let b = other.queries.world;
+        if std::ptr::eq(a, b) {
+            return true;
+        }
+        // Exclude stored lighting, editor figure hints, scratch space, sight
+        // and recomputable site results. The occupied footprint is an input.
+        use Layer::*;
+        a.width() == b.width()
+            && a.height() == b.height()
+            && [
+                Height, Lower, Right, Roads, ObjectLow, ObjectHigh, Territory, Resources, Continent,
+            ]
+            .iter()
+            .all(|&l| a.plane(l) == b.plane(l))
+            && [(Sites, 0x80), (Owner, 7)].iter().all(|&(layer, mask)| {
+                a.plane(layer)
+                    .iter()
+                    .zip(b.plane(layer))
+                    .all(|(x, y)| (x ^ y) & mask == 0)
+            })
+    }
+}
+
+impl std::fmt::Debug for Checkpoint<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Checkpoint")
+            .field("simulation", &self.sim)
+            .field("pending", &self.pending)
+            .field("width", &self.queries.world.width())
+            .field("height", &self.queries.world.height())
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::Pacer;
+    use crate::world::{Ground, World, WorldRules};
+    use std::time::Duration;
+
+    fn rules() -> WorldRules {
+        WorldRules {
+            grounds: [Ground::Meadow; 23],
+            decor_blocks: [false; 55],
+        }
+    }
+
+    fn key(tick: u64, sequence: u32) -> Stamp {
+        Stamp { tick, sequence }
+    }
+
+    #[test]
+    fn rejects_late_and_duplicate_commands_without_replacing_work() {
+        let w = World::new(8, 8).unwrap();
+        let r = rules();
+        let mut run = Replay::new(Queries::new(&w, &r), 1234);
+        let stamp = key(1, 1);
+        let site = Command::Site(Node::default());
+        assert_eq!(
+            run.schedule(key(0, 0), site),
+            Err(ScheduleError::NotFuture(key(0, 0)))
+        );
+        run.schedule(stamp, Command::DrawForTest).unwrap();
+        let before = run.checkpoint();
+        assert_eq!(
+            run.schedule(stamp, site),
+            Err(ScheduleError::Duplicate(stamp))
+        );
+        assert_eq!(run.checkpoint(), before);
+        assert_eq!(run.step()[0].outcome, Outcome::Draw(0));
+        assert_eq!(
+            run.schedule(stamp, site),
+            Err(ScheduleError::NotFuture(stamp))
+        );
+        assert!(run.step().is_empty());
+    }
+
+    #[test]
+    fn traces_match_with_backlog_reordered_input_and_frame_wrap() {
+        let w = World::new(8, 8).unwrap();
+        let r = rules();
+        let q = Queries::new(&w, &r);
+        let probe = Command::Site(Node { x: -1, y: -1 });
+        let road = Command::RoadStep {
+            from: Node { x: 7, y: 7 },
+            direction: Direction::SouthEast,
+            road: Road::Land,
+            player: 0,
+        };
+        let commands = [
+            (key(1, 0), probe),
+            (key(1, 3), Command::DrawForTest),
+            (key(1, 9), road),
+            (key(8, 1), Command::DrawForTest),
+            (key(11519, 2), Command::DrawForTest),
+            (key(11520, 1), probe),
+            (key(11520, 2), Command::DrawForTest),
+            (key(11521, 0), road),
+        ];
+        let mut a = Replay::new(q, 1234);
+        let mut b = Replay::new(q, 1234);
+        for (s, c) in commands {
+            a.schedule(s, c).unwrap();
+        }
+        for &(s, c) in commands[..4].iter().rev() {
+            b.schedule(s, c).unwrap();
+        }
+        let mut trace = Vec::new();
+        let mut clock = Pacer::default();
+        for ms in [1, 124, 1387, 1438613] {
+            let mut steps = clock.advance(Duration::from_millis(ms));
+            while steps > 0 {
+                for _ in 0..steps {
+                    if b.simulation().ticks() == 8 {
+                        for &(s, c) in commands[4..].iter().rev() {
+                            b.schedule(s, c).unwrap();
+                        }
+                    }
+                    let expected = a.step();
+                    let actual = b.step();
+                    assert_eq!(actual, expected);
+                    trace.extend(actual);
+                    for _ in 0..b.simulation().ticks() % 5 {
+                        std::hint::black_box(b.simulation().animation());
+                    }
+                    if b.simulation().ticks() >= 9 {
+                        assert_eq!(a.checkpoint(), b.checkpoint());
+                    }
+                }
+                steps = clock.advance(Duration::ZERO);
+            }
+        }
+        assert_eq!((b.simulation().ticks(), b.simulation().frame()), (11521, 2));
+        assert_eq!(
+            trace
+                .iter()
+                .map(|a| (a.stamp, a.command))
+                .collect::<Vec<_>>(),
+            commands
+        );
+        assert_eq!(trace[0].outcome, Outcome::Site(q.site(Node { x: 7, y: 7 })));
+        assert_eq!(trace[2].outcome, Outcome::RoadStep(true));
+        let draws: Vec<_> = trace
+            .iter()
+            .filter_map(|record| match record.outcome {
+                Outcome::Draw(word) => Some(word),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(draws, [0, 0x8269, 0x4134, 0xe1ae]);
+    }
+
+    #[test]
+    fn checkpoint_includes_pending_work_rng_and_world_but_excludes_presentation() {
+        let w = World::new(8, 8).unwrap();
+        let mut other = World::new(8, 8).unwrap();
+        let r = rules();
+        let q = Queries::new(&w, &r);
+        let mut a = Replay::new(q, 0);
+        let mut b = Replay::new(q, 0);
+        assert_ne!(a.checkpoint(), Replay::new(q, 1).checkpoint());
+        other.plane_mut(Layer::Light)[0] = 42;
+        other.plane_mut(Layer::Sites)[0] = 0x78;
+        other.plane_mut(Layer::Owner)[0] = 0xf7;
+        assert_eq!(
+            a.checkpoint(),
+            Replay::new(Queries::new(&other, &r), 0).checkpoint()
+        );
+        other.plane_mut(Layer::Height)[0] = 0x80;
+        assert_ne!(
+            a.checkpoint(),
+            Replay::new(Queries::new(&other, &r), 0).checkpoint()
+        );
+        a.schedule(key(1, 0), Command::DrawForTest).unwrap();
+        assert_ne!(a.checkpoint(), b.checkpoint());
+        b.schedule(key(1, 0), Command::Site(Node::default()))
+            .unwrap();
+        assert_ne!(a.checkpoint(), b.checkpoint());
+        a.step();
+        b.step();
+        assert_ne!(a.checkpoint(), b.checkpoint());
+        assert_eq!(
+            *b.simulation(),
+            Simulation {
+                ticks: 1,
+                frame: 2,
+                ..Simulation::with_seed(0)
+            }
+        );
+    }
+}

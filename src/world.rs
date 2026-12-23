@@ -1,7 +1,10 @@
 //! WORLD byte planes and the six-way CURSOR::Move geometry.
 //! Coordinates can be unwrapped while drawing. Only data access wraps.
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+mod query;
+pub use query::{Edge, Flag, Ground, Queries, Road, Site, Size, Terrain, WorldRules};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Node {
     pub x: i32,
     pub y: i32,
@@ -16,6 +19,20 @@ pub enum Direction {
     West,
     NorthWest,
     NorthEast,
+}
+
+impl Direction {
+    pub const ALL: [Self; 6] = [
+        Self::East,
+        Self::SouthEast,
+        Self::SouthWest,
+        Self::West,
+        Self::NorthWest,
+        Self::NorthEast,
+    ];
+    pub fn opposite(self) -> Self {
+        Self::ALL[(self as usize + 3) % 6]
+    }
 }
 
 impl Node {
@@ -78,10 +95,12 @@ impl World {
             return None;
         }
         let area = usize::from(width) * usize::from(height);
+        let mut planes = std::array::from_fn(|_| vec![0; area]);
+        planes[Layer::Owner as usize].fill(7);
         Some(Self {
             width: width.into(),
             height: height.into(),
-            planes: std::array::from_fn(|_| vec![0; area]),
+            planes,
         })
     }
 
@@ -116,6 +135,52 @@ impl World {
     pub fn elevation(&self, node: Node) -> u8 {
         self.get(Layer::Height, node) & 0x7f
     }
+    /// Temporary figure occupancy, independent of elevation and the site's road bit.
+    pub fn blocked(&self, node: Node) -> bool {
+        self.get(Layer::Height, node) & 0x80 != 0
+    }
+
+    pub fn owner(&self, node: Node) -> Option<u8> {
+        let id = self.get(Layer::Owner, node) & 7;
+        (id != 7).then_some(id)
+    }
+
+    pub fn border(&self, node: Node) -> bool {
+        self.get(Layer::Right, node) & 0x80 != 0
+    }
+
+    pub fn harbor(&self, node: Node) -> bool {
+        self.get(Layer::Lower, node) & 0x40 != 0
+    }
+
+    pub fn mountain_road(&self, node: Node) -> bool {
+        self.get(Layer::Right, node) & 0x40 != 0
+    }
+
+    pub fn slope(&self, node: Node) -> u8 {
+        let height = self.elevation(node);
+        Direction::ALL
+            .into_iter()
+            .map(|d| height.abs_diff(self.elevation(self.neighbour(node, d))))
+            .max()
+            .unwrap()
+    }
+
+    /// Clockwise. Slot d is the wedge immediately before direction d.
+    pub fn triangles(&self, node: Node) -> [u8; 6] {
+        use Direction::*;
+        let nw = self.neighbour(node, NorthWest);
+        [
+            self.get(Layer::Lower, self.neighbour(node, NorthEast)),
+            self.get(Layer::Right, node),
+            self.get(Layer::Lower, node),
+            self.get(Layer::Right, self.neighbour(node, West)),
+            self.get(Layer::Lower, nw),
+            self.get(Layer::Right, nw),
+        ]
+        .map(|v| v & 0x3f)
+    }
+
     pub fn object(&self, node: Node) -> u16 {
         u16::from_le_bytes([
             self.get(Layer::ObjectLow, node),
@@ -172,3 +237,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod query_tests;

@@ -1,6 +1,7 @@
 //! The German Gold executable is a read-only source of data records.
 //! File offsets and dimensions are tied to the build in docs/ARCHAEOLOGY.md.
 use super::{iff, invalid, read, shapes, Reader, Result, Shape};
+use crate::world::WorldRules;
 use std::path::Path;
 
 #[derive(Clone, Copy)]
@@ -18,11 +19,11 @@ pub(crate) struct Material {
 #[derive(Clone, Copy, Default)]
 struct Ground {
     faces: [Material; 2],
-    kind: usize,
     edge: u8,
 }
 
 struct Tables {
+    rules: WorldRules,
     ground: [Ground; 23],
     blends: [[bool; 14]; 14],
     decor: [Option<(usize, usize)>; 55],
@@ -30,23 +31,15 @@ struct Tables {
 
 impl Tables {
     fn parse(exe: &[u8], set: usize) -> Result<Self> {
-        if exe.len() != 1_939_570
-            || !exe[0x141645..].starts_with(b"15:21:40\0Aug 11 1997")
-            || !exe[0x140c17..].starts_with(b"Die Siedler II Gold Edition V1.51")
-        {
-            return Err(invalid(
-                "expected the German Gold V1.51 August 1997 data layout in S2.EXE",
-            ));
-        }
+        let rules = WorldRules::parse(exe)?;
         let mut ground = [Ground::default(); 23];
         let mut records = Reader(&exe[0x1c9a14..]);
         for g in &mut ground {
             let mut row = Reader(records.take(10)?);
-            g.kind = usize::from(row.byte()?);
-            row.byte()?;
+            row.take(2)?;
             let texture = usize::from(row.word()?);
             g.edge = row.0[2 * set];
-            if g.kind >= 14 || texture >= 24 || g.edge > 4 {
+            if texture >= 24 || g.edge > 4 {
                 return Err(invalid("invalid ground table"));
             }
             let mut uv = Reader(&exe[0x1c9d48 + 29 * texture..]);
@@ -86,6 +79,7 @@ impl Tables {
             }
         }
         Ok(Self {
+            rules,
             ground,
             blends,
             decor,
@@ -139,9 +133,9 @@ impl Graphics {
     }
 
     pub(crate) fn blend(&self, current: u8, adjacent: u8) -> Option<Material> {
-        let a = self.tables.ground[usize::from(current)];
+        let kind = |texture: u8| self.tables.rules.grounds[usize::from(texture)] as usize;
         let b = self.tables.ground[usize::from(adjacent)];
-        if current == adjacent || !self.tables.blends[a.kind][b.kind] {
+        if current == adjacent || !self.tables.blends[kind(current)][kind(adjacent)] {
             return None;
         }
         let v = (176 + 16 * i32::from(b.edge)) << 8;

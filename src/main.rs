@@ -3,7 +3,7 @@ use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
 use settlers2_rs::assets::{Graphics, Map};
 use settlers2_rs::render::{Camera, Renderer, HEIGHT, WIDTH};
 use settlers2_rs::sim::{Pacer, Simulation};
-use settlers2_rs::world::Node;
+use settlers2_rs::world::{Direction, Layer, Node, Queries, WorldRules};
 use std::env;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -19,6 +19,7 @@ fn main() -> std::process::ExitCode {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mut root = env::var_os("S2_DATA").map(PathBuf::from);
+    let mut inspect = None;
     let mut map_file = PathBuf::from("DATA/MAPS/MISS200.WLD");
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -30,9 +31,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 )
             }
             Some("--map") => map_file = args.next().ok_or("--map requires a WLD path")?.into(),
+            Some("--inspect") => {
+                let mut coordinate = || -> Result<i32, Box<dyn std::error::Error>> {
+                    let v = args.next().ok_or("--inspect requires X and Y")?;
+                    Ok(v.to_str().ok_or("invalid coordinate")?.parse()?)
+                };
+                inspect = Some(Node {
+                    x: coordinate()?,
+                    y: coordinate()?,
+                });
+            }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--data DIR] [--map FILE]\n\
+                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y]\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
+                --inspect prints a wrapped node and local site checks without opening a window.\n\
                 Pan with arrow keys, WASD or left drag. Home returns to the start. F3 toggles diagnostics. Escape exits.");
                 return Ok(());
             }
@@ -48,8 +60,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("supply the German Gold installation with --data DIR")?;
     let path = root.join(map_file);
     let map = Map::load(&path)?;
-    let gfx = Graphics::load(&root, map.set)?;
     let world = &map.world;
+    if let Some(node) = inspect {
+        let rules = WorldRules::load(&root)?;
+        inspect_node(&path, world, &rules, node);
+        return Ok(());
+    }
+    let gfx = Graphics::load(&root, map.set)?;
     let start = map.start.unwrap_or(Node {
         x: world.width() / 2,
         y: world.height() / 2,
@@ -59,7 +76,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut scene = Renderer::new(world, &gfx);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let title = format!(
-        "Settlers2-RS  |  M001  |  {name}  |  {} x {}",
+        "Settlers2-RS  |  M002  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );
@@ -132,4 +149,43 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         center.y
     );
     Ok(())
+}
+
+fn inspect_node(
+    path: &std::path::Path,
+    world: &settlers2_rs::world::World,
+    rules: &WorldRules,
+    node: Node,
+) {
+    let n = world.wrap(node);
+
+    let q = Queries::new(world, rules);
+    let t = q.terrain(n);
+    println!(
+        "{} ({}, {}) elevation={} slope={} blocked={} owner={:?}",
+        path.display(),
+        n.x,
+        n.y,
+        world.elevation(n),
+        world.slope(n),
+        world.blocked(n),
+        world.owner(n)
+    );
+    println!(
+        "harbor={} mountain_road={} border={} object={:#06x}",
+        world.harbor(n),
+        world.mountain_road(n),
+        world.border(n),
+        world.object(n)
+    );
+    println!("triangles={:?} grounds={:?}", world.triangles(n), t.0);
+    let site = q.site(n);
+    println!(
+        "stored={:#04x} computed={:#04x} {site:?}",
+        world.get(Layer::Sites, n),
+        site.encoded()
+    );
+    for d in Direction::ALL {
+        println!("{d:?} {:?}", t.edge(d));
+    }
 }

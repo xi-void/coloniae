@@ -2,6 +2,7 @@
 //! The application supplies elapsed durations. No host clock is read here.
 
 use std::time::Duration;
+pub mod replay;
 
 pub const TICK: Duration = Duration::from_millis(125);
 const MAX_BATCH: u8 = 8;
