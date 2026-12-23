@@ -3,8 +3,10 @@
 mod camera;
 mod overlay;
 mod raster;
+mod roads;
 
-use crate::assets::{Face, Graphics, Shape, Span};
+use crate::assets::{Face, FlagSprites, Graphics, Shape, Span};
+use crate::roads::Network;
 use crate::world::{Direction::*, Layer, Node, World};
 pub use camera::Camera;
 use camera::{project, HEIGHT_SCALE, STEP_X, STEP_Y};
@@ -20,7 +22,7 @@ pub struct Renderer<'a> {
     terrain: Vec<u8>,
     indexed: Vec<u8>,
     pixels: Vec<u32>,
-    scenery: Vec<(u16, i32, i32)>,
+    visible: Vec<(Node, [Vertex; 4])>,
     max_lift: i32,
 }
 
@@ -39,18 +41,60 @@ impl<'a> Renderer<'a> {
             terrain: vec![0; WIDTH * HEIGHT],
             indexed: vec![0; WIDTH * HEIGHT],
             pixels: vec![0; WIDTH * HEIGHT],
-            scenery: Vec::new(),
+            visible: Vec::new(),
             max_lift: i32::from(highest) * HEIGHT_SCALE,
         }
     }
 
     pub fn draw(&mut self, camera: Camera, phase: u8, palette_step: usize) -> &[u32] {
+        self.compose(camera, phase, palette_step, None)
+    }
+
+    pub fn draw_roads(
+        &mut self,
+        camera: Camera,
+        phase: u8,
+        palette_step: usize,
+        net: &Network<'_>,
+        sprites: &FlagSprites,
+    ) -> &[u32] {
+        self.compose(camera, phase, palette_step, Some((net, sprites)))
+    }
+
+    fn compose(
+        &mut self,
+        camera: Camera,
+        phase: u8,
+        palette_step: usize,
+        construction: Option<(&Network<'_>, &FlagSprites)>,
+    ) -> &[u32] {
         if self.last_view != Some(camera) {
             self.paint_terrain(camera);
             self.last_view = Some(camera);
         }
         self.indexed.copy_from_slice(&self.terrain);
-        for &(object, x, y) in &self.scenery {
+        if let Some((net, _)) = construction {
+            for &(n, corners) in &self.visible {
+                let byte = net.preview_byte(n);
+                if byte != 0 {
+                    let mountain = self.world.mountain_road(n) || net.mountain_surface(n);
+                    roads::paint(&mut self.indexed, self.gfx, corners, byte, mountain);
+                }
+            }
+        }
+        for &(n, [Vertex { x, y, .. }, ..]) in &self.visible {
+            let object = if let Some((net, sprites)) = construction {
+                if let Some(id) = net.flag_at(n) {
+                    let landing = net.flag(id).unwrap().flag.landing;
+                    for shape in sprites.frames(landing, phase.wrapping_add(id.phase())) {
+                        blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
+                    }
+                    continue;
+                }
+                net.queries().object(n)
+            } else {
+                self.world.object(n)
+            };
             if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
                 for shape in [shadow, image].into_iter().flatten() {
                     blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
@@ -77,7 +121,7 @@ impl<'a> Renderer<'a> {
             .last_view
             .map(|old| camera.scroll_from(old, self.world));
         let exposed = scroll_terrain(&mut self.terrain, delta);
-        self.scenery.clear();
+        self.visible.clear();
         let origin_x = camera.x - WIDTH as i32 / 2;
         let origin_y = camera.y - HEIGHT as i32 / 2;
         // Project unwrapped nodes so seam-crossing faces stay local.
@@ -103,11 +147,8 @@ impl<'a> Renderer<'a> {
                 let se = n.adjacent(SouthEast);
                 let sw = n.adjacent(SouthWest);
                 let a = vertex(n);
-                let id = world.object(n);
-                if id & 0xc000 == 0xc000 {
-                    self.scenery.push((id, a.x, a.y));
-                }
                 let (b, c, d) = (vertex(e), vertex(se), vertex(sw));
+                self.visible.push((world.wrap(n), [a, b, c, d]));
                 for &clip in &exposed {
                     if !clip.intersects([a, b, c, d]) {
                         continue;

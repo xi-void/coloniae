@@ -20,6 +20,7 @@ impl WorldRules {
         }
         use Kind::*;
         let mut grounds = [Meadow; 23];
+        let mut decor_removable = [false; 55];
         let mut decor_blocks = [false; 55];
         for (i, kind) in grounds.iter_mut().enumerate() {
             *kind = match exe[0x1c9a14 + 10 * i] {
@@ -42,13 +43,20 @@ impl WorldRules {
         }
         for (i, blocks) in decor_blocks.iter_mut().enumerate() {
             let at = 0x1cc4cc + 9 * i + 5;
-            *blocks = match Reader(&exe[at..]).word()? {
+            let mut record = Reader(&exe[at..]);
+            *blocks = match record.word()? {
                 0 => false,
                 1 => true,
                 _ => return Err(invalid("invalid decoration blocking flag")),
             };
+            decor_removable[i] = match record.word()? {
+                0 => false,
+                1 => true,
+                _ => return Err(invalid("invalid decoration removal flag")),
+            };
         }
         Ok(Self {
+            decor_removable,
             grounds,
             decor_blocks,
         })

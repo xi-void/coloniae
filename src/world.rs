@@ -104,6 +104,19 @@ impl World {
         })
     }
 
+    /// Explicit test scenario setup only. Imported ownership remains the default.
+    pub fn with_fixture_owner(mut self, player: u8) -> Option<Self> {
+        if player >= 7 {
+            return None;
+        }
+        for owner in self.plane_mut(Layer::Owner) {
+            if *owner & 7 == 7 {
+                *owner = (*owner & !7) | player;
+            }
+        }
+        Some(self)
+    }
+
     pub fn width(&self) -> i32 {
         self.width
     }

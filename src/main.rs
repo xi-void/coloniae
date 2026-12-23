@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
+mod construction;
 use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
-use settlers2_rs::assets::{Graphics, Map};
+use settlers2_rs::assets::{FlagSprites, Graphics, Map};
 use settlers2_rs::render::{Camera, Renderer, HEIGHT, WIDTH};
-use settlers2_rs::sim::{Pacer, Simulation};
+use settlers2_rs::sim::{replay::Replay, Pacer};
 use settlers2_rs::world::{Direction, Layer, Node, Queries, WorldRules};
 use std::env;
 use std::path::PathBuf;
@@ -20,9 +21,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mut root = env::var_os("S2_DATA").map(PathBuf::from);
     let mut inspect = None;
+    let mut roads = false;
     let mut map_file = PathBuf::from("DATA/MAPS/MISS200.WLD");
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--roads") => roads = true,
             Some("--data") => {
                 root = Some(
                     args.next()
@@ -42,9 +45,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y]\n\
+                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads]\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
+                --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
+                F place/finish, R land, V water, 1..6 move/extend E SE SW W NW NE.\n\
+                Backspace undo, X cancel, Delete remove, T walk or G ware between two flags.\n\
                 Pan with arrow keys, WASD or left drag. Home returns to the start. F3 toggles diagnostics. Escape exits.");
                 return Ok(());
             }
@@ -59,7 +65,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join("Games/siedler2")))
         .ok_or("supply the German Gold installation with --data DIR")?;
     let path = root.join(map_file);
-    let map = Map::load(&path)?;
+    let mut map = Map::load(&path)?;
+    let sprites = if roads {
+        if inspect.is_some() {
+            return Err("use --inspect or --roads separately".into());
+        }
+        map.world = map.world.with_fixture_owner(0).unwrap();
+        Some(FlagSprites::load(&root, map.set)?)
+    } else {
+        None
+    };
     let world = &map.world;
     if let Some(node) = inspect {
         let rules = WorldRules::load(&root)?;
@@ -76,13 +91,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut scene = Renderer::new(world, &gfx);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let title = format!(
-        "Settlers2-RS  |  M002  |  {name}  |  {} x {}",
+        "Settlers2-RS  |  M003  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );
     let mut window = Window::new(&title, WIDTH, HEIGHT, WindowOptions::default())?;
     window.set_target_fps(60);
-    let mut sim = Simulation::default();
+    let mut replay = Replay::new(Queries::new(world, gfx.rules()), 1234);
+    let mut controls = construction::Controls::default();
+    if roads {
+        window.set_title(&format!(
+            "{title}  |  Roads fixture  |  F flag, R land, V water, 1-6 direction"
+        ));
+    }
     let mut pacer = Pacer::default();
     let mut overlay = true;
     let mut last_mouse = None;
@@ -96,7 +117,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let elapsed = now - last;
         last = now;
         for _ in 0..pacer.advance(elapsed) {
-            sim.step();
+            if let Some(message) = controls.tick(&mut replay, world, &mut camera) {
+                let (flags, segments) = replay.network().counts();
+                let status = format!("Flags {flags}  |  Roads {segments}  |  {message}");
+                window.set_title(&format!("{title}  |  {status}"));
+                println!("{status}");
+            }
         }
 
         let pressed = |a, b| i32::from(window.is_key_down(a) || window.is_key_down(b));
@@ -124,6 +150,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if window.is_key_pressed(Key::F3, KeyRepeat::No) {
             overlay = !overlay;
         }
+        if roads {
+            controls.input(&window);
+        }
 
         if now - fps_start >= Duration::from_secs(1) {
             fps = (f64::from(frames) / (now - fps_start).as_secs_f64()).round() as u32;
@@ -132,7 +161,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         // Two presentation-only color cycles, one step per nine nominal IRQs.
         let cycle = ((now - started).as_millis() / 150) as usize;
-        let frame = scene.draw(camera, sim.animation(), cycle);
+        let sim = replay.simulation();
+        let frame = if let Some(sprites) = &sprites {
+            scene.draw_roads(camera, sim.animation(), cycle, replay.network(), sprites)
+        } else {
+            scene.draw(camera, sim.animation(), cycle)
+        };
         let output = if overlay {
             scene.present(camera, sim.ticks(), fps)
         } else {
@@ -144,7 +178,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let center = camera.center_node(world);
     println!(
         "{name}  ticks={}  fps={fps}  center=({}, {})",
-        sim.ticks(),
+        replay.simulation().ticks(),
         center.x,
         center.y
     );

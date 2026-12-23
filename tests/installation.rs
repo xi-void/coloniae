@@ -1,6 +1,6 @@
 //! Opt-in, read-only tests for the German Gold installation described in
 //! docs/ARCHAEOLOGY.md. Run in release mode. No window server required.
-use settlers2_rs::assets::{Graphics, Map};
+use settlers2_rs::assets::{FlagSprites, Graphics, Map};
 use settlers2_rs::render::{Camera, Renderer, HEIGHT, WIDTH};
 use settlers2_rs::sim::replay::{Command, Replay, Stamp};
 use settlers2_rs::world::{Direction, Layer, Node, Queries, World, WorldRules};
@@ -31,6 +31,9 @@ fn maps(dir: &std::path::Path) -> Vec<PathBuf> {
 fn installed_maps_and_terrain_pages() {
     let dir = root();
     let sets = [0, 1, 2].map(|n| Graphics::load(&dir, n).unwrap());
+    for set in 0..=2 {
+        FlagSprites::load(&dir, set).unwrap();
+    }
     let mut rendered = [0; 3];
     let mut mismatches = 0;
     let mut rejected = Vec::new();
@@ -277,4 +280,129 @@ fn shifted_map_compares_both_alignment_hypotheses_in_memory() {
     println!("shifted map (light, site) differences tail={a:?}, front={b:?}");
     assert_eq!(a, (7056, 919));
     assert_eq!(b, (0, 0));
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_road_preview_split_and_redraw() {
+    use settlers2_rs::roads::{Change, Edit::*, Kind, Mode, Network};
+    let root = root();
+    let map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&root, map.set).unwrap();
+    let sprites = FlagSprites::load(&root, map.set).unwrap();
+    let home = map.start.unwrap();
+    assert_eq!(map.world.owner(home), None);
+    let w = map.world.with_fixture_owner(0).unwrap();
+    let mut scene = Renderer::new(&w, &gfx);
+    let mut net = Network::new(&w, gfx.rules());
+    let camera = Camera::at(&w, home);
+    let first = scene.draw(camera, 0, 0).to_vec();
+    assert!(scene.draw_roads(camera, 0, 0, &net, &sprites) == first);
+    let Change::Placed(a) = net.apply(0, Place(home)).unwrap() else {
+        panic!()
+    };
+    let flag = scene.draw_roads(camera, 0, 0, &net, &sprites).to_vec();
+    assert_nearby_changes(&first, &flag, 32);
+    net.apply(0, Begin(a, Kind::Land)).unwrap();
+    net.apply(0, Step(Direction::East)).unwrap();
+    let preview = scene.draw_roads(camera, 0, 0, &net, &sprites);
+    assert_nearby_changes(&flag, preview, 65);
+    net.apply(0, Cancel).unwrap();
+    assert!(scene.draw_roads(camera, 0, 0, &net, &sprites) == flag);
+    net.apply(0, Begin(a, Kind::Land)).unwrap();
+    for _ in 0..4 {
+        net.apply(0, Step(Direction::East)).unwrap();
+    }
+    let Change::Built { to: b, .. } = net.apply(0, Finish).unwrap() else {
+        panic!()
+    };
+    let Change::Placed(c) = net.apply(0, Place(Node { x: 35, y: 38 })).unwrap() else {
+        panic!()
+    };
+    let path = net.route(a, b, Mode::Walk).unwrap().route.unwrap();
+    assert_eq!(path.flags, [a, c, b]);
+    assert_eq!(path.cost, 4);
+    assert_eq!(net.route(b, a, Mode::Ware).unwrap().route.unwrap().cost, 24);
+    let mut view = camera;
+    let mut signature = 0xcbf29ce484222325u64;
+    for (phase, (dx, dy)) in [(0, 0), (0, 0), (509, 6), (215, 371), (-724, -377)]
+        .into_iter()
+        .enumerate()
+    {
+        view.pan(&w, dx, dy);
+        let mut fresh = Renderer::new(&w, &gfx);
+        let frame = scene.draw_roads(view, phase as u8, phase, &net, &sprites);
+        assert!(frame == fresh.draw_roads(view, phase as u8, phase, &net, &sprites));
+        for &pixel in frame {
+            signature = (signature ^ u64::from(pixel)).wrapping_mul(0x100000001b3);
+        }
+    }
+    println!("MISS200 roads {signature:016x}");
+    assert_eq!(signature, 0x817029382b86a847);
+    net.apply(0, RemoveRoad(path.roads[0])).unwrap();
+    assert!(net.route(a, b, Mode::Walk).unwrap().route.is_none());
+    for id in [c, a, b] {
+        net.apply(0, RemoveFlag(id)).unwrap();
+    }
+    assert!(scene.draw_roads(camera, 0, 0, &net, &sprites) == first);
+}
+
+fn assert_nearby_changes(a: &[u32], b: &[u32], distance: usize) {
+    let mut count = 0;
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        if x != y {
+            assert!((i % WIDTH).abs_diff(WIDTH / 2) <= distance);
+            assert!((i / WIDTH).abs_diff(HEIGHT / 2) <= 64);
+            count += 1;
+        }
+    }
+    assert!(count > 20);
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_coasts_four_step_waterways_across_all_three_sets() {
+    use settlers2_rs::roads::{Change, Edit::*, Kind, Mode, Network};
+    use Direction::*;
+    let root = root();
+    let mut signatures = Vec::new();
+    for (file, x, y, direction) in [
+        ("MAPS/MISS200.WLD", 19, 10, SouthEast),
+        ("MAPS/MISS204.WLD", 119, 4, SouthWest),
+        ("MAPS4/KARTE02.WLD", 53, 3, East),
+    ] {
+        let map = Map::load(&root.join("DATA").join(file)).unwrap();
+        let gfx = Graphics::load(&root, map.set).unwrap();
+        let sprites = FlagSprites::load(&root, map.set).unwrap();
+        let w = map.world.with_fixture_owner(0).unwrap();
+        let start = Node { x, y };
+        let mut net = Network::new(&w, gfx.rules());
+        let Change::Placed(a) = net.apply(0, Place(start)).unwrap() else {
+            panic!()
+        };
+        net.apply(0, Begin(a, Kind::Water)).unwrap();
+        for _ in 0..4 {
+            net.apply(0, Step(direction)).unwrap();
+        }
+        let Change::Built { to: b, .. } = net.apply(0, Finish).unwrap() else {
+            panic!()
+        };
+        for id in [a, b] {
+            assert!(net.flag(id).unwrap().flag.landing);
+        }
+        assert!(net.route(a, b, Mode::Walk).unwrap().route.is_none());
+        assert_eq!(net.route(a, b, Mode::Ware).unwrap().route.unwrap().cost, 14);
+        let mut scene = Renderer::new(&w, &gfx);
+        let camera = Camera::at(&w, start);
+        let frame = scene.draw_roads(camera, 3, 2, &net, &sprites);
+        let signature = frame.iter().fold(0xcbf29ce484222325u64, |acc, &p| {
+            (acc ^ u64::from(p)).wrapping_mul(0x100000001b3)
+        });
+        println!("{file} water {signature:016x}");
+        signatures.push(signature);
+    }
+    assert_eq!(
+        signatures,
+        [0x69440721d41237a2, 0x1bb6a8a7ca29a005, 0x06c3967fde0ffa0a]
+    );
 }

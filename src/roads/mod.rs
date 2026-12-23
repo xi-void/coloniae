@@ -1,0 +1,511 @@
+//! Physical road topology. One construction cursor, no carrier or ware state.
+mod routing;
+use crate::world::{Direction, Flag, Ground, Layer, Node, Queries, Road, World, WorldRules};
+pub use routing::{Load, Mode, Route, Search, Stats, FIND_LIMIT};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct FlagId(u64);
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct RoadId(u64);
+
+impl FlagId {
+    pub fn phase(self) -> u8 {
+        (self.0 & 7) as u8
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Land,
+    Water,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Edit {
+    Place(Node),
+    Begin(FlagId, Kind),
+    Step(Direction),
+    Undo,
+    Cancel,
+    Finish,
+    RemoveFlag(FlagId),
+    RemoveRoad(RoadId),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Change {
+    Placed(FlagId),
+    Preview(Node),
+    Built { road: RoadId, to: FlagId },
+    Cancelled,
+    Removed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Error {
+    Capacity,
+    WrongOwner,
+    MissingFlag,
+    MissingRoad,
+    InvalidSite,
+    Occupied,
+    AlreadyBuilding,
+    NoDraft,
+    EmptyDraft,
+    NotCoastal,
+    Blocked,
+    Loop,
+    WaterLimit,
+    Exhausted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Junction {
+    pub position: Node,
+    pub flag: Flag,
+    pub exits: [Option<RoadId>; 6],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub from: FlagId,
+    pub to: FlagId,
+    pub kind: Kind,
+    /// Wrapped physical nodes, including both endpoints.
+    pub nodes: Vec<Node>,
+    pub steps: Vec<Direction>,
+}
+
+impl Segment {
+    pub fn other(&self, id: FlagId) -> Option<FlagId> {
+        if self.from == id {
+            Some(self.to)
+        } else if self.to == id {
+            Some(self.from)
+        } else {
+            None
+        }
+    }
+
+    fn ends(&self) -> [(FlagId, Direction); 2] {
+        [
+            (self.from, self.steps[0]),
+            (self.to, self.steps.last().unwrap().opposite()),
+        ]
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Draft {
+    pub from: FlagId,
+    pub kind: Kind,
+    pub nodes: Vec<Node>,
+    pub steps: Vec<Direction>,
+    seen: BTreeMap<Node, usize>,
+}
+
+impl Draft {
+    pub fn tip(&self) -> Node {
+        *self.nodes.last().unwrap()
+    }
+
+    fn push(&mut self, d: Direction, node: Node) {
+        self.nodes.push(node);
+        self.steps.push(d);
+        self.seen.insert(node, self.steps.len());
+    }
+
+    fn undo(&mut self) -> Result<Change, Error> {
+        self.steps.pop().ok_or(Error::EmptyDraft)?;
+        self.seen.remove(&self.nodes.pop().unwrap());
+        Ok(Change::Preview(self.tip()))
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub(crate) struct Topology {
+    flags: BTreeMap<FlagId, Junction>,
+    positions: BTreeMap<Node, FlagId>,
+    roads: BTreeMap<RoadId, Segment>,
+    interiors: BTreeMap<Node, (RoadId, usize)>,
+    cleared: BTreeSet<Node>,
+    next_flag: u64,
+    next_road: u64,
+    revision: u64,
+    draft: Option<Draft>,
+}
+
+impl Topology {
+    pub(crate) fn flag(&self, n: Node) -> Option<Flag> {
+        Some(self.flags[self.positions.get(&n)?].flag)
+    }
+    pub(crate) fn cleared(&self, n: Node) -> bool {
+        self.cleared.contains(&n)
+    }
+    pub(crate) fn has_road(&self, n: Node) -> bool {
+        self.interiors.contains_key(&n)
+            || self
+                .positions
+                .get(&n)
+                .is_some_and(|id| self.flags[id].exits.iter().any(Option::is_some))
+    }
+
+    // Only called after validation. Link and unlink touch exactly one path.
+    fn link(&mut self, road: Segment) -> RoadId {
+        let id = RoadId(self.next_road);
+        self.next_road += 1;
+        for (f, d) in road.ends() {
+            let slot = &mut self.flags.get_mut(&f).unwrap().exits[d as usize];
+            debug_assert!(slot.is_none());
+            *slot = Some(id);
+        }
+        for (i, &node) in road.nodes[..road.steps.len()].iter().enumerate().skip(1) {
+            let old = self.interiors.insert(node, (id, i));
+            debug_assert!(old.is_none());
+        }
+        self.roads.insert(id, road);
+        id
+    }
+
+    fn unlink(&mut self, id: RoadId) -> Segment {
+        let road = self.roads.remove(&id).unwrap();
+        for (f, d) in road.ends() {
+            self.flags.get_mut(&f).unwrap().exits[d as usize] = None;
+        }
+        for node in &road.nodes[1..road.steps.len()] {
+            self.interiors.remove(node);
+        }
+        road
+    }
+
+    fn insert_flag(&mut self, n: Node, flag: Flag) -> FlagId {
+        let id = FlagId(self.next_flag);
+        self.next_flag += 1;
+        self.positions.insert(n, id);
+        self.flags.insert(
+            id,
+            Junction {
+                position: n,
+                flag,
+                exits: [None; 6],
+            },
+        );
+        self.cleared.insert(n);
+        if let Some(&(road, i)) = self.interiors.get(&n) {
+            let mut first = self.unlink(road);
+            let second = Segment {
+                from: id,
+                to: first.to,
+                kind: first.kind,
+                nodes: first.nodes.split_off(i),
+                steps: first.steps.split_off(i),
+            };
+            first.nodes.push(n);
+            first.to = id;
+            self.link(first);
+            self.link(second);
+        }
+        id
+    }
+}
+
+pub struct Network<'a> {
+    pub(crate) base: Queries<'a>,
+    pub(crate) state: Topology,
+}
+
+impl<'a> Network<'a> {
+    pub fn new(world: &'a World, rules: &'a WorldRules) -> Self {
+        Self::from_queries(Queries::new(world, rules))
+    }
+
+    pub(crate) fn from_queries(mut base: Queries<'a>) -> Self {
+        let state = base.topology.take().cloned().unwrap_or_default();
+        Self { base, state }
+    }
+
+    pub fn queries(&self) -> Queries<'_> {
+        Queries {
+            topology: Some(&self.state),
+            ..self.base
+        }
+    }
+    pub fn revision(&self) -> u64 {
+        self.state.revision
+    }
+    pub fn draft(&self) -> Option<&Draft> {
+        self.state.draft.as_ref()
+    }
+    pub fn flag_at(&self, n: Node) -> Option<FlagId> {
+        self.state.positions.get(&self.base.world.wrap(n)).copied()
+    }
+    pub fn flag(&self, id: FlagId) -> Option<&Junction> {
+        self.state.flags.get(&id)
+    }
+    pub fn road(&self, id: RoadId) -> Option<&Segment> {
+        self.state.roads.get(&id)
+    }
+    pub fn road_at(&self, n: Node) -> Option<RoadId> {
+        self.state
+            .interiors
+            .get(&self.base.world.wrap(n))
+            .map(|p| p.0)
+    }
+    pub fn counts(&self) -> (usize, usize) {
+        (self.state.flags.len(), self.state.roads.len())
+    }
+
+    /// Gold stores forward edges in E, SE, SW order, even for westbound travel.
+    /// Use the newest surviving segment for a shared node's surface.
+    pub fn road_byte(&self, n: Node) -> u8 {
+        let n = self.base.world.wrap(n);
+        let mut byte = self.base.world.get(Layer::Roads, n);
+        let mut latest = None;
+        let mut add = |d: Direction, id: RoadId| {
+            let code = match self.state.roads[&id].kind {
+                Kind::Land => 1,
+                Kind::Water => 3,
+            };
+            if latest.is_none_or(|old| id > old) {
+                latest = Some(id);
+                byte = (byte & 63) | (code << 6);
+            }
+            if (d as u8) < 3 {
+                byte |= code << (2 * d as u8);
+            }
+        };
+        if let Some(id) = self.flag_at(n) {
+            for (d, exit) in Direction::ALL.into_iter().zip(self.state.flags[&id].exits) {
+                if let Some(r) = exit {
+                    add(d, r);
+                }
+            }
+        } else if let Some(&(id, i)) = self.state.interiors.get(&n) {
+            let r = &self.state.roads[&id];
+            add(r.steps[i - 1].opposite(), id);
+            add(r.steps[i], id);
+        }
+        byte
+    }
+
+    /// Committed surface with a construction preview, for display only.
+    pub(crate) fn preview_byte(&self, n: Node) -> u8 {
+        let n = self.base.world.wrap(n);
+        let byte = self.road_byte(n);
+        let Some(d) = self.draft().filter(|d| !d.steps.is_empty()) else {
+            return byte;
+        };
+        let Some(&i) = d.seen.get(&n) else {
+            return byte;
+        };
+        let code = if d.kind == Kind::Water { 3 } else { 1 };
+        let mut result = (byte & 63) | (code << 6);
+        let incoming = i.checked_sub(1).map(|p| d.steps[p].opposite());
+        for dir in [incoming, d.steps.get(i).copied()].into_iter().flatten() {
+            if (dir as u8) < 3 {
+                result |= code << (dir as u8 * 2);
+            }
+        }
+        result
+    }
+
+    pub fn mountain_road(&self, n: Node) -> bool {
+        self.base.world.mountain_road(n)
+            || (self.state.has_road(self.base.world.wrap(n)) && self.mountain_surface(n))
+    }
+
+    pub(crate) fn mountain_surface(&self, n: Node) -> bool {
+        self.base
+            .terrain(n)
+            .0
+            .iter()
+            .any(|g| matches!(g, Ground::Mountain1 | Ground::Mountain2))
+    }
+
+    fn owned(&self, player: u8, id: FlagId) -> Result<&Junction, Error> {
+        let f = self.flag(id).ok_or(Error::MissingFlag)?;
+        if f.flag.owner != player {
+            return Err(Error::WrongOwner);
+        }
+        Ok(f)
+    }
+
+    fn check_site(&self, player: u8, n: Node) -> Result<Flag, Error> {
+        let q = self.queries();
+        if self.base.world.owner(n) != Some(player) {
+            return Err(Error::WrongOwner);
+        }
+        if q.flag(n).is_some() || self.base.world.get(Layer::Roads, n) != 0 {
+            return Err(Error::Occupied);
+        }
+        if let Some(road) = self.road_at(n) {
+            self.owned(player, self.state.roads[&road].from)?;
+        }
+        if !q.site(n).can_flag {
+            return Err(Error::InvalidSite);
+        }
+        Ok(Flag {
+            owner: player,
+            landing: q.terrain(n).any_swim(),
+        })
+    }
+
+    /// The preview is private to the builder and excluded from routing. A
+    /// failed operation never commits part of a path or consumes an ID.
+    pub fn apply(&mut self, player: u8, edit: Edit) -> Result<Change, Error> {
+        if player >= 7 {
+            return Err(Error::WrongOwner);
+        }
+        if let Some(draft) = self.draft() {
+            self.owned(player, draft.from)?;
+            match edit {
+                Edit::Cancel => {
+                    self.state.draft = None;
+                    return Ok(Change::Cancelled);
+                }
+                Edit::Undo => return self.state.draft.as_mut().unwrap().undo(),
+                Edit::Finish | Edit::Step(_) => {}
+                Edit::RemoveFlag(id) if id == draft.from => {}
+                _ => return Err(Error::AlreadyBuilding),
+            }
+        }
+        // A step can create a junction, split an old road and attach a third.
+        if self.state.next_flag == u64::MAX
+            || self.state.next_road > u64::MAX - 3
+            || self.revision() == u64::MAX
+        {
+            return Err(Error::Exhausted);
+        }
+        let change = match edit {
+            Edit::Place(node) => {
+                let n = self.base.world.wrap(node);
+                let flag = self.check_site(player, n)?;
+                Change::Placed(self.state.insert_flag(n, flag))
+            }
+            Edit::Begin(from, kind) => {
+                let n = self.owned(player, from)?.position;
+                if kind == Kind::Water && !self.base.terrain(n).any_swim() {
+                    return Err(Error::NotCoastal);
+                }
+                self.state.draft = Some(Draft {
+                    from,
+                    kind,
+                    nodes: vec![n],
+                    steps: vec![],
+                    seen: BTreeMap::from([(n, 0)]),
+                });
+                Change::Preview(n)
+            }
+            Edit::Step(d) => self.step(player, d)?,
+            Edit::Finish => {
+                let draft = self.draft().ok_or(Error::NoDraft)?;
+                if draft.steps.is_empty() {
+                    return Err(Error::EmptyDraft);
+                }
+                let n = draft.tip();
+                let flag = self.check_site(player, n)?;
+                let to = self.state.insert_flag(n, flag);
+                self.finish(to)
+            }
+            Edit::Undo | Edit::Cancel => return Err(Error::NoDraft),
+            Edit::RemoveRoad(road) => {
+                let r = self.road(road).ok_or(Error::MissingRoad)?;
+                self.owned(player, r.from)?;
+                self.state.unlink(road);
+                Change::Removed
+            }
+            Edit::RemoveFlag(id) => {
+                let junction = self.owned(player, id)?;
+                let (n, exits) = (junction.position, junction.exits);
+                self.state.draft = None;
+                for road in exits.into_iter().flatten() {
+                    self.state.unlink(road);
+                }
+                self.state.positions.remove(&n);
+                self.state.flags.remove(&id);
+                Change::Removed
+            }
+        };
+        if !matches!(change, Change::Preview(_)) {
+            self.state.revision += 1;
+        }
+        Ok(change)
+    }
+
+    fn step(&mut self, player: u8, d: Direction) -> Result<Change, Error> {
+        let draft = self.draft().ok_or(Error::NoDraft)?;
+        if draft.steps.last() == Some(&d.opposite()) {
+            return self.state.draft.as_mut().unwrap().undo();
+        }
+        let from = draft.tip();
+        let to = self.base.world.neighbour(from, d);
+        if draft.seen.contains_key(&to) {
+            return Err(Error::Loop);
+        }
+        if draft.steps.is_empty() && self.state.flags[&draft.from].exits[d as usize].is_some() {
+            return Err(Error::Occupied);
+        }
+        let road = match draft.kind {
+            Kind::Land => Road::Land,
+            Kind::Water if draft.steps.len() >= 4 => return Err(Error::WaterLimit),
+            Kind::Water => Road::Water {
+                previous_steps: draft.steps.len() as u16,
+            },
+        };
+        let mut end = self.flag_at(to);
+        if let Some(id) = end {
+            if self.owned(player, id)?.exits[d.opposite() as usize].is_some() {
+                return Err(Error::Occupied);
+            }
+        } else if self.base.flag(to).is_some() {
+            return Err(Error::Occupied);
+        }
+        if self.road_at(to).is_some() {
+            // A legal approach to the interior splits and joins in one edit.
+            // CURSORPANEL::SetCursor requests a plain flag even at a
+            // swimmable junction. Explicit placement uses the menu rule.
+            let mut flag = self.check_site(player, to)?;
+            flag.landing = false;
+            let edge = self.base.terrain(from).edge(d);
+            if match draft.kind {
+                Kind::Water => !edge.swim,
+                Kind::Land => !self.base.terrain(to).any_walk() && !edge.walk,
+            } {
+                return Err(Error::Blocked);
+            }
+            end = Some(self.state.insert_flag(to, flag));
+        } else if !self.queries().road_step(from, d, road, player) {
+            return Err(Error::Blocked);
+        }
+        self.state.draft.as_mut().unwrap().push(d, to);
+        Ok(if let Some(id) = end {
+            self.finish(id)
+        } else {
+            Change::Preview(to)
+        })
+    }
+
+    fn finish(&mut self, to: FlagId) -> Change {
+        let draft = self.state.draft.take().unwrap();
+        for &n in &draft.nodes[1..draft.steps.len()] {
+            let o = self.base.world.object(n);
+            if o & 0xfc00 == 0xc800
+                && self.base.rules.decor_removable.get(usize::from(o & 255)) == Some(&true)
+            {
+                self.state.cleared.insert(n);
+            }
+        }
+        let road = self.state.link(Segment {
+            from: draft.from,
+            to,
+            kind: draft.kind,
+            nodes: draft.nodes,
+            steps: draft.steps,
+        });
+        Change::Built { road, to }
+    }
+}
+
+#[cfg(test)]
+mod tests;

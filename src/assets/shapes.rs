@@ -1,4 +1,4 @@
-//! Gold map list subset. Preserve slot numbers, decode only landscape shapes.
+//! German Gold Z lists. Preserve original slot numbers for frame selection.
 use super::{invalid, Reader, Result};
 
 pub(crate) struct Span {
@@ -14,11 +14,41 @@ pub(crate) struct Shape {
 }
 
 pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
+    parse(data, 3200, false)
+}
+
+/// Roman flags for the single-player construction fixture.
+pub struct FlagSprites(Vec<Option<Shape>>);
+
+impl FlagSprites {
+    pub fn load(root: &std::path::Path, set: u8) -> Result<Self> {
+        let (file, count) = match set {
+            0 | 1 => ("ROM_Z.LST", 550),
+            2 => ("WROM_Z.LST", 600),
+            _ => return Err(invalid("unknown flag terrain set")),
+        };
+        let bytes = super::read(&root.join("DATA/MBOB").join(file))?;
+        let slots = parse(&bytes, count, true)?;
+        for start in [100, 110, 140, 150] {
+            if slots[start..start + 8].iter().any(Option::is_none) {
+                return Err(invalid("missing flag frame"));
+            }
+        }
+        Ok(Self(slots))
+    }
+
+    pub(crate) fn frames(&self, landing: bool, phase: u8) -> [&Shape; 2] {
+        let i = (if landing { 140 } else { 100 }) + usize::from(phase & 7);
+        [i + 10, i].map(|slot| self.0[slot].as_ref().unwrap())
+    }
+}
+
+fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>> {
     let mut r = Reader(data);
     r.tag(20000)?;
     let count = r.length()?;
-    if count != 3200 {
-        return Err(invalid("unexpected Gold map shape count"));
+    if count != expected {
+        return Err(invalid("unexpected Gold shape count"));
     }
     let mut slots = Vec::with_capacity(count);
     for slot in 0..count {
@@ -41,7 +71,17 @@ pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
                         None
                     } else {
                         let data = r.memory()?;
-                        if (200..680).contains(&slot) && kind != 4 {
+                        if flags {
+                            match (slot, kind) {
+                                (100..=107 | 140..=147, 4) => {
+                                    Some(decode_flag(data, w, h, hx, hy)?)
+                                }
+                                (110..=117 | 150..=157, 7) => {
+                                    Some(decode(data, w, h, hx, hy, true)?)
+                                }
+                                _ => None,
+                            }
+                        } else if (200..680).contains(&slot) && kind != 4 {
                             Some(decode(data, w, h, hx, hy, kind == 7)?)
                         } else {
                             None
@@ -50,7 +90,7 @@ pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
                 }
                 _ => {
                     return Err(invalid(format!(
-                        "unsupported map shape type {kind} in slot {slot}"
+                        "unsupported shape type {kind} in slot {slot}"
                     )))
                 }
             }
@@ -58,7 +98,7 @@ pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
         slots.push(shape);
     }
     if !r.0.is_empty() {
-        return Err(invalid("extra map shape records"));
+        return Err(invalid("extra shape records"));
     }
     Ok(slots)
 }
@@ -104,9 +144,59 @@ fn decode(data: &[u8], w: usize, h: usize, hx: i32, hy: i32, shadow: bool) -> Re
     Ok(Shape { spans })
 }
 
+// SHADEBOB rows terminate at the declared width. Only the player-color runs
+// receive the palette base, here fixed to the fixture's player zero.
+fn decode_flag(data: &[u8], w: usize, h: usize, hx: i32, hy: i32) -> Result<Shape> {
+    if w > 256 || h > 256 {
+        return Err(invalid("oversized flag sprite"));
+    }
+    let mut r = Reader(data);
+    let mut offsets = Reader(r.take(2 * h)?);
+    let mut spans = Vec::new();
+    for y in 0..h {
+        if usize::from(offsets.word()?) != data.len() - r.0.len() {
+            return Err(invalid("inconsistent flag row offset"));
+        }
+        let mut x = 0;
+        while x < w {
+            let cmd = r.byte()?;
+            let len = usize::from(cmd & 63);
+            if len == 0 || x + len > w {
+                return Err(invalid("invalid flag run"));
+            }
+            let start = x;
+            x += len;
+            let pixels = match cmd >> 6 {
+                0 => continue,
+                1 => r.take(len)?.to_vec(),
+                2 => vec![r.byte()?.wrapping_add(128); len],
+                _ => vec![r.byte()?; len],
+            };
+            spans.push(Span {
+                x: start as i32 - hx,
+                y: y as i32 - hy,
+                len,
+                pixels,
+            });
+        }
+    }
+    Ok(Shape { spans })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flag_runs_check_offsets_width_and_player_color() {
+        let s = decode_flag(&[2, 0, 1, 0x41, 7, 0x82, 3, 0xc1, 9], 5, 1, 2, 3).unwrap();
+        assert_eq!((s.spans[0].x, s.spans[0].y), (-1, -3));
+        assert_eq!(s.spans[0].pixels, [7]);
+        assert_eq!(s.spans[1].pixels, [131, 131]);
+        assert_eq!(s.spans[2].pixels, [9]);
+        for bad in [[2, 0, 0], [2, 0, 2], [0, 0, 1], [2, 0, 0x41]] {
+            assert!(decode_flag(&bad, 1, 1, 0, 0).is_err());
+        }
+    }
     #[test]
     fn sprite_gaps_hotspots_and_mask() {
         let s = decode(&[2, 0, 0, 1, 2, 5, 6, 0, 255], 3, 1, 2, 1, false).unwrap();

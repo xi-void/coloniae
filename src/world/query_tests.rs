@@ -9,6 +9,7 @@ fn rules(kind: Ground) -> WorldRules {
     WorldRules {
         grounds: [kind; 23],
         decor_blocks: [false; 55],
+        decor_removable: [false; 55],
     }
 }
 

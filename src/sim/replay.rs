@@ -1,6 +1,7 @@
 //! Tick-ordered headless fixtures. This is an in-memory comparison boundary,
 //! not a file format, an input device or a network protocol.
 use super::Simulation;
+use crate::roads::{Change, Edit, Error as RoadError, FlagId, Mode, Network, Topology};
 use crate::world::{Direction, Layer, Node, Queries, Road, Site};
 use std::collections::{btree_map::Entry, BTreeMap};
 
@@ -12,6 +13,15 @@ pub struct Stamp {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
+    Build {
+        player: u8,
+        edit: Edit,
+    },
+    Route {
+        from: FlagId,
+        to: FlagId,
+        mode: Mode,
+    },
     Site(Node),
     RoadStep {
         from: Node,
@@ -25,9 +35,17 @@ pub enum Command {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Outcome {
+    Build(Result<Change, RoadError>),
+    Route(Result<Option<Hop>, RoadError>),
     Site(Site),
     RoadStep(bool),
     Draw(u16),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Hop {
+    pub next: Option<FlagId>,
+    pub cost: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -44,7 +62,7 @@ pub enum ScheduleError {
 }
 
 pub struct Replay<'a> {
-    queries: Queries<'a>,
+    network: Network<'a>,
     sim: Simulation,
     pending: BTreeMap<Stamp, Command>,
 }
@@ -52,10 +70,14 @@ pub struct Replay<'a> {
 impl<'a> Replay<'a> {
     pub fn new(queries: Queries<'a>, seed: u32) -> Self {
         Self {
-            queries,
+            network: Network::from_queries(queries),
             sim: Simulation::with_seed(seed),
             pending: BTreeMap::new(),
         }
+    }
+
+    pub fn network(&self) -> &Network<'a> {
+        &self.network
     }
 
     pub fn simulation(&self) -> &Simulation {
@@ -88,13 +110,26 @@ impl<'a> Replay<'a> {
         {
             let (stamp, command) = self.pending.pop_first().unwrap();
             let outcome = match command {
-                Command::Site(node) => Outcome::Site(self.queries.site(node)),
+                Command::Build { player, edit } => Outcome::Build(self.network.apply(player, edit)),
+                Command::Route { from, to, mode } => {
+                    Outcome::Route(self.network.route(from, to, mode).map(|s| {
+                        s.route.map(|path| Hop {
+                            next: path.flags.get(1).copied(),
+                            cost: path.cost,
+                        })
+                    }))
+                }
+                Command::Site(node) => Outcome::Site(self.network.queries().site(node)),
                 Command::RoadStep {
                     from,
                     direction,
                     road,
                     player,
-                } => Outcome::RoadStep(self.queries.road_step(from, direction, road, player)),
+                } => Outcome::RoadStep(
+                    self.network
+                        .queries()
+                        .road_step(from, direction, road, player),
+                ),
                 Command::DrawForTest => Outcome::Draw(self.sim.gameplay.draw()),
             };
             applied.push(Applied {
@@ -110,7 +145,8 @@ impl<'a> Replay<'a> {
     /// is copied only at explicit checkpoints. No dependence on host hashes.
     pub fn checkpoint(&self) -> Checkpoint<'a> {
         Checkpoint {
-            queries: self.queries,
+            queries: self.network.base,
+            topology: self.network.state.clone(),
             sim: self.sim,
             pending: self.pending.iter().map(|(&s, &c)| (s, c)).collect(),
         }
@@ -118,6 +154,7 @@ impl<'a> Replay<'a> {
 }
 
 pub struct Checkpoint<'a> {
+    topology: Topology,
     queries: Queries<'a>,
     sim: Simulation,
     pending: Vec<(Stamp, Command)>,
@@ -127,6 +164,7 @@ impl PartialEq for Checkpoint<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.sim == other.sim
             && self.pending == other.pending
+            && self.topology == other.topology
             && self.queries.rules == other.queries.rules
             && self.queries.flags == other.queries.flags
             && self.same_world(other)
@@ -165,6 +203,7 @@ impl std::fmt::Debug for Checkpoint<'_> {
         f.debug_struct("Checkpoint")
             .field("simulation", &self.sim)
             .field("pending", &self.pending)
+            .field("topology", &self.topology)
             .field("width", &self.queries.world.width())
             .field("height", &self.queries.world.height())
             .finish_non_exhaustive()
@@ -182,6 +221,7 @@ mod tests {
         WorldRules {
             grounds: [Ground::Meadow; 23],
             decor_blocks: [false; 55],
+            decor_removable: [false; 55],
         }
     }
 

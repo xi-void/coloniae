@@ -10,6 +10,7 @@ use std::path::Path;
 
 pub use graphics::Graphics;
 pub(crate) use graphics::{Face, Material};
+pub use shapes::FlagSprites;
 pub(crate) use shapes::{Shape, Span};
 pub use terrain::Map;
 

@@ -47,6 +47,7 @@ impl Ground {
 #[derive(PartialEq, Eq)]
 pub struct WorldRules {
     pub(crate) grounds: [Ground; 23],
+    pub(crate) decor_removable: [bool; 55],
     pub(crate) decor_blocks: [bool; 55],
 }
 
@@ -168,6 +169,7 @@ pub enum Road {
 pub struct Queries<'a> {
     pub(crate) world: &'a World,
     pub(crate) rules: &'a WorldRules,
+    pub(crate) topology: Option<&'a crate::roads::Topology>,
     pub(crate) flags: Option<&'a BTreeMap<Node, Flag>>,
 }
 
@@ -185,6 +187,7 @@ impl<'a> Queries<'a> {
             world,
             rules,
             flags: None,
+            topology: None,
         }
     }
 
@@ -194,8 +197,27 @@ impl<'a> Queries<'a> {
         self
     }
 
-    fn flag(self, n: Node) -> Option<Flag> {
-        self.flags?.get(&self.world.wrap(n)).copied()
+    pub(crate) fn flag(self, n: Node) -> Option<Flag> {
+        let n = self.world.wrap(n);
+        self.topology
+            .and_then(|t| t.flag(n))
+            .or_else(|| self.flags?.get(&n).copied())
+    }
+
+    pub fn object(self, n: Node) -> u16 {
+        let n = self.world.wrap(n);
+        if self.topology.is_some_and(|t| t.cleared(n)) {
+            0
+        } else {
+            self.world.object(n)
+        }
+    }
+
+    pub fn has_road(self, n: Node) -> bool {
+        self.world.get(Layer::Roads, n) != 0
+            || self
+                .topology
+                .is_some_and(|t| t.has_road(self.world.wrap(n)))
     }
 
     pub fn terrain(self, n: Node) -> Terrain {
@@ -212,7 +234,7 @@ impl<'a> Queries<'a> {
         if terrain.excluded() {
             return Occupancy::Closed;
         }
-        let object = w.object(n);
+        let object = self.object(n);
         let class = object & 0xfc00;
         if self.flag(n).is_some() || class == 0xc400 {
             return Occupancy::PassOnly;
@@ -238,7 +260,7 @@ impl<'a> Queries<'a> {
     }
 
     fn near_flag(self, n: Node) -> bool {
-        self.flags.is_some()
+        (self.flags.is_some() || self.topology.is_some())
             && Direction::ALL
                 .into_iter()
                 .any(|d| self.flag(self.world.neighbour(n, d)).is_some())
@@ -265,7 +287,7 @@ impl<'a> Queries<'a> {
             can_flag,
             can_pass: occupancy != Occupancy::Closed,
             can_grow: false,
-            road_blocked: occupancy != Occupancy::Clear || w.get(Layer::Roads, n) != 0,
+            road_blocked: occupancy != Occupancy::Clear || self.has_road(n),
             marked: w.get(Layer::Sites, n) & 0x80 != 0,
         };
         if site.road_blocked {
@@ -273,7 +295,7 @@ impl<'a> Queries<'a> {
         }
         let mut tree = false;
         for d in Direction::ALL {
-            let o = w.object(w.neighbour(n, d));
+            let o = self.object(w.neighbour(n, d));
             if o & 0xc000 == 0x4000 || matches!(o & 0xfc00, 0xcc00 | 0xd000 | 0xdc00) {
                 return site;
             }
@@ -303,7 +325,7 @@ impl<'a> Queries<'a> {
         let height = w.elevation(n);
         let mut medium = [West, NorthWest, NorthEast].into_iter().any(|d| {
             let part = w.neighbour(n, d);
-            w.get(Layer::Roads, part) != 0 || self.flag(part).is_some()
+            self.has_road(part) || self.flag(part).is_some()
         });
         // The twelve vertices of ring two are the six corners and six midpoints.
         for (i, d) in Direction::ALL.into_iter().enumerate() {
@@ -313,7 +335,7 @@ impl<'a> Queries<'a> {
                 if height.abs_diff(w.elevation(other)) > 2 {
                     return Size::Small;
                 }
-                medium |= w.object(other) & 0xc000 == 0x4000;
+                medium |= self.object(other) & 0xc000 == 0x4000;
             }
         }
         if medium {
@@ -343,16 +365,25 @@ impl<'a> Queries<'a> {
                 (destination.any_walk() || edge.walk)
                     && (flag.is_some()
                         || (self.occupancy(to, destination) == Occupancy::Clear
-                            && w.get(Layer::Roads, to) == 0))
+                            && !self.has_road(to)))
             }
             Road::Water { previous_steps } => {
                 previous_steps < 4
                     && edge.swim
                     && (flag.is_some()
-                        || (w.get(Layer::Roads, to) == 0
-                            && w.owner(to) == Some(player)
-                            && !w.border(to)))
+                        || (!self.has_road(to) && w.owner(to) == Some(player) && !w.border(to)))
             }
+        }
+    }
+}
+
+impl WorldRules {
+    /// Synthetic terrain for standalone headless scenarios without game data.
+    pub fn uniform_fixture(ground: Ground) -> Self {
+        Self {
+            grounds: [ground; 23],
+            decor_blocks: [false; 55],
+            decor_removable: [false; 55],
         }
     }
 }

@@ -134,7 +134,7 @@ The menu allocates its own timer-seeded generator (`game/setupmenu.cpp:1679`). G
 
 DOS interrupts, DPMI memory, VGA/VESA banking, input drivers and Miles calls cross the platform boundary. See `game/irqhook.cpp`, `game/dosmem.cpp`, `include/dpmi.hpp`, `game/screen.cpp:236–359`, `game/vesa.cpp`, `game/keyboard.cpp`, `game/mouse.cpp`, `asm/s2asm_obj08.asm` and `game/music.cpp:28–70`. AIL_startup and AIL_start_sample are declared extern, with no supplied implementation. Use native presentation and monotonic time. Keep DOS byte widths explicit.
 
-Remaining names such as `game/s2_74350.cpp:16–46` (agent 18), `game/mapview.cpp:19–30,1483` (partial class view and unknown virtual), and `include/gamefile.hpp:19–24` are unresolved. There are 132 FISHY annotations across 49 files. Treat annotations as leads. First compare controlled DOS viewport captures and timing/RNG traces for this exact build, then fixture-test the first flag/road walk with equal-cost paths. Remaining milestone gates are in [MILESTONES.md](MILESTONES.md).
+Remaining names such as `game/s2_74350.cpp:16–46` (agent 18), `game/mapview.cpp:19–30,1483` (partial class view and unknown virtual), and `include/gamefile.hpp:19–24` are unresolved. There are 132 FISHY annotations across 49 files. Treat annotations as leads. Compare controlled DOS viewport captures and timing/RNG traces for this exact build when available. M003 now exercises equal-cost routing on native fixtures. Remaining milestone gates are in [MILESTONES.md](MILESTONES.md).
 
 ### Follow-up on header interpretation
 
@@ -165,3 +165,36 @@ Site calculations match **921,591 of 921,600** stored bytes. Only `MAPS3/AKARTE0
 | Restore the two zero bytes at the start of the height plane | 18,432 / 18,432 | 18,432 / 18,432 |
 
 The independent checks strongly favor front alignment on this file. They cannot establish missing high occupancy bits, the editor's failure mode or how the original game loads it. M002 provides a regression experiment only. Normal loading stays strict. See [verification](M002_VERIFICATION.md) and the [secondary comparison](RTTR_COMPARISON.md).
+
+## M003 flag and road network
+
+These findings describe the supplied Blue Byte reconstruction. The [native checks](M003_VERIFICATION.md) exercise the interpretation on synthetic graphs and original map data. Neither the tests nor the RttR implementation establish the result of a DOS play session.
+
+### Flag and road edits [S high]
+
+| Evidence | Observed behavior and Rust boundary |
+| --- | --- |
+| `game/owner.cpp:574–590`, `include/map.hpp:210–211`, `game/actwin.cpp:134–137,221–291,325–350,1045–1056`, `game/g_flag.cpp:50–67` | Owner uses the low three bits, with seven unclaimed. The action menu requires owned land and local flag permission. Explicit placement selects a landing where any edge permits swimming. A waterway can start at an owned flag there. The HQ removal exception requires buildings outside M003. |
+| `game/sites.cpp:540–584`, `game/roadpanel.cpp:43–65,78–139,144–211`, `include/panel.hpp:8,61` | The panel supports a temporary open road, one-step backtracking, stopping and finishing at a friendly flag. Walking requires suitable terrain and a free site or flag. The land predicate has no independent interior owner check. Water requires two wet incident triangles at each step and at most four steps. Ordinary water destinations require owned, non-border space without roads. The flag exception still goes through the panel's owner check. |
+| `game/cursorpanel.cpp:83–179`, `game/trans.cpp:242–330,338–395,414–454,569–590`, `game/g_flag.cpp:445–516` | A new flag can split an existing road. The cursor's automatic branch join requests type 1, even where an explicit placement offers a landing. A new endpoint on a draft uses the join path to avoid splitting its own preview. The two split roads inherit the old travel kind. A road has two distinct flags, a free direction at each end and one more step than interior points. Removing a flag cancels a draft from it and removes its roads. No automatic splice. |
+| `game/trans.cpp:386–395`, `game/owner.cpp:129–136`, `include/decor.hpp:6–13` | On a completed path, removable decoration disappears at interior points. The German executable stores this word at offset 7 of each nine-byte record beginning at 0x1cc4cc. All 55 words passed the boolean check. Flags replace the map object at their location. Carrier recruitment, road age and existing loads are outside this milestone. |
+| `game/maproad.cpp:41–144`, `include/g_way.hpp:9–14` | Two-bit fields store E, SE, SW edges and the node surface in ascending bit order. Reverse travel writes the opposite edge at the other node. Normal and water surfaces use 1 and 3. Mountain appearance depends on a separate right-triangle bit set from any mountain at the node. |
+
+### Backward search and ties [S high, I for equivalence]
+
+- `game/range.cpp:149–288`, `include/range.hpp:10–15`, `game/aimer.cpp:505` and `game/transport.cpp:22,207` determine the next flag from a search **starting at the destination**. The requested origin's predecessor is the next hop. The inclusive find bound is 250. Open ends, completed visits and the immediate predecessor are skipped. The walking call excludes water and uses step count. The ware call enables water and both loading terms.
+- `game/g_way.cpp:20–23,51–63,205–208` and `game/g_flag.cpp:131–137` add busy road usage, or 10 for an idle road, plus zero through four waiting wares and count minus three thereafter. This charges the newly reached flag in the backward search, including the sender and excluding the final destination. The eight-place limit is in `include/g_flag.hpp:10–23` and `game/transport.cpp:21`. Loads in the current tests are external samples.
+- The scan advances by integer cost and ascending temporary hit slot. Neighbours are visited E, SE, SW, W, NW, NE. A strictly lower candidate changes the predecessor and cost in place. `game/recarray.cpp:123–175` allocates the lowest free slot. Only after expansion is that slot free. All implemented weights are positive, so a newly discovered flag cannot be due at the current cost. This supports an ordered frontier without the original distance-by-distance scan.
+- Example from `src/roads/tests.rs` — the goal discovers a four-step neighbour in slot 1 and a two-step neighbour in slot 2. After freeing slot 0, the latter discovers another flag at cost four in slot 0. That flag wins the next tie. Walking takes the three-segment path at cost six. With idle ware costs, the two-segment alternative wins at 26. The separate forward relaxation oracle in `tests/routing.rs` verifies minimum **cost and reachability** independently of slot order.
+
+### Road and flag presentation [S and F high for inputs, DOS output open]
+
+`game/mapview.cpp:780–895` defines three textured road quads and a node cap, with transparent index zero. The edge strip spans u=192…239, with v starting at `16 × (texture − 1)`. Caps span u=240…254. The fixed-point offset is 127 in 8.8 coordinates. The mountain override uses texture 11. Water uses flat shade 64. Other surfaces interpolate endpoint lighting. Preserve unwrapped projected neighbours for seamless height and clipping.
+
+`game/settings.cpp:37–38`, `game/gamectl.cpp:482–523`, `game/flagpics.cpp:16–66`, `game/mapdraw.cpp:787–807` and `include/player.hpp:212` select nation, season, phase and player color. The installed Roman lists have 550 and 600 slots for standard and winter respectively. Type 4 images start at slots 100 and 140, with type 7 shadows ten slots later. The shadow is drawn first. The low three bits of flag ID plus animation phase select a frame modulo eight. `asm/s2asm_obj11.asm:7–15,279–326` describes transparent, literal, player-shade and solid runs. Width terminates a shaded row. Only shade runs receive the player base, 128 for the fixture. The installed lists validated for all three terrain sets.
+
+### Questions still open
+
+- Compare controlled DOS traces for simultaneous edits, returning to a preview, coastal split behavior and ownership across real border changes. No territory propagation, click-to-path construction, donkey upgrades or building attachments are modeled.
+- `game/trans.cpp:599–610` resolves a neighbour back to the first matching direction. When two flags have parallel roads, that lookup may disagree with the cheaper segment used by the search. Rust retains the chosen physical path. Verify actual actor behavior before relying on segment identity for dispatch.
+- Compare original output at sloped junctions, mixed land and water caps after demolition, road and terrain blend overlaps, flag clipping and phase after ID reuse. The native tests fix regressions relative to native frames only.

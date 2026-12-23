@@ -6,10 +6,10 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
-**[M002 is complete and verified](docs/M002_VERIFICATION.md).** You can open an
-original map, inspect terrain and building sites, and run deterministic replay tests.
-Building a settlement, managing an economy, playing missions and loading saved
-games are future milestones.
+**[M003 is complete and verified](docs/M003_VERIFICATION.md).** Open an original
+map, inspect terrain and sites, build roads between flags in a temporary test
+scenario, and compare walking and ware routes. Settlers, deliveries, buildings,
+missions and saved games remain future work.
 
 For graphics, the target is the original German Gold presentation, including its
 integer arithmetic and animation timing. For simulation, we preserve gameplay
@@ -27,7 +27,10 @@ semantics while improving determinism, reliability and performance.
 - The camera crosses map edges. A diagnostic overlay shows FPS, tick count and
   the map node at the center of the window.
 - Local queries classify the six incident triangles, slopes, site capacity, flag
-  eligibility and forward road steps. They do not construct anything.
+  eligibility and forward road steps. They include committed network changes.
+- The optional construction mode supports land roads, four-step waterways, undo,
+  cancellation, junctions and demolition. Route probes use the recovered Gold
+  weights and tie order. The flag pictures and road textures come from your installation.
 - Headless replay fixtures apply commands in tick and sequence order and compare
   outcomes, pending work and the full seeded simulation state.
 
@@ -88,6 +91,33 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
 | Escape or window close | Exit |
 
+## Try a road on MISS200
+
+```sh
+./target/release/settlers2-rs --roads
+```
+
+The original maps start unclaimed. This explicit test mode assigns unclaimed
+nodes to Roman player zero in memory. All edits disappear on exit. The ordinary
+viewer and `--inspect` keep original ownership. Construction also requires
+`DATA/MBOB/ROM_Z.LST` or, for winter, `DATA/MBOB/WROM_Z.LST`.
+
+At the starting crosshair (33, 38), tap **F R 1 1 1 1 F** to build east.
+Then **4 4 F** splits the road at (35, 38). Press **Home T 1 1 1 1 T** to
+query the whole walk. The title and terminal should show cost 4 with the next
+hop at (35, 38). Repeat with G for a ware cost of 24. These are routing weights.
+No goods move yet.
+
+| Key | Action in `--roads` |
+| --- | --- |
+| 1 through 6 | Move one node E, SE, SW, W, NW or NE. During construction, extend from the draft tip. |
+| F | Place a flag, split an eligible road or finish a draft with a new flag. Leave at least one node between flags. |
+| R or V | Start a land road or waterway at the selected flag. A waterway requires a swimmable edge. |
+| Backspace or reverse direction | Undo the last step. Reaching a friendly flag or a legal junction completes the road automatically. |
+| X | Cancel the draft or clear a route selection when idle. |
+| Delete | Remove a segment at an interior node or a flag and all its incident roads. |
+| T or G | Select a start flag, then press T at the destination for walking or G for wares. Searches stop above cost 250. |
+
 ## Verify
 
 Run the standard checks and the headless clock benchmark from the repository root.
@@ -97,6 +127,7 @@ cargo fmt --check
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 cargo run --release --locked --example baseline
+cargo run --release --locked --example routing
 ```
 
 The optional installation tests expect the German map collection described in the
@@ -116,7 +147,8 @@ cargo run --release --locked --example viewport
 | --- | --- |
 | M001 · complete | Native viewer, original terrain data and deterministic clock |
 | M002 · complete | Terrain and placement queries across map seams, deterministic replay fixtures |
-| M003–M004 | Flags, roads, routing and the first carrier delivery with finite capacity |
+| M003 · complete | Flags, physical land and water roads, edits and deterministic routing |
+| M004 · planned | First carrier delivery with finite capacity |
 | M005–M006 | Construction, production chains, a playable settlement economy and native saves |
 | M007 | Territory, military, ships, AI and campaign progression |
 

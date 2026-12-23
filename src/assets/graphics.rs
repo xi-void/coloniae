@@ -97,6 +97,10 @@ pub struct Graphics {
 }
 
 impl Graphics {
+    pub fn rules(&self) -> &WorldRules {
+        &self.tables.rules
+    }
+
     pub fn load(root: &Path, set: u8) -> Result<Self> {
         if set > 2 {
             return Err(invalid("unknown texture set"));

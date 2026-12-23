@@ -2,26 +2,42 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
-## M002 boundaries
+## M003 boundaries
 
 | Owner | Responsibility | Boundary |
 |---|---|---|
 | `src/sim.rs` | Integer tick, scheduler phase, seeded gameplay generator, duration accumulator | No window, assets, host clock or file paths. Pacer is driven by the host. A step takes exactly one logical unit. |
-| `src/sim/replay.rs` | Tick-stamped diagnostic commands, ordered outcomes and comparable checkpoints | No input device, saves, wall time or actor actions. |
-| `src/world/query.rs` | Local terrain, site capability and forward land or water steps | Immutable map and rule inputs. Read-only endpoint facts can be supplied for fixtures. No topology writes. |
-| `src/world.rs` | Wrapped six-way topology, typed layers, elevation, object identity | Raw imported planes are a map snapshot. Future live entities use independent stable IDs. |
-| `src/assets/` | Bounded read-only WLD, IFF, map sprite and build-specific metadata adapters | Decode and validate once. Return owned Rust data. No DOS process, writable installation, transmuted structs or build-time asset generation. |
+| `src/sim/replay.rs` | Tick-stamped edits and probes, ordered outcomes and comparable checkpoints | No input device, saves, wall time or actor actions. |
+| `src/world/query.rs` | Local terrain, site capability and forward land or water steps | Immutable map and rule inputs. Read live network facts or isolated fixture facts. No topology writes. |
+| `src/world.rs` | Wrapped six-way topology, typed layers, elevation, object identity | Raw imported planes are a map snapshot. Flags and roads have separate stable IDs. |
+| `src/assets/` | Bounded read-only WLD, IFF, landscape, Roman flag and build-specific metadata adapters | Decode and validate once. Return owned Rust data. No DOS process, writable installation, transmuted structs or build-time asset generation. |
 | `src/render/` | Projection, indexed terrain, sprites, palette presentation and debug overlay | Read immutable terrain and phase. Render effects can be skipped or repeated without changing gameplay. |
-| `src/main.rs` | CLI, window, input, camera, monotonic clock and frame submission | The camera is view state. Future gameplay input becomes ordered commands. |
+| `src/roads/mod.rs` | Owned flags, six directional links, indexed physical paths and a construction draft | Validate and commit edits locally. No assumption of available carriers. |
+| `src/roads/routing.rs` | Bounded backward route search and statistics | Read immutable topology and optional loads. No global marks or cache. |
+| `src/main.rs` and `src/construction.rs` | CLI, window, camera, construction controls and host time | Resolve one queued key per tick. Only stamped commands change the network. |
 | `tests/` and `examples/` | Headless reproducibility and cost measurement | Default tests require no display or game files. Opt in to installed data. |
 
 Use the library directly from tests. Keep the executable a host of the library. Later module names below describe responsibility boundaries. Implement them when there is testable behavior.
 
 ### Query boundaries
 
-The executable can inspect a wrapped node without loading sprites or opening a display. `WorldRules::load` decodes ground kinds and decoration blocking flags from the verified installation once. The graphics adapter shares this metadata. `World` keeps the imported planes intact. `Queries` evaluates terrain and site properties on demand from a fixed neighborhood. A site may depend on the southeast entrance, adjacent obstacles and a second ring. Derive entrance availability directly from local flag constraints to avoid recursive site queries and stale editor caches.
+The executable can inspect a wrapped node without loading sprites or opening a display. `WorldRules::load` decodes ground kinds and decoration blocking and removal flags from the verified installation once. The graphics adapter shares this metadata. `World` keeps the imported planes intact. `Queries` evaluates terrain and site properties on demand from a fixed neighborhood. A site may depend on the southeast entrance, adjacent obstacles and a second ring. Derive entrance availability directly from local flag constraints to avoid recursive site queries and stale editor caches.
 
-Keep potential size, permission to plant a flag, passage, growth, road blocking and player ownership separate. A site can support a house even when a neighboring flag prevents another flag there. `road_step` checks a single proposed forward step for a supplied player. The caller provides the number of preceding water steps. A flag input is a read-only fact indexed by wrapped position, with owner and landing status. M002 creates no flags, roads or IDs. Origin checks, route validation, splitting, military restrictions and territory updates are outside this boundary.
+Keep potential size, permission to plant a flag, passage, growth, road blocking and player ownership separate. A site can support a house even when a neighboring flag prevents another flag there. `road_step` checks a single proposed forward step for a supplied player. The caller provides the number of preceding water steps. A flag input is a read-only fact indexed by wrapped position, with owner and landing status. The network handles origin checks, path validation and splitting. Military restrictions and territory updates are outside this milestone.
+
+### M003 construction and routing
+
+The default viewer keeps the imported world unchanged. In the explicit `--roads` scenario, `World::with_fixture_owner` assigns only unclaimed low owner bits to player zero at setup. Other bits, existing claims and files remain intact. This is a test setup for maps that predate HQ placement. The model accepts players 0–6, while the interactive fixture uses one player and one construction cursor. A raw WLD road byte blocks building there. Reconstructing arbitrary existing graphs from map or save data is outside M003.
+
+`Network` owns the mutable overlay. A flag has a wrapped position, owner, landing type and six road IDs in clockwise order. A segment records both endpoints, every wrapped node, each direction and the travel kind. Position and interior indexes avoid searching all roads. Each interior maps to its road and offset. A draft also indexes visited nodes. The first step reserves no live exit. Backtracking pops a step. Only a legal endpoint promotes the draft to a route. A split retires the old ID and links two new paths through the new flag. Joined branches can do this in one change. Removing a flag disconnects all its exits. Removed IDs stay invalid. A sparse set hides replaced objects and cleared removable decoration without altering the map.
+
+Each committed operation advances a topology revision once. Draft changes, rejected commands and route probes leave it unchanged. The revision is local to a single history. Do not compare it between worlds or use it as a congestion version. `Search` returns the revision, complete path if any and counters. Invalid IDs and incompatible owners are errors. A valid search with no path in budget returns an empty result. A zero-length route has cost zero and no next hop.
+
+Walking uses land step count. Ware routing also permits water and charges road and flag loading at each expansion. `Load` supplies measurements for a query. Its default represents idle roads and empty flags. No inventory or carrier is implied. The cost-ordered frontier uses the lowest free temporary slot as its secondary key. Strict improvement retains the discovered slot. Equal scores retain the current predecessor. The [Gold routing trace](ARCHAEOLOGY.md#m003-flag-and-road-network) explains why sorting by persistent ID or insertion time changes outcomes.
+
+The search visits only the reached part of the network. Ordered collections give logarithmic lookup and a deterministic work order. The explicit path and statistics make this uncached implementation a reference for later profiling. No per-tick map scan, global mark reset, connectivity rebuild or eager rerouting is needed. The test oracle uses separate forward edge relaxation. Profile disconnected searches first. Any cache must consider added shortcuts, owner, water access, search bound and load changes.
+
+The renderer keeps projected corners for visible cells, then overlays road faces and node caps on the indexed terrain before drawing scenery, shadows and flags. The draft is visible only to this display path. It reads no simulation RNG. The optional Roman list is decoded once for the current landscape. No scene cache depends on a topology revision.
 
 ### Two fidelity policies
 
@@ -58,19 +74,19 @@ Keep indexed pixels through lighting, sprites, shadow remapping and palette cycl
 4. Initialize the gameplay stream from an explicit seed. Only simulation decisions may draw from it. Cosmetic animation is currently a pure function of phase, object and map data. If a later effect needs randomness, derive its independent stream from its own seed. An animation script operation that changes the world is a scheduled gameplay action. A redraw never triggers a production step.
 5. Compare canonical state across redraw counts and command chunk sizes. Extend to multiple hosts and save/reload boundaries once those paths exist. Include gameplay generator state, pending orders, phase and entity allocation state. Exclude presentation, metrics and reconstructible caches. Any cache influencing future choices must retain deterministic semantics across rebuilds.
 
-### M002 replay contract
+### Replay contract
 
 `Replay::schedule` accepts strictly future ticks, starting at 1. Sequence numbers are unsigned and unique per tick. The ordered map rejects duplicate keys without replacing accepted input. Treat any rejection as an invalid fixture. The simulation increments its clock and phase, then drains only the commands due at that tick, in increasing sequence. Each step returns stamped inputs and outcomes. Callers decide how much trace to retain. The host can render zero or more frames between steps.
 
-Site and road probes are read-only. `DrawForTest` is explicit instrumentation to compare the exact order and value of seeded gameplay draws before actors exist. The viewer never issues it. The order of future gameplay actions relative to actor phases still needs evidence.
+The M003 `Build` command applies an edit to the current network. `Route` reports the next flag and total cost, using the default load. Site and road probes observe earlier edits in sequence and are read-only. `DrawForTest` is explicit instrumentation to compare the exact order and value of seeded gameplay draws before actors exist. The viewer never issues it. The order of future gameplay actions relative to actor phases still needs evidence.
 
-A checkpoint retains the full simulation value, including both generator words and feedback, the ordered pending commands and immutable query inputs. Equality compares typed values directly, including world dimensions, input planes, site marks, owner IDs, rules and fixture flags. Shared world references avoid rescanning identical inputs. Separate worlds are compared only at requested checkpoints. Exclude stored lighting, sight, editor figure hints, recomputable site results, scratch, camera, host accumulator, metrics and history. Compare the returned trace separately. These checkpoints borrow the immutable snapshot for this milestone. They are unsuitable for saving to disk. Extend the comparison before introducing mutable gameplay state.
+A checkpoint retains the full simulation value, including both generator words and feedback, the ordered pending commands and immutable query inputs. Equality compares typed values directly, including world dimensions, input planes, site marks, owner IDs, rules and fixture flags. Shared world references avoid rescanning identical inputs. Separate worlds are compared only at requested checkpoints. Exclude stored lighting, sight, editor figure hints, recomputable site results, scratch, camera, host accumulator, metrics and history. Compare the returned trace separately. These checkpoints borrow the immutable snapshot for this milestone. They are unsuitable for saving to disk. Checkpoints also clone the complete topology, IDs and counters, revision, cleared nodes and any unfinished draft. That work runs only when a caller asks for a checkpoint. The camera, route selection and unsubmitted keyboard events belong to the host.
 
 ## Scaling to large economies
 
-Design scenarios for thousands of settlers, hundreds to thousands of buildings and extensive networks. M002 contains no economy. The following are design constraints and candidates for later profiling.
+Design scenarios for thousands of settlers, hundreds to thousands of buildings and extensive networks. M003 contains no economy. The following are design constraints and candidates for later profiling.
 
-- **Roads and flags.** Store explicit segment geometry and bounded directional adjacency. Use stable handles with generations to reject stale references. Maintain endpoint incidence and a reverse index of jobs using each segment. Distinguish topology changes from mutable load costs. An edit invalidates affected reachability and cached paths. Every cached next hop must match ownership, travel mode, graph revision and relevant congestion costs. If dependency coverage is uncertain, recompute. Validate against a simple reference search including equal-cost paths before optimizing.
+- **Roads and flags.** Retain the monotonic handles. If storage is ever recycled, add generations to reject stale references. Maintain endpoint incidence and a reverse index of jobs using each segment. Distinguish topology changes from mutable load costs. An edit invalidates affected reachability and cached paths. Every cached next hop must match ownership, travel mode, graph revision and relevant congestion costs. If dependency coverage is uncertain, recompute. Validate against a simple reference search including equal-cost paths before optimizing.
 - **Transport.** A ware occupies exactly one state, for example store, flag queue, carried or delivered. Track order, destination, next hop, carrier, reserved space and last progress tick. Make transfers atomic at legal handoff points. Preserve segment travel time, eight-slot flag capacity, owner priorities and land/water restrictions. Validate per-ware conservation against production and consumption events.
 - **Settlers.** Model jobs and movement as explicit state machines keyed by stable IDs. Update active movers and due work. Inactive actors can subscribe to inventory/queue/route changes. Preserve logical polling times where visible. Use a spatial index for local queries. Keep player strategy separate from individual job behavior.
 - **Buildings and resources.** Keep verified recipes, workforce requirements, stocks, reservations and work remaining explicit. Use a deterministic due queue for scheduled actions and dirty sets for changed dependencies. Preserve production ratios and the order in which simultaneous demands claim goods. Trace a simple chain before adding general policies.
@@ -83,7 +99,7 @@ For each active order retain the last successful transition, next expected oppor
 
 ## Measurement plan
 
-Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. M002 measures clock bookkeeping, query replay, CPU rendering and process RSS. Routing and throughput remain unavailable until real systems exist. Do not extrapolate bookkeeping cost to a settlement.
+Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. Current measurements cover clock bookkeeping, replay, CPU rendering, process RSS and uncached routing. Delivery throughput awaits physical actors. Do not extrapolate bookkeeping cost to a settlement.
 
 | Scenario family | Checks and measurements as systems arrive |
 |---|---|
