@@ -1,0 +1,141 @@
+# Gold Edition source archaeology
+
+## Evidence and scope
+
+This is a static investigation of the supplied reconstruction and a read-only inspection of a German installation. Paths with line numbers below are relative to the reference tree. The line numbers refer to the supplied snapshot. No original program, makefile or toolchain was run.
+
+| ID | Evidence | Confidence and limits |
+|---|---|---|
+| S | Local `settlers2decompiled/sources/` tree, 321 files. SHA-256 of the sorted relative-path checksum manifest is `09e384a823fefb2f0e73e6ce871111b6b769d4cf2b1a9f71b563a56c02e82e13`. | High for what these files express. Recovered names, comments and original machine behavior require independent checks. |
+| D | Local German Gold `S2.EXE`, 1,939,570 bytes, SHA-256 `9af818e837b1b34db72fe2e055e54f111a5258465d347915835488ad73051392`. DOS/4GW LE, V1.51 strings and Aug 11 1997 15:21:40. | Strong match to the makefile's default S2 build. No proof of complete binary equivalence. |
+| F | 49 installed WLDs, all three terrain sets, MAP lists and two local save slots. | High for observed bytes, limited to this installation. No redistribution of fixtures. |
+| I | Interpretation or proposed test | Provisional. No gameplay or timing comparison against a running DOS instance yet. |
+
+To reproduce S from the source root, pipe `find . -type f -print0` into `LC_ALL=C sort -z`, then `xargs -0 sha256sum`, then `sha256sum`. The ID labels below distinguish static findings from measurements and hypotheses.
+
+### Inventory and provenance [S, D]
+
+- `makefile:1–63,282–292,404–426` names German Gold S2, German Mission CD and English 1.51, and two editor variants. Select LANGUAGE 1, RELEASE 3, non-MAPEDITOR for this installation (`include/version.hpp:4–23`). The 1996 title is a historical identifier. This preservation target is the later Gold build.
+- The tree is structured, annotated C/C++ and MASM reconstruction. It contains class definitions, reconstructed identifiers, compile rationale, alternate builds and explicit addresses. No specific automated decompiler or original symbol provenance can be established. A line-anchored count of `//` or `;` annotations yields 4,000 distinct S2 FUNCTION addresses, 615 S2 DATA lines and 392 SYMBOL lines across variants. Some markers denote initializers or inlines. Counting markers cannot demonstrate full recovery.
+- `game/` has 162 units including support libraries, `include/` 137 headers, `asm/` 13 386 assembly files, `editor/` seven sources and `siedler2/` the launcher C file. In total 166 cpp, four c, 137 hpp, 13 asm and the makefile. A filename scan resolved every quoted local include under include/. Named project object stems have corresponding sources. The external `dllload.obj`, Miles AIL and Watcom runtime libraries are absent. Link options allow undefined symbols. The referenced notes, generators, decomp.toml, comparison tooling and compiler tree are absent from this snapshot. No clean link or exhaustive function coverage claim is possible.
+- Treat the reconstructed code as restricted reference material. The supplier and rights history of the reconstruction, original game, trademarks, data, third-party libraries, distribution permission and eventual Rust license need review before public release. The project's authors have consulted the reconstruction. Do not claim independent clean-room separation. Keep code, executable data, save files, extracts, screenshots and scripts from the game outside the Rust distribution. Record independent implementation and dependency provenance. No public release authorized here.
+
+## Execution and clocks [S, high]
+
+| Boundary | Source path and dependency |
+|---|---|
+| DOS launcher | `siedler2/siedler2.c:106,197–218` spawns S2 and optionally the external video player. `editor/editmain.cpp:69` is separate. |
+| Game entry | `game/main.cpp:99–230`, S2 0x10074. Command line, language/INI and memory flags, mouse/CD, progress, resolution, desktop resources, texts, sound and music. |
+| Session startup | `game/main.cpp:231–309` menu or bypass, optional control load, DISPLAY, GAMECTL, GAMEFILE, desktops, new game time reset, HQ placement (including optional start swaps), campaign commands, home view. `game/gamectl.cpp:203–260,397–449` sets grid and resource managers. `game/gamefile.cpp:101–181,584–589` restores managers or loads terrain and creates TRANS. |
+| Host loop | `game/main.cpp:310–350` tracks views, idles desktops, polls dispatcher and sound before timing. A display change reapplies settings without recreating the world. `game/display.cpp:124–136,241–249` separates palette/music updates and desktop idle. |
+| Clock source | `game/timer.cpp:8–17,51–62,81–110`, `include/timer.hpp:30–35`. PIT channel 0, rate argument 60, integer divisor 1,193,180 / 60 = 19,886. IRQ 0 increments a 32-bit counter and chains to the BIOS at its own rate. |
+| Dispatch | `game/main.cpp:319–340` resets baseline while paused. A zero baseline requests one unit. Otherwise integer floor of elapsed PIT ticks times 8 divided by 60, capped at 8. Zero leaves baseline alone. Nonzero resets to a fresh read, losing the remainder. Speed above 5 forces a batch of one. `game/sysglobals.cpp:57` defaults to 1. `game/desktop.cpp:713–744` exposes speed changes. |
+| Simulation | `game/gamefile.cpp:235–249` advances mod-4 and mod-8 phases once per batch by n, then calls TRANS::Tick(n) speed times. `game/trans.cpp:72–76,134–168,1096–1182` starts frame at 1. Each unit increments 32-bit gameTime and 16-bit frame before work, resetting frame at 11,520. First processed frame is 2. `include/player.hpp:142` and `game/trans.cpp:1017–1024,1059–1065` give counter widths and persistence. |
+
+**Nominal time and observed algorithm differ.** `game/controls.cpp:3630` divides by eight for seconds. `game/gamemenu.cpp:1012–1014` uses 7,200 units for 15 minutes. A continuously polled loop first reaches one unit at eight PIT interrupts, approximately 7.5 units per wall second under ideal frequent polling. A gap of 15 interrupts gives two, and 60 or more gives eight. Effective cadence depends on polling. M001 uses 125 ms per logical unit with remainder retention and at most eight units per pump, carrying pending time forward. This is a deterministic host policy. It does not duplicate DOS startup, time loss, fast modes or display-dependent polling. Test those separately against recorded IRQ and input traces before selecting compatibility pacing.
+
+**Scheduler order.** The following offsets refer to the incremented, wrapped frame. Preserve the sequence when jobs coincide, including frame zero. Some periods do not divide 11,520.
+
+| In order within TRANS::Tick | When due | Lines in game/trans.cpp |
+|---|---|---|
+| Figures, building animation | every unit, odd frame respectively | 1109–1111 |
+| Request wares, process orders, harbors | frame mod 240 = 0, mod 16 = 0, mod 100 = 99 | 1112–1117 |
+| Buildings, reset store search | mod 48 = 46 (special pass mod 960 = 958), mod 24 = 0 | 1118–1121 |
+| Mode goals/HQs or mission events | mod 160 = 159 or mod 20 = 14 | 1122–1134 |
+| Productivity, garrisons, dispatch, roads | mod 400 = 399, mod 32 = 28, mod 80 = 77, mod 500 = 499 | 1135–1142 |
+| Statistics, recruitment | multiples of 180, 720, 2880, 11520, then mod 240 = 239 | 1143–1165 |
+| Growth, shots, tool priorities, region, AI, autosave, repopulation | tool update mod 480 = 473, eligible AI slot = gameTime mod 10, repopulate mod 8 = 1 | 1166–1180 |
+
+### Randomness and replay [S high, I unresolved]
+
+`game/gameglobals.cpp:80` seeds the game generator with **decimal 1234**. The constructor default in `include/random.hpp:6–27` is different. `game/random.cpp:10–59,66–150` splits a 32-bit seed into two 16-bit words, initializes carry to 0xfedc, returns the old high word, and feeds the XOR of both words through a right shift using the previous carry's high bit. The XOR low bit becomes the next high carry bit. An intermediate inserted bit appears to be lost. Range draws use inclusive bounds and modulo. Verify the order of the two calls making Long with a Watcom trace.
+
+The menu allocates its own timer-seeded generator (`game/setupmenu.cpp:1679`). Game draws occur during animal and HQ setup (`game/gamefile.cpp:171–179`, `game/main.cpp:279–289`). Mill and ship drawing also call global Chance for sound (`game/mapdraw.cpp:480–483,688–693,914–919`), as does ambient sound (`game/sfx.cpp:150–175`). Extra redraws could affect later gameplay. No direct RNG state transfer was found in the inspected save paths. Determine whether redraw, sound, startup or load change traces before adding randomness to the renderer or re-seeding on load.
+
+## World, coordinates and terrain [S, F high]
+
+`include/world.hpp:11–27`, `game/world.cpp:80–88,127–157` and `game/maplayer.cpp:72–77,109–121` establish fifteen equally sized planes of bytes, row-major index y × width + x. WORLD publishes pointers to these planes. The assembly accessors in `asm/s2asm_obj04.asm:33–64,289–322` wrap coordinates, use a 16-bit flattened offset and combine low/high bytes. The editor offers 32–256 in increments of 16 (`editor/toolwins.cpp:25–27,737–753`). M001 bounds dimensions to 256 and requires even row count to keep wrap parity. These are reader constraints.
+
+| Plane | Meaning |
+|---|---|
+| 0 | elevation in low seven bits, blocked bit 7 |
+| 1, 2 | lower and right triangles, texture ID in low six bits. Preserve flags including lower harbor and right mountain road. |
+| 3 | two bits each for E, SE, SW and node road state |
+| 4–5, 6–7 | object and figure (low byte first for each) |
+| 8–12 | sites, owner, territory, resources, light |
+| 13, 14 | scratch (omitted on disk), continent |
+
+- `include/map.hpp:115–123,229–242,251–293`, `game/cursor.cpp:125–206`: direction order E, SE, SW, W, NW, NE. Odd rows shift right. On an even row NE/SE retain x and NW/SW decrement it. On an odd row NE/SE increment x and NW/SW retain it. Both axes wrap. Use CURSOR::Move as the reference. Neighbour at 342–425 tests the cursor instead of the output arguments at seams. Dist at 233–245 sums wrapped component distances, which can differ from step count.
+- `game/gamectl.cpp:208,441–449`, `game/textures.cpp:154–162`, `game/mapview.cpp:262–265,1021–1063`: width 56, half-shift 28, height scale 5, max slope 5, minimum spacing 3. Row pitch is 5 × 5 + 3 = 28. Node pixel x = 56x + 28 + 28(y mod 2), pixel y = 28y − 5h. Normalize to the map's pixel period. `NearestNode` at 964–1014 scans 20 rows by three columns with wrapped squared distance, keeping the first tie.
+- `game/mapview.cpp:285–343,405–455,505–629,1492–1514`: lower corners are origin, SE, SW. Right corners are origin, E, SE. Each uses its own texture and three vertex lights. The base polygons expand some edges one pixel. `game/terrain.cpp:210–223,909–977` explains incident textures and light computation. The SW move at 953–955 revisits the center. Verify this quirk before recomputing stored light.
+
+### Containers and observed exceptions
+
+`game/controls.cpp:2636–2652` and `game/gamefile.cpp:69,146–181,281–307,707–724` identify WLD/SWD. `LoadHeader` checks the ten-byte WORLD_V1.0 signature. The game LoadMap consumes it, reads the header and continents, then loads WORLD. NewTrans and map cleanup precede spawning animals. Editor SaveMap has a coordinate transposition comment. No SWD files were present here.
+
+| WLD byte offset | Observed format and reference |
+|---|---|
+| 10 | MAPHEADER, 82 bytes (`include/cntrl.hpp:16,61–72`). Title occupies 20, little-endian width/height at absolute 30/32, set and player count at 34/35, author 20 bytes, seven u16 X values at 56 then seven Y at 70, faulty flag and seven nations. |
+| 92 | 250 continent entries, 9 bytes each (`include/objinfo.hpp:13–27`). Local CONTI files are 2,250 bytes. |
+| 2342 | WORLD class 10001, plain RECT made of four i16 values (`include/rect.hpp:9–10`). The first four rectangle bytes double as the format discriminator. |
+| 2352 | For each of 14 stored planes, MAPLAYER class 10000, RECT, MEMORY class 1, u32 length, width × height bytes. See `game/world.cpp:190–241,249–278`, `game/maplayer.cpp:193–209`, `game/memory.cpp:195–211`. |
+| Following planes | Animal records (kind byte and two u16 coordinates) ending in 0xff. The terrain viewer leaves gameplay initialization for later. |
+
+**Installed measurements.** 48 of 49 maps follow the plain world framing above. The header dimensions disagree with the WORLD in MISS201, 203, 204, 205, 207, 208 and 209. MISS201 reports zero width but has a 64 × 96 world. WORLD::Publish replaces map dimensions, so read the world rectangle and verify every plane against it. In MAPS3/AKARTE08.WLD the expected class at 2342 is zero, 10001 appears at 2344, the first plane is shifted, and the next plane returns to the ordinary boundary. Reject this file with a diagnostic. No evidence yet for how DOS handles it. Never silently insert two elevation bytes.
+
+## Rendering and assets [S, D, F]
+
+- `game/bbfile.cpp:181–211,237–252` opens via intdos with path fallback. `game/classreg.cpp:70–97,115–154` dispatches tagged objects through a class registry, ID u16, zero null. `game/resfile.cpp:14–19,129–179,250–270` pairs IDX and DAT by 16-byte name, file offset and type with transient fields. IO.IDX has 264 entries in 7,396 bytes, consistent with a four-byte count and 28-byte records. The destructor can rewrite the index. Native loaders must stay read-only.
+- `game/textures.cpp:369–416`, `include/textures.hpp:6`, `game/display.cpp:596–610`, `game/imagefile.cpp:351–439`: set 0/1/2 selects suffix 5/6/7. Each TEXn.LBM is an IFF PBM with a 256² indexed BODY, 8 bits per pixel and row compression. Control 0–127 copies the following count+1 bytes, 128 skips, 129–255 repeats one byte 257−control times. PALn.BBM supplies a 768-byte CMAP. GOUn.DAT is 65,536 bytes, indexed by shade row and texel. Use explicit big-endian IFF chunk lengths and even padding. DOS writes six-bit color channels (`game/palette.cpp:198–220`).
+- `game/groundtab.cpp:9–59,61–68,168–250`, `include/ground.hpp:27–37`, `include/decor.hpp:6–19`, `game/owner.cpp:47–106`. The table layouts below were located by comparing records and address differences against D. They are data in the user's executable. Open it read-only as a byte stream, never execute or link it. File offsets are build-specific. Do not copy the tables into source. Verify size and layout before indexing.
+
+| Data | S2 address | File offset in D | Record layout |
+|---|---|---|---|
+| Ground | 0x1f9414 | 0x1c9a14 | 23 × 10 bytes, kind, unknown, texture u16, three pairs with edge first |
+| Blend | 0x1f94fc | 0x1c9afc | 14 × 3 × 14 bytes, by current kind, set, neighbor kind |
+| Texture | 0x1f9748 | 0x1c9d48 | 24 × 29 bytes, twelve 8.8 UV words, flat u16, three minimap bytes |
+| Decor | 0x1fbecc | 0x1cc4cc | 55 × 9 bytes, signed file, two u16 shape indices and two short properties |
+
+- `game/mapview.cpp:549–777,785–893,941–956`: flat shade 64, otherwise use layer 12. Adjacent unequal textures blend when the flag is zero. Draw a transparent strip from the neighboring ground's set into a wedge ending at the triangle centroid. Roads follow, with exceptions for some shared edges. `asm/s2asm_obj03.asm:67–77,686–752,847–881` clips, interpolates and scans right to left, then performs texture and shade lookups. Pixel-exact rounding and clipping remain open. `game/display.cpp:68–71,124–136`, `game/palette.cpp:626–694` cycle 240–247 and 248–251 by one after more than eight timer units.
+- `game/gamectl.cpp:203–260,482–540`, `game/starray.cpp:269–306`, `include/starray.hpp:10`: full-memory MAP_n_Z.LST, low-memory Y. Array ID 20000, u32 count, u16 presence per slot then a tagged object. Each installed Z file has 3,200 slots and 1,124 nonempty entries including a palette (5), sprites (2), shaded bobs (4) and shadows (7). `game/palette.cpp:345–350` gives a u16 palette length. `game/bob.cpp:196–228,236–260` gives signed hotspot, RECT, tagged MEMORY for nonempty images and u16 row offsets. `asm/s2asm_obj11.asm:1–50` uses count, pixels, gap, terminating 0xff for sprites and omits pixels for shadow masks. Type 4 has its own coding.
+- `game/mapview.cpp:1104–1170,1624–1650`, `game/objpics.cpp:21–74,104–135`, `include/shapes.hpp:25–37`: shadow then picture, position minus hotspot. Mature trees cycle through eight poses with per-node phase, using blocks of 15 per species. Other branches include stones, decor, figures, flags and buildings. Normal shadows scale RGB by 192/256 then match palette by squared channel deltas weighted before squaring by 29,65,15 (`game/gamectl.cpp:211–220`, `game/palette.cpp:109–133,229–252,418–426`). Visibility, mission graphics and actual gameplay objects need separate verification.
+
+## Roads, flags, carriers and wares [S high, runtime open]
+
+| Question | Findings and implementation-sensitive dependencies |
+|---|---|
+| Topology | `include/game.hpp:6–13`, `include/g_flag.hpp:10–23`, `include/g_way.hpp:8–47`, `game/g_way.cpp:104–122`. IDs are 16-bit. No ID is 0xffff, open end 0xfffe. A flag has six neighbor/road pairs and room for eight wares. A segment indexes flags at positions 0 and n+1 and stores n interior x/y points. |
+| Construction and splits | `game/trans.cpp:247–265,338–395,414–454,560–564`, `game/g_flag.cpp:445–642`. NewFlag can split a road. Completing a road links both ends and requests help or a boatman. Splitting changes figure assignments, queued goods and orders. `game/maproad.cpp:41–128` writes reverse directions at the adjacent node and updates the right triangle's mountain marker. |
+| Search | `game/range.cpp:149–248,271–289`, `include/range.hpp:10–15`. NextFlag searches from destination toward origin, returning its predecessor on reaching the origin. WalkTransNet scans increasing integer distances and slot IDs, then directions 0 through 5. It skips unfinished ends, marks closed nodes and only replaces a strictly more expensive path. Fresh hits are deferred. Record reuse can affect ties. |
+| Cost | `game/transport.cpp:22–23,175–220`, `game/g_way.cpp:18–22,205–208`, `game/g_flag.cpp:131–137`, `game/aimer.cpp:495–524`. Base length n+1. Wares use limit 250, allow water and include both loading costs. Road loading uses usage if busy, otherwise 10. Neighbor flag cost is zero for up to four wares, then count minus three. Walking recruits use mode zero. |
+| Assignment | `game/orders.cpp:309–328,472–577` → `game/range.cpp:340–389` → `game/buildings.cpp:656–684` → `game/houseaimer.cpp:298–331,411–462` → `game/aimer.cpp:114–160,539–600`. The order selects a store, dispatches a traveler and changes role on arrival at a matching endpoint. |
+| Hauling | `game/road_carrier.cpp:109–245,248–411`, `game/transport.cpp:146–220,256–396`. A waiting carrier polls when (ID + gameTime) mod 3 is zero. It handles pickup, traversal, exchange, blocking and delivery along one road. Keep next-hop and final order flags separate. Wares enter at the head. Best preserves the last eligible tie for highest priority. Delivery passes through `game/houseaimer.cpp:158–169,240–258` and `game/buildings.cpp:722–755`. |
+| Road life | `game/trans.cpp:875–893,1141–1142`, `game/g_way.cpp:20,90–99,327–337`, `game/road_carrier.cpp:284`. Qualifying uses age a normal road without an outstanding order. Age 100 promotes it and requests a donkey. Positive age decays on road ticks. Routing load is distinct. |
+
+**Open edge cases.** Best filters a reservation before Take checks it (`game/transport.cpp:294–315`). A swap may omit the on-carrier transition (`game/road_carrier.cpp:375–379`). Split allocation failure at `game/g_flag.cpp:509–516` is unchecked. Test outcomes with controlled traces. Do not reproduce unsafe memory access.
+
+## Settlers, buildings and production [S high, exact scripts partial]
+
+1. `game/trans.cpp:702–746` calls site checks (`game/sites.cpp:664–743`) and attaches the southeast flag. `game/buildings.cpp:239–317` occupies HQ immediately. Uneven medium/large sites other than harbors may require leveling. Arrival and leveling lead to StartSite (`game/aimer.cpp:226–242,442–462`). Builder orders request materials (`game/orders.cpp:512–545`).
+2. `game/buildings.cpp:2305–2317,1248–1263,1449–1531` starts construction on arrival, consumes materials in cost order and waits on shortages. MakeReady routes to workforce, garrison or inventory. See `include/building.hpp:44–56,88–126,171–188` for packed fields and `game/gametabs.cpp:114,185–225` for costs and types.
+3. `game/orders.cpp:603–651` chooses the lowest eligible held-plus-ordered slot, keeping earlier ties. `game/buildings.cpp:1299–1344` packs held and ordered counts in low and high nibbles. `game/orders.cpp:256–328` ages requests and retains up to 20 via minimum replacement. Preserve iteration order.
+4. `game/buildings.cpp:792–897,1167–1294` scans ascending IDs, skips unstaffed workplaces, and prioritizes output, existing production, then new work. Generic production checks inputs before consumption. Example from `game/gametabs.cpp:204–206`: sawmill, carpenter, wood to boards, five production steps. Delivery uses a real worker leaving and returning (`game/buildings.cpp:902–924,1020–1075`, `game/houseaimer.cpp:170–176,259–283,438–462`). Verify mode changes and inclusive tool selection at `game/buildings.cpp:841–863`.
+5. `include/figure.hpp:10–188`, `game/figures.cpp:101–127,420–505,559–590` pack movement, waiting, owner and role-dependent payload. Used slots run in ascending ID order. Go starts byte progress with negated speed. Step accounts for overshoot, linked occupancy and role-specific blocking. Some checks use gameTime modulo 4 or 7. Slope speed shares a four-phase index. Idle handlers distinguish road, house, map, wandering and carrier roles.
+6. Animation can change state. Woodcutters inspect up to five candidates within six rings on their continent and use RNG (`game/buildings.cpp:128–135,1759–1775,2008–2057`). `game/mapaimer.cpp:49–104,427–436,593–677` and `game/houseaimer.cpp:332–360` lead to felling. `game/gamectl.cpp:248–254` loads ROM_ANIM.DAT. `game/anims.cpp:83–87,138–170` interprets steps including FellTree (`game/owner.cpp:154–169`). Completion sends a worker carrying wood back (`game/aimer.cpp:270–306,464–473`, `game/mapaimer.cpp:321–326`). Script opcode timing needs validation. Keep script-driven transitions in simulation even when headless.
+
+## Persistence [S, F high for framing, partial for state]
+
+- `include/gamemenu.hpp:8–26`, `game/gamemenu.cpp:985–993,1012–1136`. SAVE/DIR.DAT indexes slots 900–910. The directory can be updated before a failed save. `game/gamefile.cpp:369–460,466–561,670–692` writes WORLD, TRANS, CONTI, CNTRL, DESKT, MAILS, COMPY in order with a three-digit suffix and .DAT extension. Map-only uses plain WORLD and CONTI. In-session load begins with TRANS under splitting, then WORLD, CONTI, CNTRL, DESKT, MAILS and COMPY. Startup reads controls early and uses a different order.
+- In both supplied WORLD saves class 10001 is followed by signed -1, RECT, then 14 length-prefixed payloads. In `game/world.cpp:190–241` equal length to area means raw. Otherwise the first byte selects an escape, count 4–255 repeats the next byte, smaller counts denote a literal escape (`game/s2_7ef2a.c:30–112`). A read-only count check expanded all compressed payloads to their expected sizes, 64 × 96 and 128 × 128. `game/helpers.cpp:50–51,241–266` calls Expand with two arguments while its C definition takes three and returns void. Calling convention and equal-length compression behavior require a binary trace.
+- `include/trans.hpp:8`, `game/trans.cpp:965–1066`. TRANS 11100 carries dimensions, capacities, manager state, players, events, raw shots and seven phase/frame/row counters. The used shot count may be missing. `game/g_flag.cpp:391–440`, `game/g_way.cpp:342–388`, `game/recarray.cpp:237–267` preserve allocation/free state. Avoid reassigning live IDs on load.
+- CNTRL is a raw GAMEDATA block (`include/cntrl.hpp:92–135`), 578 bytes in both samples. DESKT is per desktop, MAILS per player and COMPY includes regions and boards (`game/display.cpp:424–452`, `game/mailbox.cpp:125–181`, `game/computer.cpp:119–147`). Field layouts, unknown bytes and slot consistency need further study. M001 does not load or write slots.
+
+## Platform boundary and next evidence
+
+DOS interrupts, DPMI memory, VGA/VESA banking, input drivers and Miles calls cross the platform boundary. See `game/irqhook.cpp`, `game/dosmem.cpp`, `include/dpmi.hpp`, `game/screen.cpp:236–359`, `game/vesa.cpp`, `game/keyboard.cpp`, `game/mouse.cpp`, `asm/s2asm_obj08.asm` and `game/music.cpp:28–70`. AIL_startup and AIL_start_sample are declared extern, with no supplied implementation. Use native presentation and monotonic time. Keep DOS byte widths explicit.
+
+Remaining names such as `game/s2_74350.cpp:16–46` (agent 18), `game/mapview.cpp:19–30,1483` (partial class view and unknown virtual), and `include/gamefile.hpp:19–24` are unresolved. There are 132 FISHY annotations across 49 files. Treat annotations as leads. First compare controlled DOS viewport captures and timing/RNG traces for this exact build, then fixture-test the first flag/road walk with equal-cost paths. Remaining milestone gates are in [MILESTONES.md](MILESTONES.md).
+
+### Follow-up on header interpretation
+
+[libsiedler2 comparison](RTTR_COMPARISON.md) suggests interpreting the 24 bytes before the texture-set field as either a title or a 20-byte title with size hints. Their mismatch does not necessarily mean a damaged map. AKARTE08 is a separate structural anomaly. The upstream repair is documented for testing, with no silent substitution in M001.

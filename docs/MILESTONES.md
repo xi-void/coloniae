@@ -1,0 +1,18 @@
+# Milestone roadmap
+
+Each completed milestone must leave a tested native release executable and a concise, dated verification report. Include commands, results, data provenance, known gaps and a headless baseline for available systems. Apply the checks in [AGENTS.md](../AGENTS.md). Compare performance on reproducible workloads before choosing targets.
+
+| Stage | Scope and exit evidence |
+|---|---|
+| [M001 · complete](M001_VERIFICATION.md) | Native terrain viewer, fixed 8 Hz simulation clock, separate gameplay RNG, real read-only map and graphics adapters, camera, overlay, geometry/timing tests and a headless clock baseline. No economy. |
+| M002 · recommended | Establish verified world queries and deterministic replay fixtures. Check incident triangles, height/blocked flags, terrain classification, site and road-step legality across seams. Add tick-stamped commands, canonical state comparisons and repeatable viewport checks for all three terrain sets. Compare DOS observations where available. Evaluate the documented extra-word recovery policy against independent evidence. Keep originals untouched. |
+| M003 | Implement flag placement and physical road construction, split, cancellation and removal. Stable topology IDs and reference weighted search. Verify ties, reachability, water restrictions and invalidation on a seeded graph. Measure frontier width, equal-cost choices and failed expansions before caching. |
+| M004 | One real store-to-flag-to-flag delivery with walking recruitment, assigned carriers, finite slots, congestion, reservations and dispatch. Test blocked, disconnected and restored paths without shortcuts. Count deliveries and detect stale jobs. |
+| M005 | Site preparation, construction, settlement jobs, gameplay script steps, resource and inventory accounting. Complete the woodcutter → sawmill → boards loop. Verify ratios and timing, diagnose missing upstream dependencies and profile clustered event cancellation and demand selection in interconnected headless economies. |
+| M006 | Playable single-player settlement loop with original UI assets, construction controls, distribution priorities, food, mines and tools. Versioned native saves and replay. Run long-duration stress tests, profile then optimize, and check deterministic resume. |
+| M007 | Territorial rules, military, ships, AI and mission events with observed campaign fixtures. Verify victory/defeat, progression and full-session stability. Extend original graphics and sound coverage. |
+| Optional compatibility track | Investigate read-only original save translation after the native state model is stable. Preserve originals, report uncertain fields and decline unsupported versions. Public releases require independent provenance and license review. |
+
+Future stages are proposed engineering slices. See [architecture](ARCHITECTURE.md) for scenario design and [decisions](DEVIATIONS.md) for planned differences.
+
+Use the [RttR comparison](RTTR_COMPARISON.md) for experiments and bottleneck hypotheses. Keep upstream balance and optional extensions out of the default rule set.

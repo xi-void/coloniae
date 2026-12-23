@@ -1,0 +1,252 @@
+//! Indexed terrain is cached for the current camera. Only presentation
+//! receives a frame phase. Rendering never receives mutable simulation state.
+mod camera;
+mod overlay;
+mod raster;
+
+use crate::assets::{Face, Graphics, Shape, Span};
+use crate::world::{Direction::*, Layer, Node, World};
+pub use camera::Camera;
+use camera::{project, HEIGHT_SCALE, STEP_X, STEP_Y};
+use raster::{triangle, Clip, Vertex};
+
+pub const WIDTH: usize = 1024;
+pub const HEIGHT: usize = 768;
+
+pub struct Renderer<'a> {
+    world: &'a World,
+    gfx: &'a Graphics,
+    last_view: Option<Camera>,
+    terrain: Vec<u8>,
+    indexed: Vec<u8>,
+    pixels: Vec<u32>,
+    scenery: Vec<(u16, i32, i32)>,
+    max_lift: i32,
+}
+
+impl<'a> Renderer<'a> {
+    pub fn new(world: &'a World, gfx: &'a Graphics) -> Self {
+        let highest = world
+            .plane(Layer::Height)
+            .iter()
+            .map(|h| h & 127)
+            .max()
+            .unwrap_or(0);
+        Self {
+            world,
+            gfx,
+            last_view: None,
+            terrain: vec![0; WIDTH * HEIGHT],
+            indexed: vec![0; WIDTH * HEIGHT],
+            pixels: vec![0; WIDTH * HEIGHT],
+            scenery: Vec::new(),
+            max_lift: i32::from(highest) * HEIGHT_SCALE,
+        }
+    }
+
+    pub fn draw(&mut self, camera: Camera, phase: u8, palette_step: usize) -> &[u32] {
+        if self.last_view != Some(camera) {
+            self.paint_terrain(camera);
+            self.last_view = Some(camera);
+        }
+        self.indexed.copy_from_slice(&self.terrain);
+        for &(object, x, y) in &self.scenery {
+            if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
+                for shape in [shadow, image].into_iter().flatten() {
+                    blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
+                }
+            }
+        }
+        let mut colors = self.gfx.palette;
+        colors[240..248].rotate_left(palette_step % 8);
+        colors[248..252].rotate_left(palette_step % 4);
+        for (out, &id) in self.pixels.iter_mut().zip(&self.indexed) {
+            *out = colors[usize::from(id)];
+        }
+        &self.pixels
+    }
+
+    pub fn present(&mut self, camera: Camera, tick: u64, fps: u32) -> &[u32] {
+        let node = camera.center_node(self.world);
+        overlay::draw(&mut self.pixels, node, tick, fps);
+        &self.pixels
+    }
+
+    fn paint_terrain(&mut self, camera: Camera) {
+        let delta = self
+            .last_view
+            .map(|old| camera.scroll_from(old, self.world));
+        let exposed = scroll_terrain(&mut self.terrain, delta);
+        self.scenery.clear();
+        let origin_x = camera.x - WIDTH as i32 / 2;
+        let origin_y = camera.y - HEIGHT as i32 / 2;
+        // Project unwrapped nodes so seam-crossing faces stay local.
+        let left = origin_x.div_euclid(STEP_X) - 3;
+        let right = (origin_x + WIDTH as i32).div_euclid(STEP_X) + 2;
+        let top = origin_y.div_euclid(STEP_Y) - 3;
+        let bottom = (origin_y + HEIGHT as i32 + self.max_lift + 128).div_euclid(STEP_Y);
+        let world = self.world;
+        let vertex = |n| {
+            let (x, y) = project(world, n);
+            Vertex {
+                x: x - origin_x,
+                y: y - origin_y,
+                light: i32::from(world.get(Layer::Light, n)),
+            }
+        };
+        let lower = |n| world.get(Layer::Lower, n) & 63;
+        let right_tex = |n| world.get(Layer::Right, n) & 63;
+        for y in top..=bottom {
+            for x in left..=right {
+                let n = Node { x, y };
+                let e = n.adjacent(East);
+                let se = n.adjacent(SouthEast);
+                let sw = n.adjacent(SouthWest);
+                let a = vertex(n);
+                let id = world.object(n);
+                if id & 0xc000 == 0xc000 {
+                    self.scenery.push((id, a.x, a.y));
+                }
+                let (b, c, d) = (vertex(e), vertex(se), vertex(sw));
+                for &clip in &exposed {
+                    if !clip.intersects([a, b, c, d]) {
+                        continue;
+                    }
+                    let lower_face = [a.moved(0, -1), c.moved(1, 1), d.moved(-1, 1)];
+                    let right_face = [a.moved(-1, -1), b.moved(1, -1), c.moved(0, 1)];
+                    let (lo, rt) = (lower(n), right_tex(n));
+                    let gfx = self.gfx;
+                    let dst = &mut self.terrain;
+                    triangle(
+                        dst,
+                        gfx,
+                        lower_face,
+                        gfx.material(lo, Face::Lower),
+                        false,
+                        clip,
+                    );
+                    triangle(
+                        dst,
+                        gfx,
+                        right_face,
+                        gfx.material(rt, Face::Right),
+                        false,
+                        clip,
+                    );
+                    let mut blend = |v: [Vertex; 3], center, ground, neighbors: [u8; 3]| {
+                        for (i, other) in neighbors.into_iter().enumerate() {
+                            if let Some(mat) = gfx.blend(ground, other) {
+                                triangle(dst, gfx, [v[i], v[(i + 1) % 3], center], mat, true, clip);
+                            }
+                        }
+                    };
+                    blend(
+                        lower_face,
+                        centroid(a, c, d),
+                        lo,
+                        [rt, right_tex(sw), right_tex(n.adjacent(West))],
+                    );
+                    blend(
+                        right_face,
+                        centroid(a, b, c),
+                        rt,
+                        [lower(n.adjacent(NorthEast)), lower(e), lo],
+                    );
+                }
+            }
+        }
+    }
+}
+
+// Shift only indexed ground. Sprites and HUD are always composited separately.
+// Copy rows from the bottom first when scrolling down to avoid overlap.
+fn scroll_terrain(terrain: &mut [u8], delta: Option<(i32, i32)>) -> [Clip; 2] {
+    let full = Clip::FULL;
+    let (dx, dy) = delta.unwrap_or((full.right, full.bottom));
+    if dx.abs() >= full.right || dy.abs() >= full.bottom {
+        terrain.fill(0);
+        return [full, Clip { right: 0, ..full }];
+    }
+    let left = dx.max(0);
+    let right = full.right + dx.min(0);
+    let top = dy.max(0);
+    let bottom = full.bottom + dy.min(0);
+    for index in 0..bottom - top {
+        let y = if dy > 0 {
+            bottom - index - 1
+        } else {
+            top + index
+        };
+        let dst = y as usize * WIDTH + left as usize;
+        let src = (y - dy) as usize * WIDTH + (left - dx) as usize;
+        terrain.copy_within(src..src + (right - left) as usize, dst);
+    }
+    let horizontal = if dy > 0 {
+        Clip {
+            bottom: top,
+            ..full
+        }
+    } else {
+        Clip {
+            top: bottom,
+            ..full
+        }
+    };
+    let vertical = if dx > 0 {
+        Clip {
+            left: 0,
+            right: left,
+            top,
+            bottom,
+        }
+    } else {
+        Clip {
+            left: right,
+            right: full.right,
+            top,
+            bottom,
+        }
+    };
+    for clip in [horizontal, vertical] {
+        for y in clip.top..clip.bottom {
+            let row = y as usize * WIDTH;
+            terrain[row + clip.left as usize..row + clip.right as usize].fill(0);
+        }
+    }
+    [horizontal, vertical]
+}
+
+fn centroid(a: Vertex, b: Vertex, c: Vertex) -> Vertex {
+    Vertex {
+        x: (a.x + b.x + c.x).div_euclid(3),
+        y: (a.y + b.y + c.y).div_euclid(3),
+        light: (a.light + b.light + c.light) / 3,
+    }
+}
+
+fn blit(dst: &mut [u8], shape: &Shape, x: i32, y: i32, shadow: &[u8; 256]) {
+    for Span {
+        x: dx,
+        y: dy,
+        len,
+        pixels,
+    } in &shape.spans
+    {
+        let row = y + dy;
+        let left = x + dx;
+        let start = 0.max(left);
+        let end = (left + *len as i32).min(WIDTH as i32);
+        if !(0..HEIGHT as i32).contains(&row) || end <= start {
+            continue;
+        }
+        let offset = row as usize * WIDTH;
+        let run = &mut dst[offset + start as usize..offset + end as usize];
+        if pixels.is_empty() {
+            for out in run {
+                *out = shadow[usize::from(*out)];
+            }
+        } else {
+            run.copy_from_slice(&pixels[(start - left) as usize..(end - left) as usize]);
+        }
+    }
+}

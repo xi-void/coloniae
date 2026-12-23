@@ -1,0 +1,119 @@
+use super::{invalid, read, Reader, Result};
+use crate::world::{Layer, Node, World, STORED};
+use std::path::Path;
+
+pub struct Map {
+    pub world: World,
+    pub set: u8,
+    pub start: Option<Node>,
+    pub header_size: (u16, u16),
+}
+
+impl Map {
+    pub fn load(path: &Path) -> Result<Self> {
+        Self::decode(&read(path)?).map_err(|e| invalid(format!("{}: {e}", path.display())))
+    }
+
+    /// Plain WORLD_V1.0 maps only. Validate the framing of the animal tail
+    /// without spawning anything or changing the stored object planes.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut r = Reader(bytes);
+        if r.take(10)? != b"WORLD_V1.0" {
+            return Err(invalid("expected WORLD_V1.0"));
+        }
+        r.take(20)?;
+        let header_size = (r.word()?, r.word()?);
+        let set = r.byte()?;
+        if set > 2 {
+            return Err(invalid("unknown texture set"));
+        }
+        r.take(21)?;
+        let x = i32::from(r.word()?);
+        r.take(12)?;
+        let y = i32::from(r.word()?);
+        r.take(12 + 8 + 250 * 9)?;
+        if r.0.starts_with(&[0, 0, 0x11, 0x27]) {
+            return Err(invalid("expected object 10001, found 0 before WORLD (shifted map layout, no safe elevation recovery enabled)"));
+        }
+        r.tag(10001)?;
+        let rect = r.take(8)?;
+        if rect[..4] != [0; 4] {
+            return Err(invalid("expected a plain zero-origin WORLD"));
+        }
+        // WORLD::Publish takes precedence over possible header size hints.
+        let mut dims = Reader(&rect[4..]);
+        let mut world = World::new(dims.word()?, dims.word()?)
+            .ok_or_else(|| invalid("unsupported WORLD dimensions"))?;
+        for layer in STORED {
+            r.tag(10000)?;
+            if r.take(8)? != rect {
+                return Err(invalid(format!("inconsistent {layer:?} rectangle")));
+            }
+            let data = r.memory()?;
+            let plane = world.plane_mut(layer);
+            if data.len() != plane.len() {
+                return Err(invalid(format!("wrong {layer:?} length")));
+            }
+            if matches!(layer, Layer::Lower | Layer::Right) && data.iter().any(|b| b & 63 >= 23) {
+                return Err(invalid("ground id outside the Gold terrain table"));
+            }
+            plane.copy_from_slice(data);
+        }
+        while r.byte()? != 0xff {
+            r.take(4)?;
+        }
+        if !r.0.is_empty() {
+            return Err(invalid("trailing bytes after animal terminator"));
+        }
+        let start = (x < world.width() && y < world.height()).then_some(Node { x, y });
+        Ok(Self {
+            world,
+            set,
+            start,
+            header_size,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tiny() -> Vec<u8> {
+        let mut data = b"WORLD_V1.0".to_vec();
+        data.resize(2342, 0);
+        data.extend(10001u16.to_le_bytes());
+        let rect = [0, 0, 0, 0, 4, 0, 2, 0];
+        data.extend(rect);
+        for index in 0..14 {
+            data.extend(10000u16.to_le_bytes());
+            data.extend(rect);
+            data.extend([1, 0, 8, 0, 0, 0]);
+            data.extend([index; 8]);
+        }
+        data.push(255);
+        data
+    }
+
+    #[test]
+    fn uses_world_dimensions_and_skips_scratch() {
+        let map = Map::decode(&tiny()).unwrap();
+        assert_eq!(map.header_size, (0, 0));
+        assert_eq!(map.world.width(), 4);
+        assert_eq!(map.world.plane(Layer::Scratch), &[0; 8]);
+        assert_eq!(map.world.plane(Layer::Continent), &[13; 8]);
+    }
+
+    #[test]
+    fn rejects_missing_tags_truncation_and_bad_sizes() {
+        let data = tiny();
+        for end in 0..data.len() {
+            assert!(Map::decode(&data[..end]).is_err());
+        }
+        for i in [0, 2342, 2352, 2358, 2362, 2364] {
+            let mut bad = data.clone();
+            bad[i] ^= 1;
+            assert!(Map::decode(&bad).is_err());
+        }
+    }
+}

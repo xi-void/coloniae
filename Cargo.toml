@@ -1,0 +1,8 @@
+[package]
+name = "settlers2-rs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+minifb = { version = "0.28", default-features = false, features = ["x11"] }
