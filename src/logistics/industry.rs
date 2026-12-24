@@ -250,13 +250,14 @@ impl Logistics {
     pub fn economy(&self) -> Economy {
         self.works.stats
     }
-    pub(crate) fn found_site(
-        &mut self,
-        net: &mut Network,
+    /// Shared by the activity menu and the authoritative command path.
+    pub(crate) fn plan_site(
+        &self,
+        net: &Network,
         player: u8,
         at: Node,
         kind: BuildingKind,
-    ) -> Result<FlagId, SiteError> {
+    ) -> Result<(Node, Node, bool), SiteError> {
         let world = net.base.world;
         let n = world.wrap(at);
         let gate = world.neighbour(n, Direction::SouthEast);
@@ -281,7 +282,7 @@ impl Logistics {
             return Err(SiteError::InvalidSite);
         }
         let level = kind == BuildingKind::Sawmill && q.slope(n) != 0;
-        let f = if let Some(id) = net.flag_at(gate) {
+        if let Some(id) = net.flag_at(gate) {
             let j = net.flag(id).unwrap();
             if j.flag.owner != player
                 || j.flag.landing
@@ -291,6 +292,21 @@ impl Logistics {
             {
                 return Err(SiteError::Occupied);
             }
+        } else {
+            net.check_site(player, gate).map_err(SiteError::Gate)?;
+        }
+        Ok((n, gate, level))
+    }
+
+    pub(crate) fn found_site(
+        &mut self,
+        net: &mut Network,
+        player: u8,
+        at: Node,
+        kind: BuildingKind,
+    ) -> Result<FlagId, SiteError> {
+        let (n, gate, level) = self.plan_site(net, player, at, kind)?;
+        let f = if let Some(id) = net.flag_at(gate) {
             id
         } else {
             let Change::Placed(id) = self

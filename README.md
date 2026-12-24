@@ -6,8 +6,8 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
-**[M005 is complete](docs/M005_VERIFICATION.md).** Build a woodcutter's hut
-and a sawmill on MISS200. Follow a tree from the forest through the mill to a
+**[M006 is complete](docs/M006_VERIFICATION.md).** Use the classic mouse interface
+and Bauhilfe to build a woodcutter's hut and a sawmill on MISS200. Follow a tree from the forest through the mill to a
 new board in headquarters. The demo uses one Roman settlement, limited stock
 and real road transport. Other production chains, missions and saves remain
 future work.
@@ -21,7 +21,9 @@ semantics while improving determinism, reliability and performance.
 - The native 1024 × 768 window uses a CPU renderer and the X11 backend of `minifb`.
   It runs on X11 or XWayland without DOSBox or Wine.
 - The viewer reads original WLD maps and draws the wrapped hex grid with height,
-  textured terrain, shadows, rocks, animated trees and palette cycling.
+  textured terrain, shadows, rocks, animated trees, mission scenery and palette cycling.
+- The interactive HQ mode adds the original desktop, hand cursors, yellow site
+  markers, context buttons, road grades and inventory pages.
 - The simulation advances at **8 Hz**. The accumulator retains fractional time and
   overdue ticks. Rendering and animation never draw from the seeded gameplay RNG.
 - HQ mode uses the map start, the German Gold stock records and a local
@@ -92,10 +94,53 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | Control | Action |
 | --- | --- |
 | Arrow keys or WASD | Pan across the landscape |
-| Left mouse drag | Move the landscape with the pointer |
+| Left mouse drag | Move the landscape in the viewer, road fixture and scripted demos |
 | Home | Return to the first start position, or the map center if unavailable |
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
-| Escape or window close | Exit |
+| Escape or window close | Exit. In interactive HQ mode Escape first closes a menu or cancels an active draft. |
+
+## Build with the mouse
+
+```sh
+./target/release/settlers2-rs --play
+```
+
+`--hq` opens the same desktop. **Space** or the third bottom button toggles
+**Bauhilfe**. The map, main menu and post icons are decoration for now.
+**Right drag** scrolls the map. **P** pauses or resumes and **Tab** toggles 16×.
+Build while running. **F3** turns on the keyboard crosshair and diagnostics.
+
+- Left-click the base of a yellow marker to see the available actions.
+  The marker indicates the maximum site category. Only the two implemented
+  industries appear. Hover over a button for its German label. Click the
+  building icon to place it or close the window at top left to leave it unbuilt.
+- When **Fahne setzen** (Build Flag) is available, the hand moves once to
+  the center of that button. Release the opening click, then click again to
+  place the flag. This also works at a valid road tip. Escape closes the menu
+  without building. If X11 or XWayland restricts pointer motion, move the
+  hand onto the button yourself.
+- Click the HQ for wares. The book button switches between wares and workers.
+  Click a workplace for progress and local stock.
+- Click a flag, select the road or waterway icon and follow the adjacent
+  direction markers. Click back to undo one step. Click the current tip for
+  the flag or cancel button. A legal junction finishes automatically.
+  While paused, Escape with the menu closed, X or the cancel button queues
+  one cancellation. The draft stays frozen until you press **P** to resume.
+- Click inside a road or on a removable flag, choose the red removal action,
+  then confirm. Closing the confirmation leaves the network intact. Entrances,
+  cargo destinations and occupied flags are protected. Buildings cannot be demolished yet.
+- The board icon at a remote flag requests one board from HQ, as in the
+  existing delivery fixture. It needs stock and a connected land route.
+
+On the default MISS200 view, start at the HQ flag (33, 39). Build two steps
+southwest and finish at (32, 41). Place **Holzfäller** one step northwest of
+that flag at (32, 40). From (32, 41) build three steps east and finish at
+(35, 41). Select **Sägewerk** at (35, 40). Watch the HQ stock change as
+the buildings receive supplies and the first cut tree reaches the mill.
+
+Keep the German `DATA/RESOURCE` and `DATA/IO/IO` IDX/DAT pairs and
+`DATA/MBOB/ROM_ICON.LST` for the desktop. All graphical modes read
+`DATA/MIS0BOBS.LST` through `DATA/MIS4BOBS.LST` for mission decorations.
 
 ## Build the timber chain
 
@@ -211,8 +256,10 @@ cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocap
 | M003 · complete | Flags, physical land and water roads, edits and deterministic routing |
 | M004 · complete | Roman HQ, helper recruitment, first physical board relay and finite flag queues |
 | M005 · complete | Site leveling, construction, woodcutting, milling and delivery of new boards to HQ |
-| M006 | Expanded production chains, a playable settlement economy and native saves |
-| M007 | Territory, military, ships, AI and campaign progression |
+| M006 · complete | Classic mouse construction, HQ inventory, Bauhilfe and mission decorations |
+| M007 | Playable economy with distribution priorities, food, mines and tools |
+| M008 | Versioned native saves, replay and deterministic resume |
+| M009 | Territory, military, ships, AI and campaign progression |
 
 See the [milestone plan](docs/MILESTONES.md), [engine architecture](docs/ARCHITECTURE.md)
 and [project conventions](AGENTS.md). Future logistics must preserve travel, capacity

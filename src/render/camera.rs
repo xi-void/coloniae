@@ -48,6 +48,22 @@ impl Camera {
     pub fn selected(self, world: &World, net: &Network) -> Node {
         self.nearest(world, |n| net.queries().elevation(n))
     }
+    /// Same height-aware search as the keyboard selector, translated to the pointer.
+    pub fn pick(self, world: &World, net: &Network, (x, y): (i32, i32)) -> Node {
+        let mut view = self;
+        view.pan(
+            world,
+            x - super::WIDTH as i32 / 2,
+            y - super::HEIGHT as i32 / 2,
+        );
+        view.selected(world, net)
+    }
+
+    pub fn screen(self, world: &World, net: &Network, n: Node) -> (i32, i32) {
+        let (dx, dy) = self.scroll_from(Self::at_site(world, net, n), world);
+        (dx + super::WIDTH as i32 / 2, dy + super::HEIGHT as i32 / 2)
+    }
+
     pub(super) fn nearest(self, world: &World, height: impl Fn(Node) -> u8) -> Node {
         let col = (self.x - STEP_X / 2).div_euclid(STEP_X);
         let row = (self.y - STEP_Y / 2).div_euclid(STEP_Y);

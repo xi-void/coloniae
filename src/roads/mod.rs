@@ -217,6 +217,14 @@ impl Topology {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Step {
+    Back,
+    Extend,
+    Join(FlagId),
+    Split(Flag),
+}
+
 pub struct Network<'a> {
     pub(crate) base: Queries<'a>,
     pub(crate) state: Topology,
@@ -405,7 +413,7 @@ impl<'a> Network<'a> {
         Ok(f)
     }
 
-    fn check_site(&self, player: u8, n: Node) -> Result<Flag, Error> {
+    pub(crate) fn check_site(&self, player: u8, n: Node) -> Result<Flag, Error> {
         let q = self.queries();
         if self.base.world.owner(n) != Some(player) {
             return Err(Error::WrongOwner);
@@ -511,10 +519,12 @@ impl<'a> Network<'a> {
         Ok(change)
     }
 
-    fn step(&mut self, player: u8, d: Direction) -> Result<Change, Error> {
+    /// Inspect a direction without allocating a junction or touching the draft.
+    pub(crate) fn preview_step(&self, player: u8, d: Direction) -> Result<Step, Error> {
         let draft = self.draft().ok_or(Error::NoDraft)?;
+        self.owned(player, draft.from)?;
         if draft.steps.last() == Some(&d.opposite()) {
-            return self.state.draft.as_mut().unwrap().undo();
+            return Ok(Step::Back);
         }
         let from = draft.tip();
         let to = self.base.world.neighbour(from, d);
@@ -531,7 +541,7 @@ impl<'a> Network<'a> {
                 previous_steps: draft.steps.len() as u16,
             },
         };
-        let mut end = self.flag_at(to);
+        let end = self.flag_at(to);
         if let Some(id) = end {
             if self.owned(player, id)?.exits[d.opposite() as usize].is_some() {
                 return Err(Error::Occupied);
@@ -552,10 +562,22 @@ impl<'a> Network<'a> {
             } {
                 return Err(Error::Blocked);
             }
-            end = Some(self.state.insert_flag(to, flag));
+            return Ok(Step::Split(flag));
         } else if !self.queries().road_step(from, d, road, player) {
             return Err(Error::Blocked);
         }
+        Ok(end.map_or(Step::Extend, Step::Join))
+    }
+
+    fn step(&mut self, player: u8, d: Direction) -> Result<Change, Error> {
+        let plan = self.preview_step(player, d)?;
+        let to = self.base.world.neighbour(self.draft().unwrap().tip(), d);
+        let end = match plan {
+            Step::Back => return self.state.draft.as_mut().unwrap().undo(),
+            Step::Extend => None,
+            Step::Split(flag) => Some(self.state.insert_flag(to, flag)),
+            Step::Join(id) => Some(id),
+        };
         self.state.draft.as_mut().unwrap().push(d, to);
         Ok(if let Some(id) = end {
             self.finish(id)

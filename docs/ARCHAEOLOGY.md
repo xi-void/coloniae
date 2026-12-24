@@ -261,3 +261,91 @@ An independent walk of the installed records gave 95 poses for chopping, 65 for 
 `game/gamectl.cpp:244–257`, `game/mapdraw.cpp:122–137,454–477,518–636`, `game/gametabs.cpp:26–32,130–133,292–312,329–330,598–622`, `include/shapes.hpp:65–72` and `game/objpics.cpp:75–76,136–137` guide site layers, cropping, work pictures and item graphics. The Roman list uses pairs starting at 450 for preparation and 455 for foundation, and groups starting at 335 and 415 for the completed buildings, shadows, frames and doors. `JOBS.BOB` supplies professional walkers and return loads. `CARRIER.BOB` supplies road loads. Work poses come from `DATA/CBOB/ROM_BOBS.LST`.
 
 The six signed horizontal builder offsets identify the installed executable location at file offset `0x1c872e`. The corresponding Roman building records start at `0x1c8718`, stride 36, with the mill five records later. Decode the door, starting point and six offset pairs from the verified executable at runtime. The native renderer reveals the frame and completed building from below. It reapplies the M002 height and light arithmetic from `game/terrain.cpp:909–977` at affected vertices after grading. The 13 new frame hashes in `tests/installation.rs` check native stability. Builder motion, door timing, ordering and exact crop rows still require matched DOS frames. See [D20–D24](DEVIATIONS.md).
+
+## M006 desktop and mission scenery
+
+### The two beach shapes
+
+**High confidence, installation and reconstructed code.** The 24 December 2026
+German DOS capture at 01:38:40 matches the coast of `DATA/MAPS/MISS200.WLD`
+(64 × 64, chapter I). The wooden ship is the static wreck. At zero-based (32, 51),
+row-major index 3296, the low object byte is 21 and the high byte is 200.
+The resulting ID is `0xc815`, elevation 0. Rocks at (31, 50) and (33, 52)
+both have ID `0xc80b`. The grey shape farther right is the pointing glove.
+The closest beach node to the estimated pointer position is (34, 49), height 2,
+object `0x0000`. The glove has no world ID. The player independently confirmed
+the cursor identification.
+
+| Trace | Evidence |
+|---|---|
+| `asm/s2asm_obj04.asm:33–64,289–322` | `GetMapHeight` and `GetMapObj` wrap each coordinate and use row-major addressing. The latter combines high and low planes. |
+| `include/map.hpp:286`, `include/decor.hpp:6–13`, `game/owner.cpp:51–104` | The low byte selects a DECOR record. In the verified executable there are nine bytes per entry starting at file offset `0x1cc4cc`. File, picture and shadow precede two independent gameplay fields. Only 51 of 55 records are initialized. Ignore unused graphic records. |
+| `game/missions.cpp:565–573`, `game/gamectl.cpp:627–641` | The chapter file `DATA/MISSIONS/MIS_0000.RTX` names map 200 and graphics list 0. `LoadMisBobs` opens one list selected by mission control. The map number alone does not establish which list to open. |
+| `game/objpics.cpp:63–71,124–131` | `ObjPic` and `ObjShadow` add the terrain decoration base 500 only for file byte 255. Otherwise they use the active mission list with direct indices. Wreck kind 21 selects `DATA/MIS0BOBS.LST`, picture 0 (75 × 51, hotspot 46,49), shadow 1 (69 × 7, hotspot 41,5). |
+| `game/mapview.cpp:1104–1171` | Skip unseen nodes. The static branch draws a normal shade-table shadow first and the picture second at the projected vertex. The old Rust parser discarded non-255 records before either operation. The missing ship was a lookup omission independent of clipping and sort order. |
+| `game/bob.cpp:236–269`, `asm/s2asm_obj11.asm:1–55,685–716,726–853` | `BOB::DrawPart` subtracts signed hotspots, clips against the destination, selects the first visible row and dispatches the horizontal variant. The sprite blitters copy literal runs. The shadow blitters instead translate existing pixels and advance over transparent gaps. |
+| `game/desk.cpp:464–482,537–620` | `POINTER::Create` loads `handa` from the desktop archive, a 32 × 32 sprite at DAT offset 576757 with hotspot 0,0. It switches among pressed, scroll and road variants. Scroll and road hands receive centered hotspots. |
+
+**Cross-check.** Across 48 readable WLDs the old filter skipped 2,087 placements
+on 12 maps. The five lists selected by initialized decoration records account
+for 22 wrecks, 2,059 cave or related objects, five camp or ruin objects, one
+Viking scene and zero skull piles respectively. The affected campaign maps
+are MISS200, 201, 203, 204, 206, 207 and 208. Their mission scripts select the
+same lists as the decoration entries. Other affected files are JAPAN,
+AKARTE04, AKARTE09, AKARTE12 and KARTE08. The shifted AKARTE08 remains excluded.
+The field-based choice on standalone maps is an inference. The DOS gameplay
+branch actually consults the active list. No initialized entry requires list 5.
+Scripted HQ overlays and mission events are distinct from these static objects.
+
+### Site marks, input and desktop
+
+| Confidence and source | Interpretation |
+|---|---|
+| High · `game/sites.cpp:478–490`, `game/mapview.cpp:1175–1198`, `include/shapes.hpp:6–24` | After the local object, a visible owned node gets an aid sprite only when the build-aid flag is set. Use the site size bits. Slots 50 through 55 represent flag, small, medium, large, mine, harbor. The lower triangle's harbor bit overrides only a large site. The visual category and permission to found a particular building are separate. |
+| High · `game/mapview.cpp:107–110,964–1000,1693–1787` | Use a wrapped, height-adjusted nearest node. Stationary hover uses 22 or 40–45. While laying, mark legal steps by signed neighbor height difference. Level is 60, uphill 61–63, downhill 64–66, back 67. Endpoints also get a midpoint grade and node mark 20. The draft tip is 21. |
+| High · `game/gamewin.cpp:211–267,388–392`, `game/desktop.cpp:317–354,641–655,924–950,1295–1355,2125–2128` | Left-down sets the cursor and opens, changes or closes the activity window. Right motion scrolls. Space and the third lower button toggle aid. The original spot lookup also tests neighboring large buildings. |
+| High · `game/cursorpanel.cpp:77–156`, `game/actwin.cpp:211–350,441–479,617–657,1050–1085` | Owned sites offer contextual actions. The original can search toward a distant click. Adjacent steps, reversing, planting the endpoint, stopping, road removal and flag actions cover the current construction model. The two Roman pictures in `DATA/MBOB/ROM_ICON.LST` are 17 and 33. |
+| High for resources, partial for layout · `game/deskdata.cpp:21–47`, `game/deskres.cpp:37–81`, `game/desk.cpp:209–222`, `game/controls.cpp:577–614,1445–1459,2357–2430`, `game/frame.cpp:49–91,179–211`, `game/font.cpp:286–294` | The unsplit desktop uses `msk10_1`, four corner ornaments and the 236 × 40 button surround. Named resources use a count and 28-byte index records. Validate the absolute offset and type against the paired DAT file. Decode type 2 RLE sprites, type 14 tiles and type 3 fonts with 224 optional shade glyphs starting at character 32. The 37 × 34 bottom buttons center icons 32, 174, 65 and 44. |
+| High for inventory addressing · `game/bldwin.cpp:348–389,919–955`, `game/statswin.cpp:122–138`, `game/gametabs.cpp:117–162,291–320` | Alternate groups of four and five cells on a 28 × 40 pitch. Use frames 2298 and 2299 and the executable's ware icon word at `0x1cb4ba + 5i`, job order at `0x1cb498` and Roman job icon byte at `0x1cb971 + 8j`. Bases are 2200 and 2300. Inventory counts come from the live store. |
+
+The native menu geometry and text are a subset. See [D25 and D26](DEVIATIONS.md)
+for differences and [the verification report](M006_VERIFICATION.md) for the
+photographic comparison and remaining uncertainty.
+
+### Flag button positioning
+
+**High confidence from the reconstructed controls.** In
+`game/gamewin.cpp:211–247` a left press or double-click selects the nearest
+node and opens, updates or toggles an activity window. While laying a road,
+the current tip can open that window. See `game/desktop.cpp:1227–1254` and
+`game/actwin.cpp:662–687,785–788`. Gold starts with a 202 × 78 rectangle.
+`DESKTOP::PlaceAtMouse` places it 40 pixels to the right if possible,
+otherwise 40 pixels to the left, and fits the result to the desktop and
+screen (`game/desktop.cpp:1510–1528`).
+
+- `MayFlag` requires own land and a valid site. `AnySwim` selects plain
+  `io052` or landing `io076` among actions 10 and 11. Road construction
+  starts at 19 and offers the valid flag before stop (`io092`). See
+  `game/actwin.cpp:221–261,617–647,829–950`. With nested pages,
+  `FillPages` and `FillSubs` select the first eligible button. A building
+  page can precede the flag page. The trace does not establish a universal
+  flag preference on mixed sites.
+- `ACTIVITYWIN::Setup` and `Update` save the pointer, rebuild, and use the
+  window origin plus the selected button origin plus integer half its width
+  and height. `Poll` does no positioning. `Release` restores the saved
+  coordinates (`game/actwin.cpp:675–699,712–748`). `DESKTOP::SetMousePos`
+  applies the local horizontal offset and selects the mouse port.
+  `MOUSE::MoveTo` fits the requested position to the bounds and signals
+  motion alone (`game/desktop.cpp:1500–1508`, `game/mouse.cpp:641–648`).
+- `CONTROL::Event` tracks the originating press. Releasing the opening
+  click over the new button cannot activate it. A fresh press may leave
+  and re-enter before release. Only an armed release inside delivers
+  `ACTBTN::Click` and ultimately the flag action to the cursor panel
+  (`game/controls.cpp:196–262`, `game/actwin.cpp:1044–1049,1245–1248`).
+  The installed normal and pressed gloves are `handa` and `handb`
+  (`game/desk.cpp:464–482`). The road gloves apply outside the menu.
+
+**Native validation.** X11 tests check the physical pointer against the
+actual compact button rectangles. D27 records the limited scope of movement.
+The user's observation supports the DOS flag interaction. Exact timing and
+mixed-site choices still need a matched DOS input trace.

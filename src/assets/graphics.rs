@@ -22,11 +22,19 @@ struct Ground {
     edge: u8,
 }
 
+/// Gold DECOR records address two different slot spaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Decoration {
+    pub mission: Option<u8>,
+    pub image: usize,
+    pub shadow: usize,
+}
+
 struct Tables {
     rules: WorldRules,
     ground: [Ground; 23],
     blends: [[bool; 14]; 14],
-    decor: [Option<(usize, usize)>; 55],
+    decor: [Decoration; 51],
 }
 
 impl Tables {
@@ -66,17 +74,26 @@ impl Tables {
                 *blend = v == 0;
             }
         }
-        let mut decor = [None; 55];
+        // The last four records are uninitialized, not aliases of mission zero.
+        let mut decor = [Decoration {
+            mission: None,
+            image: 0,
+            shadow: 0,
+        }; 51];
         let mut entries = Reader(&exe[0x1cc4cc..]);
         for entry in &mut decor {
             let mut record = Reader(entries.take(9)?);
-            // Mission-specific lists are outside the terrain viewer.
-            if record.byte()? == 255 {
-                *entry = Some((
-                    500 + usize::from(record.word()?),
-                    500 + usize::from(record.word()?),
-                ));
-            }
+            let file = record.byte()?;
+            let base = match file {
+                255 => 500,
+                0..=4 => 0,
+                _ => return Err(invalid("unknown decoration list")),
+            };
+            *entry = Decoration {
+                mission: (file != 255).then_some(file),
+                image: base + usize::from(record.word()?),
+                shadow: base + usize::from(record.word()?),
+            };
         }
         Ok(Self {
             rules,
@@ -94,12 +111,20 @@ pub struct Graphics {
     pub(crate) palette: [u32; 256],
     pub(crate) shadow: [u8; 256],
     shapes: Vec<Option<Shape>>,
+    missions: Vec<Vec<Option<Shape>>>,
 }
 
 impl Graphics {
     pub(crate) fn shape(&self, slot: usize) -> Option<&Shape> {
         self.shapes.get(slot)?.as_ref()
     }
+    /// Reproduce the base-list-only frames captured before M006.
+    /// Normal loading and every executable mode include mission scenery.
+    pub fn without_mission_scenery(mut self) -> Self {
+        self.missions.clear();
+        self
+    }
+
     pub fn rules(&self) -> &WorldRules {
         &self.tables.rules
     }
@@ -125,7 +150,25 @@ impl Graphics {
         });
         let shadow = shadow_table(&rgb);
         let shapes = shapes::load(&read(&root.join(format!("DATA/MAP_{set}_Z.LST")))?)?;
+        let mut missions = Vec::new();
+        for file in 0..=4 {
+            let bytes = read(&root.join(format!("DATA/MIS{file}BOBS.LST")))?;
+            let list = shapes::pictures(&bytes, if file < 2 { 100 } else { 20 })?;
+            for item in tables.decor.iter().filter(|d| d.mission == Some(file)) {
+                for (slot, shadow) in [(item.image, false), (item.shadow, true)] {
+                    let s = list
+                        .get(slot)
+                        .and_then(Option::as_ref)
+                        .ok_or_else(|| invalid("missing mission decoration"))?;
+                    if s.spans.is_empty() || s.spans.iter().any(|r| r.pixels.is_empty() != shadow) {
+                        return Err(invalid("wrong mission sprite type"));
+                    }
+                }
+            }
+            missions.push(list);
+        }
         Ok(Self {
+            missions,
             tables,
             page,
             shades,
@@ -152,6 +195,13 @@ impl Graphics {
         })
     }
 
+    pub fn decoration(&self, object: u16) -> Option<Decoration> {
+        if object & 0xfc00 != 0xc800 {
+            return None;
+        }
+        self.tables.decor.get(usize::from(object & 255)).copied()
+    }
+
     pub(crate) fn scenery(
         &self,
         object: u16,
@@ -171,7 +221,14 @@ impl Graphics {
                 let offset = ((id >> 6) & 15) * 15 + pose;
                 (200 + offset, 350 + offset)
             }
-            0xc800 => (*self.tables.decor.get(id & 255)?)?,
+            0xc800 => {
+                let d = self.decoration(object)?;
+                if let Some(file) = d.mission {
+                    let list = self.missions.get(usize::from(file))?;
+                    return Some((list[d.shadow].as_ref(), list[d.image].as_ref()));
+                }
+                (d.image, d.shadow)
+            }
             0xd400 if id & 127 == 31 => (531, 631),
             0xcc00 => {
                 let offset = ((id >> 8) & 3) * 6 + (id & 7);

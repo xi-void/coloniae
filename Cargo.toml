@@ -6,3 +6,4 @@ publish = false
 
 [dependencies]
 minifb = { version = "0.28", default-features = false, features = ["x11"] }
+x11rb = { version = "0.13.2", default-features = false }

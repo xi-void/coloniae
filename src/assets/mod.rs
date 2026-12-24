@@ -1,5 +1,7 @@
 //! Read-only adapters. No asset paths or game data are compiled into the binary.
 mod graphics;
+mod interface;
+pub use interface::InterfaceArt;
 mod iff;
 mod rules;
 mod scripts;
@@ -13,7 +15,7 @@ mod terrain;
 use std::io::{self, Read};
 use std::path::Path;
 
-pub use graphics::Graphics;
+pub use graphics::{Decoration, Graphics};
 pub(crate) use graphics::{Face, Material};
 pub use shapes::FlagSprites;
 pub(crate) use shapes::{Shape, Span};

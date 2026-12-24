@@ -1,10 +1,15 @@
 #![forbid(unsafe_code)]
 mod construction;
+mod pointer;
 use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
-use settlers2_rs::assets::{FlagSprites, Graphics, Map, Workers};
+use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
 use settlers2_rs::logistics::{schedule_delivery, schedule_timber, GoldStart, Stock};
-use settlers2_rs::render::{Camera, Renderer, HEIGHT, WIDTH};
-use settlers2_rs::sim::{replay::Replay, Pacer};
+use settlers2_rs::render::{Camera, Interface, Renderer, HEIGHT, WIDTH};
+use settlers2_rs::roads::Edit;
+use settlers2_rs::sim::{
+    replay::{Command, Replay},
+    Pacer,
+};
 use settlers2_rs::world::{Direction, Layer, Node, Queries, WorldRules};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -47,6 +52,35 @@ fn short_taps_keep_their_order_across_a_slow_redraw() {
     );
 }
 
+fn play_key(
+    key: Key,
+    drafting: bool,
+    paused: &mut bool,
+    controls: &mut construction::Controls,
+) -> bool {
+    match key {
+        Key::Escape if drafting => controls.cancel_draft(),
+        Key::X if drafting && *paused => controls.cancel_draft(),
+        Key::P => *paused = !*paused,
+        _ => return false,
+    }
+    true
+}
+
+#[test]
+fn cancelling_a_paused_draft_requires_explicit_resume() {
+    let mut paused = false;
+    let mut controls = construction::Controls::default();
+    for key in [Key::P, Key::Escape] {
+        assert!(play_key(key, true, &mut paused, &mut controls));
+        assert!(paused, "unexpected resume on {key:?}");
+    }
+    assert!(controls.cancel_pending());
+    assert!(play_key(Key::P, true, &mut paused, &mut controls));
+    assert!(!paused);
+    assert!(!play_key(Key::Escape, false, &mut paused, &mut controls));
+}
+
 fn main() -> std::process::ExitCode {
     if let Err(e) = run() {
         eprintln!("settlers2-rs: {e}");
@@ -70,7 +104,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Some("--roads") => roads = true,
             Some("--delivery") => demo = true,
             Some("--timber") => timber = true,
-            Some("--hq") => hq = true,
+            Some("--hq" | "--play") => hq = true,
             Some("--data") => {
                 root = Some(
                     args.next()
@@ -90,17 +124,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --hq | --delivery | --timber]\n\
+                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --play | --hq | --delivery | --timber]\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
                 --timber opens the MISS200 timber chain. Enter starts, Space pauses, Tab toggles 16x playback.\n\
                 C starts a woodcutter, M a sawmill on the selected site in HQ mode.\n\
                 --delivery opens the MISS200 demo. Enter starts, Space pauses or resumes.\n\
-                --hq starts a Roman HQ at the map start. B orders a board to a connected flag.\n\
+                --play or --hq starts a Roman HQ. Left-click terrain, buildings, flags and roads.\n\
+                Right drag pans. Space toggles Bauhilfe. P pauses. Escape closes a menu or cancels a draft before exit.\n\
+                Cancelling while paused queues the cancellation until you resume. B requests a board.\n\
                 F place/finish, R land, V water, 1..6 move/extend E SE SW W NW NE.\n\
                 Backspace undo, X cancel, Delete remove, T walk or G ware between two flags.\n\
-                Pan with arrow keys, WASD or left drag. Home returns to the start. F3 toggles diagnostics. Escape exits.");
+                Pan with arrow keys or WASD (left drag outside --play/--hq). Home returns to the start. F3 toggles diagnostics. Escape exits.");
                 return Ok(());
             }
             _ => {
@@ -119,11 +155,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .count()
         > 1
     {
-        return Err("select one of --inspect, --roads, --hq, --timber or --delivery".into());
+        return Err("select one of --inspect, --roads, --play/--hq, --timber or --delivery".into());
     }
     if (demo || timber) && !map_file.ends_with("DATA/MAPS/MISS200.WLD") {
         return Err("Both demos use the default MISS200 map. Use --hq for other maps.".into());
     }
+    let interactive = hq;
     hq |= demo || timber;
     let path = root.join(map_file);
     let mut map = Map::load(&path)?;
@@ -173,6 +210,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             start
         },
     );
+    let mut desktop = if interactive {
+        Some(Interface::new(InterfaceArt::load(&root, &gfx)?))
+    } else {
+        None
+    };
     let mut paused = demo || timber;
     if timber {
         schedule_timber(&mut replay)?;
@@ -184,12 +226,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut scene = Renderer::new(world, &gfx);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let title = format!(
-        "Settlers2-RS  |  M005  |  {name}  |  {} x {}",
+        "Settlers2-RS  |  M006  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );
     let mut window = Window::new(&title, WIDTH, HEIGHT, WindowOptions::default())?;
     window.set_target_fps(60);
+    let pointer = if interactive {
+        window.set_cursor_visibility(false);
+        pointer::Pointer::connect(&window)
+    } else {
+        None
+    };
     let events = KeyEvents::default();
     let presses = Rc::clone(&events.presses);
     window.set_input_callback(Box::new(events));
@@ -201,7 +249,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         ));
     }
     let mut pacer = Pacer::default();
-    let mut overlay = true;
+    let mut due = 0;
+    let mut overlay = !interactive;
     let mut last_mouse = None;
     let mut pan_fraction = 0u128;
     let started = Instant::now();
@@ -212,18 +261,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let now = Instant::now();
         let elapsed = now - last;
         last = now;
-        let batch = if paused {
-            0
-        } else {
-            pacer.advance(if fast {
+        if !paused {
+            due = pacer.advance(if fast {
                 elapsed.saturating_mul(16)
             } else {
                 elapsed
-            })
-        };
+            });
+        }
         for key in presses.borrow_mut().drain(..) {
             match key {
+                Key::Escape if desktop.as_mut().is_some_and(Interface::dismiss) => {}
+                _ if interactive
+                    && play_key(
+                        key,
+                        replay.network().draft().is_some(),
+                        &mut paused,
+                        &mut controls,
+                    ) => {}
                 Key::Escape => break 'display,
+                Key::Space if interactive => desktop.as_mut().unwrap().toggle_aid(),
                 Key::Tab if hq => fast = !fast,
                 Key::Space if hq => paused = !paused,
                 Key::Enter if hq => paused = false,
@@ -235,11 +291,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         && (!demo || replay.simulation().ticks() >= 15)
                         && (!timber || replay.simulation().ticks() >= 21)) =>
                 {
+                    if let Some(ui) = &mut desktop {
+                        ui.dismiss();
+                    }
                     controls.input(key)
                 }
                 _ => {}
             }
         }
+        // A pause and a cancellation can arrive in one redraw. Retain the
+        // already accrued ticks until the player explicitly resumes.
+        let batch = if paused { 0 } else { std::mem::take(&mut due) };
         for _ in 0..batch {
             if let Some(message) = controls.tick(&mut replay, world, &mut camera) {
                 let (flags, segments) = replay.network().counts();
@@ -260,7 +322,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let mouse = window
             .get_mouse_pos(MouseMode::Discard)
             .map(|(x, y)| (x as i32, y as i32));
-        if window.get_mouse_down(MouseButton::Left) {
+        let left = window.get_mouse_down(MouseButton::Left);
+        if let (Some(ui), Some(flags)) = (&mut desktop, &sprites) {
+            if let Some(cmd) = ui.input(
+                &replay,
+                &mut camera,
+                flags,
+                mouse,
+                left,
+                window.get_mouse_down(MouseButton::Right),
+            ) {
+                if !paused
+                    || matches!(
+                        cmd,
+                        Command::Build {
+                            edit: Edit::Cancel,
+                            ..
+                        }
+                    )
+                {
+                    controls.mouse(cmd, &replay);
+                } else {
+                    window.set_title(&format!("{title}  |  Paused, P to resume before building"));
+                }
+            }
+            ui.reposition_pointer(|p| pointer.as_ref().is_some_and(|cursor| cursor.move_to(p)));
+        } else if left {
             if let (Some((ax, ay)), Some((bx, by))) = (last_mouse, mouse) {
                 camera.pan(world, ax - bx, ay - by);
             }
@@ -269,7 +356,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             last_mouse = None;
         }
         if let Some(l) = replay.logistics() {
-            let status = if timber || l.buildings().next().is_some() {
+            let status = if interactive && paused && controls.cancel_pending() {
+                "PAUSED   DRAFT CANCELLATION QUEUED   P TO RESUME".to_owned()
+            } else if interactive && paused {
+                "PAUSED   P TO RESUME".to_owned()
+            } else if timber || l.buildings().next().is_some() {
                 construction::timber_status(l, paused, fast)
             } else {
                 construction::status(l, paused, demo)
@@ -290,7 +381,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let cycle = ((now - started).as_millis() / 150) as usize;
         let sim = replay.simulation();
         let frame = if let (Some(sprites), Some(art)) = (&sprites, &workers) {
-            scene.draw_settlement(camera, cycle, &replay, sprites, art)
+            if let Some(ui) = &desktop {
+                scene.draw_play(camera, cycle, &replay, sprites, art, ui)
+            } else {
+                scene.draw_settlement(camera, cycle, &replay, sprites, art)
+            }
         } else if let Some(sprites) = &sprites {
             scene.draw_roads(camera, sim.animation(), cycle, replay.network(), sprites)
         } else {

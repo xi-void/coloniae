@@ -288,6 +288,13 @@ impl Logistics {
         id
     }
 
+    pub(crate) fn protects(&self, id: FlagId) -> bool {
+        id == self.depot.flag
+            || self.building(id).is_some()
+            || self.slots.contains_key(&id)
+            || self.wares.values().any(|b| b.target == id)
+    }
+
     pub(crate) fn edit(
         &mut self,
         net: &mut Network,
@@ -295,7 +302,7 @@ impl Logistics {
         edit: Edit,
     ) -> Result<Change, Error> {
         if let Edit::RemoveFlag(id) = edit {
-            if self.slots.contains_key(&id) || self.wares.values().any(|b| b.target == id) {
+            if self.protects(id) {
                 return Err(Error::ProtectedFlag);
             }
         }

@@ -16,7 +16,7 @@ pub(crate) struct Shape {
 }
 
 pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
-    parse(data, 3200, false)
+    parse(data, 3200, List::Map)
 }
 
 /// Roman flags for the single-player construction fixture.
@@ -30,7 +30,7 @@ impl FlagSprites {
             _ => return Err(invalid("unknown flag terrain set")),
         };
         let bytes = super::read(&root.join("DATA/MBOB").join(file))?;
-        let slots = parse(&bytes, count, true)?;
+        let slots = parse(&bytes, count, List::Roman)?;
         for start in [100, 110, 140, 150] {
             if slots[start..start + 8].iter().any(Option::is_none) {
                 return Err(invalid("missing flag frame"));
@@ -50,10 +50,22 @@ impl FlagSprites {
 }
 
 pub(super) fn work_art(data: &[u8]) -> Result<Vec<Option<Shape>>> {
-    parse(data, 2600, false)
+    parse(data, 2600, List::Workers)
 }
 
-fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>> {
+pub(super) fn pictures(data: &[u8], expected: usize) -> Result<Vec<Option<Shape>>> {
+    parse(data, expected, List::Pictures)
+}
+
+#[derive(PartialEq, Eq)]
+enum List {
+    Map,
+    Roman,
+    Workers,
+    Pictures,
+}
+
+fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>> {
     let mut r = Reader(data);
     r.tag(20000)?;
     let count = r.length()?;
@@ -81,13 +93,18 @@ fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>
                         None
                     } else {
                         let data = r.memory()?;
-                        if expected == 2600 {
+                        if list == List::Pictures {
+                            match kind {
+                                2 | 7 => Some(decode(data, w, h, hx, hy, kind == 7)?),
+                                _ => None,
+                            }
+                        } else if list == List::Workers {
                             if kind == 4 && matches!(slot,24..=39|253..=290|353..=356) {
                                 Some(decode_flag(data, w, h, hx, hy)?)
                             } else {
                                 None
                             }
-                        } else if flags {
+                        } else if list == List::Roman {
                             match (slot, kind) {
                                 (0, 4) => Some(decode_flag(data, w, h, hx, hy)?),
                                 (250 | 254, 2)
@@ -107,7 +124,8 @@ fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>
                             Some(decode_flag(data, w, h, hx, hy)?)
                         } else if ((200..680).contains(&slot) && kind != 4)
                             || ((900..948).contains(&slot) && kind == 7)
-                            || ((2222..=2224).contains(&slot) && kind == 2)
+                            || (matches!(slot, 20..=22 | 40..=45 | 50..=55 | 60..=67 | 2200..=2330)
+                                && kind == 2)
                         {
                             Some(decode(data, w, h, hx, hy, kind == 7)?)
                         } else {
@@ -132,7 +150,14 @@ fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>
 
 // The selected sprite and shadow rows are contiguous in the German Z lists.
 // Check the offset table so malformed rows cannot cause unbounded re-decoding.
-fn decode(data: &[u8], w: usize, h: usize, hx: i32, hy: i32, shadow: bool) -> Result<Shape> {
+pub(super) fn decode(
+    data: &[u8],
+    w: usize,
+    h: usize,
+    hx: i32,
+    hy: i32,
+    shadow: bool,
+) -> Result<Shape> {
     let mut r = Reader(data);
     let mut table = Reader(r.take(h * 2)?);
     let mut spans = Vec::new();
@@ -177,7 +202,7 @@ fn decode(data: &[u8], w: usize, h: usize, hx: i32, hy: i32, shadow: bool) -> Re
 
 // SHADEBOB rows terminate at the declared width. Only the player-color runs
 // receive the palette base, here fixed to the fixture's player zero.
-fn decode_flag(data: &[u8], w: usize, h: usize, hx: i32, hy: i32) -> Result<Shape> {
+pub(super) fn decode_flag(data: &[u8], w: usize, h: usize, hx: i32, hy: i32) -> Result<Shape> {
     if w > 320 || h > 256 {
         return Err(invalid("oversized flag sprite"));
     }

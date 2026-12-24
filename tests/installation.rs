@@ -289,7 +289,9 @@ fn installed_road_preview_split_and_redraw() {
     use settlers2_rs::roads::{Change, Edit::*, Kind, Mode, Network};
     let root = root();
     let map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
-    let gfx = Graphics::load(&root, map.set).unwrap();
+    let gfx = Graphics::load(&root, map.set)
+        .unwrap()
+        .without_mission_scenery();
     let sprites = FlagSprites::load(&root, map.set).unwrap();
     let home = map.start.unwrap();
     assert_eq!(map.world.owner(home), None);
@@ -443,7 +445,9 @@ fn hq_demo_handoffs_match_replay_and_original_art_fixtures() {
     let dir = root();
     let mut m = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
     let mut second = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
-    let gfx = Graphics::load(&dir, m.set).unwrap();
+    let gfx = Graphics::load(&dir, m.set)
+        .unwrap()
+        .without_mission_scenery();
     let flags = FlagSprites::load(&dir, m.set).unwrap();
     let workers = Workers::load(&dir, &gfx, &flags).unwrap();
     let stock = GoldStart::load(&dir, Stock::Normal).unwrap();
@@ -556,7 +560,9 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     let root = root();
     let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
     let mut other = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
-    let gfx = Graphics::load(&root, m.set).unwrap();
+    let gfx = Graphics::load(&root, m.set)
+        .unwrap()
+        .without_mission_scenery();
     let flags = FlagSprites::load(&root, m.set).unwrap();
     let art = Workers::load(&root, &gfx, &flags).unwrap();
     let stock = GoldStart::load(&root, Stock::Normal).unwrap();
@@ -684,4 +690,249 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     assert_eq!(&l.depot().stock.wares()[..3], &[23, 41, 66]);
     assert_eq!(l.depot().stock.workers()[19..21], [10, 6]);
     assert!(l.buildings().all(|b| b.staffed()));
+}
+
+fn pixel_hash(frame: &[u32]) -> u64 {
+    frame.iter().fold(0xcbf29ce484222325u64, |acc, &v| {
+        (acc ^ u64::from(v)).wrapping_mul(0x100000001b3)
+    })
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn mission_lists_match_scripts_and_recover_static_scenery() {
+    use settlers2_rs::assets::{Decoration, InterfaceArt};
+    let dir = root();
+    let sets = [0, 1, 2].map(|i| {
+        let gfx = Graphics::load(&dir, i).unwrap();
+        InterfaceArt::load(&dir, &gfx).unwrap();
+        gfx
+    });
+    let mut totals = [0; 5];
+    let mut affected = 0;
+    for file in maps(&dir) {
+        if file.ends_with("MAPS3/AKARTE08.WLD") {
+            continue;
+        }
+        let m = Map::load(&file).unwrap();
+        let gfx = &sets[usize::from(m.set)];
+        let campaign = file
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .strip_prefix("MISS20")
+            .map(|index| {
+                let script =
+                    std::fs::read(dir.join(format!("DATA/MISSIONS/MIS_000{index}.RTX"))).unwrap();
+                let text = String::from_utf8_lossy(&script);
+                let value = |key| {
+                    text.lines()
+                        .find_map(|line| {
+                            let mut words = line.split_ascii_whitespace();
+                            (words.next() == Some(key))
+                                .then(|| words.next().unwrap().parse::<usize>().unwrap())
+                        })
+                        .unwrap()
+                };
+                assert_eq!(
+                    value("!GLOBAL_SET_MAP"),
+                    200 + index.parse::<usize>().unwrap()
+                );
+                value("!GLOBAL_SET_BOBS")
+            });
+        let mut found = false;
+        for (&lo, &hi) in m
+            .world
+            .plane(Layer::ObjectLow)
+            .iter()
+            .zip(m.world.plane(Layer::ObjectHigh))
+        {
+            let id = u16::from_le_bytes([lo, hi]);
+            if id & 0xfc00 != 0xc800 {
+                continue;
+            }
+            let decor = gfx.decoration(id).unwrap();
+            if let Some(list) = decor.mission {
+                if let Some(expected) = campaign {
+                    assert_eq!(usize::from(list), expected, "{file:?}");
+                }
+                found = true;
+                totals[usize::from(list)] += 1;
+            }
+        }
+        affected += usize::from(found);
+    }
+    assert_eq!((affected, totals), (12, [22, 2059, 5, 1, 0]));
+    let g = &sets[0];
+    assert_eq!(
+        g.decoration(0xc815),
+        Some(Decoration {
+            mission: Some(0),
+            image: 0,
+            shadow: 1
+        })
+    );
+    assert_eq!(
+        g.decoration(0xc80b),
+        Some(Decoration {
+            mission: None,
+            image: 511,
+            shadow: 611
+        })
+    );
+    assert_eq!(
+        g.decoration(0xc832),
+        Some(Decoration {
+            mission: Some(4),
+            image: 0,
+            shadow: 1
+        })
+    );
+    assert!(g.decoration(0xc833).is_none());
+    assert!(g.decoration(0xc415).is_none());
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn miss200_wreck_uses_original_hotspots_shadow_and_clipping() {
+    let dir = root();
+    let m = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let w = &m.world;
+    let n = Node { x: 32, y: 51 };
+    assert_eq!(
+        (w.get(Layer::ObjectLow, n), w.get(Layer::ObjectHigh, n)),
+        (21, 200)
+    );
+    assert_eq!(w.elevation(n), 0);
+    assert_eq!(w.object(Node { x: 34, y: 49 }), 0);
+    let g = Graphics::load(&dir, m.set).unwrap();
+    let base = Graphics::load(&dir, m.set)
+        .unwrap()
+        .without_mission_scenery();
+    let mut scene = Renderer::new(w, &g);
+    let mut before = Renderer::new(w, &base);
+    let mut checks = vec![];
+    for (x, y) in [
+        (512, 384),
+        (0, 384),
+        (1023, 384),
+        (512, 16),
+        (512, 767),
+        (512, 384),
+    ] {
+        let mut c = Camera::at(w, n);
+        c.pan(w, 512 - x, 384 - y);
+        let frame = scene.draw(c, 0, 0);
+        let old = before.draw(c, 0, 0);
+        let mut count = 0;
+        for (i, (a, b)) in frame.iter().zip(old).enumerate() {
+            if a != b {
+                count += 1;
+                let dx = (i % WIDTH) as i32 - x;
+                let dy = (i / WIDTH) as i32 - y;
+                assert!((-46..29).contains(&dx) && (-49..2).contains(&dy));
+            }
+        }
+        assert!(count > 0);
+        assert!(frame == Renderer::new(w, &g).draw(c, 0, 0));
+        checks.push((count, pixel_hash(frame)));
+    }
+    println!("wreck frames {checks:x?}");
+    assert_eq!(checks[0], checks[5]);
+    assert_eq!(
+        &checks[..5],
+        &[
+            (1449, 0xd8f539605b79844b),
+            (376, 0xe7e88fabf2746b60),
+            (1103, 0xaa4b49e06bc2e63e),
+            (904, 0xe62a4af7c3652a24),
+            (1440, 0x966ff99ed4496f9a)
+        ]
+    );
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn native_desktop_aid_pages_and_drag_are_presentation_only() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{GoldStart, Stock},
+        render::Interface,
+    };
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let g = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &g, &flags).unwrap();
+    let mut ui = Interface::new(InterfaceArt::load(&dir, &g).unwrap());
+    let run = Replay::with_hq(
+        &mut map.world,
+        g.rules(),
+        map.start.unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let state = run.checkpoint();
+    let w = run.world();
+    let home = Camera::at(w, Node { x: 33, y: 39 });
+    let mut c = home;
+    let mut scene = Renderer::new(w, &g);
+    let mut hashes = vec![];
+    let draw = |scene: &mut Renderer<'_>, c, ui: &Interface| {
+        let frame = scene.draw_play(c, 3, &run, &flags, &workers, ui);
+        assert!(frame == Renderer::new(w, &g).draw_play(c, 3, &run, &flags, &workers, ui));
+        pixel_hash(frame)
+    };
+    let click = |ui: &mut Interface, c: &mut Camera, p| {
+        for left in [true, true, false] {
+            assert!(ui.input(&run, c, &flags, Some(p), left, false).is_none());
+        }
+    };
+    assert!(!ui.aid_visible());
+    hashes.push(draw(&mut scene, c, &ui));
+    click(&mut ui, &mut c, (530, 749));
+    assert!(ui.aid_visible());
+    ui.input(&run, &mut c, &flags, None, false, false);
+    hashes.push(draw(&mut scene, c, &ui));
+    assert_ne!(hashes[0], hashes[1]);
+    ui.toggle_aid();
+    assert_eq!(draw(&mut scene, c, &ui), hashes[0]);
+    ui.toggle_aid();
+    click(&mut ui, &mut c, (467, 310));
+    assert_eq!(ui.selection(), map.start);
+    hashes.push(draw(&mut scene, c, &ui));
+    click(&mut ui, &mut c, (467, 675));
+    hashes.push(draw(&mut scene, c, &ui));
+    assert_ne!(hashes[2], hashes[3]);
+    assert!(ui.dismiss());
+    for (p, left, right) in [
+        ((128, 128), false, true),
+        ((256, 192), true, true),
+        ((256, 192), true, false),
+        ((256, 192), false, false),
+    ] {
+        assert!(ui
+            .input(&run, &mut c, &flags, Some(p), left, right)
+            .is_none());
+    }
+    assert!(ui.selection().is_none());
+    let mut shifted = home;
+    shifted.pan(w, 128, 64);
+    assert_eq!(c, shifted);
+    hashes.push(draw(&mut scene, c, &ui));
+    ui.input(&run, &mut c, &flags, None, false, false);
+    assert_eq!(draw(&mut scene, home, &ui), hashes[1]);
+    assert!(state == run.checkpoint());
+    assert_eq!(
+        hashes,
+        [
+            0x887bab68b6639391,
+            0xa69c6f7bd61d995f,
+            0xe59f74247fba04a1,
+            0x35e0146ea7026ad3,
+            0x878e3384d53cb0c0
+        ]
+    );
 }

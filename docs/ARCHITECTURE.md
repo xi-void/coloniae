@@ -2,7 +2,7 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
-## M005 boundaries
+## M006 boundaries
 
 | Owner | Responsibility | Boundary |
 |---|---|---|
@@ -12,13 +12,15 @@ The goal is the Settlers II experience without its engine limitations. The Germa
 | `src/world.rs` | Wrapped six-way topology, typed layers, elevation, object identity | Raw imported planes are a map snapshot. Flags and roads have separate stable IDs. |
 | `src/assets/` | Bounded read-only WLD, IFF, landscape, Roman buildings, WALKER/ABOB, work scripts and build-specific metadata adapters | Decode and validate once. Return owned Rust data. No DOS process, writable installation, transmuted structs or build-time asset generation. |
 | `src/render/` | Projection, indexed terrain, sprites, palette presentation and debug overlay | Read immutable terrain and phase. Render effects can be skipped or repeated without changing gameplay. |
+| `src/assets/interface.rs` | Read bounded IDX/DAT records, tiles, fonts, pointers, Roman icons and inventory references | Installed game only. No desktop data in snapshots. |
+| `src/render/interface.rs` and `interface/paint.rs` | Pointer, activity window, Bauhilfe, grade markers and stock pages | Inspect immutable replay state and return a command or a local UI change. |
 | `src/roads/mod.rs` | Owned flags, six directional links, indexed physical paths and a construction draft | Validate and commit edits locally. No assumption of available carriers. |
 | `src/roads/routing.rs` | Bounded backward route search, forward customer selection and statistics | Read immutable topology and optional loads. No global marks or cache. |
 | `src/logistics/depot.rs` | HQ placement and territory, inventory by Gold ID, store admission and replenishment | Only startup mutates the owned map. One uncontested player, one store. |
 | `src/logistics/mod.rs` and `travel.rs` | Staffing, worker motion, reservations, slots, actual freight and handoff | No presentation, external data reads or job completion on timeout. |
 | `src/logistics/industry.rs` | Construction, staff, inputs, demand, work pulses, output and accounting | One store and two workplace kinds. Calls transport for every external transfer. |
 | `src/logistics/forestry.rs` | Site preparation, off-road travel, tree claims, work steps and stump decay | Reads the loaded scripts. Changes only affected nodes. |
-| `src/main.rs` and `src/construction.rs` | CLI, window, camera, construction controls and host time | Resolve one queued key per tick. Only stamped commands change the network. |
+| `src/main.rs` and `src/construction.rs` | CLI, window, camera, construction controls and host time | Resolve one queued mouse command or keyboard action per tick. Only stamped commands change the network. |
 | `tests/` and `examples/` | Headless reproducibility and cost measurement | Default tests require no display or game files. Opt in to installed data. |
 
 Use the library directly from tests. Keep the executable a host of the library. Later module names below describe responsibility boundaries. Implement them when there is testable behavior.
@@ -78,6 +80,57 @@ A producer searches **forward** for a customer using live freight costs. Admissi
 
 The loader compiles bounded Roman work programs into immutable steps. Felling and leveling advance in simulation with the window closed. Only tree selection draws from the gameplay generator. Builder gestures, saw poses and rendering consume no gameplay draws. Checkpoints include the work state, claims, paths, cargo provenance, site edits, scheduled decay and all outstanding demand. The tree coordinate can cross storage and milling for validation. It has no effect on travel, recipes or priorities. See [the trace](M005_VERIFICATION.md), [Gold evidence](ARCHAEOLOGY.md#m005-construction-and-timber) and [D20–D24](DEVIATIONS.md).
 
+### M006 desktop and mission scenery
+
+`--play` and `--hq` share a 1024 × 768 indexed desktop on the native surface.
+The viewer, isolated roads fixture and scripted demos keep their existing controls.
+The host owns pointer transitions. Right-button motion scrolls and suppresses left
+actions. Pointer positions translate into the existing wrapped, elevation-aware
+camera search. Keyboard selection stays at screen center. Pointer commands carry
+world coordinates or stable IDs so later scrolling cannot redirect them.
+For road steps and finishes, the queue captures the starting flag, road kind
+and visible tip. Drop a stale click before allocating a replay stamp. A fresh
+click behind it can still take that tick. Keyboard directions stay relative.
+Pausing retains accrued ticks. Escape closes a menu first. During a paused
+draft, Escape, X and the stop button queue a single cancellation until P resumes
+the simulation. The host cannot edit a frozen replay.
+
+`Menu::flag_action` supplies the actual button rectangle for a new flag or a
+road endpoint. `Interface::reposition_pointer` consumes the request once at
+menu opening. A second press on that button arms it. Only a release inside
+the same button can submit the action. Closing the menu discards its state.
+The original hand sprites follow local pointer coordinates. Menu drawing has
+no window system access.
+
+`src/pointer.rs` uses a separate X11 connection for the fixed 1:1 window.
+The server checks that the pointer is still in the source window. A successful
+position query lets the software hand follow immediately. On failure the
+regular mouse samples still work. No button events are injected, and pointer
+positions, motion requests and platform results stay outside the replay.
+
+A local activity window exposes only implemented actions. It consults the same
+site plan as `found_site`, flag checks as placement, and immutable direction
+plan as `Network::step`. Destruction has a second confirmation. Changing the
+camera, toggling aid, switching inventory page or closing a window issues no
+gameplay command. The host queues actions in order. At 8 Hz the replay receives
+the next stamped command and revalidates it against current occupancy, routes
+and cargo protections. No menu holds a mutable network reference.
+
+For each visible vertex with aid enabled, use the live site size for the local
+owner. This includes changed objects, grades, entrances and road occupancy.
+No second classification algorithm or world-sized cache is needed. Draw the
+marker at the terrain vertex after the node's object and before workers.
+Then draw road marks, hover, desktop, window and pointer. The normal palette
+pass remains last. The renderer never advances simulation or randomness.
+
+The scenery table now distinguishes terrain-list offsets from direct mission
+indices. Validate all five referenced mission lists at load and use the same
+shadow and image passes as ordinary objects. The standalone map viewer resolves
+the record's file number without running a mission script. The installation tests
+cross-check campaign list selection and compare old base-list-only frames with
+corrected rendering. See [source evidence](ARCHAEOLOGY.md#m006-desktop-and-mission-scenery)
+and [verification](M006_VERIFICATION.md).
+
 ### Two fidelity policies
 
 **Graphics.** The visual target is the installed German Gold Edition. Start with reconstructed Blue Byte C++ and assembly, then check actual data and behavior. RttR is useful for independent hypotheses. Validate them before adoption. The [shifted map experiment](M002_VERIFICATION.md) illustrates why. Preserve observable integer and indexing behavior, including peculiarities that affect pixels. Require evidence before replacing a rendering path.
@@ -96,11 +149,11 @@ Use fixed original map identifiers, terrain sets, camera paths, animation phases
 
 ### Presentation choice
 
-| Option considered | Assessment for M001 |
+| Option considered | Assessment through M006 |
 |---|---|
-| minifb with only X11 enabled | Selected. One direct dependency supplies a native window, keyboard and CPU pixel presentation. X11 or XWayland required. No shader support or discrete GPU needed. |
+| minifb with only X11 enabled | Supplies a native window, input and CPU pixel presentation. X11 or XWayland required. No shader support or discrete GPU needed. |
 | SDL2 software surface | Suitable if native Wayland, audio and input integration justify it. Adds a system development dependency or bundled C build. |
-| Xlib directly or x11rb | More event, image-format and keyboard plumbing. Reconsider only for a measured issue with presentation. |
+| x11rb (core X11 protocol) | M006 uses it only for pointer positioning, which minifb 0.28 lacks. The safe Rust adapter uses the existing window ID. No additional display backend or system development package is needed. |
 | GPU renderer | Additional driver/API requirements for older Intel hardware. Consider only after measuring the CPU path. |
 
 Keep indexed pixels through lighting, sprites, shadow remapping and palette cycles. Expand to RGB at the display boundary. Restrict traversal to the viewport plus a margin for elevation and sprite extents. Palette and sprite updates reuse indexed terrain. During a pan, move the overlapping rectangle, rasterize only newly exposed strips and composite the visible sprites again. A headless regression test compares these frames to independent full redraws. Input polling and rendering cadence do not control simulation frequency.
@@ -120,6 +173,13 @@ Keep indexed pixels through lighting, sprites, shadow remapping and palette cycl
 `Build` applies an edit to the current network. `BeginLand` resolves its starting flag by node. `Route` reports the next flag and total cost using the live load in HQ mode and the default load otherwise. Site and road probes observe earlier edits in sequence and are read-only. `DrawForTest` is explicit instrumentation to compare the exact order and value of seeded gameplay draws. The viewer never issues it. The order of future gameplay actions relative to actor phases still needs evidence.
 
 A checkpoint retains the full simulation value, including both generator words and feedback, the ordered pending commands and immutable query inputs. Equality compares typed values directly, including world dimensions, input planes, site marks, owner IDs, rules and fixture flags. Shared world references avoid rescanning identical inputs. Separate worlds are compared only at requested checkpoints. Exclude stored lighting, sight, editor figure hints, recomputable site results, scratch, camera, host accumulator, host metrics and history. Compare the returned trace separately. These checkpoints borrow the immutable snapshot for this milestone. They are unsuitable for saving to disk. Checkpoints also clone the complete topology, IDs and counters, revision, cleared nodes and any unfinished draft. That work runs only when a caller asks for a checkpoint. The camera, route selection and unsubmitted keyboard events belong to the host.
+
+## Future extensions
+
+The [modding architecture](MODDING_ARCHITECTURE.md) proposes explicit profiles,
+versioned content definitions and deterministic replay across extensions.
+Vanilla remains the default. Keep the Gold adapters and existing regression
+fixtures intact. The proposal adds no runtime, loader or M006 dependency.
 
 ## Scaling to large economies
 

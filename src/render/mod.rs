@@ -1,6 +1,8 @@
 //! Indexed terrain is cached for the current camera. Only presentation
 //! receives a frame phase. Rendering never receives mutable simulation state.
 mod camera;
+mod interface;
+pub use interface::{Aid, Interface};
 mod overlay;
 mod raster;
 mod roads;
@@ -51,7 +53,7 @@ impl<'a> Renderer<'a> {
     }
 
     pub fn draw(&mut self, camera: Camera, phase: u8, palette_step: usize) -> &[u32] {
-        self.compose(camera, phase, palette_step, None, None)
+        self.compose(camera, phase, palette_step, None, None, None)
     }
 
     pub fn draw_roads(
@@ -62,7 +64,14 @@ impl<'a> Renderer<'a> {
         net: &Network<'_>,
         sprites: &FlagSprites,
     ) -> &[u32] {
-        self.compose(camera, phase, palette_step, Some((net, sprites)), None)
+        self.compose(
+            camera,
+            phase,
+            palette_step,
+            Some((net, sprites)),
+            None,
+            None,
+        )
     }
 
     pub fn draw_settlement(
@@ -79,6 +88,26 @@ impl<'a> Renderer<'a> {
             palette_step,
             Some((run.network(), flags)),
             run.logistics().map(|l| (l, workers)),
+            None,
+        )
+    }
+
+    pub fn draw_play(
+        &mut self,
+        camera: Camera,
+        palette_step: usize,
+        run: &Replay<'_>,
+        flags: &FlagSprites,
+        workers: &Workers,
+        ui: &Interface,
+    ) -> &[u32] {
+        self.compose(
+            camera,
+            run.simulation().animation(),
+            palette_step,
+            Some((run.network(), flags)),
+            run.logistics().map(|l| (l, workers)),
+            Some(ui),
         )
     }
 
@@ -89,6 +118,7 @@ impl<'a> Renderer<'a> {
         palette_step: usize,
         construction: Option<(&Network<'_>, &FlagSprites)>,
         economy: Option<(&Logistics, &Workers)>,
+        ui: Option<&Interface>,
     ) -> &[u32] {
         let grades = construction.map(|(net, _)| net.grades());
         if grades.map_or(!self.grades.is_empty(), |new| new != &self.grades) {
@@ -163,6 +193,11 @@ impl<'a> Renderer<'a> {
                     blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
                 }
             }
+            if let (Some((net, _)), Some(_)) = (construction, ui.filter(|i| i.aid_visible())) {
+                if let Some(marker) = Aid::at(net, n).and_then(|a| self.gfx.shape(a.slot())) {
+                    blit(&mut self.indexed, marker, x, y, &self.gfx.shadow);
+                }
+            }
             if let (Some((_, flags)), Some((l, workers)), Some(here)) =
                 (construction, economy, actors.get(&n))
             {
@@ -176,6 +211,9 @@ impl<'a> Renderer<'a> {
                     paint.worker(construction.unwrap().0, l, worker, workers, x, y);
                 }
             }
+        }
+        if let (Some(ui), Some((net, _)), Some((l, _))) = (ui, construction, economy) {
+            ui.draw(&mut self.indexed, self.gfx, camera, net, l);
         }
         let mut colors = self.gfx.palette;
         colors[240..248].rotate_left(palette_step % 8);

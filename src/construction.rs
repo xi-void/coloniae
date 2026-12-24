@@ -1,10 +1,10 @@
-//! Keyboard adapter for the explicit player-zero construction fixture.
-//! Resolve consecutive keys against successive ticks, even on a fast keyboard.
+//! Host input for player zero. Resolve keys relative to consecutive ticks,
+//! but keep pointer edits anchored to the draft the player saw.
 use minifb::Key;
 use settlers2_rs::render::Camera;
 use settlers2_rs::roads::{Change, Edit, FlagId, Kind, Mode};
 use settlers2_rs::sim::replay::{Command, Outcome, Replay, Stamp};
-use settlers2_rs::world::{Direction, World};
+use settlers2_rs::world::{Direction, Node, World};
 use std::collections::VecDeque;
 
 const DIRECTIONS: [Key; 6] = [
@@ -34,16 +34,74 @@ enum Action {
     Message(String),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DraftAnchor {
+    from: FlagId,
+    kind: Kind,
+    tip: Node,
+}
+
+impl DraftAnchor {
+    fn current(run: &Replay<'_>) -> Option<Self> {
+        run.network().draft().map(|d| Self {
+            from: d.from,
+            kind: d.kind,
+            tip: d.tip(),
+        })
+    }
+}
+
+enum Input {
+    Key(Key),
+    Mouse(Command, Option<DraftAnchor>),
+}
+
 #[derive(Default)]
 pub struct Controls {
-    pending: VecDeque<Key>,
+    pending: VecDeque<Input>,
     origin: Option<FlagId>,
 }
 
 impl Controls {
     pub fn input(&mut self, key: Key) {
         if DIRECTIONS.contains(&key) || ACTIONS.contains(&key) {
-            self.pending.push_back(key);
+            self.pending.push_back(Input::Key(key));
+        }
+    }
+
+    pub fn mouse(&mut self, command: Command, run: &Replay<'_>) {
+        // A direction identifies the clicked neighbor only while its origin
+        // is unchanged. Finish also acts on the tip visible at submission.
+        let anchor = match command {
+            Command::Build {
+                edit: Edit::Cancel, ..
+            } => {
+                self.cancel_draft();
+                return;
+            }
+            Command::Build {
+                edit: Edit::Step(_) | Edit::Finish,
+                ..
+            } => {
+                let Some(anchor) = DraftAnchor::current(run) else {
+                    return;
+                };
+                Some(anchor)
+            }
+            _ => None,
+        };
+        self.pending.push_back(Input::Mouse(command, anchor));
+    }
+
+    pub fn cancel_pending(&self) -> bool {
+        self.pending
+            .iter()
+            .any(|input| matches!(input, Input::Key(Key::X)))
+    }
+
+    pub fn cancel_draft(&mut self) {
+        if !self.cancel_pending() {
+            self.input(Key::X);
         }
     }
 
@@ -139,8 +197,21 @@ impl Controls {
         camera: &mut Camera,
     ) -> Option<String> {
         let mut status = None;
-        if let Some(key) = self.pending.pop_front() {
-            match self.command(key, sim, world, camera) {
+        let mut follow = true;
+        while let Some(input) = self.pending.pop_front() {
+            let action = match input {
+                Input::Key(key) => self.command(key, sim, world, camera),
+                Input::Mouse(cmd, anchor) => {
+                    // Discard stale intent before stamping. A fresh click behind
+                    // it can still take this tick's one command slot.
+                    if anchor.is_some() && anchor != DraftAnchor::current(sim) {
+                        continue;
+                    }
+                    follow = false;
+                    Action::Schedule(cmd)
+                }
+            };
+            match action {
                 Action::Schedule(command) => {
                     let stamp = Stamp {
                         tick: sim.simulation().ticks() + 1,
@@ -150,6 +221,7 @@ impl Controls {
                 }
                 Action::Message(message) => status = Some(message),
             }
+            break;
         }
         for applied in sim.step() {
             if applied.stamp.sequence == 100
@@ -161,8 +233,11 @@ impl Controls {
                 continue;
             }
             let net = sim.network();
-            let mut center =
-                |id| *camera = Camera::at_site(world, net, net.flag(id).unwrap().position);
+            let mut center = |id| {
+                if follow {
+                    *camera = Camera::at_site(world, net, net.flag(id).unwrap().position);
+                }
+            };
             status = Some(match applied.outcome {
                 Outcome::Found(Ok(id)) => {
                     center(id);
@@ -180,7 +255,9 @@ impl Controls {
                     "Road built".into()
                 }
                 Outcome::Build(Ok(Change::Preview(n))) => {
-                    *camera = Camera::at_site(world, net, n);
+                    if follow {
+                        *camera = Camera::at_site(world, net, n);
+                    }
                     let Some(d) = net.draft() else { continue };
                     format!(
                         "{:?}  |  {} step{}  |  1-6 extend, F finish, X cancel",
@@ -341,4 +418,390 @@ pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool, fast:
         e.sawn,
         l.depot().stock.boards()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map};
+    use settlers2_rs::logistics::{GoldStart, Stock};
+    use settlers2_rs::render::{Aid, Interface};
+
+    fn clicks(
+        ui: &mut Interface,
+        c: &mut Camera,
+        flags: &FlagSprites,
+        run: &Replay,
+        points: &[(i32, i32)],
+    ) -> Option<Command> {
+        let mut cmd = None;
+        for &p in points {
+            assert!(cmd.is_none());
+            let down = ui.input(run, c, flags, Some(p), true, false);
+            assert!(ui.input(run, c, flags, Some(p), true, false).is_none());
+            let up = ui.input(run, c, flags, Some(p), false, false);
+            assert!(down.is_none() || up.is_none());
+            cmd = down.or(up);
+        }
+        cmd
+    }
+
+    // Model both a successful X11 move and a compositor ignoring the request.
+    // The opening press, held frames, motion and release must all be inert.
+    fn open_menu(
+        ui: &mut Interface,
+        camera: &mut Camera,
+        flags: &FlagSprites,
+        run: &Replay,
+        site: (i32, i32),
+        accept: bool,
+    ) -> Option<(i32, i32)> {
+        let before = run.checkpoint();
+        assert_eq!(ui.input(run, camera, flags, Some(site), true, false), None);
+        let mut target = None;
+        ui.reposition_pointer(|p| {
+            target = Some(p);
+            accept
+        });
+        let at = if accept { target.unwrap_or(site) } else { site };
+        for down in [true, false, false] {
+            ui.reposition_pointer(|_| panic!("duplicate move"));
+            assert_eq!(ui.input(run, camera, flags, Some(at), down, false), None);
+        }
+        assert!(run.checkpoint() == before);
+        target
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn flag_menu_moves_once_and_needs_its_own_click() {
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+        let gfx = Graphics::load(&root, m.set).unwrap();
+        let flags = FlagSprites::load(&root, m.set).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+        let mut run = Replay::with_hq(
+            &mut m.world,
+            gfx.rules(),
+            m.start.unwrap(),
+            GoldStart::load(&root, Stock::Normal).unwrap(),
+            1234,
+        )
+        .unwrap();
+        let w = run.world();
+        let mut c = Camera::at(w, Node { x: 33, y: 39 });
+        let mut controls = Controls::default();
+        for (site, button, node, accept) in [
+            ((456, 440), (456, 505), Node { x: 32, y: 41 }, true),
+            ((624, 440), (588, 505), Node { x: 35, y: 41 }, false),
+        ] {
+            assert_eq!(
+                open_menu(&mut ui, &mut c, &flags, &run, site, true),
+                Some(button)
+            );
+            assert_eq!(ui.selection(), Some(node));
+            // Releasing off the button cancels. Returning later does nothing.
+            for (p, down) in [(button, true), (site, true), (site, false), (button, false)] {
+                assert_eq!(ui.input(&run, &mut c, &flags, Some(p), down, false), None);
+            }
+            assert!(ui.dismiss());
+            ui.reposition_pointer(|_| panic!("closed menu moved the pointer"));
+            assert_eq!(
+                open_menu(&mut ui, &mut c, &flags, &run, site, accept),
+                Some(button)
+            );
+            assert_eq!(
+                ui.input(&run, &mut c, &flags, Some(button), true, false),
+                None
+            );
+            if !accept {
+                // A manual press may leave and re-enter before release.
+                for p in [site, button] {
+                    assert_eq!(ui.input(&run, &mut c, &flags, Some(p), true, false), None);
+                }
+            }
+            let cmd = ui
+                .input(&run, &mut c, &flags, Some(button), false, false)
+                .unwrap();
+            assert_eq!(
+                cmd,
+                Command::Build {
+                    player: 0,
+                    edit: Edit::Place(node)
+                }
+            );
+            controls.mouse(cmd, &run);
+            assert!(run.network().flag_at(node).is_none());
+            assert_eq!(
+                ui.input(&run, &mut c, &flags, Some(button), false, false),
+                None
+            );
+            controls.tick(&mut run, w, &mut c);
+            assert!(run.network().flag_at(node).is_some());
+            // The same node now opens an existing flag's actions.
+            assert_eq!(open_menu(&mut ui, &mut c, &flags, &run, site, true), None);
+            assert!(ui.dismiss());
+        }
+        assert_eq!(run.network().counts(), (3, 0));
+        assert_eq!(run.simulation().ticks(), 2);
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn pointer_and_keyboard_build_identical_timber_economies() {
+        use Key::*;
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let load = || Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+        let (mut a, mut b) = (load(), load());
+        let gfx = Graphics::load(&root, a.set).unwrap();
+        let flags = FlagSprites::load(&root, a.set).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+        let start = GoldStart::load(&root, Stock::Normal).unwrap();
+        let mut mouse = Replay::with_hq(
+            &mut a.world,
+            gfx.rules(),
+            a.start.unwrap(),
+            start.clone(),
+            1234,
+        )
+        .unwrap();
+        let mut keys =
+            Replay::with_hq(&mut b.world, gfx.rules(), b.start.unwrap(), start, 1234).unwrap();
+        let w = mouse.world();
+        let wk = keys.world();
+        let home = Camera::at(w, Node { x: 33, y: 39 });
+        let (mut cm, mut ck) = (home, home);
+        let (mut pointer, mut keyboard) = (Controls::default(), Controls::default());
+        let hut = Node { x: 32, y: 40 };
+        let mill = Node { x: 35, y: 40 };
+        assert_eq!(Aid::at(mouse.network(), hut), Some(Aid::Small));
+        assert!(clicks(&mut ui, &mut cm, &flags, &mouse, &[(100, 100)]).is_none());
+        assert_eq!(ui.selection(), None);
+        let sequence: &[(Key, &[(i32, i32)])] = &[
+            (R, &[(512, 384), (512, 449)]),
+            (Key3, &[(484, 412)]),
+            (Key3, &[(456, 440)]),
+            (F, &[(456, 440), (438, 505)]),
+            (Key5, &[]),
+            (C, &[(428, 412), (428, 477)]),
+            (R, &[(456, 440), (438, 505)]),
+            (Key1, &[(512, 440)]),
+            (Key1, &[(568, 440)]),
+            (Key1, &[(624, 440)]),
+            (F, &[(624, 440), (606, 505)]),
+            (Key5, &[]),
+            (M, &[(596, 412), (614, 477)]),
+        ];
+        for &(key, points) in sequence {
+            let before = mouse.checkpoint();
+            if !points.is_empty() {
+                let cmd = clicks(&mut ui, &mut cm, &flags, &mouse, points)
+                    .unwrap_or_else(|| panic!("missing {key:?}"));
+                pointer.mouse(cmd, &mouse);
+            }
+            assert!(before == mouse.checkpoint());
+            keyboard.input(key);
+            pointer.tick(&mut mouse, w, &mut cm);
+            keyboard.tick(&mut keys, wk, &mut ck);
+            assert_eq!(home, cm);
+            assert!(mouse.checkpoint() == keys.checkpoint(), "after {key:?}");
+        }
+        assert_eq!(mouse.network().counts(), (3, 2));
+        for n in [hut, mill] {
+            assert!(mouse.logistics().unwrap().building_at(n).is_some());
+            assert_eq!(Aid::at(mouse.network(), n), None);
+        }
+        for _ in 0..3600 {
+            mouse.step();
+            keys.step();
+        }
+        assert!(mouse.checkpoint() == keys.checkpoint());
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn fast_pointer_steps_keep_the_clicked_destination() {
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+        let gfx = Graphics::load(&root, m.set).unwrap();
+        let flags = FlagSprites::load(&root, m.set).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+        let mut run = Replay::with_hq(
+            &mut m.world,
+            gfx.rules(),
+            m.start.unwrap(),
+            GoldStart::load(&root, Stock::Normal).unwrap(),
+            1234,
+        )
+        .unwrap();
+        let w = run.world();
+        let mut c = Camera::at(w, Node { x: 33, y: 39 });
+        let mut controls = Controls::default();
+        let cmd = clicks(&mut ui, &mut c, &flags, &run, &[(512, 384), (512, 449)]).unwrap();
+        controls.mouse(cmd, &run);
+        controls.tick(&mut run, w, &mut c);
+        let first = Node { x: 33, y: 40 };
+        let second = Node { x: 32, y: 41 };
+
+        // Two separate press/release pairs before the next 125 ms tick.
+        for _ in 0..2 {
+            let cmd = clicks(&mut ui, &mut c, &flags, &run, &[(484, 412)]).unwrap();
+            controls.mouse(cmd, &run);
+        }
+        for _ in 0..2 {
+            controls.tick(&mut run, w, &mut c);
+            assert_eq!(run.network().draft().unwrap().tip(), first);
+        }
+
+        // A one-step draft has only a cancel action.
+        assert_eq!(
+            open_menu(&mut ui, &mut c, &flags, &run, (484, 412), true),
+            None
+        );
+        assert!(ui.dismiss());
+
+        // The same direction from the new tip must still work immediately.
+        let cmd = clicks(&mut ui, &mut c, &flags, &run, &[(456, 440)]).unwrap();
+        controls.mouse(cmd, &run);
+        controls.tick(&mut run, w, &mut c);
+        assert_eq!(run.network().draft().unwrap().tip(), second);
+
+        // A double-click on the back marker must undo just one segment.
+        // Leave the stale second click queued, then issue a fresh click.
+        for _ in 0..2 {
+            let cmd = clicks(&mut ui, &mut c, &flags, &run, &[(484, 412)]).unwrap();
+            controls.mouse(cmd, &run);
+        }
+        controls.tick(&mut run, w, &mut c);
+        assert_eq!(run.network().draft().unwrap().tip(), first);
+        let cmd = clicks(&mut ui, &mut c, &flags, &run, &[(456, 440)]).unwrap();
+        controls.mouse(cmd, &run);
+        controls.tick(&mut run, w, &mut c);
+        assert_eq!(run.network().draft().unwrap().tip(), second);
+        let target = open_menu(&mut ui, &mut c, &flags, &run, (456, 440), true);
+        assert_eq!(target, Some((438, 505)));
+        let cmd = clicks(&mut ui, &mut c, &flags, &run, &[target.unwrap()]).unwrap();
+        assert_eq!(
+            cmd,
+            Command::Build {
+                player: 0,
+                edit: Edit::Finish
+            }
+        );
+        controls.mouse(cmd, &run);
+        controls.tick(&mut run, w, &mut c);
+        assert!(run.network().flag_at(second).is_some());
+        assert_eq!(run.network().counts(), (2, 1));
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn paused_cancellation_runs_once_on_resume() {
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+        let rules = settlers2_rs::world::WorldRules::load(&root).unwrap();
+        let mut run = Replay::with_hq(
+            &mut m.world,
+            &rules,
+            m.start.unwrap(),
+            GoldStart::load(&root, Stock::Normal).unwrap(),
+            1234,
+        )
+        .unwrap();
+        let w = run.world();
+        let home = Camera::at(w, Node { x: 33, y: 39 });
+        let mut c = home;
+        let mut controls = Controls::default();
+        controls.input(Key::R);
+        controls.tick(&mut run, w, &mut c);
+        assert!(run.network().draft().is_some());
+        let before = run.checkpoint();
+        let mut paused = false;
+        for key in [Key::P, Key::Escape, Key::Escape, Key::X] {
+            assert!(crate::play_key(key, true, &mut paused, &mut controls));
+            assert!(paused);
+        }
+        controls.mouse(
+            Command::Build {
+                player: 0,
+                edit: Edit::Cancel,
+            },
+            &run,
+        );
+        assert!(run.checkpoint() == before);
+        assert!(controls.cancel_pending());
+        assert!(crate::play_key(Key::P, true, &mut paused, &mut controls));
+        assert!(!paused);
+        assert_eq!(
+            controls.tick(&mut run, w, &mut c).as_deref(),
+            Some("Draft cancelled")
+        );
+        assert!(run.network().draft().is_none());
+        assert!(!controls.cancel_pending());
+        assert_eq!(run.simulation().ticks(), 2);
+        assert!(controls.tick(&mut run, w, &mut c).is_none());
+        assert_eq!(run.network().counts(), (1, 0));
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn invalid_step_cancel_and_confirmed_removals() {
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+        let gfx = Graphics::load(&root, m.set).unwrap();
+        let flags = FlagSprites::load(&root, m.set).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+        let mut run = Replay::with_hq(
+            &mut m.world,
+            gfx.rules(),
+            m.start.unwrap(),
+            GoldStart::load(&root, Stock::Normal).unwrap(),
+            1234,
+        )
+        .unwrap();
+        let w = run.world();
+        let mut c = Camera::at(w, Node { x: 33, y: 39 });
+        let mut controls = Controls::default();
+        let mut issue = |run: &mut Replay, points: &[(i32, i32)], expected: Option<Edit>| {
+            let command = clicks(&mut ui, &mut c, &flags, run, points);
+            assert_eq!(
+                command,
+                expected.map(|edit| Command::Build { player: 0, edit })
+            );
+            if let Some(cmd) = command {
+                controls.mouse(cmd, run);
+                controls.tick(run, w, &mut c);
+            }
+        };
+        let begin = Edit::Begin(run.logistics().unwrap().depot().flag, Kind::Land);
+        issue(&mut run, &[(512, 384), (512, 449)], Some(begin));
+        issue(&mut run, &[(484, 356)], None);
+        assert!(run.network().draft().unwrap().steps.is_empty());
+        issue(&mut run, &[(512, 384), (512, 449)], Some(Edit::Cancel));
+        assert!(run.network().draft().is_none());
+        issue(&mut run, &[(512, 384), (512, 449)], Some(begin));
+        issue(
+            &mut run,
+            &[(484, 412)],
+            Some(Edit::Step(Direction::SouthWest)),
+        );
+        issue(
+            &mut run,
+            &[(456, 440)],
+            Some(Edit::Step(Direction::SouthWest)),
+        );
+        issue(&mut run, &[(456, 440), (438, 505)], Some(Edit::Finish));
+        let f = run.network().flag_at(Node { x: 32, y: 41 }).unwrap();
+        let middle = Node { x: 33, y: 40 };
+        let r = run.network().road_at(middle).unwrap();
+        issue(&mut run, &[(484, 412), (484, 477)], None);
+        assert_eq!(run.network().counts(), (2, 1));
+        issue(&mut run, &[(484, 477)], Some(Edit::RemoveRoad(r)));
+        assert_eq!(run.network().counts(), (2, 0));
+        issue(&mut run, &[(456, 440), (492, 505)], None);
+        assert!(run.network().flag(f).is_some());
+        issue(&mut run, &[(456, 505)], Some(Edit::RemoveFlag(f)));
+        assert_eq!(run.network().counts(), (1, 0));
+        assert!(Aid::at(run.network(), Node { x: 32, y: 41 }).is_some());
+    }
 }
