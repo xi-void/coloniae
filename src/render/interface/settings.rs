@@ -1,6 +1,6 @@
 //! Gold main selection, distribution, tools and their help windows.
 //! Geometry is shared by drawing and picking. Bars never capture the pointer.
-use super::{panel, InterfaceArt, Point, Rect, H, W};
+use super::{panel, InterfaceArt, Point, Rect, Resolution};
 use crate::logistics::{Manage, PriorityGroup};
 use crate::sim::replay::Command;
 
@@ -75,10 +75,10 @@ impl Window {
     pub fn rect(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect(self.area.0 + x, self.area.1 + y, w, h)
     }
-    fn fold(&mut self) {
+    fn fold(&mut self, size: Resolution) {
         self.folded = !self.folded;
         self.area.3 = if self.folded { 32 } else { self.height };
-        self.area.1 = self.area.1.min(H - self.area.3);
+        self.area.1 = self.area.1.min(size.h - self.area.3);
     }
     pub fn bar(&self, row: usize) -> Rect {
         match self.view {
@@ -271,6 +271,7 @@ impl Window {
 
 #[derive(Default)]
 pub(super) struct Settings {
+    pub size: Resolution,
     pub stack: Vec<Window>,
     pressed: Option<(View, Part)>,
     hover: Option<(View, Part)>,
@@ -286,6 +287,12 @@ pub(super) struct Settings {
 }
 
 impl Settings {
+    pub fn new(size: Resolution) -> Self {
+        Self {
+            size,
+            ..Self::default()
+        }
+    }
     fn slot(view: View) -> usize {
         match view {
             Main => 0,
@@ -333,7 +340,7 @@ impl Settings {
         if let Some(i) = self.stack.iter().position(|w| Self::slot(w.view) == slot) {
             if self.stack[i].folded && self.stack[i].view == view {
                 let mut win = self.stack.remove(i);
-                win.fold();
+                win.fold(self.size);
                 self.stack.push(win);
                 return;
             }
@@ -356,21 +363,26 @@ impl Settings {
             Tools => (166, 432),
             Help(t) => (
                 if t < 2 { 290 } else { 280 },
-                33 + 14 * (art.help[t].len() as i32 + 1),
+                (33 + 14 * (art.help[t].len() as i32 + 1)).min(self.size.h),
             ),
         };
         let (x, y) = self.positions[slot].unwrap_or((
-            (W - w) / 2,
+            (self.size.w - w) / 2,
             match view {
                 Help(t) if t >= 2 => 20,
-                Help(_) => (H - 100) / 2,
-                _ => (H - h) / 2,
+                Help(_) => (self.size.h - 100) / 2,
+                _ => (self.size.h - h) / 2,
             },
         ));
         self.stack.push(Window {
             view,
             page: if view == Transport { 4 } else { 0 },
-            area: Rect(x.clamp(0, W - w), y.clamp(0, H - h), w, h),
+            area: Rect(
+                x.clamp(0, self.size.w - w),
+                y.clamp(0, self.size.h - h),
+                w,
+                h,
+            ),
             height: h,
             folded: false,
         });
@@ -406,7 +418,7 @@ impl Settings {
     ) -> Option<Option<Command>> {
         let formerly = self.hover;
         let hit = mouse.and_then(|p| {
-            if panel(1).contains(p) {
+            if panel(self.size, 1).contains(p) {
                 return Some((Main, Panel, 0));
             }
             let win = self.stack.iter().rev().find(|win| win.area.contains(p))?;
@@ -444,8 +456,8 @@ impl Settings {
         if let Some((view, part)) = self.pressed {
             if part == Title && left {
                 if let (Some((x, y)), Some(win)) = (mouse, self.stack.last_mut()) {
-                    win.area.0 = (x - self.drag.0).clamp(0, W - win.area.2);
-                    win.area.1 = (y - self.drag.1).clamp(0, H - win.area.3);
+                    win.area.0 = (x - self.drag.0).clamp(0, self.size.w - win.area.2);
+                    win.area.1 = (y - self.drag.1).clamp(0, self.size.h - win.area.3);
                 }
             }
             if release {
@@ -466,7 +478,7 @@ impl Settings {
                         self.dismiss();
                     }
                     Roll => {
-                        win.fold();
+                        win.fold(self.size);
                         self.rolled = true;
                     }
                     Menu(10) => self.toggle(Options, art),

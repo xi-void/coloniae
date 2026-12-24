@@ -1,5 +1,5 @@
 //! Small native diagnostic overlay, drawn independently of the game palette.
-use super::{HEIGHT, WIDTH};
+use super::Resolution;
 use crate::world::Node;
 
 const GOLD: u32 = 0xffd480;
@@ -46,15 +46,16 @@ fn glyph(c: char) -> [u8; 7] {
     }
 }
 
-pub(super) fn draw(dst: &mut [u32], node: Node, tick: u64, fps: u32) {
+pub(super) fn draw(dst: &mut [u32], size: Resolution, node: Node, tick: u64, fps: u32) {
+    let (width, height) = size.size();
     let line = format!(
         "FPS {fps:>3}  TICK {tick:>5}  X {:>3}  Y {:>3}",
         node.x, node.y
     );
-    let end = 36 + 12 * line.len();
+    let end = (36 + 12 * line.len()).min(width - 14);
     for y in 14..48 {
         for x in 14..end {
-            let px = &mut dst[y * WIDTH + x];
+            let px = &mut dst[y * width + x];
             *px = if x < 17 {
                 GOLD
             } else {
@@ -62,43 +63,44 @@ pub(super) fn draw(dst: &mut [u32], node: Node, tick: u64, fps: u32) {
             };
         }
     }
-    for (i, c) in line.chars().enumerate() {
+    for (i, c) in line.chars().take((width - 50) / 12).enumerate() {
         let color = if c.is_ascii_digit() { INK } else { GOLD };
         for (row, bits) in glyph(c).into_iter().enumerate() {
             for bit in 0..5 {
                 if bits & (16 >> bit) == 0 {
                     continue;
                 }
-                let pos = (24 + row * 2) * WIDTH + 27 + i * 12 + bit * 2;
+                let pos = (24 + row * 2) * width + 27 + i * 12 + bit * 2;
                 dst[pos..pos + 2].fill(color);
-                dst[pos + WIDTH..pos + WIDTH + 2].fill(color);
+                dst[pos + width..pos + width + 2].fill(color);
             }
         }
     }
     // A hollow four-arm reticle marks the sample point for X and Y.
-    let center = HEIGHT / 2 * WIDTH + WIDTH / 2;
+    let center = height / 2 * width + width / 2;
     for offset in 4..=9 {
         for at in [
             center + offset,
             center - offset,
-            center + offset * WIDTH,
-            center - offset * WIDTH,
+            center + offset * width,
+            center - offset * width,
         ] {
-            dst[at + WIDTH + 1] = 0x112023;
+            dst[at + width + 1] = 0x112023;
             dst[at] = INK;
         }
     }
 }
 
-pub(super) fn status(dst: &mut [u32], line: &str) {
+pub(super) fn status(dst: &mut [u32], size: Resolution, line: &str) {
     if line.is_empty() {
         return;
     }
-    let top = HEIGHT - 52;
-    let end = (36 + line.len() * 12).min(WIDTH - 14);
+    let (width, height) = size.size();
+    let top = height - 52;
+    let end = (36 + line.len() * 12).min(width - 14);
     for row in top..top + 36 {
         for x in 14..end {
-            let i = row * WIDTH + x;
+            let i = row * width + x;
             dst[i] = if x < 17 {
                 GOLD
             } else {
@@ -106,7 +108,7 @@ pub(super) fn status(dst: &mut [u32], line: &str) {
             };
         }
     }
-    for (i, c) in line.chars().take((WIDTH - 50) / 12).enumerate() {
+    for (i, c) in line.chars().take((width - 50) / 12).enumerate() {
         let color = if c.is_ascii_digit() || i >= 44 {
             GOLD
         } else {
@@ -115,9 +117,9 @@ pub(super) fn status(dst: &mut [u32], line: &str) {
         for (row, bits) in glyph(c).into_iter().enumerate() {
             for bit in 0..5 {
                 if bits & (16 >> bit) != 0 {
-                    let p = (top + 11 + row * 2) * WIDTH + 27 + i * 12 + bit * 2;
+                    let p = (top + 11 + row * 2) * width + 27 + i * 12 + bit * 2;
                     dst[p..p + 2].fill(color);
-                    dst[p + WIDTH..p + WIDTH + 2].fill(color);
+                    dst[p + width..p + width + 2].fill(color);
                 }
             }
         }

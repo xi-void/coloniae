@@ -59,6 +59,7 @@ pub(super) struct Button {
 }
 
 pub(super) struct Menu {
+    size: Resolution,
     pub node: Node,
     pub area: Rect,
     pub title: usize,
@@ -82,9 +83,18 @@ pub(super) fn build(edit: Edit) -> Command {
     Command::Build { player: 0, edit }
 }
 
-fn placement((x, y): Point, w: i32, h: i32) -> Rect {
-    let left = if x < W - w - 40 { x + 40 } else { x - w - 40 };
-    Rect(left.clamp(0, W - w), (y - h / 2 - 10).clamp(0, H - h), w, h)
+fn placement(size: Resolution, (x, y): Point, w: i32, h: i32) -> Rect {
+    let left = if x < size.w - w - 40 {
+        x + 40
+    } else {
+        x - w - 40
+    };
+    Rect(
+        left.clamp(0, size.w - w),
+        (y - h / 2 - 10).clamp(0, size.h - h),
+        w,
+        h,
+    )
 }
 
 impl Rect {
@@ -104,11 +114,18 @@ pub(super) fn stock_pos(i: usize) -> Point {
 }
 
 impl Menu {
-    pub fn open(run: &Replay, art: &InterfaceArt, node: Node, p: Point) -> Option<Self> {
+    pub fn open(
+        size: Resolution,
+        run: &Replay,
+        art: &InterfaceArt,
+        node: Node,
+        p: Point,
+    ) -> Option<Self> {
         let net = run.network();
         let economy = run.logistics();
         let mut m = Self {
-            area: placement(p, 202, 78),
+            size,
+            area: placement(size, p, 202, 78),
             node,
             title: 156,
             page: Page::Display,
@@ -136,13 +153,13 @@ impl Menu {
             }
             if let Some(l) = economy {
                 if l.depot_at(node).is_some() {
-                    m.area = placement(p, 167, 416);
+                    m.area = placement(size, p, 167, 416);
                     m.title = HOUSE + l.building_at(node).map_or(HQ, |b| b.kind as usize);
                     m.layout(run, art, Some(Page::Stock(false)));
                     return Some(m);
                 }
                 if let Some(b) = l.building_at(node) {
-                    m.area = placement(p, 226, 194);
+                    m.area = placement(size, p, 226, 194);
                     m.title = HOUSE + b.kind as usize;
                     m.layout(
                         run,
@@ -202,6 +219,16 @@ impl Menu {
         self.fit();
     }
     pub fn refresh(&mut self, run: &Replay, art: &InterfaceArt) -> bool {
+        // Gold closes the order before MakeReady. Drop any captured
+        // button with it so the release cannot act on the new workplace.
+        if self.page == Page::Site
+            && run
+                .logistics()
+                .and_then(|l| l.building_at(self.node))
+                .is_none_or(|b| b.stage == Stage::Ready)
+        {
+            return false;
+        }
         if self.refreshed == run.simulation().ticks() || self.pressed.is_some() {
             return true;
         }
@@ -211,9 +238,7 @@ impl Menu {
             return true;
         };
         match self.page {
-            Page::Workshop | Page::Site | Page::Destroy(_)
-                if l.building_at(self.node).is_none() =>
-            {
+            Page::Workshop | Page::Destroy(_) if l.building_at(self.node).is_none() => {
                 return false
             }
             Page::Stock(_) | Page::Reserve if l.depot_at(self.node).is_none() => return false,
@@ -231,7 +256,7 @@ impl Menu {
     pub fn ask(&mut self, run: &Replay, art: &InterfaceArt, n: Node, remove: bool, p: Point) {
         self.node = n;
         self.title = 197;
-        self.area = placement(p, 200, 200);
+        self.area = placement(self.size, p, 200, 200);
         self.change(run, art, Page::Destroy(remove));
     }
     fn confirm(&mut self, run: &Replay, remove_flag: bool) -> i32 {
@@ -333,7 +358,7 @@ impl Menu {
             (226, 194, b.unwrap().flag)
         };
         self.area.2 = w;
-        self.area.0 = self.area.0.clamp(0, W - w);
+        self.area.0 = self.area.0.clamp(0, self.size.w - w);
         let go = run
             .network()
             .flag(flag)
@@ -668,7 +693,7 @@ impl Menu {
     }
     fn fit(&mut self) {
         self.area.3 = if self.folded { 32 } else { self.height };
-        self.area.1 = self.area.1.clamp(0, H - self.area.3);
+        self.area.1 = self.area.1.clamp(0, self.size.h - self.area.3);
     }
     pub fn fold(&mut self) {
         self.folded = !self.folded;
@@ -703,8 +728,8 @@ impl Menu {
         }
         if matches!(self.pressed, Some(Action::Move)) {
             if let Some((x, y)) = mouse {
-                self.area.0 = (x - self.grip.0).clamp(0, W - self.area.2);
-                self.area.1 = (y - self.grip.1).clamp(0, H - self.area.3);
+                self.area.0 = (x - self.grip.0).clamp(0, self.size.w - self.area.2);
+                self.area.1 = (y - self.grip.1).clamp(0, self.size.h - self.area.3);
             }
         }
         if release {
@@ -730,18 +755,36 @@ mod tests {
     };
 
     #[test]
+    fn corners_keep_context_windows_on_the_original_desktop_or_wide_map() {
+        for size in Resolution::ALL {
+            for x in [0, size.w / 2, size.w - 1] {
+                for y in [0, size.h / 2, size.h - 1] {
+                    for (w, h) in [(202, 218), (167, 416), (226, 194), (200, 200)] {
+                        let Rect(l, t, r, b) = placement(size, (x, y), w, h);
+                        assert_eq!((r, b), (w, h));
+                        assert!(size.contains((l, t)) && size.contains((l + w - 1, t + h - 1)));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn original_placement_and_inventory_geometry() {
         assert_eq!(
-            placement((467, 310), 167, 416)
+            placement(Resolution::default(), (467, 310), 167, 416)
                 .offset(50, 369, 66, 32)
                 .center(),
             (590, 477)
         );
         assert_eq!(
-            placement((W - 1, H - 1), 226, 194).center(),
+            placement(Resolution::default(), (W - 1, H - 1), 226, 194).center(),
             (W - 154, H - 97)
         );
-        assert_eq!(placement((428, 412), 226, 194).center(), (581, 402));
+        assert_eq!(
+            placement(Resolution::default(), (428, 412), 226, 194).center(),
+            (581, 402)
+        );
         assert_eq!(stock_pos(0), (14, 0));
         assert_eq!(stock_pos(4), (0, 40));
         assert_eq!(stock_pos(8), (112, 40));
@@ -778,7 +821,7 @@ mod tests {
             world.plane_mut(Layer::Lower)[0] = ground;
             world.plane_mut(Layer::Right)[0] = ground;
             let run = Replay::new(Queries::new(&world, &terrain), 1234);
-            let mut menu = Menu::open(&run, &art, n, click).unwrap();
+            let mut menu = Menu::open(Resolution::default(), &run, &art, n, click).unwrap();
             if ground == 0 {
                 assert!(menu.page == Page::Build(Size::Small));
                 let first = menu.focus.unwrap();
@@ -809,12 +852,12 @@ mod tests {
                 .find(|b| matches!(b.icon,Icon::Io(i) if i==icon))
                 .unwrap();
             let rect = menu.absolute(flag.rect);
-            assert!(field(rect.center()) && !rect.contains(click));
+            assert!(field(Resolution::default(), rect.center()) && !rect.contains(click));
             assert!(flag.action == Action::Issue(build(Edit::Place(n))));
         }
         let rock = WorldRules::uniform_fixture(Ground::Mountain1);
         let run = Replay::new(Queries::new(&world, &rock), 1234);
-        let m = Menu::open(&run, &art, n, (500, 400)).unwrap();
+        let m = Menu::open(Resolution::default(), &run, &art, n, (500, 400)).unwrap();
         assert!(m.page == Page::Build(Size::Mine));
         assert_eq!(
             m.buttons
@@ -1002,7 +1045,7 @@ mod installed_buildings {
         let home = run.logistics().unwrap().depot().flag;
         let start = run.network().flag(home).unwrap().position;
         let gate = start.adjacent(Direction::East).adjacent(Direction::East);
-        let menu = Menu::open(&run, &ui.art, start, (512, 384)).unwrap();
+        let menu = Menu::open(Resolution::default(), &run, &ui.art, start, (512, 384)).unwrap();
         assert!(menu.buttons.iter().all(|b| !matches!(b.tip, 254 | 255)));
         for edit in [
             Edit::Begin(home, Kind::Land),
@@ -1054,7 +1097,7 @@ mod installed_buildings {
             let p = (r.0 + 2, r.1 + 2);
             let Rect(x, y, w, h) = m.area.offset(11, 107, 180, 14);
             assert_eq!(ui.input(&run, &mut c, &flags, Some(p), false, false), None);
-            let mut frame = vec![0; WIDTH * HEIGHT];
+            let mut frame = Surface::new(Resolution::default(), 0);
             ui.draw(&mut frame, &g, c, &run, &flags);
             let mut hash = crc32fast::Hasher::new();
             for row in y..y + h {
@@ -1315,7 +1358,7 @@ mod installed_buildings {
         let more = Command::Manage(Manage::Reserve(0, true));
         order!(act!(Action::Stay(more)), more);
         close!(ui.menu.as_ref().unwrap().area.center());
-        assert_eq!(left!(panel(1).center()), None);
+        assert_eq!(left!(panel(Resolution::default(), 1).center()), None);
         for (main, ctrl, expected) in [
             ((512, 405), (457, 273), Manage::Military(0, false)),
             ((512, 308), (561, 463), Manage::Transport(4, 0)),
@@ -1401,7 +1444,7 @@ mod installed_buildings {
             apply(&mut run, cmd);
             let entrance = at.adjacent(Direction::SouthEast);
             let has_specialists = |run: &Replay, art: &InterfaceArt| {
-                let menu = Menu::open(run, art, entrance, center).unwrap();
+                let menu = Menu::open(Resolution::default(), run, art, entrance, center).unwrap();
                 menu.buttons
                     .iter()
                     .filter(|b| matches!(b.tip, 254 | 255))
@@ -1431,6 +1474,8 @@ mod installed_buildings {
                 ui.input(&run, &mut c, &flags, Some(center), false, false),
                 None
             );
+            assert!(ui.menu.is_none(), "completed {kind:?} kept the order open");
+            assert_eq!(click(&mut ui, &run, &mut c, &flags, center), None);
             let menu = ui.menu.as_ref().unwrap();
             assert_eq!(menu.title, HOUSE + kind as usize);
             assert!(
@@ -1476,8 +1521,9 @@ mod installed_buildings {
                 0x7eb7e41df5f93f65,
                 0xdc7161f698c1da50,
                 0x3369931c556b64ae,
-                0x0e4c95cd492565e7,
-                0x039708f02bcf392e,
+                // Reopened storehouses use the 416 px inventory placement.
+                0x8e57d6453484666b,
+                0x86799bb9ef8d9716,
                 0x01ba6f39a72e9e3e,
                 0x8033fc73f6d03e2d,
                 0x2c03c19fc00ed128,

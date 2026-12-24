@@ -187,6 +187,16 @@ investigation](M012_ROAD_USAGE.md) documents the separate donkey role.
 One continuous campaign demonstration
 covering every acceptance step remains unverified. No M013 work is included.
 
+The [construction window correction](M012_CONSTRUCTION_WINDOWS.md) covers
+the Gold order panel and the transition at completion.
+
+### Intermediate · Fullscreen and logical resolution scaling
+
+The [display report](DISPLAY_VERIFICATION.md) covers the classic and
+widescreen game desktops, 640 × 480 launcher, sharp and integer scaling,
+explicit stretch, shared input mapping, XFCE fullscreen and native checks.
+This presentation milestone leaves the numbered sequence unchanged.
+
 ### M013 · Vanilla fidelity, stability and refinement
 
 Start from [open reports](KNOWN_ISSUES.md) and compare the affected states

@@ -5,6 +5,17 @@ The steps below are repeatable investigation setups. The original reports
 did not include an exact tick, command trace or saved game. A source trace
 can establish the expected behavior without reproducing the symptom.
 
+## Display and construction windows
+
+[Display verification](DISPLAY_VERIFICATION.md) covers six game resolutions.
+At fractional scales, neighboring columns can have different physical widths.
+An undersized window cannot show every source pixel. Select integer scaling
+and a large enough window for uniform pixels. A 640 × 360 mode would clip
+the 440-pixel diary and several Gold windows, so it remains unavailable.
+
+The [construction order correction](M012_CONSTRUCTION_WINDOWS.md) removes
+the hover overlay. Exact pile occlusion during on-map work remains open.
+
 ## G01 · Stationary mill sails
 
 **Open · Graphics · Low severity · M008.** The player reported a mill with

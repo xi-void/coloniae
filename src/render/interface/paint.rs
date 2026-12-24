@@ -10,7 +10,7 @@ use crate::render::blit;
 use crate::roads::Step;
 
 struct Desk<'a> {
-    dst: &'a mut [u8],
+    dst: &'a mut Surface,
     gfx: &'a Graphics,
     ui: &'a Interface,
 }
@@ -18,41 +18,42 @@ struct Desk<'a> {
 impl Interface {
     pub(in crate::render) fn draw(
         &self,
-        dst: &mut [u8],
+        dst: &mut Surface,
         gfx: &Graphics,
         camera: Camera,
         run: &Replay,
         flags: &FlagSprites,
     ) {
+        debug_assert_eq!(dst.size, self.size);
         let net = run.network();
 
         let mut desk = Desk { dst, gfx, ui: self };
         desk.markers(camera, net);
+        desk.sprite(&self.mask, (0, 0));
         for (name, x, y) in [
-            ("msk10_1", 0, 0),
             ("dskbobol", 0, 0),
-            ("dskbobor", W - 48, 0),
-            ("dskbobul", 0, H - 112),
-            ("dskbobur", W - 96, H - 112),
-            ("dskbobic", W / 2 - 118, H - 40),
+            ("dskbobor", self.size.w - 48, 0),
+            ("dskbobul", 0, self.size.h - 112),
+            ("dskbobur", self.size.w - 96, self.size.h - 112),
+            ("dskbobic", self.size.w / 2 - 118, self.size.h - 40),
         ] {
             desk.sprite(&self.art.sprites[name], (x, y));
         }
         for (i, id) in [32, 174, 65, 44].into_iter().enumerate() {
-            let r = panel(i as i32);
+            let r = panel(self.size, i as i32);
             let active = matches!(i, 1 | 2);
             let pressed = (i == 2 && self.aid) || (active && desk.mouse_down_on(r));
             desk.button(r, 2, pressed, active);
             desk.sprite(&self.art.icons[&id], r.center());
         }
         if self.accelerated {
-            desk.sprite(&self.art.icons[&146], (W - 56, 32));
+            desk.sprite(&self.art.icons[&146], (self.size.w - 56, 32));
         }
         if let Some(rate) = self.rate {
-            desk.tile("back_01", Rect(W - 108, 21, 33, 21));
+            desk.tile("back_01", Rect(self.size.w - 108, 21, 33, 21));
             desk.label(
                 format!("{rate}x").as_bytes(),
-                Rect(W - 113, 20, 43, 23),
+                Rect(self.size.w - 113, 20, 43, 23),
                 false,
             );
         }
@@ -204,7 +205,7 @@ impl Desk<'_> {
             self.slot(20, screen(menu.node));
         }
         if let Some(p) = self.ui.mouse.filter(|&p| {
-            field(p)
+            field(self.ui.size, p)
                 && !self.ui.settings.covers(p)
                 && !self.ui.right
                 && !self.ui.menu.as_ref().is_some_and(|m| m.area.contains(p))
@@ -232,7 +233,7 @@ impl Desk<'_> {
         let tile = &self.ui.art.tiles[name];
         let rows = tile.pixels.len() / tile.w;
         for dy in 0..h as usize {
-            let start = (y as usize + dy) * WIDTH + x as usize;
+            let start = (y as usize + dy) * self.dst.stride() + x as usize;
             let source = ((dy + oy) % rows) * tile.w;
             for (dx, pixel) in self.dst[start..start + w as usize].iter_mut().enumerate() {
                 *pixel = tile.pixels[source + (dx + ox) % tile.w];
@@ -241,7 +242,7 @@ impl Desk<'_> {
     }
     fn black(&mut self, Rect(x, y, w, h): Rect) {
         for dy in y..y + h {
-            let start = dy as usize * WIDTH + x as usize;
+            let start = dy as usize * self.dst.stride() + x as usize;
             self.dst[start..start + w as usize].fill(252);
         }
     }
@@ -250,7 +251,7 @@ impl Desk<'_> {
             return;
         };
         let art = &self.ui.art;
-        let (x, y) = (W / 2 - 300, H / 2 - 220);
+        let (x, y) = (self.ui.size.w / 2 - 300, self.ui.size.h / 2 - 220);
         self.frame(Rect(x, y, 600, 440), "back_05");
         self.label(&art.labels[&180], Rect(x + 36, y + 1, 529, 20), false);
         let cast = &art.sprites["cast_01"];
@@ -281,7 +282,7 @@ impl Desk<'_> {
             }
         }
         let won = c.result() == crate::logistics::campaign::ResultState::Victory;
-        for (r, gate) in Interface::diary_controls(won) {
+        for (r, gate) in Interface::diary_controls(self.ui.size, won) {
             if gate && !won {
                 continue;
             }
@@ -403,14 +404,14 @@ fn installed_road_markers_follow_signed_grade_and_skip_illegal_directions() {
         let gfx = Graphics::load(&root, set).unwrap();
         let ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
         let check = |net: &Network, slots: &[(usize, Point)]| {
-            let mut actual = vec![1; WIDTH * HEIGHT];
+            let mut actual = Surface::new(Resolution::default(), 1);
             Desk {
                 dst: &mut actual,
                 gfx: &gfx,
                 ui: &ui,
             }
             .markers(camera, net);
-            let mut expected = vec![1; WIDTH * HEIGHT];
+            let mut expected = Surface::new(Resolution::default(), 1);
             for &(id, (x, y)) in slots {
                 let shape = gfx.shape(id).unwrap();
                 assert!(!shape.spans.is_empty());
@@ -461,6 +462,105 @@ fn installed_road_markers_follow_signed_grade_and_skip_illegal_directions() {
                         _ => r > g && r > b,
                     }
                 }));
+        }
+    }
+}
+
+// DESKRES uses one full-size mask, then separate statues and panel.
+// Keep each native mask verbatim. Extend the straight runs once at startup
+// for wide desktops, leaving both ends and their transparency untouched.
+pub(super) fn desktop_mask(art: &mut InterfaceArt, size: Resolution) -> Shape {
+    use crate::assets::Span;
+    let name = match size.w {
+        800 => "msk_8_1",
+        1024 => "msk10_1",
+        _ => "msk_6_1",
+    };
+    let original = art.sprites.remove(name).unwrap();
+    if size.w * 3 == size.h * 4 {
+        return original;
+    }
+    // Preserve 128px at both ends, repeating the interior of the VGA frame.
+    fn runs(source: i32, dest: i32) -> Vec<(i32, i32, i32)> {
+        let mut v = vec![(0, 128, 0)];
+        let mut start = 128;
+        while start < dest - 128 {
+            let count = (source - 256).min(dest - 128 - start);
+            v.push((128, 128 + count, start - 128));
+            start += count;
+        }
+        v.push((source - 128, source, dest - source));
+        v
+    }
+    let xs = runs(640, size.w);
+    let mut spans = Vec::new();
+    for (top, bottom, dy) in runs(480, size.h) {
+        for s in &original.spans {
+            if !(top..bottom).contains(&s.y) {
+                continue;
+            }
+            for &(left, right, dx) in &xs {
+                let x = left.max(s.x);
+                let end = right.min(s.x + s.len as i32);
+                if x >= end {
+                    continue;
+                }
+                let len = (end - x) as usize;
+                let offset = (x - s.x) as usize;
+                spans.push(Span {
+                    x: x + dx,
+                    y: s.y + dy,
+                    len,
+                    pixels: if s.pixels.is_empty() {
+                        vec![]
+                    } else {
+                        s.pixels[offset..offset + len].to_vec()
+                    },
+                });
+            }
+        }
+    }
+    Shape {
+        height: size.h as usize,
+        hot_y: 0,
+        spans,
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn settings_fit_each_logical_desktop_including_tool_and_military_controls() {
+    let dir = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let gfx = Graphics::load(&dir, 0).unwrap();
+    let art = InterfaceArt::load(&dir, &gfx).unwrap();
+    for size in Resolution::ALL {
+        let mut settings = Settings::new(size);
+        for view in [
+            View::Main,
+            View::Tools,
+            View::Goods,
+            View::Transport,
+            View::Military,
+            View::Fleet,
+            View::Options,
+            View::Midi,
+            View::Document(1),
+            View::Quit,
+        ]
+        .into_iter()
+        .chain((0..art.help.len()).map(View::Help))
+        {
+            settings.toggle(view, &art);
+            let win = settings.stack.last().unwrap();
+            let check = |Rect(x, y, w, h): Rect| {
+                assert!(
+                    size.contains((x, y)) && size.contains((x + w - 1, y + h - 1)),
+                    "{size:?} {x} {y} {w} {h}"
+                );
+            };
+            check(win.area);
+            win.buttons(&art, |_, rect, _, _| check(rect));
+            assert!(settings.dismiss());
         }
     }
 }

@@ -1,6 +1,9 @@
 //! Indexed terrain is cached for the current camera. Only presentation
 //! receives a frame phase. Rendering never receives mutable simulation state.
 mod camera;
+mod resolution;
+pub use resolution::Resolution;
+use resolution::Surface;
 mod interface;
 pub use interface::{
     Aid, AudioSettings, FileAction, FileDialog, FileEntry, FileMode, HostRequest, Interface,
@@ -27,8 +30,8 @@ pub struct Renderer<'a> {
     gfx: &'a Graphics,
     last_view: Option<Camera>,
     sight: Option<usize>,
-    terrain: Vec<u8>,
-    indexed: Vec<u8>,
+    terrain: Surface,
+    indexed: Surface,
     pixels: Vec<u32>,
     visible: Vec<(Node, [Vertex; 4])>,
     cues: Vec<(Node, u8, u8)>,
@@ -38,6 +41,10 @@ pub struct Renderer<'a> {
 
 impl<'a> Renderer<'a> {
     pub fn new(world: &'a World, gfx: &'a Graphics) -> Self {
+        Self::with_resolution(world, gfx, Resolution::default())
+    }
+
+    pub fn with_resolution(world: &'a World, gfx: &'a Graphics, size: Resolution) -> Self {
         let highest = world
             .plane(Layer::Height)
             .iter()
@@ -50,9 +57,9 @@ impl<'a> Renderer<'a> {
             gfx,
             last_view: None,
             sight: None,
-            terrain: vec![0; WIDTH * HEIGHT],
-            indexed: vec![0; WIDTH * HEIGHT],
-            pixels: vec![0; WIDTH * HEIGHT],
+            terrain: Surface::new(size, 0),
+            indexed: Surface::new(size, 0),
+            pixels: vec![0; (size.w * size.h) as usize],
             visible: Vec::new(),
             cues: Vec::new(),
             max_lift: i32::from(highest) * HEIGHT_SCALE,
@@ -133,6 +140,7 @@ impl<'a> Renderer<'a> {
         session: Option<(&Replay, &Workers)>,
         ui: Option<&Interface>,
     ) -> &[u32] {
+        let camera = camera.with_resolution(self.indexed.size);
         self.cues.clear();
         let economy = session.and_then(|(r, a)| r.logistics().map(|l| (l, a)));
         let campaign = session.and_then(|(r, _)| r.campaign());
@@ -422,7 +430,7 @@ impl<'a> Renderer<'a> {
         let mut colors = self.gfx.palette;
         colors[240..248].rotate_left(palette_step % 8);
         colors[248..252].rotate_left(palette_step % 4);
-        for (out, &id) in self.pixels.iter_mut().zip(&self.indexed) {
+        for (out, &id) in self.pixels.iter_mut().zip(self.indexed.iter()) {
             *out = colors[usize::from(id)];
         }
         &self.pixels
@@ -439,8 +447,8 @@ impl<'a> Renderer<'a> {
                 .copied()
                 .unwrap_or_else(|| self.world.elevation(n))
         });
-        overlay::draw(&mut self.pixels, node, tick, fps);
-        overlay::status(&mut self.pixels, status);
+        overlay::draw(&mut self.pixels, self.indexed.size, node, tick, fps);
+        overlay::status(&mut self.pixels, self.indexed.size, status);
         &self.pixels
     }
 
@@ -454,13 +462,14 @@ impl<'a> Renderer<'a> {
             .map(|old| camera.scroll_from(old, self.world));
         let exposed = scroll_terrain(&mut self.terrain, delta);
         self.visible.clear();
-        let origin_x = camera.x - WIDTH as i32 / 2;
-        let origin_y = camera.y - HEIGHT as i32 / 2;
+        let size = self.terrain.size;
+        let origin_x = camera.x - size.w / 2;
+        let origin_y = camera.y - size.h / 2;
         // Project unwrapped nodes so seam-crossing faces stay local.
         let left = origin_x.div_euclid(STEP_X) - 3;
-        let right = (origin_x + WIDTH as i32).div_euclid(STEP_X) + 2;
+        let right = (origin_x + size.w).div_euclid(STEP_X) + 2;
         let top = origin_y.div_euclid(STEP_Y) - 3;
-        let bottom = (origin_y + HEIGHT as i32 + self.max_lift + 128).div_euclid(STEP_Y);
+        let bottom = (origin_y + size.h + self.max_lift + 128).div_euclid(STEP_Y);
         let world = self.world;
         let grades = &self.grades;
         let height = |n| {
@@ -566,8 +575,9 @@ impl<'a> Renderer<'a> {
 
 // Shift only indexed ground. Sprites and HUD are always composited separately.
 // Copy rows from the bottom first when scrolling down to avoid overlap.
-fn scroll_terrain(terrain: &mut [u8], delta: Option<(i32, i32)>) -> [Clip; 2] {
-    let full = Clip::FULL;
+fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2] {
+    let full = Clip::full(terrain.size);
+    let stride = terrain.stride();
     let (dx, dy) = delta.unwrap_or((full.right, full.bottom));
     if dx.abs() >= full.right || dy.abs() >= full.bottom {
         terrain.fill(0);
@@ -583,8 +593,8 @@ fn scroll_terrain(terrain: &mut [u8], delta: Option<(i32, i32)>) -> [Clip; 2] {
         } else {
             top + index
         };
-        let dst = y as usize * WIDTH + left as usize;
-        let src = (y - dy) as usize * WIDTH + (left - dx) as usize;
+        let dst = y as usize * stride + left as usize;
+        let src = (y - dy) as usize * stride + (left - dx) as usize;
         terrain.copy_within(src..src + (right - left) as usize, dst);
     }
     let horizontal = if dy > 0 {
@@ -615,7 +625,7 @@ fn scroll_terrain(terrain: &mut [u8], delta: Option<(i32, i32)>) -> [Clip; 2] {
     };
     for clip in [horizontal, vertical] {
         for y in clip.top..clip.bottom {
-            let row = y as usize * WIDTH;
+            let row = y as usize * stride;
             terrain[row + clip.left as usize..row + clip.right as usize].fill(0);
         }
     }
@@ -630,28 +640,32 @@ fn centroid(a: Vertex, b: Vertex, c: Vertex) -> Vertex {
     }
 }
 
-fn blit(dst: &mut [u8], shape: &Shape, x: i32, y: i32, shadow: &[u8; 256]) {
+fn blit(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256]) {
     blit_part(dst, shape, x, y, shadow, 100);
 }
-fn blit_color(dst: &mut [u8], shape: &Shape, x: i32, y: i32, shadow: &[u8; 256], owner: u8) {
+fn blit_color(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256], owner: u8) {
+    let size = dst.size;
+    let stride = dst.stride();
     blit(dst, shape, x, y, shadow);
     if owner == 0 {
         return;
     }
     for span in &shape.spans {
         let row = y + span.y;
-        if !(0..HEIGHT as i32).contains(&row) {
+        if !(0..size.h).contains(&row) {
             continue;
         }
         for (i, &v) in span.pixels.iter().enumerate() {
             let col = x + span.x + i as i32;
-            if (128..132).contains(&v) && (0..WIDTH as i32).contains(&col) {
-                dst[row as usize * WIDTH + col as usize] = v + owner * 4
+            if (128..132).contains(&v) && (0..size.w).contains(&col) {
+                dst[row as usize * stride + col as usize] = v + owner * 4
             }
         }
     }
 }
-fn blit_part(dst: &mut [u8], shape: &Shape, x: i32, y: i32, shadow: &[u8; 256], percent: usize) {
+fn blit_part(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256], percent: usize) {
+    let size = dst.size;
+    let stride = dst.stride();
     let first = (shape.height - shape.height * percent / 100) as i32 - shape.hot_y;
     for Span {
         x: dx,
@@ -666,11 +680,11 @@ fn blit_part(dst: &mut [u8], shape: &Shape, x: i32, y: i32, shadow: &[u8; 256], 
         let row = y + dy;
         let left = x + dx;
         let start = 0.max(left);
-        let end = (left + *len as i32).min(WIDTH as i32);
-        if !(0..HEIGHT as i32).contains(&row) || end <= start {
+        let end = (left + *len as i32).min(size.w);
+        if !(0..size.h).contains(&row) || end <= start {
             continue;
         }
-        let offset = row as usize * WIDTH;
+        let offset = row as usize * stride;
         let run = &mut dst[offset + start as usize..offset + end as usize];
         if pixels.is_empty() {
             for out in run {

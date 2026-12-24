@@ -7,6 +7,7 @@ pub(super) const HEIGHT_SCALE: i32 = 5;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Camera {
+    pub(crate) size: super::Resolution,
     pub(super) x: i32,
     pub(super) y: i32,
 }
@@ -14,11 +15,22 @@ pub struct Camera {
 impl Camera {
     pub fn at(world: &World, node: Node) -> Self {
         let (x, y) = project(world, world.wrap(node));
-        let mut c = Self { x, y };
+        let mut c = Self {
+            x,
+            y,
+            size: Default::default(),
+        };
         c.pan(world, 0, 0);
         c
     }
 
+    pub fn with_resolution(mut self, size: super::Resolution) -> Self {
+        self.size = size;
+        self
+    }
+    pub fn resolution(self) -> super::Resolution {
+        self.size
+    }
     pub fn at_site(world: &World, net: &Network, node: Node) -> Self {
         let mut c = Self::at(world, node);
         let dy = i32::from(world.elevation(node)) - i32::from(net.queries().elevation(node));
@@ -51,17 +63,13 @@ impl Camera {
     /// Same height-aware search as the keyboard selector, translated to the pointer.
     pub fn pick(self, world: &World, net: &Network, (x, y): (i32, i32)) -> Node {
         let mut view = self;
-        view.pan(
-            world,
-            x - super::WIDTH as i32 / 2,
-            y - super::HEIGHT as i32 / 2,
-        );
+        view.pan(world, x - self.size.w / 2, y - self.size.h / 2);
         view.selected(world, net)
     }
 
     pub fn screen(self, world: &World, net: &Network, n: Node) -> (i32, i32) {
         let (dx, dy) = self.scroll_from(Self::at_site(world, net, n), world);
-        (dx + super::WIDTH as i32 / 2, dy + super::HEIGHT as i32 / 2)
+        (dx + self.size.w / 2, dy + self.size.h / 2)
     }
 
     pub(super) fn nearest(self, world: &World, height: impl Fn(Node) -> u8) -> Node {

@@ -564,7 +564,7 @@ used a private copy of the user's German 1.51 installation. See the
   and `CLIP::Tile` in `game/clip.cpp` locate the background relative to
   the parent. Sample at (11,21) before the bottom corner patches. A
   one-pixel origin change affects the entire tiled field.
-- **Confirmed for the woodcutter.** The site caption reads “Auftrag der
+- **Confirmed for construction orders.** See the [German DOS comparisons](M012_CONSTRUCTION_WINDOWS.md) for the hunter, sawmill, woodcutter and watchtower. The site caption reads “Auftrag der
   Baustelle” above the commissioned building. No numerical construction
   percentage appears in this view. `game/mapdraw.cpp:462–475` uses five
   images per picture beginning at 250, with shadow one index later.
@@ -626,6 +626,24 @@ The [Roman availability trace](M010_STARTUP.md#roman-chapter-availability)
 connects the installed `SAVE/MISSION.DAT` to `MENU::Open`, the ten
 text buttons, `StartCampaign` and the victory event targets. I and II
 are selectable before a win. Only II's victory opens III in these data.
+
+### Game resolution and decorative frame
+
+* **Verified original behavior.** `game/deskdata.cpp:20–36` names
+  resolution-specific masks separately from corner figures and the
+  button strip. `game/deskres.cpp:49–80,168–193` chooses by width
+  and positions the ornaments. `game/desk.cpp:209–214,263–275`
+  loads the appropriate mask and centers the buttons by subtracting
+  their width before integer division. `DESKTOP::PlaceAtMouse` in
+  `game/desktop.cpp` uses desktop bounds when placing contextual windows.
+* **Verified installation data.** The German `DATA/RESOURCE.IDX`
+  contains `msk_6_1`, `msk_8_1` and `msk10_1` for the three
+  classic single-player sizes. The statues use `dskbobol`, `dskbobor`,
+  `dskbobul` and `dskbobur`. The middle strip uses `dskbobic`.
+* **Intentional extension.** Gold's separate 1280-wide mask halves
+  do not establish a 1280 × 720 mode. The [display host](DISPLAY_VERIFICATION.md)
+  supports three wider views and repeats the interior of the VGA frame.
+  The original 4:3 modes retain their individual masks.
 
 ## M011 · Options, sequencing and sound
 

@@ -80,7 +80,7 @@ pub struct Startup {
     pages: BTreeMap<u16, Picture>,
     atlas: Atlas,
     maps: [Vec<maps::Entry>; 3],
-    canvas: Vec<u8>,
+    canvas: Surface,
     frame: Vec<u32>,
     page: StartScreen,
     roman: u8,
@@ -121,11 +121,11 @@ impl Startup {
         let (open, roman) = roman_selection(0);
         Ok(Self {
             gfx,
-            ui: Interface::new(art),
+            ui: Interface::with_resolution(art, Resolution::VGA),
             pages,
             atlas: Atlas::load(&root)?,
             maps,
-            canvas: vec![0; WIDTH * HEIGHT],
+            canvas: Surface::new(Resolution::VGA, 0),
             frame: vec![0; 640 * 480],
             page: StartScreen::Title,
             roman,
@@ -160,10 +160,10 @@ impl Startup {
         self.resolution
     }
     pub fn set_resolution(&mut self, index: usize) {
-        self.resolution = index.min(2);
+        self.resolution = index.min(Resolution::ALL.len() - 1);
     }
     pub fn size(&self) -> (usize, usize) {
-        [(640, 480), (800, 600), (WIDTH, HEIGHT)][self.resolution]
+        Resolution::ALL[self.resolution].size()
     }
     fn go(&mut self, page: StartScreen) {
         if self.page == StartScreen::Main && page == StartScreen::Free {
@@ -195,13 +195,11 @@ impl Startup {
         self.pressed = None;
         self.message = Some(b"Start fehlgeschlagen");
     }
-    pub fn open_load(&mut self, mut dialog: FileDialog) {
-        dialog.area.0 = 195;
-        dialog.area.1 = 80;
+    pub fn open_load(&mut self, dialog: FileDialog) {
         self.keyboard = None;
         self.pressed = None;
         self.message = None;
-        self.ui.files = Some(dialog);
+        self.ui.open_files(dialog);
     }
     pub fn dialog(&mut self) -> Option<&mut FileDialog> {
         self.ui.files.as_mut()
@@ -517,7 +515,7 @@ impl Startup {
             if cancel && self.page == Maps {
                 self.go(Free);
             }
-        } else if down {
+        } else if down && point.is_some() {
             self.message = None;
             if matches!(self.page, Title | Victory { .. }) {
                 self.go(Main);

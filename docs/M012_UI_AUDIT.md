@@ -73,8 +73,8 @@ The corrected button type cannot carry an error string.
 * **Buildings and demolition.** `BLDPIC::Draw`, `BLDWIN::Setup` and
   `DESTROYWIN::Setup` use the installed house name, construction caption
   505, unoccupied caption 544 and icon controls. HQ has no demolition
-  button. Native construction quantities on hover remain the documented
-  [D60 departure](DEVIATIONS.md). Restrictions protecting active
+  button. The [construction window correction](M012_CONSTRUCTION_WINDOWS.md)
+  removed the hover overlay and restored closure at completion. Restrictions protecting active
   assignments remain subject to the [recovery audit](M012_RECOVERY.md).
 * **Military and transport.** `game/priowin.cpp` lines 189–198 and
   319–348 use seven pairs of buttons and bars without numbers.

@@ -206,7 +206,7 @@ impl Desk<'_> {
             };
             if let (Some(r), Some(id)) = (tip, s.tip) {
                 for y in r.1..r.1 + r.3 {
-                    let start = y as usize * WIDTH + r.0 as usize;
+                    let start = y as usize * self.dst.stride() + r.0 as usize;
                     for p in &mut self.dst[start..start + r.2 as usize] {
                         *p = self.gfx.panel_shade[*p as usize];
                     }
@@ -273,7 +273,7 @@ impl Desk<'_> {
         if look == 4 {
             let mut fill = |Rect(x, y, w, h): Rect, color: u8| {
                 for row in y..y + h {
-                    let start = row as usize * WIDTH + x as usize;
+                    let start = row as usize * self.dst.stride() + x as usize;
                     self.dst[start..start + w as usize].fill(color);
                 }
             };
@@ -303,7 +303,7 @@ impl Desk<'_> {
         self.gold_button(r, true, true);
         let (width, color) = bar_fill(r.2, v);
         for y in r.1 + 3..r.1 + r.3 - 3 {
-            let start = y as usize * WIDTH + (r.0 + 3) as usize;
+            let start = y as usize * self.dst.stride() + (r.0 + 3) as usize;
             self.dst[start..start + width].fill(color);
         }
     }
@@ -384,9 +384,9 @@ impl Desk<'_> {
             let row = y + span.y;
             for (i, &pixel) in span.pixels.iter().enumerate() {
                 let col = x + span.x + i as i32;
-                if r.contains((col, row)) {
-                    self.dst[row as usize * WIDTH + col as usize] = if (128..=130).contains(&pixel)
-                    {
+                if r.contains((col, row)) && self.dst.size.contains((col, row)) {
+                    let offset = row as usize * self.dst.stride() + col as usize;
+                    self.dst[offset] = if (128..=130).contains(&pixel) {
                         color + (pixel - 128)
                     } else {
                         pixel

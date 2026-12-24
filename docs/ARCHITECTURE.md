@@ -126,7 +126,7 @@ The loader compiles bounded Roman work programs into immutable steps. Felling an
 
 ### M006 desktop and mission scenery
 
-`--play` and `--hq` share a 1024 × 768 indexed desktop on the native surface.
+`--play` and `--hq` share the selected logical indexed desktop.
 The host applies a speed factor to elapsed time before feeding the fixed
 125 ms accumulator. V cycles 1×, 2×, 4×, 8× and 16× while running. Tab
 toggles 16× diagnostics. Every due tick executes and keeps its command slot.
@@ -343,9 +343,8 @@ map bypass the launcher. `render::Startup` owns the 640 × 480 menu, button
 rectangles, pressed control, World selection, map browser and load dialog.
 The typed `StartAction` carries a selected chapter, map and stock, or a
 save request. No replay, host clock or gameplay RNG exists on these pages.
-The desktop paints installed page indices in the top-left part of its
-existing surface, then converts just the menu rectangle through each
-picture's DAC palette. The [screen guide](M010_STARTUP.md) records
+The desktop paints installed page indices into a dedicated 640 × 480
+surface, then converts it through each picture's DAC palette. The [screen guide](M010_STARTUP.md) records
 the filter, resource and event evidence.
 
 Both entry paths feed `main::session` with `startup::Session`. The catalog
@@ -353,10 +352,24 @@ reads bounded headers. Launch reopens the selected file and validates the
 map, chapter, HQ and optional native snapshot. The loading illustration
 uses a host counter. A failed launch leaves the caller on the same page
 and reports details on stderr. A successful launch drains held menu input
-and replaces the menu window. The gameplay callback, input queues, camera,
-pacer and first timestamp are fresh. At smaller sizes both minifb and
-raw X11 positions map into the same logical coordinates. Warps convert back
-to window pixels. Replay state and save formats have no window fields.
+and retains the same X11 window, keyboard callback and placement. The
+session starts with cleared press events, a fresh camera, pacer and clock.
+The [display host](DISPLAY_VERIFICATION.md) owns the following boundaries.
+
+* `render::Resolution` fixes the logical extent for each scene. The
+  terrain cache and indexed drawing surfaces own their pitch. Camera
+  projection and picking use the same center, even after jumping to an
+  entrance or ship. The interface positions and clamps windows in that
+  space. The classic masks come from the installed archive. Wide masks
+  repeat straight sections once during initialization.
+* `display::Viewport` is the physical-to-logical mapping shared by minifb
+  and raw X11. `Presenter` samples the final RGB image with the same rule.
+  Black bars have no input targets. A captured right drag may continue
+  through them. Warps aim at the center of the target pixel.
+* `display::wm` leaves desktop mode selection and placement to the window
+  manager. Resize and fullscreen only change the final presentation.
+  The window, geometry, display settings and pointer are absent from
+  simulation, replay and save data.
 
 `Exit::Back` and `Exit::Won` return after the game session has dropped.
 The host refreshes native progress. A victory can show its own page before
@@ -406,6 +419,10 @@ No registry, manifest runtime, gameplay callback or mod dependency is added.
 The [control guide](M012_PLAYER_INTERACTION.md) describes the playable
 surface. These boundaries apply equally to startup, free play and campaigns.
 
+* **Construction windows.** An unfinished order displays the full building
+  and caption, including on hover. The [DOS comparison](M012_CONSTRUCTION_WINDOWS.md)
+  distinguishes map stages from the window. Completion closes the order
+  and discards any captured button. The player can reopen the building.
 * **Intent and execution.** Context, settings and paint share the hit
   rectangles in `src/render/interface/`. Selection, hover, attack count,
   ship index, warehouse edit mode and the demolition question are local.

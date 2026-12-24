@@ -1,26 +1,12 @@
 use super::*;
 
 fn backdrop(canvas: &mut [u8], picture: &Picture) {
-    for (row, data) in canvas
-        .as_chunks_mut::<WIDTH>()
-        .0
-        .iter_mut()
-        .zip(picture.pixels.as_chunks::<640>().0)
-    {
-        row[..640].copy_from_slice(data);
-    }
+    canvas.copy_from_slice(&picture.pixels);
 }
 
 fn present(frame: &mut [u32], canvas: &[u8], picture: &Picture) {
-    for (row, src) in frame
-        .as_chunks_mut::<640>()
-        .0
-        .iter_mut()
-        .zip(canvas.as_chunks::<WIDTH>().0)
-    {
-        for (dst, &c) in row.iter_mut().zip(src) {
-            *dst = picture.palette[c as usize];
-        }
+    for (dst, &c) in frame.iter_mut().zip(canvas) {
+        *dst = picture.palette[c as usize];
     }
 }
 
@@ -117,7 +103,7 @@ impl Startup {
                 for i in 0..self.atlas.pixels.len() {
                     let color = self.atlas.pixel(i, self.unlocked[1]);
                     if color != 0 {
-                        d.dst[(30 + i / 512) * WIDTH + 64 + i % 512] = color;
+                        d.dst[(30 + i / 512) * 640 + 64 + i % 512] = color;
                     }
                 }
                 for (i, area) in self.atlas.regions.iter().enumerate() {
@@ -140,7 +126,13 @@ impl Startup {
             Maps => d.picker(&self.picker, &self.maps[self.picker.group]),
             Options => {
                 heading(&mut d, 390, 20);
-                d.label(text(212 + self.resolution), Rect(170, 120, 300, 20), false);
+                let area = Rect(170, 120, 300, 20);
+                if self.resolution < 3 {
+                    d.label(text(212 + self.resolution), area, false);
+                } else {
+                    let (w, h) = crate::render::Resolution::ALL[self.resolution].size();
+                    d.label(format!("{w} x {h}").as_bytes(), area, false);
+                }
                 d.label(text(583), Rect(70, 250, 500, 20), false);
                 d.label(b"X11", Rect(170, 275, 300, 20), false);
             }
@@ -229,7 +221,7 @@ impl Desk<'_> {
         for i in 0..count {
             let y = 90 + 30 * i32::from(i);
             for row in y..y + 20 {
-                let pos = row as usize * WIDTH + 30;
+                let pos = row as usize * 640 + 30;
                 self.dst[pos..pos + 20].fill(129 + 4 * i);
             }
             let name = String::from_utf8_lossy(text(349)).replace("%ld", &(i + 1).to_string());

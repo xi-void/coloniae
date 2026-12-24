@@ -1342,12 +1342,157 @@ fn gold_dos_window_crops_match_native_rgb() {
         run.step();
         if t == 21 {
             click!((428, 412));
-            // The Gold site picture stays unchanged until hovered.
+            // The order shows the commissioned house until completion.
             assert_eq!(crop(frame!(), 468, 305, 226, 147), 0x245c724c49857db6);
         }
     }
     ui.input(&run, &mut c, &flags, Some((428, 412)), false, false);
+    assert_eq!(ui.selection(), None);
+    click!((428, 412));
     assert_eq!(crop(frame!(), 468, 305, 226, 147), 0x0cae38b1e0876605);
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn construction_orders_match_dos_through_supply_building_and_hover() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{BuildingKind::*, GoldStart, Material, Stage, Stock},
+        render::Interface,
+        roads::Edit,
+        world::Ground,
+    };
+    let dir = root();
+    let gfx = Graphics::load(&dir, 0).unwrap();
+    let flags = FlagSprites::load(&dir, 0).unwrap();
+    let art = Workers::load(&dir, &gfx, &flags).unwrap();
+    let stock = GoldStart::load(&dir, Stock::High).unwrap();
+    let rules = WorldRules::uniform_fixture(Ground::Meadow);
+    let home = Node { x: 16, y: 16 };
+    let site = Node { x: 22, y: 16 };
+    // Full 226 x 194 German DOS crops, including the hand in the second
+    // capture. Only the local pointer position and RGB hashes are retained.
+    for (kind, (dx, dy), plain, hover) in [
+        (
+            Woodcutter,
+            (110, 109),
+            0xce9af407cbd5992d,
+            0x49534643dbc75a91,
+        ),
+        (Hunter, (114, 119), 0x485aa3c236363c96, 0x10c16e571e9a2002),
+        (Sawmill, (102, 110), 0xcc7d80ec1dc16c78, 0x81dfb046a4f75986),
+    ] {
+        let mut world = World::new(32, 32).unwrap();
+        let mut run = Replay::with_hq(&mut world, &rules, home, stock.clone(), 1234).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&dir, &gfx).unwrap());
+        let mut renderer = Renderer::new(run.world(), &gfx);
+        let mut camera = Camera::at_site(run.world(), run.network(), site);
+        let build = |edit| Command::Build { player: 0, edit };
+        let orders = std::iter::once(Command::BeginLand {
+            player: 0,
+            at: home.adjacent(Direction::SouthEast),
+        })
+        .chain([build(Edit::Step(Direction::East)); 6])
+        .chain([
+            build(Edit::Finish),
+            Command::Found {
+                player: 0,
+                at: site,
+                kind,
+            },
+        ]);
+        for (i, command) in orders.enumerate() {
+            run.schedule(
+                Stamp {
+                    tick: 1,
+                    sequence: i as u32,
+                },
+                command,
+            )
+            .unwrap();
+        }
+        let center = (512, 384);
+        let hand = (552 + dx, 277 + dy);
+        let panel = |frame: &[u32]| {
+            let crop: Vec<_> = (277..471)
+                .flat_map(|y| frame[y * WIDTH + 552..y * WIDTH + 778].iter().copied())
+                .collect();
+            pixel_hash(&crop)
+        };
+        let mut checked = [false; 6];
+        for tick in 1..=3000 {
+            run.step();
+            let b = run.logistics().unwrap().building_at(site).unwrap();
+            let delivered = b.built[1] + b.built[2] + b.stock[1] + b.stock[2];
+            let cost = b.cost(Material::Board) + b.cost(Material::Stone);
+            let state = match (b.stage, b.progress()) {
+                (Stage::Ready, _) => 5,
+                (_, 100) => 4, // Last animation step, still a construction site.
+                _ if delivered == 0 => 0,
+                _ if delivered < cost => 1,
+                _ if b.stock[1] + b.stock[2] > 0 => 2,
+                _ => 3,
+            };
+            if checked[state] {
+                continue;
+            }
+            checked[state] = true;
+            let before = run.checkpoint();
+            let mut input = |ui: &mut Interface, pos, left| {
+                assert_eq!(
+                    ui.input(&run, &mut camera, &flags, Some(pos), left, false),
+                    None
+                );
+            };
+            if tick == 1 {
+                input(&mut ui, center, true);
+                input(&mut ui, center, false);
+            }
+            if state == 5 {
+                input(&mut ui, (584, 438), false);
+                assert_eq!(ui.selection(), None);
+                input(&mut ui, center, true);
+                input(&mut ui, center, false);
+            }
+            assert_eq!(ui.selection(), Some(site));
+            for (p, expected) in [(center, plain), (hand, hover)] {
+                assert_eq!(
+                    ui.input(&run, &mut camera, &flags, Some(p), false, false),
+                    None
+                );
+                let frame = renderer.draw_play(camera, 3, &run, &flags, &art, &ui);
+                if state != 5 {
+                    assert_eq!(
+                        panel(frame),
+                        expected,
+                        "{kind:?}, tick {tick}, pointer {p:?}"
+                    );
+                } else if kind == Sawmill && p == center {
+                    assert_eq!(panel(frame), 0xabc6137708c2ed26);
+                } else {
+                    assert_ne!(panel(frame), expected);
+                }
+            }
+            if state == 4 && kind == Hunter {
+                // Capture ends on completion even while the help control is held.
+                for (left, hash) in [(false, 0xa88c8da95b4f0213), (true, 0xfaf63f178b9e448f)] {
+                    assert_eq!(
+                        ui.input(&run, &mut camera, &flags, Some((584, 438)), left, false),
+                        None
+                    );
+                    assert_eq!(
+                        panel(renderer.draw_play(camera, 3, &run, &flags, &art, &ui)),
+                        hash
+                    );
+                }
+            }
+            assert!(before == run.checkpoint());
+            if state == 5 {
+                break;
+            }
+        }
+        assert!(checked.into_iter().all(|v| v), "{kind:?} {checked:?}");
+    }
 }
 
 #[test]
@@ -1663,4 +1808,188 @@ fn gold_options_audio_panels_documents_and_host_events() {
     assert_eq!(ui.host_request(), Some(HostRequest::Leave));
     assert_eq!(ui.host_request(), None);
     assert!(run.checkpoint() == unchanged);
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn logical_modes_show_real_terrain_and_preserve_campaign_and_saves() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Mission, Workers},
+        logistics::{GoldStart, Stock},
+        render::{Interface, Resolution},
+        sim::replay::save::{Save, Scenario},
+    };
+    let dir = root();
+    let spec = Mission::load(&dir, 1).unwrap();
+    let name = spec.path();
+    let mut map = Map::load(&dir.join(&name)).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let mut run = Replay::mission(
+        &mut map.world,
+        gfx.rules(),
+        spec,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    for _ in 0..13 {
+        run.step();
+    }
+    let world = run.world();
+    let at = Camera::at(world, Node { x: 33, y: 39 });
+    let save = |r: &Replay| {
+        Save::capture(r, &name, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap()
+    };
+    let bytes = save(&run);
+    let initial = run.checkpoint();
+    let mut reference = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+    let mut centered = None;
+    let mut diary = None;
+    for mode in Resolution::ALL {
+        let (w, h) = mode.size();
+        let crop = |pixels: &[u32], width, height| {
+            let x = (w - width) / 2;
+            let y = (h - height) / 2;
+            let mut rows = Vec::new();
+            for row in y..y + height {
+                rows.extend_from_slice(&pixels[row * w + x..row * w + x + width]);
+            }
+            pixel_hash(&rows)
+        };
+        let mut scene = Renderer::with_resolution(world, &gfx, mode);
+        let mut ui = Interface::with_resolution(InterfaceArt::load(&dir, &gfx).unwrap(), mode);
+        let mut c = at.with_resolution(mode);
+        let pixels = scene.draw(c, 3, 7);
+        assert_eq!(pixels.len(), w * h);
+        // Pixel-identical central VGA area, with the wider map actually drawn.
+        let center = crop(pixels, 640, 480);
+        assert_eq!(*centered.get_or_insert(center), center, "{mode:?}");
+        if w > 640 {
+            assert!(pixels
+                .chunks_exact(w)
+                .any(|line| line[..(w - 640) / 2].iter().any(|&v| v != 0)));
+        }
+        let mut scene = Renderer::with_resolution(world, &gfx, mode);
+        let image = scene.draw_play(c, 3, &run, &flags, &workers, &ui);
+        let hash = crop(image, 600, 440);
+        assert_eq!(*diary.get_or_insert(hash), hash, "{mode:?}");
+        let (x, y) = mode.center();
+        assert_eq!(ui.diary_input(Some((x, y + 175)), true, false, false), None);
+        assert_eq!(
+            ui.diary_input(Some((x, y + 175)), false, false, false),
+            Some(false)
+        );
+        c = Camera::at_site(world, run.network(), Node::default()).with_resolution(mode);
+        for (dx, dy) in [(-45, 0), (90, 0), (0, -36), (0, 72), (-89, -64)] {
+            c.pan(world, dx, dy);
+            let near = c.selected(world, run.network());
+            assert_eq!(c.pick(world, run.network(), mode.center()), near);
+            assert_eq!(
+                c.pick(world, run.network(), c.screen(world, run.network(), near)),
+                near
+            );
+            let mut clean = Renderer::with_resolution(world, &gfx, mode);
+            assert!(
+                scene.draw_play(c, 2, &run, &flags, &workers, &ui)
+                    == clean.draw_play(c, 2, &run, &flags, &workers, &ui),
+                "{mode:?} seam"
+            );
+        }
+        assert!(run.checkpoint() == initial);
+        assert!(save(&run) == bytes);
+    }
+    for _ in 0..64 {
+        run.step();
+        reference.step();
+    }
+    assert!(run.checkpoint() == reference.checkpoint());
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn all_game_desktops_keep_ui_controls_centered_and_accessible() {
+    use minifb::Key;
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{GoldStart, Stock},
+        render::{FileDialog, FileEntry, FileMode, Interface, Interval, Resolution},
+    };
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let start = map.start.unwrap();
+    let run = Replay::with_hq(
+        &mut map.world,
+        gfx.rules(),
+        start,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let initial = run.checkpoint();
+    let mut hashes = Vec::new();
+    for mode in Resolution::ALL {
+        let (w, h) = mode.size();
+        let (x, y) = mode.center();
+        let mut ui = Interface::with_resolution(InterfaceArt::load(&dir, &gfx).unwrap(), mode);
+        let mut renderer = Renderer::with_resolution(run.world(), &gfx, mode);
+        let mut c = Camera::at_site(run.world(), run.network(), start).with_resolution(mode);
+        let mut cells = Vec::new();
+        let mut draw = |c, ui: &Interface, width: usize, height: usize| {
+            let image = renderer.draw_play(c, 2, &run, &flags, &workers, ui);
+            let (u, v) = ((w - width) / 2, (h - height) / 2);
+            let mut hash = crc32fast::Hasher::new();
+            for row in v..v + height {
+                for pixel in &image[row * w + u..row * w + u + width] {
+                    hash.update(&pixel.to_le_bytes());
+                }
+            }
+            cells.push(hash.finalize());
+        };
+        for key in [Key::F12, Key::F11, Key::F8] {
+            assert!(ui.option_key(key));
+            draw(c, &ui, 160, 100);
+            assert!(ui.dismiss());
+        }
+        for file in [FileMode::Save, FileMode::Load] {
+            ui.open_files(FileDialog::new(
+                file,
+                std::array::from_fn(|_| FileEntry::Empty),
+                Interval::Off,
+            ));
+            draw(c, &ui, 250, if file == FileMode::Save { 340 } else { 320 });
+            ui.files = None;
+        }
+        for down in [true, false] {
+            assert!(ui
+                .input(
+                    &run,
+                    &mut c,
+                    &flags,
+                    Some((x + 15, 2 * y - 18)),
+                    down,
+                    false
+                )
+                .is_none());
+        }
+        assert!(ui.aid_visible());
+        for down in [true, false] {
+            assert!(ui
+                .input(&run, &mut c, &flags, Some((x, y)), down, false)
+                .is_none());
+        }
+        assert_eq!(ui.selection(), Some(start));
+        renderer.draw_play(c, 2, &run, &flags, &workers, &ui);
+        assert!(ui.dismiss());
+        hashes.push(cells);
+        assert!(run.checkpoint() == initial);
+    }
+    assert!(hashes.windows(2).all(|a| a[0] == a[1]), "{hashes:?}");
 }

@@ -143,8 +143,8 @@ player. `PAGE_CREDITS` uses its own walkers, text and credit pictures.
 The local installation includes credits text and `CREDITS.LST`, but no
 `GFX/PICS2` picture directory or intro movie was found. Both controls
 are disabled. The native host omits the DOS memory estimate and serial
-mouse driver descriptions. It shows X11 and scales the game window
-from its existing logical surface. Size selection lasts for this run.
+mouse driver descriptions. It shows X11 and the active logical size. The [display milestone](DISPLAY_VERIFICATION.md)
+now persists size selections and scales the complete framebuffer.
 The native load illustration uses a 640 × 480 interstitial and a rotating
 host index. DOS uses timer ticks and scales the image to the game mode
 before printing the banner. Fade duration, presentation on larger

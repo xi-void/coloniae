@@ -7,7 +7,9 @@ mod paint;
 pub use paint::startup::{StartAction, StartScreen, Startup};
 mod options;
 mod settings;
-use super::{Camera, FlagSprites, HEIGHT, WIDTH};
+use super::{Camera, FlagSprites, Resolution, Surface};
+#[cfg(test)]
+use super::{HEIGHT, WIDTH};
 use crate::assets::InterfaceArt;
 use crate::logistics::BuildingKind;
 use crate::roads::{Draft, Edit, FlagId, Kind, Network};
@@ -18,7 +20,9 @@ use settings::{Settings, View};
 use std::time::{Duration, Instant};
 
 type Point = (i32, i32);
+#[cfg(test)]
 const W: i32 = WIDTH as i32;
+#[cfg(test)]
 const H: i32 = HEIGHT as i32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,14 +85,14 @@ impl Rect {
     }
 }
 
-fn panel(i: i32) -> Rect {
-    Rect(W / 2 - 74 + i * 37, H - 36, 37, 34)
+fn panel(size: Resolution, i: i32) -> Rect {
+    Rect(size.w / 2 - 74 + i * 37, size.h - 36, 37, 34)
 }
-fn field(p: Point) -> bool {
-    Rect(12, 12, W - 24, H - 24).contains(p)
-        && !Rect(W / 2 - 118, H - 40, 236, 40).contains(p)
-        && !((p.0 < 96 || p.0 >= W - 96) && p.1 >= H - 112)
-        && !((p.0 < 48 || p.0 >= W - 48) && p.1 < 84)
+fn field(size: Resolution, p: Point) -> bool {
+    Rect(12, 12, size.w - 24, size.h - 24).contains(p)
+        && !Rect(size.w / 2 - 118, size.h - 40, 236, 40).contains(p)
+        && !((p.0 < 96 || p.0 >= size.w - 96) && p.1 >= size.h - 112)
+        && !((p.0 < 48 || p.0 >= size.w - 48) && p.1 < 84)
 }
 
 mod context;
@@ -151,6 +155,8 @@ impl Scroll {
 
 /// Interface state has no tick, RNG, or authority to edit the map.
 pub struct Interface {
+    size: Resolution,
+    mask: crate::assets::Shape,
     art: InterfaceArt,
     aid: bool,
     mouse: Option<Point>,
@@ -170,7 +176,15 @@ pub struct Interface {
 
 impl Interface {
     pub fn new(art: InterfaceArt) -> Self {
+        Self::with_resolution(art, Resolution::default())
+    }
+    pub fn with_resolution(mut art: InterfaceArt, size: Resolution) -> Self {
+        let mask = paint::desktop_mask(&mut art, size);
+        let settings = Settings::new(size);
         Self {
+            size,
+            mask,
+            settings,
             art,
             aid: false,
             mouse: None,
@@ -185,16 +199,20 @@ impl Interface {
             diary_down: None,
             files: None,
             menu: None,
-            settings: Settings::default(),
         }
     }
-    fn diary_controls(won: bool) -> [(Rect, bool); 2] {
+    fn diary_controls(size: Resolution, won: bool) -> [(Rect, bool); 2] {
         [
             (
-                Rect(W / 2 - if won { 150 } else { 50 }, H / 2 + 170, 100, 20),
+                Rect(
+                    size.w / 2 - if won { 150 } else { 50 },
+                    size.h / 2 + 170,
+                    100,
+                    20,
+                ),
                 false,
             ),
-            (Rect(W / 2 + 50, H / 2 + 170, 100, 20), true),
+            (Rect(size.w / 2 + 50, size.h / 2 + 170, 100, 20), true),
         ]
     }
     pub fn diary_input(
@@ -207,7 +225,7 @@ impl Interface {
         self.mouse = point;
         self.scroll = None;
         self.warp = None;
-        let over = Self::diary_controls(won)
+        let over = Self::diary_controls(self.size, won)
             .into_iter()
             .find(|&(r, g)| (!g || won) && point.is_some_and(|p| r.contains(p)))
             .map(|(_, gate)| gate);
@@ -244,7 +262,7 @@ impl Interface {
         self.origin_click = OriginClick::default();
         self.cancel_pending = false;
         let audio = self.settings.audio;
-        self.settings = Settings::default();
+        self.settings = Settings::new(self.size);
         self.settings.audio = audio;
         self.menu = None;
         self.warp = None;
@@ -253,6 +271,9 @@ impl Interface {
         self.right = false;
     }
 
+    pub fn open_files(&mut self, dialog: FileDialog) {
+        self.files = Some(dialog.on_screen(self.size));
+    }
     pub fn files_input(
         &mut self,
         mouse: Option<Point>,
@@ -343,7 +364,10 @@ impl Interface {
             1 => *page = page.saturating_sub(1),
             2 => *page = (*page + 1).min(last),
             3 => *page = last,
-            4 => *camera = Camera::at_site(run.world(), run.network(), ship.position()),
+            4 => {
+                *camera = Camera::at_site(run.world(), run.network(), ship.position())
+                    .with_resolution(self.size)
+            }
             5..=10 if ship.expedition && !ship.sailing() => {
                 return Some(Command::Campaign(Order::Explore(
                     index,
@@ -384,24 +408,6 @@ impl Interface {
             self.close_menu();
             return None;
         }
-        if let Some(m) = &mut self.menu {
-            if m.page == Page::Site
-                && run
-                    .logistics()
-                    .and_then(|l| l.building_at(m.node))
-                    .is_some_and(|b| b.stage == crate::logistics::Stage::Ready)
-            {
-                let page = if run
-                    .logistics()
-                    .is_some_and(|l| l.depot_at(m.node).is_some())
-                {
-                    Page::Stock(false)
-                } else {
-                    Page::Workshop
-                };
-                m.change(run, &self.art, page);
-            }
-        }
         let over_menu =
             mouse.is_some_and(|p| self.menu.as_ref().is_some_and(|m| m.area.contains(p)));
         let help_top = self.help_on_top()
@@ -419,7 +425,7 @@ impl Interface {
                 .sample(&self.art, mouse, false, false, true, left)
                 .is_none()
             {
-                self.scroll = mouse.filter(|&p| field(p)).map(Scroll::new);
+                self.scroll = mouse.filter(|&p| field(self.size, p)).map(Scroll::new);
             }
             return None;
         }
@@ -467,7 +473,8 @@ impl Interface {
                     self.close_menu();
                 }
                 Action::Goto(n) => {
-                    *camera = Camera::at_site(run.world(), run.network(), n);
+                    *camera =
+                        Camera::at_site(run.world(), run.network(), n).with_resolution(self.size);
                     if m.page == Page::Display {
                         self.close_menu();
                     }
@@ -504,13 +511,13 @@ impl Interface {
         if !click {
             return None;
         }
-        if panel(2).contains(p) {
+        if panel(self.size, 2).contains(p) {
             self.toggle_aid();
             return None;
         }
         let selected = self.selection();
         self.menu = None;
-        if !field(p) {
+        if !field(self.size, p) {
             return None;
         }
         let world = run.world();
@@ -591,7 +598,7 @@ impl Interface {
         }
         if selected != Some(n) {
             self.warp = None;
-            self.menu = Menu::open(run, &self.art, n, p);
+            self.menu = Menu::open(self.size, run, &self.art, n, p);
         }
         None
     }

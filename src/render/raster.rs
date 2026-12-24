@@ -1,6 +1,6 @@
 //! CPU triangle rasterizer. Integer barycentric interpolation of 8.8 UVs
 //! and vertex light. Screen coverage is independent of the DOS scan converter.
-use super::{HEIGHT, WIDTH};
+use super::{Resolution, Surface};
 use crate::assets::{Graphics, Material};
 
 #[derive(Clone, Copy, Debug)]
@@ -30,12 +30,14 @@ pub(super) struct Clip {
 }
 
 impl Clip {
-    pub const FULL: Self = Self {
-        left: 0,
-        top: 0,
-        right: WIDTH as i32,
-        bottom: HEIGHT as i32,
-    };
+    pub fn full(size: Resolution) -> Self {
+        Self {
+            left: 0,
+            top: 0,
+            right: size.w,
+            bottom: size.h,
+        }
+    }
 
     pub fn intersects(self, points: [Vertex; 4]) -> bool {
         self.left < self.right
@@ -52,13 +54,14 @@ fn edge(a: Vertex, b: Vertex, x: i32, y: i32) -> i32 {
 }
 
 pub(super) fn triangle(
-    dst: &mut [u8],
+    dst: &mut Surface,
     gfx: &Graphics,
     v: [Vertex; 3],
     mat: Material,
     transparent: bool,
     clip: Clip,
 ) {
+    let stride = dst.stride();
     let [a, b, c] = v;
     let x0 = clip.left.max(a.x.min(b.x).min(c.x));
     let x1 = (clip.right - 1).min(a.x.max(b.x).max(c.x));
@@ -82,7 +85,7 @@ pub(super) fn triangle(
     for y in y0..=y1 {
         let mut p = edge(b, c, x0, y) * sign;
         let mut q = edge(c, a, x0, y) * sign;
-        let row = &mut dst[y as usize * WIDTH..][..WIDTH];
+        let row = &mut dst[y as usize * stride..][..stride];
         for pixel in &mut row[x0 as usize..=x1 as usize] {
             let r = area - p - q;
             if p >= 0 && q >= 0 && r >= 0 {

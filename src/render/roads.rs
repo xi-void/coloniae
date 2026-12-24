@@ -4,7 +4,7 @@ use super::{triangle, Clip, Graphics, Vertex};
 use crate::assets::Material;
 
 pub(super) fn paint(
-    dst: &mut [u8],
+    dst: &mut super::Surface,
     gfx: &Graphics,
     corners: [Vertex; 4],
     byte: u8,
@@ -63,7 +63,7 @@ pub(super) fn paint(
                 indices.map(|i| vertices[i]),
                 material,
                 true,
-                Clip::FULL,
+                Clip::full(dst.size),
             );
         }
     }

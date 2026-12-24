@@ -1,7 +1,8 @@
 //! X11 owns the right-button gesture until release. A passive grab confines
-//! motion to this game window. Normal hover and left input stay with minifb.
+//! motion to this game window when available. XFWM may reserve it, in
+//! which case use the normal X11 button grab received through minifb.
+use super::display::Viewport;
 use minifb::Window;
-use settlers2_rs::render::{HEIGHT, WIDTH};
 use x11rb::{
     connection::Connection,
     protocol::{
@@ -11,48 +12,55 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 type Point = (i32, i32);
-const CENTER: Point = (WIDTH as i32 / 2, HEIGHT as i32 / 2);
-
-// Gold menu resolutions change only the physical game window. Both
-// minifb samples and raw X events must pick the same logical pixel.
-pub fn logical((w, h): (usize, usize), (x, y): Point) -> Point {
-    (x * WIDTH as i32 / w as i32, y * HEIGHT as i32 / h as i32)
-}
-
 struct Track {
     physical: Point,
+    view: Viewport,
     logical: Point,
     recentre: Option<u64>,
+    rebase: Option<u16>,
 }
 
 impl Track {
     fn motion(&mut self, p: Point, sequence: u64) {
+        if let Some(seq) = self.rebase {
+            if (sequence as u16).wrapping_sub(seq) > i16::MAX as u16 {
+                return;
+            }
+            self.rebase = None;
+        }
         // X orders synthetic motion after the warp request. Real motion
         // queued before that request still belongs to the old origin.
         if self.recentre.is_some_and(|s| sequence >= s) {
-            self.physical = CENTER;
+            self.physical = self.view.center();
             self.recentre = None;
         }
-        self.logical.0 += p.0 - self.physical.0;
-        self.logical.1 += p.1 - self.physical.1;
+        let prev = self.view.unbounded(self.physical);
+        let next = self.view.unbounded(p);
+        self.logical.0 += next.0 - prev.0;
+        self.logical.1 += next.1 - prev.1;
         self.physical = p;
     }
     fn near_edge(&self) -> bool {
         let (x, y) = self.physical;
-        x < 96 || y < 96 || x >= WIDTH as i32 - 96 || y >= HEIGHT as i32 - 96
+        let (w, h) = self.view.window;
+        let edge = |p: i32, len: usize| {
+            let margin = (len as i32 / 4).min(96);
+            p < margin || p >= len as i32 - margin
+        };
+        edge(x, w) || edge(y, h)
     }
 }
 
 pub struct Pointer {
     connection: RustConnection,
     window: u32,
-    size: (usize, usize),
+    view: Viewport,
     grab: bool,
     track: Option<Track>,
 }
 
 impl Pointer {
-    pub fn connect(window: &Window) -> Option<Self> {
+    pub fn connect(window: &Window, view: Viewport) -> Option<Self> {
         // minifb 0.28 with only the X11 backend returns the XID as a pointer.
         // Never dereference it.
         let id = u32::try_from(window.get_window_handle() as usize).ok()?;
@@ -76,13 +84,10 @@ impl Pointer {
                         ModMask::ANY,
                     )
                     .is_ok_and(|r| r.check().is_ok());
-                if !grab {
-                    eprintln!("X11 right grab unavailable, using window-limited motion");
-                }
                 Some(Self {
                     connection,
                     window: id,
-                    size: window.get_size(),
+                    view,
                     grab,
                     track: None,
                 })
@@ -94,11 +99,77 @@ impl Pointer {
         }
     }
 
+    pub fn set_view(&mut self, view: Viewport) {
+        if self.view != view {
+            self.view = view;
+            if let Some(t) = &mut self.track {
+                // A resize can move the client origin under a held pointer.
+                // Discard any queued pre-resize delta, retaining the grab.
+                t.view = view;
+                t.recentre = None;
+                if let Some(reply) = self
+                    .connection
+                    .query_pointer(self.window)
+                    .ok()
+                    .and_then(|c| c.reply().ok())
+                {
+                    t.physical = (reply.win_x.into(), reply.win_y.into());
+                    t.rebase = self.grab.then_some(reply.sequence);
+                }
+            }
+        }
+    }
+    // With an implicit X11 grab minifb still reports motion outside the
+    // image. Rebase only at a physical edge, after a confirmed warp.
+    fn sampled_right(
+        &mut self,
+        window: &Window,
+        down: bool,
+        mut sample: impl FnMut(Point, bool),
+    ) -> bool {
+        if !down {
+            if let Some(t) = self.track.take() {
+                sample(t.logical, false);
+                return true;
+            }
+            return false;
+        }
+        let Some((x, y)) = window.get_mouse_pos(minifb::MouseMode::Pass) else {
+            return false;
+        };
+        let physical = (x as i32, y as i32);
+        if self.track.is_none() {
+            let Some(logical) = self.view.logical(physical) else {
+                return false;
+            };
+            self.track = Some(Track {
+                view: self.view,
+                physical,
+                logical,
+                recentre: None,
+                rebase: None,
+            });
+        }
+        let t = self.track.as_mut().unwrap();
+        t.motion(physical, 0);
+        sample(t.logical, true);
+        let center = self.view.center();
+        if t.near_edge() && self.warp(center) {
+            self.track.as_mut().unwrap().physical = center;
+        }
+        true
+    }
+
     /// Drain short clicks in order, even during a slow redraw. Return false
     /// when the host should sample ordinary minifb motion instead.
-    pub fn right_events(&mut self, mut sample: impl FnMut(Point, bool)) -> bool {
+    pub fn right_events(
+        &mut self,
+        window: &Window,
+        down: bool,
+        mut sample: impl FnMut(Point, bool),
+    ) -> bool {
         if !self.grab {
-            return false;
+            return self.sampled_right(window, down, sample);
         }
         let mut used = self.track.is_some();
         loop {
@@ -113,9 +184,14 @@ impl Pointer {
             };
             match event {
                 Event::ButtonPress(e) if e.detail == 3 => {
-                    let p = logical(self.size, (i32::from(e.event_x), i32::from(e.event_y)));
+                    let physical = (i32::from(e.event_x), i32::from(e.event_y));
+                    let Some(p) = self.view.logical(physical) else {
+                        continue;
+                    };
                     self.track = Some(Track {
-                        physical: p,
+                        physical,
+                        view: self.view,
+                        rebase: None,
                         logical: p,
                         recentre: None,
                     });
@@ -124,19 +200,13 @@ impl Pointer {
                 }
                 Event::MotionNotify(e) => {
                     if let Some(t) = &mut self.track {
-                        t.motion(
-                            logical(self.size, (i32::from(e.event_x), i32::from(e.event_y))),
-                            seq,
-                        );
+                        t.motion((i32::from(e.event_x), i32::from(e.event_y)), seq);
                         sample(t.logical, true);
                     }
                 }
                 Event::ButtonRelease(e) if e.detail == 3 => {
                     if let Some(mut t) = self.track.take() {
-                        t.motion(
-                            logical(self.size, (i32::from(e.event_x), i32::from(e.event_y))),
-                            seq,
-                        );
+                        t.motion((i32::from(e.event_x), i32::from(e.event_y)), seq);
                         sample(t.logical, true);
                         sample(t.logical, false);
                     }
@@ -154,8 +224,8 @@ impl Pointer {
                     0,
                     0,
                     0,
-                    (self.size.0 / 2) as i16,
-                    (self.size.1 / 2) as i16,
+                    self.view.center().0 as i16,
+                    self.view.center().1 as i16,
                 ) {
                     let seq = cookie.sequence_number();
                     if cookie.check().is_ok() {
@@ -167,9 +237,11 @@ impl Pointer {
         used
     }
 
-    pub fn move_to(&self, (x, y): (i32, i32)) -> bool {
-        let x = (i64::from(x) * self.size.0 as i64 + WIDTH as i64 / 2) / WIDTH as i64;
-        let y = (i64::from(y) * self.size.1 as i64 + HEIGHT as i64 / 2) / HEIGHT as i64;
+    pub fn move_to(&self, p: Point) -> bool {
+        self.warp(self.view.physical(p))
+    }
+
+    fn warp(&self, (x, y): Point) -> bool {
         let (Ok(x), Ok(y)) = (i16::try_from(x), i16::try_from(y)) else {
             return false;
         };
@@ -196,7 +268,11 @@ impl Pointer {
 
 #[test]
 fn x11_recentre_excludes_feedback_but_keeps_queued_motion() {
+    let view = Viewport::new(Default::default(), (1024, 768), Default::default());
+    let center = view.center();
     let mut t = Track {
+        view,
+        rebase: None,
         physical: (999, 10),
         logical: (999, 10),
         recentre: Some(100),
@@ -204,23 +280,47 @@ fn x11_recentre_excludes_feedback_but_keeps_queued_motion() {
     assert!(t.near_edge());
     t.motion((1002, 12), 99);
     assert_eq!(t.logical, (1002, 12));
-    t.motion(CENTER, 100);
+    t.motion(center, 100);
     assert!(!t.near_edge());
     assert_eq!(t.logical, (1002, 12));
-    t.motion((CENTER.0 + 9, CENTER.1 - 3), 100);
+    t.motion((center.0 + 9, center.1 - 3), 100);
     assert_eq!(t.logical, (1011, 9));
     // Some X servers coalesce the synthetic event with the next real one.
     t.recentre = Some(103);
-    t.motion((CENTER.0 - 8, CENTER.1 + 3), 104);
+    t.motion((center.0 - 8, center.1 + 3), 104);
     assert_eq!(t.logical, (1003, 12));
 }
 
 #[test]
-fn game_window_sizes_preserve_logical_center_and_panel_positions() {
-    for size in [(640, 480), (800, 600), (WIDTH, HEIGHT)] {
-        let (w, h) = (size.0 as i32, size.1 as i32);
-        assert_eq!(logical(size, (w / 2, h / 2)), CENTER);
-        assert_eq!(logical(size, (w / 4, 3 * h / 4)), (256, 576));
-        assert_eq!(logical(size, (0, 0)), (0, 0));
+fn scaled_drag_accumulates_subpixel_motion_and_rebases_after_resize() {
+    let view = Viewport::new(
+        settlers2_rs::render::Resolution::ALL[3],
+        (1920, 1080),
+        Default::default(),
+    );
+    let origin = (1900, 510);
+    let mut t = Track {
+        view,
+        physical: origin,
+        logical: view.logical(origin).unwrap(),
+        recentre: None,
+        rebase: None,
+    };
+    for x in 1901..1911 {
+        t.motion((x, 510), 2);
     }
+    assert_eq!(t.logical, view.unbounded((1910, 510)));
+    assert!(t.near_edge());
+    let anchor = t.logical;
+    t.recentre = Some(3);
+    t.motion(view.center(), 3);
+    assert_eq!(t.logical, anchor);
+    t.motion((969, 531), 4);
+    assert_eq!(t.logical, (anchor.0 + 4, anchor.1 - 4));
+    let end = t.logical;
+    t.rebase = Some(6);
+    t.motion((0, 0), 5);
+    assert_eq!(t.logical, end);
+    t.motion((969, 531), 6);
+    assert_eq!(t.logical, end);
 }

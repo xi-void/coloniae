@@ -12,19 +12,8 @@ use std::{
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Config {
     pub audio: Preferences,
-    pub display: Display,
+    pub display: crate::display::Preferences,
 }
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
-#[serde(default, deny_unknown_fields)]
-pub(super) struct Display {
-    pub resolution: usize,
-}
-impl Default for Display {
-    fn default() -> Self {
-        Self { resolution: 2 }
-    }
-}
-
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Preferences {
@@ -109,9 +98,6 @@ impl Config {
         }
         if !(1..=14).contains(&a.track) {
             return Err(io::Error::other("track must be 1..14"));
-        }
-        if config.display.resolution > 2 {
-            return Err(io::Error::other("resolution must be 0, 1 or 2"));
         }
         Ok(config)
     }

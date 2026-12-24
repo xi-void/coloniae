@@ -1,5 +1,5 @@
 //! Gold SAVEWIN. Coordinates are relative to the frame, including the title.
-use super::{Point, Rect, H, W};
+use super::{Point, Rect, Resolution};
 
 pub const SLOT_COUNT: usize = 10;
 pub const AUTO_SLOT: usize = SLOT_COUNT;
@@ -68,6 +68,7 @@ pub(super) enum Part {
 }
 
 pub struct FileDialog {
+    size: Resolution,
     pub mode: FileMode,
     pub interval: Interval,
     pub entries: [FileEntry; ENTRY_COUNT],
@@ -94,13 +95,15 @@ impl FileMode {
 impl FileDialog {
     pub fn new(mode: FileMode, entries: [FileEntry; ENTRY_COUNT], interval: Interval) -> Self {
         let h = mode.height();
+        let size = Resolution::default();
         Self {
             mode,
             entries,
             interval,
             message: String::new(),
             waiting: false,
-            area: Rect((W - 250) / 2, (H - h) / 2, 250, h),
+            size,
+            area: Rect((size.w - 250) / 2, (size.h - h) / 2, 250, h),
             pressed: None,
             drag: None,
             focus: None,
@@ -108,6 +111,12 @@ impl FileDialog {
         }
     }
 
+    pub(super) fn on_screen(mut self, size: Resolution) -> Self {
+        self.size = size;
+        self.area.0 = (size.w - self.area.2) / 2;
+        self.area.1 = (size.h - self.area.3) / 2;
+        self
+    }
     pub(super) fn folded(&self) -> bool {
         self.area.3 == 32
     }
@@ -230,8 +239,8 @@ impl FileDialog {
             }
         }
         if let (Some((dx, dy)), Some((x, y))) = (self.drag, mouse) {
-            self.area.0 = (x - dx).clamp(0, W - self.area.2);
-            self.area.1 = (y - dy).clamp(0, H - self.area.3);
+            self.area.0 = (x - dx).clamp(0, self.size.w - self.area.2);
+            self.area.1 = (y - dy).clamp(0, self.size.h - self.area.3);
         }
         if down || !was_down {
             return None;
@@ -252,7 +261,7 @@ impl FileDialog {
                 } else {
                     32
                 };
-                self.area.1 = self.area.1.min(H - self.area.3);
+                self.area.1 = self.area.1.min(self.size.h - self.area.3);
                 None
             }
             Part::Title => None,

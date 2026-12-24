@@ -3,7 +3,7 @@ use crate::logistics::{Building, Duty, Job, Logistics, Material, Stage, Task, Wo
 use crate::roads::Network;
 
 pub(super) struct Painter<'a> {
-    pub dst: &'a mut [u8],
+    pub dst: &'a mut super::Surface,
     pub node: crate::world::Node,
     pub cues: &'a mut Vec<(crate::world::Node, u8, u8)>,
     pub gfx: &'a Graphics,
@@ -197,10 +197,7 @@ impl Painter<'_> {
         }
     }
     fn script(&mut self, art: &Workers, step: crate::assets::PoseStep, x: i32, y: i32) {
-        if step.sound != 0
-            && (0..super::WIDTH as i32).contains(&x)
-            && (0..super::HEIGHT as i32).contains(&y)
-        {
+        if step.sound != 0 && self.dst.size.contains((x, y)) {
             self.cues.push((self.node, step.sound, step.phase));
         }
         let at = (x + i32::from(step.dx), y + i32::from(step.dy));

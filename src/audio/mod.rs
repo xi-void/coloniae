@@ -14,7 +14,7 @@ use config::Config;
 use mixer::Mixer;
 use output::Device;
 use settlers2_rs::{
-    render::{AudioSettings, Camera, HEIGHT, WIDTH},
+    render::{AudioSettings, Camera},
     sim::replay::Replay,
     world::Node,
 };
@@ -84,11 +84,15 @@ impl Audio {
     pub fn controls(&self) -> AudioSettings {
         self.config.audio.controls()
     }
-    pub fn resolution(&self) -> usize {
-        self.config.display.resolution
+    pub fn display(&self) -> crate::display::Preferences {
+        self.config.display
+    }
+    pub fn set_fullscreen(&mut self, on: bool) {
+        self.config.display.fullscreen = on;
+        self.save();
     }
     pub fn set_size(&mut self, n: usize) {
-        if self.resolution() != n {
+        if self.config.display.resolution != n {
             self.config.display.resolution = n;
             self.save();
         }
@@ -182,7 +186,7 @@ impl Audio {
         }
         let visible = |at| {
             let (x, y) = camera.screen(run.world(), run.network(), at);
-            c.visible(at) && (0..WIDTH as i32).contains(&x) && (0..HEIGHT as i32).contains(&y)
+            c.visible(at) && camera.resolution().contains((x, y))
         };
         let mut cues = Vec::new();
         for &(at, attack, defense, turn) in &self.battles {

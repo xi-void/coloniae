@@ -1,11 +1,11 @@
 use super::super::context::{stock_pos, NAMES};
 use super::*;
-use crate::logistics::{Job, Manage, Material, Policy};
+use crate::logistics::{Job, Manage, Policy};
 
 impl Desk<'_> {
     pub(super) fn tint(&mut self, Rect(x, y, w, h): Rect, map: &[u8; 256]) {
         for row in y..y + h {
-            let start = row as usize * WIDTH + x as usize;
+            let start = row as usize * self.dst.stride() + x as usize;
             for pixel in &mut self.dst[start..start + w as usize] {
                 *pixel = map[*pixel as usize];
             }
@@ -213,10 +213,9 @@ impl Desk<'_> {
                     } else if ready {
                         self.workshop(m.area, b);
                     } else {
+                        // BLDPIC::Draw shows the commissioned house at every
+                        // stage. The material stacks and frame belong on the map.
                         self.label(&art.labels[&505], m.area.offset(11, 43, 216, 12), false);
-                        if cursor.is_some_and(|p| m.area.offset(12, 56, 200, 86).contains(p)) {
-                            self.construction(m.area, b);
-                        }
                     }
                 }
             }
@@ -312,35 +311,6 @@ impl Desk<'_> {
             } else {
                 self.label(text, r, false);
             }
-        }
-    }
-
-    fn construction(&mut self, area: Rect, b: &crate::logistics::Building) {
-        let art = &self.ui.art;
-        let rate = area.offset(64, 120, 98, 16);
-        self.bar(rate, b.progress() as u8);
-        self.label(format!("{}%", b.progress()).as_bytes(), rate, true);
-        for (x, m) in [(28, Material::Board), (193, Material::Stone)] {
-            let i = m as usize;
-            if b.cost(m) == 0 {
-                continue;
-            }
-            self.slot(art.wares[i], (area.0 + x, area.1 + 78));
-            self.label(
-                format!("{}/{}", b.built[i] + b.stock[i], b.cost(m)).as_bytes(),
-                area.offset(x - 17, 92, 34, 14),
-                true,
-            );
-        }
-        let job = art
-            .jobs
-            .iter()
-            .find(|&&(j, _)| j == b.job() as usize)
-            .unwrap()
-            .1;
-        self.slot(job, (area.0 + 28, area.1 + 126));
-        if b.assigned.is_none() {
-            self.tint(area.offset(16, 114, 24, 24), &self.gfx.shadow)
         }
     }
 

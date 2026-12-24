@@ -14,14 +14,16 @@ use settlers2_rs::{
     assets::Mission,
     logistics::campaign::{Order, ResultState},
 };
+mod display;
 mod pointer;
+use display::Video;
 mod startup;
-use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
+use minifb::{InputCallback, Key};
 use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
 use settlers2_rs::logistics::{
     schedule_delivery, schedule_economy, schedule_timber, GoldStart, Stock, ECONOMY_MAP,
 };
-use settlers2_rs::render::{Camera, Interface, Renderer, HEIGHT, WIDTH};
+use settlers2_rs::render::{Camera, Interface, Renderer, Resolution};
 use settlers2_rs::roads::Edit;
 use settlers2_rs::sim::{
     replay::{Command, Replay},
@@ -44,6 +46,7 @@ enum Press {
     Campaign(Key),
     Files(FileMode),
     ReloadAudio,
+    Fullscreen,
     ConfirmQuit,
     CloseFiles,
 }
@@ -77,6 +80,7 @@ impl InputCallback for KeyEvents {
             let event = match (key, ctrl) {
                 (Key::F12, _) if shift => Press::ReloadAudio,
                 (Key::F8 | Key::F9 | Key::F10 | Key::F11, _) if shift => Press::Campaign(key),
+                (Key::Enter | Key::NumPadEnter, _) if alt => Press::Fullscreen,
                 (Key::Q, _) if alt => Press::ConfirmQuit,
                 (Key::W, _) if alt => Press::CloseFiles,
                 (Key::S, true) => Press::Files(FileMode::Save),
@@ -288,6 +292,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut load_path: Option<PathBuf> = None;
     let mut chapter = None;
     let mut silent = false;
+    let mut display = display::Options::default();
     let mut roads = false;
     let mut hq = false;
     let mut demo = false;
@@ -303,6 +308,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .ok_or("--load requires a native save file")?
                         .into(),
                 )
+            }
+            Some("--fullscreen") => display.fullscreen = Some(true),
+            Some("--windowed") => display.fullscreen = Some(false),
+            Some("--scaling") => {
+                display.scaling = Some(
+                    args.next()
+                        .and_then(|v| v.into_string().ok())
+                        .ok_or("missing scaling mode")?
+                        .parse()?,
+                )
+            }
+            Some("--resolution") => {
+                display.resolution = Some(display::mode(
+                    &args
+                        .next()
+                        .and_then(|v| v.into_string().ok())
+                        .ok_or("missing resolution")?,
+                )?)
             }
             Some("--silent") => silent = true,
             Some(opt @ ("--campaign" | "--world-campaign")) => {
@@ -347,6 +370,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Some("--help" | "-h") => {
                 println!("settlers2-rs [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
                 With no mode, open the Gold menu. --viewer or a map alone opens the terrain viewer.\n\
+                --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
+                --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720 sets the game framebuffer.\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
                 --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
                 Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for Shift+F8 ships, harbor for Shift+F9 expedition, destination for Shift+F10 sail, Shift+F11 found after landfall.\n\
@@ -401,7 +426,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if modes == 0 && map_file.is_none() {
         let mut audio = Audio::new(&root, silent);
-        return startup::run(root, &mut audio);
+        let mut video = Video::new(audio.display(), display);
+        return startup::run(root, &mut audio, &mut video);
     }
     let options = Session {
         inspect,
@@ -423,8 +449,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 || options.load_path.is_some()
                 || options.economy),
     );
-    if matches!(session(&root, options, None, &mut audio)?, Exit::Menu) {
-        startup::run(root, &mut audio)?;
+    let mut video = Video::new(audio.display(), display);
+    if matches!(
+        session(&root, options, None, &mut audio, &mut video)?,
+        Exit::Menu
+    ) {
+        startup::run(root, &mut audio, &mut video)?;
     }
     Ok(())
 }
@@ -434,6 +464,7 @@ fn session(
     options: Session,
     mut launcher: Option<&mut Launcher>,
     audio: &mut Audio,
+    video: &mut Video,
 ) -> Result<Exit, Box<dyn std::error::Error>> {
     let Session {
         inspect,
@@ -485,7 +516,7 @@ fn session(
     let mut files = Files::new(root, &path, interactive);
     let mut map = Map::load(&path)?;
     if let Some(host) = launcher.as_deref_mut() {
-        host.loading(root, &path, map.set, chapter)?;
+        host.loading(video, root, &path, map.set, chapter)?;
     }
     if roads {
         map.world = map.world.with_fixture_owner(0).unwrap();
@@ -518,6 +549,7 @@ fn session(
     } else {
         None
     };
+    let size = Resolution::ALL[video.mode];
     let home = Camera::at(
         world,
         if let Some(l) = replay.logistics() {
@@ -525,9 +557,13 @@ fn session(
         } else {
             start
         },
-    );
+    )
+    .with_resolution(size);
     let mut desktop = if interactive {
-        Some(Interface::new(InterfaceArt::load(root, &gfx)?))
+        Some(Interface::with_resolution(
+            InterfaceArt::load(root, &gfx)?,
+            size,
+        ))
     } else {
         None
     };
@@ -560,33 +596,26 @@ fn session(
         }
     }
     let mut camera = home;
-    let mut scene = Renderer::new(world, &gfx);
+    let mut scene = Renderer::with_resolution(world, &gfx, size);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let title = format!(
         "Settlers2-RS  |  Native  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );
-    let size = if let Some(host) = launcher {
-        host.leave()?
-    } else {
-        (WIDTH, HEIGHT)
-    };
-    let mut window = Window::new(&title, size.0, size.1, WindowOptions::default())?;
-    window.set_target_fps(60);
+    if let Some(host) = launcher {
+        host.leave(video)?;
+    }
+    let screen = video.open(&title, size, !interactive)?;
     let mut pointer = if interactive {
-        window.set_cursor_visibility(false);
-        pointer::Pointer::connect(&window)
+        pointer::Pointer::connect(&screen.window, screen.viewport())
     } else {
         None
     };
-    let events = KeyEvents::default();
-    let presses = Rc::clone(&events.presses);
-    window.set_input_callback(Box::new(events));
     let mut controls = construction::Controls::default();
     let mut last_status = String::new();
     if roads {
-        window.set_title(&format!(
+        screen.window.set_title(&format!(
             "{title}  |  Roads fixture  |  F flag, R land, F6 water, 1-6 direction"
         ));
     }
@@ -607,7 +636,7 @@ fn session(
     let mut fps_start = started;
     let (mut frames, mut fps) = (0u32, 0u32);
     let mut dismiss_pending = false;
-    'display: while window.is_open() {
+    'display: while screen.window.is_open() {
         let diary = replay.campaign().is_some_and(|c| c.diary().is_some());
         let lost = replay
             .campaign()
@@ -620,7 +649,7 @@ fn session(
             pacer.accrue(elapsed.saturating_mul(speed.factor()));
         }
         let mut file_action = None;
-        for press in presses.borrow_mut().drain(..) {
+        for press in screen.take_presses() {
             let campaign_key = matches!(press, Press::Campaign(_));
             let key = match press.resolve(paused) {
                 Press::Files(mode) => {
@@ -628,9 +657,13 @@ fn session(
                         if ui.files.as_ref().is_none_or(|dialog| dialog.mode != mode) {
                             file_action = None;
                             notice = None;
-                            ui.files = Some(files.open(mode));
+                            ui.open_files(files.open(mode));
                         }
                     }
+                    continue;
+                }
+                Press::Fullscreen => {
+                    screen.toggle(audio)?;
                     continue;
                 }
                 Press::ConfirmQuit => {
@@ -673,12 +706,8 @@ fn session(
                 Key::F5 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11
                     if chapter.is_some() && !paused && !lost =>
                 {
-                    if let Some((x, y)) = window.get_mouse_pos(MouseMode::Discard) {
-                        let n = camera.pick(
-                            world,
-                            replay.network(),
-                            pointer::logical(size, (x as i32, y as i32)),
-                        );
+                    if let Some(pos) = screen.mouse() {
+                        let n = camera.pick(world, replay.network(), pos);
                         let order = match key {
                             Key::F5 => Order::Survey(n),
                             // Keep the legacy Attack tag readable, but new keyboard
@@ -751,7 +780,7 @@ fn session(
                     let (flags, segments) = replay.network().counts();
                     let status = format!("Flags {flags}  |  Roads {segments}  |  {message}");
                     if overlay {
-                        window.set_title(&format!("{title}  |  {status}"));
+                        screen.window.set_title(&format!("{title}  |  {status}"));
                     }
                     println!("{status}");
                 }
@@ -808,9 +837,9 @@ fn session(
                 !modal
                     && !desktop.as_ref().is_some_and(Interface::document_open)
                     && !diary
-                    && !window.is_key_down(Key::LeftCtrl)
-                    && !window.is_key_down(Key::RightCtrl)
-                    && (window.is_key_down(a) || window.is_key_down(b)),
+                    && !screen.window.is_key_down(Key::LeftCtrl)
+                    && !screen.window.is_key_down(Key::RightCtrl)
+                    && (screen.window.is_key_down(a) || screen.window.is_key_down(b)),
             )
         };
         let horizontal = pressed(Key::Right, Key::D) - pressed(Key::Left, Key::A);
@@ -823,16 +852,16 @@ fn session(
         if let Some(ui) = &mut desktop {
             ui.set_rate(speed.factor());
         }
-        let mouse = window
-            .get_mouse_pos(MouseMode::Discard)
-            .map(|(x, y)| pointer::logical(size, (x as i32, y as i32)));
-        let left = window.get_mouse_down(MouseButton::Left);
-        let right = window.get_mouse_down(MouseButton::Right);
-        audio.pointer(left);
+        let mouse = screen.mouse();
+        let (left, right) = screen.buttons(mouse.is_some());
+        if let Some(pointer) = &mut pointer {
+            pointer.set_view(screen.viewport());
+        }
+        audio.pointer(left && mouse.is_some());
         if modal {
             let ui = desktop.as_mut().unwrap();
             if let Some(p) = &mut pointer {
-                p.right_events(|pos, down| {
+                p.right_events(&screen.window, right, |pos, down| {
                     file_action = file_action.or_else(|| ui.files_input(Some(pos), left, down));
                 });
             }
@@ -855,7 +884,7 @@ fn session(
                         workers.as_ref().unwrap(),
                         ui,
                     );
-                    window.update_with_buffer(frame, WIDTH, HEIGHT)?;
+                    screen.present(frame)?;
                     ui.files.as_mut().unwrap().waiting = false;
                 }
                 let d = ui.files.as_mut().unwrap();
@@ -886,7 +915,7 @@ fn session(
                             camera = home;
                             ui.after_load();
                             audio.reset(&replay, true);
-                            scene = Renderer::new(world, &gfx);
+                            scene = Renderer::with_resolution(world, &gfx, size);
                             last_status.clear();
                             notice = Some((now, "GELADEN"));
                         } else if matches!(outcome, ResultAction::Saved) {
@@ -896,12 +925,16 @@ fn session(
                 }
             }
         } else if diary {
-            if let Some(p) = &mut pointer {
-                p.right_events(|_, _| {});
-            }
             let ui = desktop.as_mut().unwrap();
             let won = replay.campaign().unwrap().result() == ResultState::Victory;
-            match ui.diary_input(mouse, left, right, won) {
+            let mut answer = None;
+            if let Some(p) = &mut pointer {
+                p.right_events(&screen.window, right, |pos, down| {
+                    let reply = ui.diary_input(Some(pos), left, down, won);
+                    answer = answer.or(reply);
+                });
+            }
+            match answer.or_else(|| ui.diary_input(mouse, left, right, won)) {
                 Some(true) => break 'display,
                 Some(false) => dismiss_pending = true,
                 None => {}
@@ -909,25 +942,18 @@ fn session(
             block_pointer = true;
         } else if block_pointer {
             if let Some(p) = &mut pointer {
-                p.right_events(|_, _| {});
+                p.right_events(&screen.window, right, |_, _| {});
             }
             block_pointer = left || right;
         } else if let (Some(ui), Some(flags)) = (&mut desktop, &sprites) {
             let grabbed = pointer.as_mut().is_some_and(|pointer| {
-                pointer.right_events(|p, right| {
+                pointer.right_events(&screen.window, right, |p, right| {
                     let command = ui.input(&replay, &mut camera, flags, Some(p), left, right);
                     debug_assert!(command.is_none());
                 })
             });
             if !grabbed {
-                if let Some(cmd) = ui.input(
-                    &replay,
-                    &mut camera,
-                    flags,
-                    mouse,
-                    left,
-                    window.get_mouse_down(MouseButton::Right),
-                ) {
+                if let Some(cmd) = ui.input(&replay, &mut camera, flags, mouse, left, right) {
                     if accept_mouse_command(cmd, paused) {
                         controls.mouse(cmd, &replay);
                     }
@@ -940,7 +966,7 @@ fn session(
             }
             match request {
                 Some(HostRequest::Files(mode)) => {
-                    ui.files = Some(files.open(mode));
+                    ui.open_files(files.open(mode));
                     notice = None;
                 }
                 Some(HostRequest::Leave) => return Ok(Exit::Menu),
@@ -1014,7 +1040,7 @@ fn session(
                 )
             };
             if status != last_status {
-                window.set_title(&format!("{title}  |  {status}"));
+                screen.window.set_title(&format!("{title}  |  {status}"));
                 println!("tick {}  {status}", l.tick());
                 last_status = status;
             }
@@ -1044,7 +1070,7 @@ fn session(
         } else {
             frame
         };
-        window.update_with_buffer(output, WIDTH, HEIGHT)?;
+        screen.present(output)?;
         audio.poses(scene.cues(), paused || diary || lost);
         frames += 1;
     }
@@ -1055,7 +1081,7 @@ fn session(
         center.x,
         center.y
     );
-    Ok(if !window.is_open() {
+    Ok(if !screen.window.is_open() {
         Exit::Quit
     } else if let Some(c) = replay
         .campaign()

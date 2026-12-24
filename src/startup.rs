@@ -1,6 +1,7 @@
-//! Pre-game host. A launch owns a new window, event stream, pacer and replay.
+//! Pre-game host. Each launch starts a fresh pacer and replay in the same X11 window.
 //! No simulation exists during menu navigation or loading.
 use super::*;
+use minifb::MouseButton;
 
 use settlers2_rs::render::{StartAction, Startup};
 use std::path::Path;
@@ -28,46 +29,35 @@ pub enum Exit {
 }
 
 pub struct Launcher {
-    window: Option<Window>,
     menu: Startup,
     phase: usize,
-    presses: Rc<RefCell<Vec<Press>>>,
 }
 
 impl Launcher {
-    fn window(&mut self) -> Result<&mut Window> {
-        if self.window.is_none() {
-            let mut w = Window::new("Settlers2-RS  |  Gold", 640, 480, WindowOptions::default())?;
-            w.set_target_fps(60);
-            w.set_cursor_visibility(false);
-            let events = KeyEvents::default();
-            self.presses = Rc::clone(&events.presses);
-            w.set_input_callback(Box::new(events));
-            self.window = Some(w);
-        }
-        Ok(self.window.as_mut().unwrap())
+    fn screen(video: &mut Video) -> Result<&mut display::Screen> {
+        video.open("Settlers2-RS  |  Gold", Resolution::VGA, false)
     }
-
     pub fn loading(
         &mut self,
+        video: &mut Video,
         root: &Path,
         path: &Path,
         set: u8,
         chapter: Option<(bool, u8)>,
     ) -> Result<()> {
         let title = Map::read_title(path).unwrap_or_default();
-        let window = self.window.as_mut().ok_or("missing launcher window")?;
+        let screen = Self::screen(video)?;
         match self.menu.loading(root, set, chapter, self.phase, &title) {
-            Ok(picture) => window.update_with_buffer(picture, 640, 480)?,
+            Ok(picture) => screen.present(picture)?,
             Err(e) => eprintln!("Loading picture unavailable: {e}"),
         }
         self.phase = self.phase.wrapping_add(1);
         Ok(())
     }
 
-    pub fn leave(&mut self) -> Result<(usize, usize)> {
+    pub fn leave(&mut self, video: &mut Video) -> Result<()> {
         // Drain queued launch clicks before handing input to a fresh session.
-        let w = self.window()?;
+        let w = &mut Self::screen(video)?.window;
         loop {
             w.update();
             if !w.is_open() {
@@ -80,25 +70,31 @@ impl Launcher {
                 break;
             }
         }
-        self.window = None;
-        Ok(self.menu.size())
+        Ok(())
     }
 
-    fn next(&mut self, audio: &mut Audio) -> Result<StartAction> {
-        self.window()?;
-        let w = self.window.as_mut().unwrap();
-        while w.is_open() {
-            audio.pointer(w.get_mouse_down(MouseButton::Left));
-            audio.set_size(self.menu.resolution());
-            w.update_with_buffer(self.menu.draw(), 640, 480)?;
-            if !w.is_open() {
+    fn next(&mut self, audio: &mut Audio, video: &mut Video) -> Result<StartAction> {
+        let screen = Self::screen(video)?;
+        let mut current = self.menu.resolution();
+        while screen.window.is_open() {
+            if current != self.menu.resolution() {
+                current = self.menu.resolution();
+                audio.set_size(current);
+            }
+            screen.present(self.menu.draw())?;
+            if !screen.window.is_open() {
                 break;
             }
-            let presses = std::mem::take(&mut *self.presses.borrow_mut());
+            let presses = screen.take_presses();
             let mut used = false;
             for press in presses {
                 used = true;
                 let key = match press {
+                    Press::Fullscreen => {
+                        screen.toggle(audio)?;
+                        continue;
+                    }
+                    Press::Game(Key::LeftAlt | Key::RightAlt) => continue,
                     Press::Game(key) => key,
                     Press::CloseFiles => Key::Escape,
                     _ => continue,
@@ -115,14 +111,10 @@ impl Launcher {
             if used {
                 continue;
             }
-            let point = w
-                .get_mouse_pos(MouseMode::Discard)
-                .map(|(x, y)| (x as i32, y as i32));
-            if let Some(a) = self.menu.input(
-                point,
-                w.get_mouse_down(MouseButton::Left),
-                w.get_mouse_down(MouseButton::Right),
-            ) {
+            let point = screen.mouse();
+            let (left, right) = screen.buttons(point.is_some());
+            audio.pointer(left && point.is_some());
+            if let Some(a) = self.menu.input(point, left, right) {
                 return Ok(a);
             }
         }
@@ -187,17 +179,16 @@ fn selection(action: StartAction, files: &Files) -> Result<Session> {
     Ok(launch)
 }
 
-pub fn run(root: PathBuf, audio: &mut Audio) -> Result<()> {
+pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
     let mut host = Launcher {
-        window: None,
         menu: Startup::load(&root)?,
         phase: 0,
-        presses: Default::default(),
     };
-    host.menu.set_resolution(audio.resolution());
+    host.menu.set_resolution(video.mode);
     host.progress();
     loop {
-        let action = host.next(audio)?;
+        let action = host.next(audio, video)?;
+        video.mode = host.menu.resolution();
         if action == StartAction::Quit {
             break;
         }
@@ -214,7 +205,7 @@ pub fn run(root: PathBuf, audio: &mut Audio) -> Result<()> {
             continue;
         }
         match selection(action, &files)
-            .and_then(|opts| session(&root, opts, Some(&mut host), audio))
+            .and_then(|opts| session(&root, opts, Some(&mut host), audio, video))
         {
             Ok(Exit::Quit) => break,
             Ok(end) => {

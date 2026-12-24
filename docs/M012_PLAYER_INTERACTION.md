@@ -26,7 +26,7 @@ The camera, help, speed, music and window stack stay outside the replay.
 | Selection | What the player can do |
 |---|---|
 | Eligible site | Open the size or mine tab and choose a building. A greyed icon can reflect a mission restriction even on suitable terrain. |
-| Construction order | Hover the site panel to see progress, supplied materials and staffing. Compare the counts with the required amounts. Use the burning house to cancel. |
+| Construction order | The [order](M012_CONSTRUCTION_WINDOWS.md) shows the commissioned house. Watch deliveries and construction on the map. The burning house asks for confirmation. Click the building again after completion. |
 | Woodcutter, forester, quarry, hunter, fishery and mines | Check staffing and output. Stop or restart new work. A worker already out in the field can finish a trip. A geologist sign describes the last survey, with no promise that a deposit is still available. |
 | Well, farm, pig farm, donkey breeder, mill, bakery, slaughterhouse and brewery | Check the worker and supplies. Use the switch to stop new batches and input requests. Existing consignments can still arrive. |
 | Sawmill, smelter, armory, metalworks and mint | Inspect stock and production. Manage competing inputs using distribution and choose tool weights under tools. The armory supplies the sword and shield for recruitment. |

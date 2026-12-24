@@ -54,7 +54,7 @@ semantics while improving determinism, reliability and performance.
 
 ## What works
 
-- The native 1024 × 768 window uses a CPU renderer and the X11 backend of `minifb`.
+- The resizable X11 window supports [six logical resolutions and fullscreen](#display). The CPU renderer uses `minifb` and `x11rb`.
   It runs on X11 or XWayland without DOSBox or Wine.
 - The viewer reads original WLD maps and draws the wrapped hex grid with height,
   textured terrain, shadows, rocks, animated trees, mission scenery and palette cycling.
@@ -144,6 +144,47 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | Escape | Dismiss a panel or cancel a draft first. From active play, return to the launcher or exit a direct CLI session. |
 | Close window | Quit without saving. |
 
+## Display
+
+Press **Alt+Enter** to switch between a resizable window and borderless
+fullscreen. Use the normal desktop controls to maximize. The monitor stays
+in its current mode. Game resolution controls how much terrain you see.
+Resizing the window scales the entire image, including the hand and menus.
+
+```sh
+./target/release/settlers2-rs --fullscreen --resolution 854x480 --scaling sharp
+./target/release/settlers2-rs --fullscreen --resolution 960x540 --scaling integer
+./target/release/settlers2-rs --windowed --resolution 640x480 --play
+```
+
+Choose **640x480**, **800x600** or **1024x768** for the classic 4:3 view.
+**854x480** keeps the VGA vertical view with 214 more columns.
+**960x540** gives exact 2× pixels on a 1920 × 1080 desktop.
+**1280x720** shows the largest horizontal area. Title, setup, chapter and
+loading artwork retain their original 640 × 480 canvas.
+
+In `~/.config/settlers2-rs/config.toml` (or under `XDG_CONFIG_HOME`),
+edit the existing display section. For example, on a 1080p laptop use
+
+```toml
+[display]
+fullscreen = true
+resolution = "854x480"
+scaling = "sharp"
+```
+
+**sharp** fits and centers the image using nearest-neighbor sampling.
+**integer** uses the largest whole multiplier, falling back to sharp fit
+if the window is too small. Both keep the aspect ratio with black margins
+as needed. **stretch** explicitly fills the window with possible distortion.
+There is no separate aspect switch. The default without settings is
+1024 × 768, windowed, sharp. Old numeric modes 0, 1 and 2 still load.
+CLI overrides last for the process. Alt+Enter saves the choice unless
+started with `--fullscreen` or `--windowed`. Choosing a classic mode in
+**Optionen** changes the saved gameplay resolution. See the
+[display verification](docs/DISPLAY_VERIFICATION.md) for precise rounding,
+input behavior and limits.
+
 ## Starting a game
 
 Click the title or press a key. On the main screen, choose one of the
@@ -157,7 +198,7 @@ or **Programm verlassen** exits. Save before leaving a session.
 | Freies Spiel | Click the scenario name, choose **Alte**, **Neue** or **Eigene**, select a map and click **Ok**. Cycle the supply level under **Waren im Lager** and click **Spiel starten**. |
 | Spiel laden | Click a saved game or select it with the keyboard and press Enter. Right-click the window or press Escape to cancel. |
 | Letztes Spiel fortsetzen | Open the newest valid numbered native slot, including autosaves. No automatic save occurs on exit. |
-| Optionen | Select the game window size for this run. The menu stays at 640 × 480. |
+| Optionen | Choose a saved 4:3 game resolution. The menu stays at 640 × 480. Widescreen is available in the config or on the command line. |
 
 A fresh Roman campaign offers **I · Es geht los** and **II · Erster Kontakt**.
 Chapter I is initially selected. To play II, choose **Kapitel auswählen**,
@@ -322,8 +363,9 @@ This lets it compete with the mill. A fresh `--play` game uses Gold defaults.
 Both starts use normal stock. No workers, buildings or products are granted.
 Use **V** to cycle speeds. Watch **BUILT**, **FOOD**, **MINED**,
 **IRON**, **TOOLS** and **STORED** in the window title. STORED counts tools
-carried into storage. Click a workplace for its construction order or, after
-completion, staffing, productivity and current input stock. Initial HQ reserves can feed the first batches.
+carried into storage. Click a site to see its [construction order](docs/M012_CONSTRUCTION_WINDOWS.md).
+Watch the site itself for deliveries and progress. When the order closes,
+click the completed workplace for staffing, productivity and current inputs. Initial HQ reserves can feed the first batches.
 
 | Supply | What to build |
 | --- | --- |
@@ -410,8 +452,9 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
   click a stock cell to change that policy.
   Click a building for the construction order or its workplace panel. **i**
   opens installed help. The arrow centers the entrance. Help describes the
-  full DOS game. Hover over the construction panel to check supplies and
-  progress. The production switch stops new work. The burning house asks
+  full DOS game. The construction order shows the finished design. Watch
+  the site on the map for material stacks and construction progress.
+  The production switch stops new work. The burning house asks
   for confirmation before cancellation or demolition. The entrance remains.
 - Click a friendly flag, choose **Straße bauen**, then click another
   friendly flag. The shortest legal connection is built in one tick.
@@ -574,6 +617,7 @@ S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example camp
 | [M010 · verified](docs/M010_VERIFICATION.md) | German title, main menu, free play, both campaigns, native load and resume, display size and return to menu |
 | [M011 · native build](docs/M011_VERIFICATION.md) | Options, German documentation, FM and SoundFont synthesis, native effects and configuration |
 | [M012 · native build](docs/M012_VERIFICATION.md) | Player controls, demolition, physical recovery, expeditions and management |
+| [Display · verified](docs/DISPLAY_VERIFICATION.md) | Six logical game resolutions, resizable windows and fullscreen with shared pointer mapping |
 | [M013 · planned](docs/MILESTONES.md#vanilla-gold-edition) | Vanilla fidelity and stability |
 | [M014 · planned](docs/PATHFINDING_AND_MOVEMENT.md) | Pathfinding, Worker Movement and Logistics Optimization |
 | [M015 · proposed](docs/MILESTONES.md#future-extension-work) | Content definitions and profiles |

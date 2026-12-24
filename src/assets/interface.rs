@@ -182,8 +182,8 @@ impl InterfaceArt {
         let io = Archive::load(root, "DATA/IO/IO")?;
         let mut sprites = BTreeMap::new();
         for name in [
-            "msk10_1", "dskbobol", "dskbobor", "dskbobul", "dskbobur", "dskbobic", "handa",
-            "handb", "handc", "handk", "handl", "handw",
+            "msk_6_1", "msk_8_1", "msk10_1", "dskbobol", "dskbobor", "dskbobul", "dskbobur",
+            "dskbobic", "handa", "handb", "handc", "handk", "handl", "handw",
         ] {
             sprites.insert(name, desk.sprite(name)?);
         }
