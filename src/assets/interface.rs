@@ -30,6 +30,7 @@ pub struct InterfaceArt {
     pub(crate) labels: BTreeMap<usize, Vec<u8>>,
     pub(crate) tabs: Vec<(u8, usize, Vec<usize>)>,
     pub(crate) tools: Vec<[u8; 2]>,
+    pub(crate) documents: [Vec<Vec<u8>>; 2],
     pub(crate) help: Vec<Vec<Vec<u8>>>,
     pub(crate) numbers: Glyphs,
     pub(crate) buildings: Vec<Option<Shape>>,
@@ -147,9 +148,6 @@ impl InterfaceArt {
     pub(crate) fn load_startup(&mut self, root: &Path) -> Result<Glyphs> {
         let desk = Archive::load(root, "DATA/RESOURCE")?;
         let io = Archive::load(root, "DATA/IO/IO")?;
-        for name in ["rahm_03", "back_06", "back_07"] {
-            self.tiles.insert(name, io.tile(name)?);
-        }
         for id in ["iobob_03", "iobob_04", "cast_30"] {
             self.sprites.insert(id, io.sprite(id)?);
         }
@@ -199,7 +197,7 @@ impl InterfaceArt {
         }
         for name in [
             "back_00", "back_01", "back_02", "back_03", "back_04", "back_05", "rahm_00", "rahm_01",
-            "rahm_02",
+            "rahm_02", "rahm_03", "back_06", "back_07",
         ] {
             tiles.insert(name, io.tile(name)?);
         }
@@ -210,6 +208,9 @@ impl InterfaceArt {
         sprites.insert("cast_01", cast);
         sprites.insert("iocon_301", io.sprite("iocon_301")?);
         let mut icons = BTreeMap::new();
+        for id in [12, 14, 15, 16, 20, 21, 22, 29, 30, 61, 96, 97, 98, 99] {
+            icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
+        }
         for id in [
             0, 1, 2, 3, 5, 14, 18, 19, 27, 32, 44, 47, 49, 50, 51, 52, 58, 78, 89, 90, 146, 161,
             162, 178, 193, 194, 205, 65, 66, 76, 77, 92, 100, 114, 115, 116, 117, 118, 119, 120,
@@ -217,6 +218,13 @@ impl InterfaceArt {
         ] {
             icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
         }
+        // The small options settler overhangs its 16-pixel ICON. Gold clips
+        // this sprite at the control, before drawing the adjacent label.
+        icons
+            .get_mut(&12)
+            .unwrap()
+            .spans
+            .retain(|span| (-8..8).contains(&span.y));
         let buildings = shapes::pictures(&read(&root.join("DATA/MBOB/ROM_ICON.LST"))?, 50)?;
         let exe = read(&root.join("S2.EXE"))?;
         crate::world::WorldRules::parse(&exe)?;
@@ -237,6 +245,11 @@ impl InterfaceArt {
             labels.insert(id, value.to_vec());
             Ok(id)
         };
+        for id in [
+            0, 1, 2, 3, 125, 128, 129, 155, 172, 181, 182, 188, 190, 221, 223, 251, 314, 315,
+        ] {
+            label(id)?;
+        }
         // SAVEWIN title, cancellation, empty entry, autosave heading and choices.
         for id in [
             144, 145, 180, 194, 195, 217, 316, 555, 556, 557, 558, 559, 560,
@@ -365,6 +378,10 @@ impl InterfaceArt {
             labels,
             tabs,
             tools,
+            documents: [
+                document(root, "DATA/TXT2/KEYS.GER"),
+                document(root, "README.TXT"),
+            ],
             help,
             wares,
             jobs,
@@ -426,6 +443,38 @@ fn help_lines(root: &Path, id: u16) -> Result<Vec<Vec<u8>>> {
         lines.push(line);
     }
     Ok(lines)
+}
+
+// TEXTLIST has a fixed cell width. Preserve embedded blank lines and DOS
+// character codes. An absent optional document must not prevent startup.
+fn document(root: &Path, file: &str) -> Vec<Vec<u8>> {
+    let Ok(data) = read(&root.join(file)) else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    let data = &data[..data.len().min(128 * 1024)];
+    for raw in data
+        .split(|&v| v == 0 || v == 26)
+        .next()
+        .unwrap_or_default()
+        .split(|&v| v == 10)
+    {
+        let mut line = raw.strip_suffix(b"\r").unwrap_or(raw);
+        while line.len() > 48 {
+            let at = line[..=48]
+                .iter()
+                .rposition(|&b| b == b' ')
+                .filter(|&i| i > 0)
+                .unwrap_or(48);
+            lines.push(line[..at].to_vec());
+            line = &line[at..];
+            while line.first() == Some(&b' ') {
+                line = &line[1..];
+            }
+        }
+        lines.push(line.to_vec());
+    }
+    lines
 }
 
 #[cfg(test)]

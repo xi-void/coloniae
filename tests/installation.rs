@@ -1531,3 +1531,126 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
     println!("campaign pixel hashes {hashes:?}");
     assert_eq!(hashes, [10017236381745298477, 10810484702246270776]);
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn gold_options_audio_panels_documents_and_host_events() {
+    use minifb::Key;
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{GoldStart, Stock},
+        render::{AudioSettings, FileMode, HostRequest, Interface},
+    };
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let run = Replay::with_hq(
+        &mut map.world,
+        gfx.rules(),
+        map.start.unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut ui = Interface::new(InterfaceArt::load(&dir, &gfx).unwrap());
+    let mut c = Camera::at(run.world(), Node { x: 33, y: 39 });
+    let mut scene = Renderer::new(run.world(), &gfx);
+    let unchanged = run.checkpoint();
+    // DOS F12 capture had no digital driver. Compare raw RGB, excluding
+    // the leftmost ten columns only on pages touched by the DOS hand.
+    ui.set_audio(AudioSettings {
+        effects: false,
+        fx_volume: 0,
+        ..AudioSettings::default()
+    });
+    for (key, w, h, skip, expected) in [
+        (Key::F12, 244, 434, 0, 0x86de7aef),
+        (Key::F11, 222, 152, 0, 0xbb33e631),
+        (Key::F10, 222, 62, 0, 0xcc79dddb),
+        (Key::F8, 440, 400, 10, 0x5086d7e7),
+        (Key::F9, 440, 400, 10, 0x23c1b748),
+    ] {
+        assert!(ui.option_key(key));
+        let frame = scene.draw_play(c, 0, &run, &flags, &workers, &ui);
+        let mut crc = crc32fast::Hasher::new();
+        for y in (HEIGHT - h) / 2..(HEIGHT + h) / 2 {
+            for x in (WIDTH - w) / 2 + skip..(WIDTH + w) / 2 {
+                crc.update(&frame[y * WIDTH + x].to_be_bytes()[1..]);
+            }
+        }
+        let hash = crc.finalize();
+        assert_eq!(hash, expected, "{key:?} {hash:08x}");
+        if skip > 0 {
+            assert!(ui.document_open());
+            assert!(ui.option_key(Key::PageDown));
+            assert!(ui.option_key(Key::Up));
+        }
+        assert!(ui.dismiss());
+    }
+    macro_rules! click {
+        ($x:expr,$y:expr,$right:expr) => {
+            for down in [true, false] {
+                assert_eq!(
+                    ui.input(
+                        &run,
+                        &mut c,
+                        &flags,
+                        Some(($x, $y)),
+                        down && !$right,
+                        down && $right
+                    ),
+                    None
+                );
+            }
+        };
+        ($x:expr,$y:expr) => {
+            click!($x, $y, false)
+        };
+    }
+    ui.toggle_main();
+    click!(510, 465);
+    click!(425, 467);
+    assert!(ui.audio().effects);
+    click!(466, 467);
+    assert_eq!(ui.audio().track, 0);
+    click!(466, 467);
+    for _ in 0..18 {
+        click!(540, 507);
+        click!(606, 529);
+    }
+    assert_eq!((ui.audio().music_volume, ui.audio().fx_volume), (0, 127));
+    click!(606, 507);
+    click!(540, 529);
+    assert_eq!((ui.audio().music_volume, ui.audio().fx_volume), (8, 119));
+    click!(551, 454);
+    click!(472, 344);
+    assert_eq!(ui.audio().track, 2);
+    click!(472, 344);
+    assert_eq!(ui.host_request(), Some(HostRequest::RestartMusic));
+    click!(512, 435);
+    assert_eq!(ui.audio().track, 0);
+    click!(512, 347, true);
+    click!(551, 476);
+    click!(512, 384, true);
+    click!(425, 417);
+    assert_eq!(ui.host_request(), Some(HostRequest::Files(FileMode::Save)));
+    assert!(ui.option_key(Key::F12));
+    click!(425, 377);
+    assert_eq!(ui.host_request(), Some(HostRequest::Files(FileMode::Load)));
+    let audio = ui.audio();
+    ui.after_load();
+    assert_eq!(ui.audio(), audio);
+    assert!(ui.option_key(Key::F12));
+    click!(512, 563);
+    click!(512, 379);
+    assert_eq!(ui.host_request(), None);
+    assert!(!ui.dismiss());
+    assert!(ui.option_key(Key::F12));
+    click!(512, 563);
+    assert!(ui.option_key(Key::Enter));
+    assert_eq!(ui.host_request(), Some(HostRequest::Leave));
+    assert_eq!(ui.host_request(), None);
+    assert!(run.checkpoint() == unchanged);
+}

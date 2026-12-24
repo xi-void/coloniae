@@ -11,7 +11,6 @@ pub struct Session {
     pub inspect: Option<Node>,
     pub load_path: Option<PathBuf>,
     pub chapter: Option<(bool, u8)>,
-    pub silent: bool,
     pub roads: bool,
     pub hq: bool,
     pub demo: bool,
@@ -22,6 +21,7 @@ pub struct Session {
 }
 
 pub enum Exit {
+    Menu,
     Back,
     Won(bool, u8),
     Quit,
@@ -84,10 +84,12 @@ impl Launcher {
         Ok(self.menu.size())
     }
 
-    fn next(&mut self) -> Result<StartAction> {
+    fn next(&mut self, audio: &mut Audio) -> Result<StartAction> {
         self.window()?;
         let w = self.window.as_mut().unwrap();
         while w.is_open() {
+            audio.pointer(w.get_mouse_down(MouseButton::Left));
+            audio.set_size(self.menu.resolution());
             w.update_with_buffer(self.menu.draw(), 640, 480)?;
             if !w.is_open() {
                 break;
@@ -167,11 +169,8 @@ pub fn settlement<'a>(
     }
 }
 
-fn selection(action: StartAction, files: &Files, silent: bool) -> Result<Session> {
-    let mut launch = Session {
-        silent,
-        ..Session::default()
-    };
+fn selection(action: StartAction, files: &Files) -> Result<Session> {
+    let mut launch = Session::default();
     match action {
         StartAction::Campaign(world, n) => launch.chapter = Some((world, n)),
         StartAction::Play(path, stock) => {
@@ -188,16 +187,17 @@ fn selection(action: StartAction, files: &Files, silent: bool) -> Result<Session
     Ok(launch)
 }
 
-pub fn run(root: PathBuf, silent: bool) -> Result<()> {
+pub fn run(root: PathBuf, audio: &mut Audio) -> Result<()> {
     let mut host = Launcher {
         window: None,
         menu: Startup::load(&root)?,
         phase: 0,
         presses: Default::default(),
     };
+    host.menu.set_resolution(audio.resolution());
     host.progress();
     loop {
-        let action = host.next()?;
+        let action = host.next(audio)?;
         if action == StartAction::Quit {
             break;
         }
@@ -213,8 +213,8 @@ pub fn run(root: PathBuf, silent: bool) -> Result<()> {
             host.menu.open_load(files.open(FileMode::Load));
             continue;
         }
-        match selection(action, &files, silent)
-            .and_then(|opts| session(&root, opts, Some(&mut host)))
+        match selection(action, &files)
+            .and_then(|opts| session(&root, opts, Some(&mut host), audio))
         {
             Ok(Exit::Quit) => break,
             Ok(end) => {
@@ -237,9 +237,9 @@ pub fn run(root: PathBuf, silent: bool) -> Result<()> {
 #[test]
 fn no_valid_snapshot_cannot_create_a_new_session_by_resume() {
     let files = Files::new(Path::new(""), Path::new(""), false);
-    assert!(selection(StartAction::Resume, &files, true).is_err());
-    assert!(selection(StartAction::Slot(12), &files, true).is_err());
-    assert!(selection(StartAction::Load, &files, true).is_err());
+    assert!(selection(StartAction::Resume, &files).is_err());
+    assert!(selection(StartAction::Slot(12), &files).is_err());
+    assert!(selection(StartAction::Load, &files).is_err());
 }
 
 #[test]
@@ -316,7 +316,7 @@ fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation()
             menu.draw();
         }
         let request = click(&mut menu, play.0, play.1).unwrap();
-        compare(selection(request, &files, true).unwrap(), chapter, path);
+        compare(selection(request, &files).unwrap(), chapter, path);
         menu.returned(None);
     }
     for _ in 0..3 {
@@ -325,7 +325,7 @@ fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation()
     }
     let request = menu.key(Key::Enter).unwrap();
     compare(
-        selection(request, &files, true).unwrap(),
+        selection(request, &files).unwrap(),
         Some((false, 2)),
         "DATA/MAPS/MISS201.WLD",
     );

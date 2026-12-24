@@ -626,3 +626,18 @@ The [Roman availability trace](M010_STARTUP.md#roman-chapter-availability)
 connects the installed `SAVE/MISSION.DAT` to `MENU::Open`, the ten
 text buttons, `StartCampaign` and the victory event targets. I and II
 are selectable before a win. Only II's victory opens III in these data.
+
+## M011 · Options, sequencing and sound
+
+See [audio evidence](M011_AUDIO.md) and [verification](M011_VERIFICATION.md).
+References below are relative to the read-only reconstructed tree.
+
+| Confidence | Evidence | Finding and native owner |
+|---|---|---|
+| High, code and German captures | `game/gamemenu.cpp:149,215,247–549`, MENUWIN and OPTWIN | Bottom button 19 opens the centered 244 × 434 window. Use the August 1997 branch, 36 × 40 toggles, two 128 × 20 player buttons. Values clamp to 0–127 in steps of eight. Display percent uses integer division before bar fill. See `render/interface/options.rs`. |
+| High, code and file evidence | `game/frame.cpp:108`, `controls.cpp:985,1120,1448–1456,2350–2477` | FRAME uses the desktop pattern. Clip ICON to its rectangle. Use the gray text ramp for the language line, dark green for Stop and solid palette indices 232, 228 and 230 for plain raised edges, normal and hovered interiors. |
+| High, code and German captures | `game/gamemenu.cpp:1149,1252–1272`, `desktop.cpp:575–577,633,690–708,1874–1911` | CD without media is 222 × 62. MIDI is 222 × 152 with five columns of track buttons. F8–F12 open keys, README, CD, MIDI and options. Alt+Q brings the end-game prompt forward. `gamemenu.cpp:773–850` has confirm, cancel and save-first controls. |
+| High for first pages | `game/textwin.cpp:383,445,584,615–735`, `textout.cpp:68,166` | 440 × 400 document frame. Center each glyph on an 8-pixel pitch with 11-pixel lines. Clip to the text list. German byte 225 needs its own advance. Keyboard scrolls 1 or 10 lines, buttons 2 or 12. See `assets/interface.rs` and `render/interface/paint/settings.rs`. |
+| High for the selected install | `game/music.cpp:445`, `DRIVERS/MDI.INI`, `SETT_SND.AD` and `.OPL` | AIL selects the installed global timbre library. The local driver is Sound Blaster. Decode the two-operator instruments at runtime. Exact Miles voice and gain choices remain unresolved. |
+| High for loop 1, partial for other tracks | `game/main.cpp:220–258,351`, `game/music.cpp:315,546–579,1017–1055`, `game/gamefile.cpp:458` | Start before the menu. Restart on load. The driver receives sequence zero and indefinite repeats. A German DOS recording distinguishes track 1's embedded loop from a full restart. See `audio/xmi.rs` and `audio/clock.rs`. |
+| High for effects data, partial for dispatch | `game/sfx.cpp:18–123`, `music.cpp:619–705`, `anims.cpp:136–168`, `mailbox.cpp` | Installed IDs 3, 4/5 and 22 correspond to axe, saw and building work. 53–55 cover fighting. Click 61 and notification 64 use different rates. OP_SOUND does not occupy a pose tick. Exact combat dispatch and other ambient sounds need further evidence. |

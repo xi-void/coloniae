@@ -15,6 +15,10 @@ pub struct Battle {
     next_attack: bool,
 }
 impl Battle {
+    /// Read-only presentation snapshot for the existing abstract encounter.
+    pub fn exchange(&self) -> (u8, u8, bool) {
+        (self.attack_hp, self.defense_hp, self.next_attack)
+    }
     pub fn position(&self) -> Node {
         self.march.at
     }

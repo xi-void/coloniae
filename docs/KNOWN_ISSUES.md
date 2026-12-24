@@ -157,3 +157,24 @@ These are separate from the four playtest reports above.
   Intro and Credits, smaller game windows that scale the existing scene,
   incomplete DOS comparisons and the limits of older campaign profiles.
   The four original playtest issues remain open.
+
+## M011 · Audio and in-game options
+
+- The Gold bank is read directly. Voice selection, loudness, bend range,
+  pan thresholds and percussion have not been matched to the DOS driver
+  register by register. The SC-55-style SoundFont is an approximation.
+  Subjective listening and extended comfort assessment remain open.
+- No disc transport or emulation of a CD drive. F10 displays the verified
+  no-disc state. Tracks 7 and 14 use whole-sequence repetition. Their DOS
+  boundaries have no direct capture yet. See [sequencer limits](M011_AUDIO.md).
+- Visible work sounds are sampled from presentation poses. Very fast play
+  can omit short poses. Battle effects follow exchanges and casualties.
+  Individual DOS comparisons for work, combat and ambient events remain open.
+- Loading a large external bank through Shift+F12 can pause host input
+  while the bank is prepared. Broken devices retry. Hardware hot-unplug,
+  long continuous listening and speaker latency need separate checks.
+- The options panel and document text use installed Gold art. The key guide
+  still describes DOS. Page wrapping past the verified initial pages,
+  held-button repeat behavior, overlapping windows and pressed-state pixel
+  parity need further DOS comparisons. The diagnostic overlay retains its
+  separate bitmap glyphs. See [verification](M011_VERIFICATION.md).

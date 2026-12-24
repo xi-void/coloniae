@@ -6,6 +6,12 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
+**M011 adds [native audio and in-game options](docs/M011_AUDIO.md).**
+Press **F12** in a settlement to control music and effects, open the Gold
+documents, save, load or end the session. The default FM player uses the
+instruments in your installation. OPL3 and FluidSynth are selectable.
+See [verification](docs/M011_VERIFICATION.md) for measurements and limits.
+
 **M010 adds the [German startup menu](#starting-a-game).** Run the release
 without arguments to choose a campaign, start free play, load a native save
 or resume the latest game. [Verification](docs/M010_VERIFICATION.md) covers
@@ -74,9 +80,14 @@ and build from the repository root with the checked-in lockfile.
 
 ```sh
 sudo apt update
-sudo apt install build-essential pkg-config libx11-6 libxcursor1
+sudo apt install build-essential pkg-config libx11-6 libxcursor1 libsdl2-2.0-0
 cargo build --release --locked
 ```
+
+For optional SoundFont playback install `libfluidsynth3`. Both output and
+FluidSynth are loaded dynamically. Development checks can use
+`libfluidsynth-dev`, `libsdl2-dev` and `pkg-config --modversion fluidsynth sdl2`.
+There is no need to run an external audio player.
 
 The executable is `target/release/settlers2-rs`. Building and running the default
 tests require no game files. For the development checks, install rustfmt and
@@ -88,7 +99,7 @@ Supply your own **German Gold Edition V1.51** installation. The loader checks th
 and build markers of the verified `S2.EXE` dated `Aug 11 1997 15:21:40`. It reads
 terrain, decoration, starting stock and travel data from that file without executing it. Other builds
 need separate verification. Keep the installation outside the repository, with
-`S2.EXE`, `DATA/` and `GFX/` together and the original filename case intact.
+`S2.EXE`, `DATA/`, `DRIVERS/`, `README.TXT` and `GFX/` together and the original filename case intact.
 The engine opens these files read-only. No original files are included here.
 
 ```sh
@@ -150,6 +161,34 @@ victory conditions, fog and random starts are unavailable. **Intro** and
 `--viewer` or `--map FILE` alone. See [the screen guide](docs/M010_STARTUP.md)
 for reference details, limits and map validation.
 
+## Options and playback
+
+| Control | Action |
+|---|---|
+| F12 or M and the bottom button | Open Optionsfenster. The bird controls effects and the music button toggles MIDI. Use the arrows to adjust levels independently. |
+| F8 and F9 | Read the German DOS keyboard guide or README. Scroll with arrows or Page Up and Page Down. |
+| F10 and F11 | Open the no-disc CD panel or select one of fourteen MIDI tracks. |
+| Shift+F12 | Reload audio preferences from disk during a session. |
+| Alt+Q or Spiel beenden | Confirm return to the main menu. Quit the application there. |
+| Right-click inside a window or Esc | Dismiss the window. P controls the player pause separately. |
+
+Edit the audio section in `$XDG_CONFIG_HOME/settlers2-rs/config.toml`
+(default `~/.config/settlers2-rs/config.toml`). Select `opl2` for the
+default Sound Blaster-style playback, `opl3` for stereo FM, `fluidsynth`
+for your own external SF2 or `none` for effects only. For example,
+
+```toml
+[audio]
+midi_backend = "opl3"
+music_volume = 85
+effects_volume = 65
+```
+
+See the [configuration guide](docs/M011_AUDIO.md) for SoundFont setup and
+fallbacks. Pass `--silent` to skip device initialization. Play speed and
+pause leave musical time unchanged. The installation and external banks
+are read-only and remain outside the repository.
+
 ## Campaign play
 
 Use the German Gold installation described above. No mission files, diary
@@ -181,14 +220,13 @@ wins from this version onward. Old unlocks alone cannot prove a win.
 | Enter, Esc, right click or the diary's Continue button | Acknowledge the diary. A separate player pause still requires P. |
 | F5 over a connected flag | Request a geologist |
 | F7 over a visible hostile post or HQ | Order one eligible soldier to attack |
-| F8 over a staffed shipyard | Switch between boats and ships when idle |
-| F9 over a completed harbor | Call a reachable ship and load an expedition |
-| F10 over a destination area | Send the first idle expedition toward the nearest reachable unowned harbor site |
-| F11 after arrival | Found the port with the ship's builder, four boards and six stones |
+| Shift+F8 over a staffed shipyard | Switch between boats and ships when idle |
+| Shift+F9 over a completed harbor | Call a reachable ship and load an expedition |
+| Shift+F10 over a destination area | Send the first idle expedition toward the nearest reachable unowned harbor site |
+| Shift+F11 after arrival | Found the port with the ship's builder, four boards and six stones |
 
 The F-key orders are provisional native controls. Use the window title and
-terminal for results. Campaign effects use the installed sound archive and
-optional `aplay` from Debian's `alsa-utils`. Pass `--silent` to disable them.
+terminal for results. Campaign cues use the native mixer and installed sound archive.
 See [evidence and outstanding differences](docs/M009_CAMPAIGN.md) and
 [verification](docs/M009_VERIFICATION.md) for what has been tested.
 
@@ -481,6 +519,8 @@ also run without a display.
 
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
+# Optional, for the FluidSynth regression with your own external bank
+export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 cargo test --release --locked -- --include-ignored --nocapture
 cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
@@ -509,10 +549,10 @@ S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example camp
 | [M009 · campaign build](docs/M009_VERIFICATION.md) | Contested territory, garrisons, combat, ships, AI and mission events with fixture-based progression |
 | [M009 follow-up · verified](docs/M009_VERIFICATION.md#automatic-road-construction) | Automatic roads, manual directions, waypoints and starting-flag cancellation |
 | [M010 · verified](docs/M010_VERIFICATION.md) | German title, main menu, free play, both campaigns, native load and resume, display size and return to menu |
-| [M011–M013 · planned](docs/MILESTONES.md#vanilla-gold-edition) | In-game options and audio, complete player controls, then vanilla fidelity and stability |
+| [M011 · native build](docs/M011_VERIFICATION.md) | Options, German documentation, FM and SoundFont synthesis, native effects and configuration |
+| [M012–M013 · planned](docs/MILESTONES.md#vanilla-gold-edition) | Complete player controls, then vanilla fidelity and stability |
 | [M014–M017 · proposed](docs/MILESTONES.md#future-extension-work) | Explicit content profiles, economy and presentation extensions, maps and scenarios, then optional scripting evaluation |
 
-**M011 is planned.** In-game options and audio remain separate work.
 German Gold remains the default when optional extensions arrive.
 
 See the [milestone plan](docs/MILESTONES.md), [engine architecture](docs/ARCHITECTURE.md)

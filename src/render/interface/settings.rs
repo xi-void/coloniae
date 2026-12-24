@@ -10,11 +10,18 @@ pub(super) enum View {
     Goods,
     Tools,
     Help(usize),
+    Options,
+    Midi,
+    Cd,
+    Document(usize),
+    Quit,
 }
+use super::options::{AudioSettings, Control, HostRequest};
 use View::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
+    Control(Control),
     Close,
     Roll,
     Title,
@@ -45,6 +52,12 @@ impl Window {
     }
     pub fn title(&self) -> usize {
         match self.view {
+            Options => 155,
+            Midi => 188,
+            Cd => 181,
+            Document(0) => 182,
+            Document(_) => 172,
+            Quit => 190,
             Main => 175,
             Goods => 174,
             Tools => 184,
@@ -69,6 +82,9 @@ impl Window {
     // buttons overlap the bottom row by a few pixels and take precedence.
     pub fn buttons(&self, art: &InterfaceArt, mut add: impl FnMut(Part, Rect, u8, usize)) {
         if self.folded {
+            return;
+        }
+        if self.option_buttons(&mut add) {
             return;
         }
         if self.view == Main {
@@ -175,7 +191,10 @@ pub(super) struct Settings {
     passive: bool,
     pub tip: Option<usize>,
     drag: Point,
-    positions: [Option<Point>; 4],
+    positions: [Option<Point>; 10],
+    pub audio: AudioSettings,
+    pub request: Option<HostRequest>,
+    pub rolled: bool,
 }
 
 impl Settings {
@@ -185,6 +204,12 @@ impl Settings {
             Goods => 1,
             Tools => 2,
             Help(_) => 3,
+            Options => 4,
+            Midi => 5,
+            Cd => 6,
+            Document(0) => 7,
+            Document(_) => 8,
+            Quit => 9,
         }
     }
     fn remove(&mut self, i: usize) {
@@ -205,6 +230,12 @@ impl Settings {
         self.passive = false;
         self.tip = None;
     }
+    pub fn front_quit(&mut self, art: &InterfaceArt) {
+        if let Some(i) = self.stack.iter().position(|w| w.view == Quit) {
+            self.remove(i);
+        }
+        self.toggle(Quit, art);
+    }
     pub fn toggle(&mut self, view: View, art: &InterfaceArt) {
         self.clear();
         let slot = Self::slot(view);
@@ -221,6 +252,11 @@ impl Settings {
             }
         }
         let (w, h) = match view {
+            Options => (244, 434),
+            Midi => (222, 152),
+            Cd => (222, 62),
+            Document(_) => (440, 400),
+            Quit => (240, 100),
             Main => (190, 238),
             Goods => (226, 256),
             Tools => (166, 432),
@@ -330,23 +366,33 @@ impl Settings {
                     return Some(None);
                 }
                 let win = self.stack.last_mut()?;
-                let group = win.group();
+
                 match part {
                     Close => {
                         self.dismiss();
                     }
-                    Roll => win.fold(),
+                    Roll => {
+                        win.fold();
+                        self.rolled = true;
+                    }
+                    Menu(10) => self.toggle(Options, art),
+                    Control(action) => self.option(action, art),
                     Menu(0) => self.toggle(Goods, art),
                     Menu(2) => self.toggle(Tools, art),
                     Tab(i) => win.page = i,
                     Step(i, up) => {
                         return Some(Some(Command::Adjust {
                             player: 0,
-                            which: group.rows()[i],
+                            which: win.group().rows()[i],
                             up,
                         }))
                     }
-                    Reset => return Some(Some(Command::ResetPriorities { player: 0, group })),
+                    Reset => {
+                        return Some(Some(Command::ResetPriorities {
+                            player: 0,
+                            group: win.group(),
+                        }))
+                    }
                     Info => self.toggle(Help(usize::from(view == Tools)), art),
                     _ => {}
                 }

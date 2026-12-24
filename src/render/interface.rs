@@ -5,6 +5,7 @@ pub use files::{
 };
 mod paint;
 pub use paint::startup::{StartAction, StartScreen, Startup};
+mod options;
 mod settings;
 use super::{Camera, FlagSprites, HEIGHT, WIDTH};
 use crate::assets::InterfaceArt;
@@ -12,6 +13,7 @@ use crate::logistics::BuildingKind;
 use crate::roads::{Draft, Edit, FlagId, Kind, Network};
 use crate::sim::replay::{Command, Replay};
 use crate::world::{Direction, Node, Size};
+pub use options::{AudioSettings, HostRequest};
 use settings::{Settings, View};
 use std::time::{Duration, Instant};
 
@@ -241,7 +243,9 @@ impl Interface {
     pub fn after_load(&mut self) {
         self.origin_click = OriginClick::default();
         self.cancel_pending = false;
+        let audio = self.settings.audio;
         self.settings = Settings::default();
+        self.settings.audio = audio;
         self.menu = None;
         self.warp = None;
         self.scroll = None;

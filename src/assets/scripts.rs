@@ -11,6 +11,9 @@ pub(crate) struct PoseStep {
     pub dx: i8,
     pub dy: i8,
     pub phase: u8,
+    // Cosmetic OP_SOUND belongs to presentation only, outside the rules CRC.
+    #[serde(skip)]
+    pub sound: u8,
     pub fell: Option<u8>,
 }
 
@@ -170,6 +173,7 @@ fn compile(data: &[u8], start: usize) -> Result<Vec<PoseStep>> {
     let mut ret = None;
     let mut out = Vec::new();
     let mut fell = None;
+    let mut sound = 0;
     for _ in 0..4096 {
         let Some(&[fig, lo, hi, x, y, op]) = data.get(pc * 6..pc * 6 + 6) else {
             return Err(invalid("script jumps outside table"));
@@ -191,13 +195,14 @@ fn compile(data: &[u8], start: usize) -> Result<Vec<PoseStep>> {
             3 if start == 89 && (1..=5).contains(&arg) && fell.is_none() => {
                 fell = Some(arg as u8 - 1)
             }
-            4 => {} // Sound has no simulation effect.
+            4 => sound = u8::try_from(arg).unwrap_or_default(),
             255 if fig <= 1 => out.push(PoseStep {
                 figure: fig != 0,
                 picture: arg,
                 dx: x as i8,
                 dy: y as i8,
                 phase,
+                sound: std::mem::take(&mut sound),
                 fell: fell.take(),
             }),
             _ => return Err(invalid("invalid work instruction")),
@@ -245,4 +250,21 @@ mod tests {
         }
         assert!(compile(&program[..26], 0).is_err());
     }
+}
+
+#[test]
+fn sound_instruction_is_cosmetic_and_takes_no_tick() {
+    let mut data = [[0; 6]; 5];
+    data[1][1] = 22;
+    data[1][5] = 4;
+    data[2][5] = 255;
+    data[3][5] = 255;
+    data[4][5] = 1;
+    let mut frames = compile(data.as_flattened(), 0).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].sound, 22);
+    assert_eq!(frames[1].sound, 0);
+    let canonical = bincode::serialize(&frames).unwrap();
+    frames[0].sound = 0;
+    assert_eq!(canonical, bincode::serialize(&frames).unwrap());
 }

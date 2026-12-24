@@ -300,7 +300,7 @@ with a future stamped `RoadTo` uses the v3 envelope.
 Advance player commands, player economy, rival economies in player order,
 field journeys, military, maritime work, border publication and finally events.
 The simulation supplies the single gameplay RNG. Never let the camera,
-audio process, unlock profile or choice of speed determine those rolls.
+audio renderer, unlock profile or choice of speed determine those rolls.
 Strength propagation runs on origin changes. Keep the two concepts of land
 ownership and explored nodes separate. Surveyors, ships and soldiers have
 physical positions and ordered steps. The first resident of a garrison
@@ -309,7 +309,7 @@ remains a logistics worker, additional ranks are stored in the campaign.
 At a diary boundary the host returns outstanding ticks to the accumulator
 and stops adding elapsed time. Continue is a command on the next tick.
 The host records victory outside the installation and selects installed
-audio only on input or signal transitions. `--silent` and headless simulation
+effects on input, visible poses and campaign transitions. `--silent` and headless simulation
 need no audio device. See [the source map](M009_CAMPAIGN.md) for known
 limits, particularly independent resource overlays, orders and capture.
 
@@ -355,15 +355,34 @@ of an unfinished mission. Loading an older game cannot roll back unlocks.
 The simulation, replay and save formats are unchanged. DOS saves and
 progress are never updated.
 
+### M011 options and playback
+
+One host-owned audio session spans startup, gameplay and return to menu.
+The in-game window stack draws installed resources and emits host requests
+for files, playback and exit. Volume, resolution and instrument preferences
+belong to XDG configuration. The launcher and settlement share this state.
+The save codec, replay commands and 8 Hz simulation remain unchanged.
+
+`audio::xmi` bounds external data and produces intervals.
+`audio::clock` turns these into frame spans, durations and events.
+`backend` selects `opl` or `fluid`. `mixer` combines music and cached PCM.
+`output` owns SDL and its callback. The device requests samples independently
+of rendering. A fixed mask and compact settings word transfer host events.
+The only unsafe boundaries are the binary's SDL2 and FluidSynth ABI adapters.
+The library forbids unsafe code. No device handle, asset path, sample clock
+or effects RNG enters canonical state. Explicit bank reload builds the
+replacement before locking, then releases the previous synth after unlocking.
+
+The [audio guide](M011_AUDIO.md) lists resource formats and failure modes.
+For M014–M017, the sequence and timbre loaders are possible consumers of
+namespaced presentation resources. Keep playback preferences host-local.
+No registry, manifest runtime, gameplay callback or mod dependency is added.
+
 ## Planned vanilla integration
 
 The remaining [vanilla roadmap](MILESTONES.md#vanilla-gold-edition) builds
 on the existing session, desktop and replay boundaries.
 
-- **M011.** Reuse the file windows. Keep configuration, audio devices and
-  sequence playback outside gameplay. The host can observe simulation
-  events for cues. Device availability and playback must never drive a tick,
-  choose an outcome or consume gameplay RNG.
 - **M012.** Bind original controls to the same validated commands as the
   existing diagnostic paths. Reuse M009 survey orders and road construction.
   Keep local navigation and cancellation feedback separate from stamped edits.

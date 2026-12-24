@@ -3,8 +3,8 @@
 mod camera;
 mod interface;
 pub use interface::{
-    Aid, FileAction, FileDialog, FileEntry, FileMode, Interface, Interval, StartAction,
-    StartScreen, Startup, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
+    Aid, AudioSettings, FileAction, FileDialog, FileEntry, FileMode, HostRequest, Interface,
+    Interval, StartAction, StartScreen, Startup, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
 };
 mod overlay;
 mod raster;
@@ -31,6 +31,7 @@ pub struct Renderer<'a> {
     indexed: Vec<u8>,
     pixels: Vec<u32>,
     visible: Vec<(Node, [Vertex; 4])>,
+    cues: Vec<(Node, u8, u8)>,
     max_lift: i32,
     grades: std::collections::BTreeMap<Node, u8>,
 }
@@ -53,6 +54,7 @@ impl<'a> Renderer<'a> {
             indexed: vec![0; WIDTH * HEIGHT],
             pixels: vec![0; WIDTH * HEIGHT],
             visible: Vec::new(),
+            cues: Vec::new(),
             max_lift: i32::from(highest) * HEIGHT_SCALE,
         }
     }
@@ -116,6 +118,12 @@ impl<'a> Renderer<'a> {
         )
     }
 
+    /// Animation cues on the most recent visible frame. Reading this list
+    /// does not advance either the game or an audio clock.
+    pub fn cues(&self) -> &[(Node, u8, u8)] {
+        &self.cues
+    }
+
     fn compose(
         &mut self,
         camera: Camera,
@@ -125,6 +133,7 @@ impl<'a> Renderer<'a> {
         session: Option<(&Replay, &Workers)>,
         ui: Option<&Interface>,
     ) -> &[u32] {
+        self.cues.clear();
         let economy = session.and_then(|(r, a)| r.logistics().map(|l| (l, a)));
         let campaign = session.and_then(|(r, _)| r.campaign());
         let rivals: Vec<_> = campaign.into_iter().flat_map(|c| c.rival_views()).collect();
@@ -212,6 +221,8 @@ impl<'a> Renderer<'a> {
             let object = if let Some((net, sprites)) = construction {
                 if let Some((l, workers)) = economy {
                     let mut paint = settlement::Painter {
+                        node: n,
+                        cues: &mut self.cues,
                         dst: &mut self.indexed,
                         gfx: self.gfx,
                         flags: sprites,
@@ -256,6 +267,8 @@ impl<'a> Renderer<'a> {
                     }
                     if let Some((l, _)) = economy {
                         let mut paint = settlement::Painter {
+                            node: n,
+                            cues: &mut self.cues,
                             dst: &mut self.indexed,
                             gfx: self.gfx,
                             flags: sprites,
@@ -303,6 +316,8 @@ impl<'a> Renderer<'a> {
             if let (Some(c), Some((net, flags)), Some((_, art))) = (campaign, construction, economy)
             {
                 let mut paint = settlement::Painter {
+                    node: n,
+                    cues: &mut self.cues,
                     dst: &mut self.indexed,
                     gfx: self.gfx,
                     flags,
@@ -379,6 +394,8 @@ impl<'a> Renderer<'a> {
                 (construction, economy, actors.get(&n))
             {
                 let mut paint = settlement::Painter {
+                    node: n,
+                    cues: &mut self.cues,
                     dst: &mut self.indexed,
                     gfx: self.gfx,
                     flags,

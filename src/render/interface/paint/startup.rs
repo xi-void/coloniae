@@ -161,6 +161,12 @@ impl Startup {
     pub fn screen(&self) -> StartScreen {
         self.page
     }
+    pub fn resolution(&self) -> usize {
+        self.resolution
+    }
+    pub fn set_resolution(&mut self, index: usize) {
+        self.resolution = index.min(2);
+    }
     pub fn size(&self) -> (usize, usize) {
         [(640, 480), (800, 600), (WIDTH, HEIGHT)][self.resolution]
     }

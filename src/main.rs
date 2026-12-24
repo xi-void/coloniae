@@ -1,4 +1,9 @@
-#![forbid(unsafe_code)]
+// Only the two optional system ABI adapters opt in to unsafe code.
+// The engine library retains forbid(unsafe_code).
+#![deny(unsafe_code, unsafe_op_in_unsafe_fn)]
+mod audio;
+use audio::Audio;
+use settlers2_rs::render::HostRequest;
 mod construction;
 mod files;
 mod missions;
@@ -36,7 +41,10 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Press {
     Game(Key),
+    Campaign(Key),
     Files(FileMode),
+    ReloadAudio,
+    ConfirmQuit,
     CloseFiles,
 }
 
@@ -65,7 +73,11 @@ impl InputCallback for KeyEvents {
         } else if self.held.insert(key) {
             let ctrl = self.held.contains(&Key::LeftCtrl) || self.held.contains(&Key::RightCtrl);
             let alt = self.held.contains(&Key::LeftAlt) || self.held.contains(&Key::RightAlt);
+            let shift = self.held.contains(&Key::LeftShift) || self.held.contains(&Key::RightShift);
             let event = match (key, ctrl) {
+                (Key::F12, _) if shift => Press::ReloadAudio,
+                (Key::F8 | Key::F9 | Key::F10 | Key::F11, _) if shift => Press::Campaign(key),
+                (Key::Q, _) if alt => Press::ConfirmQuit,
                 (Key::W, _) if alt => Press::CloseFiles,
                 (Key::S, true) => Press::Files(FileMode::Save),
                 (Key::O, true) => Press::Files(FileMode::Load),
@@ -301,8 +313,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("settlers2-rs [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
                 With no mode, open the Gold menu. --viewer or a map alone opens the terrain viewer.\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
-                --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables effects.\n\
-                Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for F8 ships, harbor for F9 expedition, destination for F10 sail, F11 found after landfall.\n\
+                --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
+                Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for Shift+F8 ships, harbor for Shift+F9 expedition, destination for Shift+F10 sail, Shift+F11 found after landfall.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
                 --timber opens the MISS200 timber chain. Enter starts, Space pauses, Tab toggles 16x playback.\n\
@@ -353,13 +365,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("campaign chooses its own map".into());
     }
     if modes == 0 && map_file.is_none() {
-        return startup::run(root, silent);
+        let mut audio = Audio::new(&root, silent);
+        return startup::run(root, &mut audio);
     }
     let options = Session {
         inspect,
         load_path,
         chapter,
-        silent,
         roads,
         hq,
         demo,
@@ -368,19 +380,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         map_file,
         stock: None,
     };
-    session(&root, options, None).map(|_| ())
+    let mut audio = Audio::new(
+        &root,
+        silent
+            || !(options.chapter.is_some()
+                || options.hq
+                || options.load_path.is_some()
+                || options.economy),
+    );
+    if matches!(session(&root, options, None, &mut audio)?, Exit::Menu) {
+        startup::run(root, &mut audio)?;
+    }
+    Ok(())
 }
 
 fn session(
     root: &std::path::Path,
     options: Session,
     mut launcher: Option<&mut Launcher>,
+    audio: &mut Audio,
 ) -> Result<Exit, Box<dyn std::error::Error>> {
     let Session {
         inspect,
         load_path,
         mut chapter,
-        silent,
         roads,
         mut hq,
         demo,
@@ -539,14 +562,10 @@ fn session(
     let mut last_mouse = None;
     let mut pan_fraction = 0u128;
     let mut recorded = false;
-    let mut effects = if chapter.is_some() && !silent {
-        missions::Effects::load(root).unwrap_or_else(|e| {
-            eprintln!("Sound disabled: {e}");
-            Default::default()
-        })
-    } else {
-        Default::default()
-    };
+    if let Some(ui) = &mut desktop {
+        ui.set_audio(audio.controls());
+    }
+    audio.reset(&replay, load_path.is_some());
     let started = Instant::now();
     let mut last = started;
     let mut fps_start = started;
@@ -566,6 +585,7 @@ fn session(
         }
         let mut file_action = None;
         for press in presses.borrow_mut().drain(..) {
+            let campaign_key = matches!(press, Press::Campaign(_));
             let key = match press.resolve(paused) {
                 Press::Files(mode) => {
                     if let Some(ui) = &mut desktop {
@@ -577,13 +597,28 @@ fn session(
                     }
                     continue;
                 }
-                Press::CloseFiles => {
-                    if desktop.as_ref().is_some_and(|ui| ui.files.is_some()) {
-                        file_action = Some(FileAction::Cancel);
+                Press::ConfirmQuit => {
+                    if let Some(ui) = desktop.as_mut().filter(|ui| !diary && ui.files.is_none()) {
+                        ui.confirm_quit();
                     }
                     continue;
                 }
-                Press::Game(key) => key,
+                Press::ReloadAudio => {
+                    audio.reload();
+                    if let Some(ui) = &mut desktop {
+                        ui.set_audio(audio.controls());
+                    }
+                    continue;
+                }
+                Press::CloseFiles => {
+                    if desktop.as_ref().is_some_and(|ui| ui.files.is_some()) {
+                        file_action = Some(FileAction::Cancel);
+                    } else if let Some(ui) = &mut desktop {
+                        ui.dismiss();
+                    }
+                    continue;
+                }
+                Press::Game(key) | Press::Campaign(key) => key,
             };
             if let Some(dialog) = desktop.as_mut().and_then(|ui| ui.files.as_mut()) {
                 if file_action.is_none() {
@@ -598,6 +633,7 @@ fn session(
             match key {
                 Key::Enter | Key::NumPadEnter | Key::Escape if diary => dismiss_pending = true,
                 _ if diary && key != Key::P => {}
+                _ if !campaign_key && desktop.as_mut().is_some_and(|ui| ui.option_key(key)) => {}
                 Key::F5 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11
                     if chapter.is_some() && !paused && !lost =>
                 {
@@ -679,6 +715,7 @@ fn session(
                     window.set_title(&format!("{title}  |  {status}"));
                     println!("{status}");
                 }
+                audio.campaign(&replay, camera);
                 match files.after_tick(&replay, economy) {
                     Ok(true) => {
                         if let Some(d) = desktop.as_mut().and_then(|ui| ui.files.as_mut()) {
@@ -729,6 +766,7 @@ fn session(
         let pressed = |a, b| {
             i32::from(
                 !modal
+                    && !desktop.as_ref().is_some_and(Interface::document_open)
                     && !diary
                     && !window.is_key_down(Key::LeftCtrl)
                     && !window.is_key_down(Key::RightCtrl)
@@ -750,7 +788,7 @@ fn session(
             .map(|(x, y)| pointer::logical(size, (x as i32, y as i32)));
         let left = window.get_mouse_down(MouseButton::Left);
         let right = window.get_mouse_down(MouseButton::Right);
-        effects.update(left, replay.campaign().map_or(0, |c| c.signals()));
+        audio.pointer(left);
         if modal {
             let ui = desktop.as_mut().unwrap();
             if let Some(p) = &mut pointer {
@@ -790,6 +828,7 @@ fn session(
                 match result {
                     Ok(ResultAction::Stay) => {}
                     Err(e) => {
+                        audio.cue(59);
                         eprintln!("Save/load: {e}");
                         d.message = files::message(&e);
                     }
@@ -806,6 +845,7 @@ fn session(
                             last = Instant::now();
                             camera = home;
                             ui.after_load();
+                            audio.reset(&replay, true);
                             scene = Renderer::new(world, &gfx);
                             last_status.clear();
                             notice = Some((now, "GELADEN"));
@@ -863,6 +903,19 @@ fn session(
                             .set_title(&format!("{title}  |  Paused, P to resume before building"));
                     }
                 }
+            }
+            let request = ui.host_request();
+            audio.update(ui.audio(), request == Some(HostRequest::RestartMusic));
+            if ui.take_roll() {
+                audio.cue(63);
+            }
+            match request {
+                Some(HostRequest::Files(mode)) => {
+                    ui.files = Some(files.open(mode));
+                    notice = None;
+                }
+                Some(HostRequest::Leave) => return Ok(Exit::Menu),
+                _ => {}
             }
             ui.reposition_pointer(|p| pointer.as_ref().is_some_and(|cursor| cursor.move_to(p)));
         } else if left {
@@ -958,6 +1011,7 @@ fn session(
             frame
         };
         window.update_with_buffer(output, WIDTH, HEIGHT)?;
+        audio.poses(scene.cues(), paused || diary || lost);
         frames += 1;
     }
     let center = camera.selected(world, replay.network());

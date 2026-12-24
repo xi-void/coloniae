@@ -103,3 +103,10 @@ target/
 *.progress
 roman.completed
 world.completed
+
+# User audio settings, banks and private captures
+/config.toml
+*.[Ss][Ff][23]
+*.[Oo][Pp][Ll]
+*.[Aa][Dd]
+*.[Ww][Aa][Vv]

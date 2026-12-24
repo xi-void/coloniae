@@ -1,5 +1,6 @@
 //! Gold priority windows use the original indexed surface, including fonts.
 //! The control rectangles are also used by the mouse dispatcher.
+use super::super::options::{Control, ROWS};
 use super::*;
 
 impl Desk<'_> {
@@ -11,8 +12,10 @@ impl Desk<'_> {
             let rect = |x, y, w, h| win.rect(x, y, w, h);
             self.frame(
                 win.area,
-                if matches!(win.view, View::Help(_)) {
+                if matches!(win.view, View::Help(_) | View::Document(_)) {
                     "back_01"
+                } else if matches!(win.view, View::Options | View::Midi | View::Cd | View::Quit) {
+                    "patter01"
                 } else {
                     "back_05"
                 },
@@ -43,6 +46,10 @@ impl Desk<'_> {
             }
             win.buttons(art, |part, r, icon, _| {
                 let (down, hover) = s.state(win.view, part);
+                if let Part::Control(action) = part {
+                    self.option_button(action, r, icon, down, hover);
+                    return;
+                }
                 self.gold_button(r, down, hover);
                 self.sprite(&art.icons[&icon], r.center());
             });
@@ -77,7 +84,57 @@ impl Desk<'_> {
                         }
                     }
                 }
-                View::Main => {}
+                View::Options => {
+                    self.sprite(&art.icons[&12], rect(12, 30, 222, 16).center());
+                    for id in 0..4 {
+                        let area = rect(12, 46 + id as i32 * 12, 222, 16);
+                        self.draw_caption(
+                            &art.labels[&id],
+                            area,
+                            false,
+                            None,
+                            Some(if id == 3 { 98 } else { 1 }),
+                            None,
+                        );
+                    }
+                    for (y, width, id) in [
+                        (108, 162, 182),
+                        (148, 162, 251),
+                        (192, 134, 129),
+                        (232, 134, 128),
+                    ] {
+                        self.label(&art.labels[&id], rect(55, y, width, 36), false);
+                    }
+                    for (y, id, value) in [
+                        (330, 223, s.audio.music_volume),
+                        (352, 221, s.audio.fx_volume),
+                    ] {
+                        self.label(&art.labels[&id], rect(17, y, 120, 20), false);
+                        self.bar(rect(157, y, 50, 20), (u16::from(value) * 100 / 127) as u8);
+                    }
+                }
+                View::Document(index) => {
+                    for (row, line) in art.documents[index]
+                        .iter()
+                        .skip(win.page)
+                        .take(ROWS)
+                        .enumerate()
+                    {
+                        // TEXTOUT::Put centers glyphs on an 8-pixel pitch,
+                        // clipping at the list boundary, not the cell.
+                        let list = rect(11, 20, 418, 368);
+                        for (i, &c) in line.iter().enumerate() {
+                            let Some(Some((w, glyph))) = art.font.get(c.wrapping_sub(32) as usize)
+                            else {
+                                continue;
+                            };
+                            let x = list.0 + 8 * i as i32 + (8 - w) / 2;
+                            self.glyph(glyph, list, (x, list.1 + 11 * row as i32 + 1), 1);
+                        }
+                    }
+                }
+                View::Cd => self.label(&art.labels[&315], rect(31, 27, 160, 20), false),
+                View::Main | View::Midi | View::Quit => {}
             }
             let tip = match win.view {
                 View::Tools => Some(rect(11, 364, 144, 16)),
@@ -94,6 +151,38 @@ impl Desk<'_> {
                 self.label(&art.labels[&id], r, false);
             }
         }
+    }
+
+    fn option_button(&mut self, action: Control, r: Rect, icon: u8, down: bool, hover: bool) {
+        use Control::*;
+        let art = &self.ui.art;
+        let look = match action {
+            Open(View::Quit) | Cancel => 1,
+            Track(0) | Confirm => 3,
+            Scroll(_) => 4,
+            _ => 0,
+        };
+        self.bevel(r, look, down, hover);
+        let id = match action {
+            Open(View::Quit) => 125,
+            Open(View::Midi) => 188,
+            Open(View::Cd) => 181,
+            Track(0) => 314,
+            Track(n) => {
+                self.button_label(n.to_string().as_bytes(), r, down);
+                return;
+            }
+            _ => {
+                let icon = match action {
+                    Music if self.ui.settings.audio.track == 0 => 99,
+                    Effects if !self.ui.settings.audio.effects => 97,
+                    _ => icon,
+                };
+                self.sprite(&art.icons[&icon], r.center());
+                return;
+            }
+        };
+        self.button_label(&art.labels[&id], r, down);
     }
 
     fn gold_button(&mut self, r: Rect, down: bool, hover: bool) {
@@ -117,6 +206,23 @@ impl Desk<'_> {
                 Rect(x, y + h - 2, 1, 1),
             ]
         };
+        // BUTTON::Draw uses solid palette indices for LOOK_PLAIN.
+        if look == 4 {
+            let mut fill = |Rect(x, y, w, h): Rect, color: u8| {
+                for row in y..y + h {
+                    let start = row as usize * WIDTH + x as usize;
+                    self.dst[start..start + w as usize].fill(color);
+                }
+            };
+            for edge in edges {
+                fill(edge, 232);
+            }
+            fill(
+                Rect(x + 2, y + 2, w - 4, h - 4),
+                if hover { 230 } else { 228 },
+            );
+            return;
+        }
         for edge in edges {
             self.tile(["rahm_00", "rahm_01", "rahm_02", "rahm_03"][look], edge);
         }
@@ -206,21 +312,24 @@ impl Desk<'_> {
             )
         };
         for (advance, glyph) in glyphs {
-            for span in &glyph.spans {
-                let row = y + span.y;
-                for (i, &pixel) in span.pixels.iter().enumerate() {
-                    let col = x + span.x + i as i32;
-                    if r.contains((col, row)) {
-                        self.dst[row as usize * WIDTH + col as usize] =
-                            if (128..=130).contains(&pixel) {
-                                color + (pixel - 128)
-                            } else {
-                                pixel
-                            };
-                    }
+            self.glyph(glyph, r, (x, y), color);
+            x += advance;
+        }
+    }
+    fn glyph(&mut self, glyph: &Shape, r: Rect, (x, y): Point, color: u8) {
+        for span in &glyph.spans {
+            let row = y + span.y;
+            for (i, &pixel) in span.pixels.iter().enumerate() {
+                let col = x + span.x + i as i32;
+                if r.contains((col, row)) {
+                    self.dst[row as usize * WIDTH + col as usize] = if (128..=130).contains(&pixel)
+                    {
+                        color + (pixel - 128)
+                    } else {
+                        pixel
+                    };
                 }
             }
-            x += advance;
         }
     }
 }

@@ -1,10 +1,9 @@
 # Milestone roadmap
 
-**[M010 startup](M010_VERIFICATION.md) has a verified native build.**
-[In-game options and audio](#m011--in-game-options-sound-and-music),
-[player controls](#m012--complete-player-interaction) and
+**[M011 audio and options](M011_VERIFICATION.md) has a native build.**
+[Player controls](#m012--complete-player-interaction) and
 [vanilla verification](#m013--vanilla-fidelity-stability-and-refinement)
-precede [optional extensions](#future-extension-work). M011–M017 remain plans.
+precede [optional extensions](#future-extension-work). M012–M017 remain plans.
 
 | Priority | What counts as complete |
 |---|---|
@@ -47,9 +46,9 @@ They were reviewed and committed separately before M010.
 
 - **Partial integration.** The menu starts a single settlement in free play.
   Intro and Credits are disabled. Geologists, attacks and naval orders
-  have [provisional controls](../README.md#campaign-play). The working
-  save windows and two campaign cues cover part of the options and audio
-  experience.
+  have [provisional controls](../README.md#campaign-play). [M011](M011_AUDIO.md)
+  adds the options panel, playback and visible work sounds. Per-cue
+  timing and hardware fidelity still need comparison.
 - **Unverified in full play.** [Campaign fixtures](M009_VERIFICATION.md#verification-scope)
   exercise scripted events, unlocks and selected encounters. Progression
   through all 19 chapters by ordinary play remains open. See the
@@ -141,10 +140,13 @@ and the credits sequence remain outside this result.
   Verify interface, construction, production and military cues against
   German DOS gameplay. Keep audio device state and timing outside replay.
 
-**Exit check.** Operate options during a normal session, save and reload,
-restart to verify settings, and compare cue timing, loops and controls
-with DOS. Verify actual device playback and identical simulation checkpoints
-with sound enabled, muted, disabled and unavailable.
+**Native implementation and verification.** The [audio guide](M011_AUDIO.md)
+covers the 120 Hz sequencer, default Sound Blaster-style FM, optional
+stereo FM and FluidSynth, the native effects mixer and XDG settings.
+[Release verification](M011_VERIFICATION.md) covers the German windows,
+pause, save/load, repeated backend changes, live signal and checks at each
+simulation speed. Direct DOS timing comparisons for all individual work
+and military cues and subjective listening acceptance remain open.
 
 ### M012 · Complete player interaction
 
