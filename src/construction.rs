@@ -54,6 +54,7 @@ impl DraftAnchor {
 enum Input {
     Key(Key),
     Mouse(Command, Option<DraftAnchor>),
+    Cancel(FlagId, Kind),
 }
 
 #[derive(Default)]
@@ -70,19 +71,30 @@ impl Controls {
     }
 
     pub fn mouse(&mut self, command: Command, run: &Replay<'_>) {
-        // A direction identifies the clicked neighbor only while its origin
-        // is unchanged. Finish also acts on the tip visible at submission.
         let anchor = match command {
             Command::Build {
                 edit: Edit::Cancel, ..
             } => {
-                self.cancel_draft();
+                // Cancellation belongs to the whole draft. Withdraw pending
+                // mouse steps and destinations, leaving stamped orders alone.
+                if let Some(d) = run.network().draft() {
+                    self.pending
+                        .retain(|input| !matches!(input, Input::Mouse(_, Some(_))));
+                    if !self.cancel_pending() {
+                        self.pending.push_back(Input::Cancel(d.from, d.kind));
+                    }
+                }
                 return;
             }
-            Command::Build {
+            // A queued waypoint or flag belongs to the visible tip.
+            Command::RoadTo { .. }
+            | Command::Build {
                 edit: Edit::Step(_) | Edit::Finish,
                 ..
             } => {
+                if self.cancel_pending() {
+                    return;
+                }
                 let Some(anchor) = DraftAnchor::current(run) else {
                     return;
                 };
@@ -100,7 +112,7 @@ impl Controls {
     pub fn cancel_pending(&self) -> bool {
         self.pending
             .iter()
-            .any(|input| matches!(input, Input::Key(Key::X)))
+            .any(|input| matches!(input, Input::Key(Key::X) | Input::Cancel(..)))
     }
 
     pub fn cancel_draft(&mut self) {
@@ -214,6 +226,15 @@ impl Controls {
             };
             let action = match input {
                 Input::Key(key) => self.command(key, sim, world, camera),
+                Input::Cancel(from, kind) => {
+                    if sim.network().draft().map(|d| (d.from, d.kind)) != Some((from, kind)) {
+                        continue;
+                    }
+                    Action::Schedule(Command::Build {
+                        player: 0,
+                        edit: Edit::Cancel,
+                    })
+                }
                 Input::Mouse(cmd, anchor) => {
                     // Discard stale intent before stamping. A fresh click behind
                     // it can still take this tick's one command slot.
@@ -748,16 +769,209 @@ mod tests {
 
     #[test]
     #[ignore = "requires German Gold game files"]
+    fn distant_flag_and_waypoint_clicks_survive_replay_and_native_saves() {
+        use settlers2_rs::sim::replay::save::{Save, Scenario};
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let name = "DATA/MAPS/MISS200.WLD";
+        let gfx = Graphics::load(&root, 0).unwrap();
+        let flags = FlagSprites::load(&root, 0).unwrap();
+        for campaign in [false, true] {
+            let mut m = Map::load(&root.join(name)).unwrap();
+            let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+            let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+            let mut run = if campaign {
+                let mission = settlers2_rs::assets::Mission::load(&root, 1).unwrap();
+                Replay::mission(&mut m.world, gfx.rules(), mission, stock, 1234).unwrap()
+            } else {
+                Replay::with_hq(&mut m.world, gfx.rules(), m.start.unwrap(), stock, 1234).unwrap()
+            };
+            let w = run.world();
+            let gate = run.logistics().unwrap().depot().flag;
+            let home = Camera::at(w, run.network().flag(gate).unwrap().position);
+            let mut camera = home;
+            let mut controls = Controls::default();
+            let snapshot = |run: &Replay<'_>| {
+                Save::capture(run, name, Scenario::Settlement)
+                    .unwrap()
+                    .encode()
+                    .unwrap()
+            };
+            // MISS200 has different entrance positions in the scripted mission
+            // and sandbox. Click the same flag site in each camera.
+            let at = Node { x: 29, y: 40 };
+            let site = home.screen(w, run.network(), at);
+            let begin = [(512, 384), (653, 418)];
+            for points in [&[site, (site.0 + 141, site.1 + 34)], &begin] {
+                let cmd = clicks(&mut ui, &mut camera, &flags, &run, points).unwrap();
+                controls.mouse(cmd, &run);
+                controls.tick(&mut run, w, &mut camera);
+            }
+            let goal = run.network().flag_at(at).unwrap();
+            let before = run.checkpoint();
+            let cmd = Command::RoadTo { player: 0, at };
+            // Same-tick destination, origin, repeat, destination. Only the
+            // cancellation should reach the replay in this branch.
+            let mut rapid = Save::decode(&snapshot(&run)).unwrap().resume(&run).unwrap();
+            let cancel = Command::Build {
+                player: 0,
+                edit: Edit::Cancel,
+            };
+            for input in [cmd, cancel, cancel, cmd] {
+                controls.mouse(input, &rapid);
+            }
+            assert_eq!(
+                controls.tick(&mut rapid, w, &mut camera).as_deref(),
+                Some("Draft cancelled")
+            );
+            assert!(!controls.has_inputs());
+            assert!(rapid.network().draft().is_none());
+            assert_eq!(rapid.network().counts(), (2, 0));
+            assert_eq!(rapid.network().revision(), run.network().revision());
+
+            // The cloth itself projects over a different terrain node.
+            let cloth = (site.0 + 5, site.1 - 24);
+            assert_ne!(camera.pick(w, run.network(), cloth), at);
+            for p in [cloth, site] {
+                assert_eq!(clicks(&mut ui, &mut camera, &flags, &run, &[p]), Some(cmd));
+                controls.mouse(cmd, &run);
+            }
+            assert!(run.checkpoint() == before);
+            // Persist the same future order and open draft, then compare the
+            // player queue against a headless continuation after each tick.
+            let mut pending = Save::decode(&snapshot(&run)).unwrap().resume(&run).unwrap();
+            pending
+                .schedule(
+                    Stamp {
+                        tick: 3,
+                        sequence: 0,
+                    },
+                    cmd,
+                )
+                .unwrap();
+            let ordinary_version: u16 = if campaign { 2 } else { 1 };
+            let mut future = snapshot(&pending);
+            assert_eq!(&future[8..10], &3u16.to_le_bytes());
+            let mut loaded = Save::decode(&future).unwrap().resume(&run).unwrap();
+            future[8..10].copy_from_slice(&ordinary_version.to_le_bytes());
+            assert!(Save::decode(&future).is_err());
+            for _ in 0..2 {
+                controls.tick(&mut run, w, &mut camera);
+                assert_eq!(pending.step(), loaded.step());
+                assert!(run.checkpoint() == loaded.checkpoint());
+            }
+            assert!(!controls.has_inputs());
+            assert_eq!(camera, home);
+            assert!(run.network().draft().is_none());
+            assert_eq!(run.network().counts(), (2, 1));
+            let road = run
+                .network()
+                .flag(goal)
+                .unwrap()
+                .exits
+                .into_iter()
+                .flatten()
+                .next()
+                .unwrap();
+            let steps = &run.network().road(road).unwrap().steps;
+            println!("MISS200 destination {at:?} via {steps:?}");
+            let mut expected = [Direction::West; 5];
+            if !campaign {
+                expected[0] = Direction::SouthWest;
+            }
+            assert_eq!(*steps, expected);
+            assert_eq!(&snapshot(&run)[8..10], &ordinary_version.to_le_bytes());
+            assert_eq!(run.logistics().unwrap().unstaffed(), 1);
+            let mut loaded = Save::decode(&snapshot(&run)).unwrap().resume(&run).unwrap();
+            for _ in 0..500 {
+                assert_eq!(run.step(), loaded.step());
+            }
+            assert!(run.checkpoint() == loaded.checkpoint());
+            assert_eq!(run.logistics().unwrap().counts().recruited, 1);
+
+            // Acknowledge the first chapter's diary before continuing.
+            if campaign {
+                controls.mouse(
+                    Command::Campaign(settlers2_rs::logistics::campaign::Order::Continue),
+                    &run,
+                );
+                controls.tick(&mut run, w, &mut camera);
+            }
+            // A second road may be drawn freely to a waypoint, then cancelled.
+            let start = clicks(&mut ui, &mut camera, &flags, &run, &begin).unwrap();
+            controls.mouse(start, &run);
+            controls.tick(&mut run, w, &mut camera);
+            let p = (652, 307);
+            let waypoint = camera.pick(w, run.network(), p);
+            for _ in 0..2 {
+                let cmd = clicks(&mut ui, &mut camera, &flags, &run, &[p]).unwrap();
+                assert_eq!(
+                    cmd,
+                    Command::RoadTo {
+                        player: 0,
+                        at: waypoint
+                    }
+                );
+                controls.mouse(cmd, &run);
+            }
+            controls.tick(&mut run, w, &mut camera);
+            let draft = run.network().draft().unwrap();
+            println!("MISS200 waypoint {waypoint:?} via {:?}", draft.steps);
+            assert_eq!(draft.tip(), waypoint);
+            assert_eq!(draft.steps.len(), 4);
+            // Cancel via the gate itself, including its overhanging cloth.
+            // A second waypoint click is still queued but unstamped.
+            let revision = run.network().revision();
+            let draft_origin = draft.nodes[0];
+            let segment = run.network().road(road).unwrap().clone();
+            let at = (517, 360);
+            assert_eq!(
+                clicks(&mut ui, &mut camera, &flags, &run, &[at]),
+                Some(cancel)
+            );
+            assert_eq!(ui.selection(), None);
+            controls.mouse(cancel, &run);
+            let mut pending = Save::decode(&snapshot(&run)).unwrap().resume(&run).unwrap();
+            pending
+                .schedule(
+                    Stamp {
+                        tick: run.simulation().ticks() + 1,
+                        sequence: 0,
+                    },
+                    cancel,
+                )
+                .unwrap();
+            let future = snapshot(&pending);
+            assert_eq!(&future[8..10], &ordinary_version.to_le_bytes());
+            let mut loaded = Save::decode(&future).unwrap().resume(&run).unwrap();
+            assert_eq!(
+                controls.tick(&mut run, w, &mut camera).as_deref(),
+                Some("Draft cancelled")
+            );
+            assert_eq!(pending.step(), loaded.step());
+            assert!(run.checkpoint() == loaded.checkpoint());
+            assert!(!controls.has_inputs());
+            assert!(run.network().draft().is_none());
+            assert_eq!(run.network().revision(), revision);
+            assert_eq!(run.network().road(road), Some(&segment));
+            assert_eq!(run.network().flag_at(draft_origin), Some(gate));
+            assert_eq!(run.network().counts(), (2, 1));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
     fn restored_orders_precede_land_and_water_drafts_at_all_rates() {
         use settlers2_rs::sim::replay::save::{Save, Scenario};
         use settlers2_rs::sim::Pacer;
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
         let name = "DATA/MAPS/MISS200.WLD";
         let mut m = Map::load(&root.join(name)).unwrap();
-        let rules = settlers2_rs::world::WorldRules::load(&root).unwrap();
+        let gfx = Graphics::load(&root, m.set).unwrap();
+        let flags = FlagSprites::load(&root, m.set).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
         let mut base = Replay::with_hq(
             &mut m.world,
-            &rules,
+            gfx.rules(),
             m.start.unwrap(),
             GoldStart::load(&root, Stock::Normal).unwrap(),
             1234,
@@ -825,7 +1039,17 @@ mod tests {
                                 .unwrap()
                                 .resume(&base)
                                 .unwrap();
-                            controls.cancel_draft();
+                            ui.after_load();
+                            let cmd =
+                                clicks(&mut ui, &mut camera, &flags, &run, &[(512, 384)]).unwrap();
+                            assert_eq!(
+                                cmd,
+                                Command::Build {
+                                    player: 0,
+                                    edit: Edit::Cancel
+                                }
+                            );
+                            controls.mouse(cmd, &run);
                         }
                         _ => assert!(run.network().draft().is_none()),
                     }
@@ -834,6 +1058,89 @@ mod tests {
                 assert_eq!(&bytes, reference.get_or_insert_with(|| bytes.clone()));
                 rate.toggle(false);
             }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn origin_press_clears_empty_and_manual_drafts_even_while_paused() {
+        use settlers2_rs::assets::Workers;
+        use settlers2_rs::render::Renderer;
+        use settlers2_rs::sim::replay::save::{Save, Scenario};
+
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let name = "DATA/MAPS/MISS200.WLD";
+        let gfx = Graphics::load(&root, 0).unwrap();
+        let flags = FlagSprites::load(&root, 0).unwrap();
+        let workers = Workers::load(&root, &gfx, &flags).unwrap();
+        let mut m = Map::load(&root.join(name)).unwrap();
+        let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+        let mut run =
+            Replay::with_hq(&mut m.world, gfx.rules(), m.start.unwrap(), stock, 1234).unwrap();
+        let mut idle = Save::capture(&run, name, Scenario::Settlement)
+            .unwrap()
+            .resume(&run)
+            .unwrap();
+        let w = run.world();
+        let mut camera = Camera::at(w, Node { x: 33, y: 39 });
+        let mut renderer = Renderer::new(w, &gfx);
+        let mut controls = Controls::default();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+        ui.set_rate(8);
+        let origin = (512, 384);
+        for steps in 0..=2 {
+            // A real intervening terrain press ends the last double-click burst.
+            if steps > 0 {
+                assert!(clicks(&mut ui, &mut camera, &flags, &run, &[(484, 356)]).is_none());
+                ui.dismiss();
+            }
+            let begin = clicks(&mut ui, &mut camera, &flags, &run, &[origin, (653, 418)]).unwrap();
+            controls.mouse(begin, &run);
+            controls.tick(&mut run, w, &mut camera);
+            idle.step();
+            // The HQ behind the gate is an invalid step, never a cancel.
+            assert!(clicks(&mut ui, &mut camera, &flags, &run, &[(484, 356)]).is_none());
+            assert!(run.network().draft().unwrap().steps.is_empty());
+            for p in [(484, 412), (456, 440)].into_iter().take(steps) {
+                let cmd = clicks(&mut ui, &mut camera, &flags, &run, &[p]).unwrap();
+                controls.mouse(cmd, &run);
+                controls.tick(&mut run, w, &mut camera);
+                idle.step();
+            }
+            assert_eq!(run.network().draft().unwrap().steps.len(), steps);
+            let mut paused = false;
+            assert!(crate::play_key(Key::P, true, &mut paused, &mut controls));
+            let frozen = run.checkpoint();
+            let cmd = clicks(&mut ui, &mut camera, &flags, &run, &[origin]).unwrap();
+            assert_eq!(
+                cmd,
+                Command::Build {
+                    player: 0,
+                    edit: Edit::Cancel
+                }
+            );
+            controls.mouse(cmd, &run);
+            ui.set_cancel_pending(controls.cancel_pending());
+            assert!(clicks(&mut ui, &mut camera, &flags, &run, &[origin, origin]).is_none());
+            assert_eq!(ui.selection(), None);
+            ui.reposition_pointer(|_| panic!("unexpected cursor move"));
+            // The paused frame must already equal a normal selection frame
+            // at the same tick, camera, mouse position and palette phase.
+            let frame = renderer
+                .draw_play(camera, 3, &run, &flags, &workers, &ui)
+                .to_vec();
+            assert!(frame == renderer.draw_play(camera, 3, &idle, &flags, &workers, &ui));
+            assert!(paused && run.checkpoint() == frozen);
+            assert!(crate::play_key(Key::P, true, &mut paused, &mut controls));
+            assert_eq!(
+                controls.tick(&mut run, w, &mut camera).as_deref(),
+                Some("Draft cancelled")
+            );
+            idle.step();
+            ui.set_cancel_pending(controls.cancel_pending());
+            assert!(!paused && !controls.has_inputs());
+            assert!(run.network().draft().is_none());
+            assert!(run.checkpoint() == idle.checkpoint());
         }
     }
 
@@ -920,7 +1227,13 @@ mod tests {
         issue(&mut run, &[(512, 384), (653, 418)], Some(begin));
         issue(&mut run, &[(484, 356)], None);
         assert!(run.network().draft().unwrap().steps.is_empty());
-        issue(&mut run, &[(512, 384), (581, 374)], Some(Edit::Cancel));
+        // The non-origin tip still opens the Gold cancellation button.
+        issue(
+            &mut run,
+            &[(484, 412)],
+            Some(Edit::Step(Direction::SouthWest)),
+        );
+        issue(&mut run, &[(484, 412), (553, 402)], Some(Edit::Cancel));
         assert!(run.network().draft().is_none());
         issue(&mut run, &[(512, 384), (653, 418)], Some(begin));
         issue(

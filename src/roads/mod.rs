@@ -1,4 +1,5 @@
 //! Physical road topology. One construction cursor, no carrier or ware state.
+mod construction;
 mod routing;
 mod validate;
 use crate::world::{Direction, Flag, Ground, Layer, Node, Queries, Road, World, WorldRules};
@@ -548,17 +549,31 @@ impl<'a> Network<'a> {
         if draft.steps.last() == Some(&d.opposite()) {
             return Ok(Step::Back);
         }
-        let from = draft.tip();
+        self.forward_step(player, draft, draft.tip(), d)
+    }
+
+    // The automatic search also checks edges beyond the current tip. Undo
+    // is a cursor operation, never an edge through the existing preview.
+    fn forward_step(
+        &self,
+        player: u8,
+        draft: &Draft,
+        from: Node,
+        d: Direction,
+    ) -> Result<Step, Error> {
         let to = self.base.world.neighbour(from, d);
         if draft.seen.contains_key(&to) {
             return Err(Error::Loop);
         }
-        if draft.steps.is_empty() && self.state.flags[&draft.from].exits[d as usize].is_some() {
+        if draft.steps.is_empty()
+            && from == draft.tip()
+            && self.state.flags[&draft.from].exits[d as usize].is_some()
+        {
             return Err(Error::Occupied);
         }
         let road = match draft.kind {
             Kind::Land => Road::Land,
-            Kind::Water if draft.steps.len() >= 4 => return Err(Error::WaterLimit),
+            Kind::Water if draft.steps.len() >= Road::WATER_LIMIT => return Err(Error::WaterLimit),
             Kind::Water => Road::Water {
                 previous_steps: draft.steps.len() as u16,
             },

@@ -42,6 +42,23 @@ The default viewer keeps the imported world unchanged. In the explicit `--roads`
 
 `Network` owns the mutable overlay. A flag has a wrapped position, owner, landing type and six road IDs in clockwise order. A segment records both endpoints, every wrapped node, each direction and the travel kind. Position and interior indexes avoid searching all roads. Each interior maps to its road and offset. A draft also indexes visited nodes. The first step reserves no live exit. Backtracking pops a step. Only a legal endpoint promotes the draft to a route. A split retires the old ID and links two new paths through the new flag. Joined branches can do this in one change. Removing a flag disconnects all its exits. Removed IDs stay invalid. A sparse set hides replaced objects and cleared removable decoration without altering the map.
 
+A distant click emits one `Command::RoadTo` with a wrapped destination.
+At the scheduled tick, `src/roads/construction.rs` works back from that
+node on the terrain grid. It records a distance and a six-bit mask of
+shortest legal successors for each reached cell. Each candidate uses the
+same forward edge checks as manual drafting. Only the clicked endpoint may
+join or split. The existing preview is excluded from the search. Work is
+bounded to 19 edges per click on land or the remaining waterway allowance.
+
+The replay follows decreasing distances using Gold's clockwise order and
+a trial copy of the gameplay generator. It applies the validated path
+through ordinary step edits within one command. Only the last edge can
+change live topology, trigger carrier recruitment or invalidate freight
+reservations. Rejection retains the initial draft and RNG. No temporary
+search data, render operations or host timing enter the replay.
+[Source evidence](ARCHAEOLOGY.md#automatic-construction-on-terrain-s-high-dos-spot-checks)
+and D45 describe the original flood and the stricter failure checks.
+
 Each committed operation advances a topology revision once. Draft changes, rejected commands and route probes leave it unchanged. The revision is local to a single history. Do not compare it between worlds or use it as a congestion version. `Search` returns the revision, complete path if any and counters. Invalid IDs and incompatible owners are errors. A valid search with no path in budget returns an empty result. A zero-length route has cost zero and no next hop.
 
 Walking uses land step count. Ware routing also permits water and charges road and flag loading at each expansion. `Load` supplies measurements for a query. Its default represents idle roads and empty flags. No inventory or carrier is implied. The cost-ordered frontier uses the lowest free temporary slot as its secondary key. Strict improvement retains the discovered slot. Equal scores retain the current predecessor. The [Gold routing trace](ARCHAEOLOGY.md#m003-flag-and-road-network) explains why sorting by persistent ID or insertion time changes outcomes.
@@ -96,12 +113,21 @@ The host owns pointer transitions. Right-button motion scrolls and suppresses le
 actions. Pointer positions translate into the existing wrapped, elevation-aware
 camera search. Keyboard selection stays at screen center. Pointer commands carry
 world coordinates or stable IDs so later scrolling cannot redirect them.
-For road steps and finishes, the queue captures the starting flag, road kind
+For road steps, distant clicks and finishes, the queue captures the starting flag, road kind
 and visible tip. Drop a stale click before allocating a replay stamp. A fresh
 click behind it can still take that tick. Keyboard directions stay relative.
-Pausing retains accrued ticks. Escape closes a menu first. During a paused
-draft, Escape, X and the stop button queue a single cancellation until P resumes
-the simulation. The host cannot edit a frozen replay.
+
+The resolved starting flag takes precedence over tip actions, backtracking
+and path search. A pointer cancellation withdraws unstamped mouse edits to
+the draft. It targets the flag ID and road kind even if a previously stamped
+step moves the tip. Discard it if that draft is gone. Only the existing
+`Edit::Cancel` enters replay. The double-click guard is local to the desktop
+and resets on load. See [D47](DEVIATIONS.md) for the short-draft differences.
+
+Pausing retains accrued ticks. Escape closes a menu first. A starting-flag
+click, Escape, X and the stop button coalesce into one pending cancellation.
+The host hides the preview, markers and road hand while the command waits.
+The replay stays frozen until P resumes the simulation.
 
 The Gold action window in `src/render/interface/context.rs` builds controls
 from local site and entrance queries. Each button carries one rectangle for

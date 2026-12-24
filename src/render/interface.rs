@@ -8,10 +8,11 @@ mod settings;
 use super::{Camera, FlagSprites, HEIGHT, WIDTH};
 use crate::assets::InterfaceArt;
 use crate::logistics::BuildingKind;
-use crate::roads::{Edit, Kind, Network};
+use crate::roads::{Draft, Edit, FlagId, Kind, Network};
 use crate::sim::replay::{Command, Replay};
 use crate::world::{Direction, Node, Size};
 use settings::{Settings, View};
+use std::time::{Duration, Instant};
 
 type Point = (i32, i32);
 const W: i32 = WIDTH as i32;
@@ -90,6 +91,32 @@ fn field(p: Point) -> bool {
 mod context;
 use context::{build, Action, Icon, Menu, Page};
 
+// Gold's MOUSE::Read groups presses within 20 timer interrupts at 60 Hz.
+// Only guard the just-cancelled flag. Other targets remain live immediately.
+#[derive(Default)]
+struct OriginClick(Option<(FlagId, Instant)>);
+
+impl OriginClick {
+    fn cancel(&mut self, draft: &Draft, hit: Option<FlagId>, now: Instant) -> Option<Command> {
+        if hit != Some(draft.from) {
+            return None;
+        }
+        self.0 = Some((draft.from, now));
+        Some(build(Edit::Cancel))
+    }
+
+    fn consume_repeat(&mut self, flag: Option<FlagId>, now: Instant) -> bool {
+        let Some((id, last)) = self.0.take() else {
+            return false;
+        };
+        if flag == Some(id) && now.duration_since(last) < Duration::from_secs(1) / 3 {
+            self.0 = Some((id, now));
+            return true;
+        }
+        false
+    }
+}
+
 /// Only a terrain press can acquire scrolling. Preserve the initial small
 /// movement when it turns into a drag, otherwise it was just a click.
 #[derive(Clone, Copy)]
@@ -128,6 +155,8 @@ pub struct Interface {
     right: bool,
     scroll: Option<Scroll>,
     warp: Option<Point>,
+    origin_click: OriginClick,
+    cancel_pending: bool,
     accelerated: bool,
     rate: Option<u32>,
     diary_down: Option<bool>,
@@ -146,6 +175,8 @@ impl Interface {
             right: false,
             scroll: None,
             warp: None,
+            origin_click: OriginClick::default(),
+            cancel_pending: false,
             accelerated: false,
             rate: None,
             diary_down: None,
@@ -198,7 +229,17 @@ impl Interface {
         self.rate = Some(rate);
         self.set_accelerated(rate > 1);
     }
+    /// Hide the preview while a local cancellation waits for a tick, even
+    /// when paused. The replay still owns the draft until the command runs.
+    pub fn set_cancel_pending(&mut self, pending: bool) {
+        self.cancel_pending = pending;
+    }
+    pub(super) fn visible_draft<'a>(&self, net: &'a Network) -> Option<&'a Draft> {
+        net.draft().filter(|_| !self.cancel_pending)
+    }
     pub fn after_load(&mut self) {
+        self.origin_click = OriginClick::default();
+        self.cancel_pending = false;
         self.settings = Settings::default();
         self.menu = None;
         self.warp = None;
@@ -415,15 +456,11 @@ impl Interface {
         let world = run.world();
         let net = run.network();
         let mut n = camera.pick(world, net, p);
-        if let Some(draft) = net.draft() {
-            if n != draft.tip() {
-                let d = Direction::ALL
-                    .into_iter()
-                    .find(|&d| world.neighbour(draft.tip(), d) == n)?;
-                net.preview_step(0, d).ok()?;
-                return Some(build(Edit::Step(d)));
-            }
-        } else if let Some(l) = run.logistics() {
+        let drafting = net.draft().is_some();
+        if drafting && self.cancel_pending {
+            return None;
+        }
+        if let Some(l) = run.logistics() {
             // Sprites extend above their nodes. Preserve exact base selections,
             // then check opaque foreground runs in a bounded neighborhood.
             let hit = |node, shape: &crate::assets::Shape| {
@@ -434,7 +471,7 @@ impl Interface {
                     .any(|r| y + r.y == p.1 && (x + r.x..x + r.x + r.len as i32).contains(&p.0))
             };
             let hq = l.depot().position;
-            if net.flag_at(n).is_none() && l.building_at(n).is_none() && n != hq {
+            if net.flag_at(n).is_none() && (drafting || (l.building_at(n).is_none() && n != hq)) {
                 let sw = world.neighbour(n, Direction::SouthWest);
                 let se = world.neighbour(n, Direction::SouthEast);
                 let south = world.neighbour(sw, Direction::SouthEast);
@@ -443,6 +480,11 @@ impl Interface {
                         let landing = net.flag(id).unwrap().flag.landing;
                         let phase = run.simulation().animation().wrapping_add(id.phase());
                         return hit(node, flags.frames(landing, phase)[1]);
+                    }
+                    // A flag's cloth can lie over the next terrain row.
+                    // Buildings must not redirect road waypoints.
+                    if drafting {
+                        return false;
                     }
                     if let Some(b) = l.building_at(node) {
                         let slot = match b.stage {
@@ -456,10 +498,36 @@ impl Interface {
                 });
                 if let Some(node) = foreground {
                     n = node;
-                } else if flags.shape(250).is_some_and(|s| hit(hq, s)) {
+                } else if !drafting && flags.shape(250).is_some_and(|s| hit(hq, s)) {
                     n = hq;
                 }
             }
+        }
+        if let Some(draft) = net.draft() {
+            // Test the resolved flag before the empty tip, one-step back
+            // arrow or distant path can reinterpret the same click.
+            if let Some(cancel) = self
+                .origin_click
+                .cancel(draft, net.flag_at(n), Instant::now())
+            {
+                self.warp = None;
+                return Some(cancel);
+            }
+            if n != draft.tip() {
+                if let Some(d) = Direction::ALL
+                    .into_iter()
+                    .find(|&d| world.neighbour(draft.tip(), d) == n)
+                {
+                    net.preview_step(0, d).ok()?;
+                    return Some(build(Edit::Step(d)));
+                }
+                return Some(Command::RoadTo { player: 0, at: n });
+            }
+        } else if self
+            .origin_click
+            .consume_repeat(net.flag_at(n), Instant::now())
+        {
+            return None;
         }
         if selected != Some(n) {
             self.warp = None;
@@ -513,6 +581,46 @@ mod tests {
         ] {
             assert_eq!((marker.slot(), marker.cursor()), (site, hover));
         }
+    }
+
+    #[test]
+    fn cancellation_guard_is_local_to_one_flag_and_one_click_burst() {
+        let w = World::new(32, 32).unwrap().with_fixture_owner(0).unwrap();
+        let rules = rules(Ground::Meadow);
+        let mut net = Network::new(&w, &rules);
+        let mut place = |x| {
+            let Change::Placed(id) = net.apply(0, Edit::Place(Node { x, y: 0 })).unwrap() else {
+                panic!()
+            };
+            id
+        };
+        let from = place(0);
+        let other = place(3);
+        let t = Instant::now();
+        let pristine = net.state.clone();
+        let mut guard = OriginClick::default();
+        for count in 0..=2 {
+            net.apply(0, Edit::Begin(from, Kind::Land)).unwrap();
+            for _ in 0..count {
+                net.apply(0, Edit::Step(Direction::East)).unwrap();
+            }
+            let draft = net.draft().unwrap();
+            assert_eq!(guard.cancel(draft, Some(other), t), None);
+            assert_eq!(guard.cancel(draft, None, t), None);
+            assert_eq!(
+                guard.cancel(draft, Some(from), t),
+                Some(build(Edit::Cancel))
+            );
+            assert_eq!(net.apply(0, Edit::Cancel), Ok(Change::Cancelled));
+            assert_eq!(net.state, pristine);
+        }
+        let at = |ms| t + Duration::from_millis(ms);
+        assert!(guard.consume_repeat(Some(from), at(100)));
+        assert!(guard.consume_repeat(Some(from), at(400)));
+        assert!(!guard.consume_repeat(Some(from), at(734)));
+        let mut guard = OriginClick(Some((from, t)));
+        assert!(!guard.consume_repeat(Some(other), at(50)));
+        assert!(!guard.consume_repeat(Some(from), at(60)));
     }
 
     #[test]

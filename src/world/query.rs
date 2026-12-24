@@ -165,6 +165,10 @@ pub enum Road {
     Water { previous_steps: u16 },
 }
 
+impl Road {
+    pub(crate) const WATER_LIMIT: usize = 4;
+}
+
 #[derive(Clone, Copy)]
 pub struct Queries<'a> {
     pub(crate) world: &'a World,
@@ -419,7 +423,7 @@ impl<'a> Queries<'a> {
                             && !self.has_road(to)))
             }
             Road::Water { previous_steps } => {
-                previous_steps < 4
+                usize::from(previous_steps) < Road::WATER_LIMIT
                     && edge.swim
                     && (flag.is_some()
                         || (!self.has_road(to)

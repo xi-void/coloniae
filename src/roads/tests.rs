@@ -563,3 +563,279 @@ fn producer_scores_are_distance_adjusted_and_stop_after_ten_positive_hits() {
         None
     );
 }
+
+fn road_command(run: &mut Replay, command: Command) -> Result<Change, Error> {
+    let tick = run.simulation().ticks() + 1;
+    run.schedule(Stamp { tick, sequence: 0 }, command).unwrap();
+    let applied = run.step();
+    assert_eq!(applied.len(), 1);
+    let Outcome::Build(change) = applied[0].outcome else {
+        panic!("expected a construction result")
+    };
+    change
+}
+
+fn toward(at: Node) -> Command {
+    Command::RoadTo { player: 0, at }
+}
+
+#[test]
+fn distant_flag_wraps_both_axes_and_uses_one_draw_per_step_even_on_a_straight() {
+    for (start, d) in [(n(22, 8), East), (n(3, 1), NorthWest)] {
+        let mut w = flat();
+        let r = rules();
+        let mut end = start;
+        for i in 1..=5 {
+            end = w.neighbour(end, d);
+            // Ordinary roads may climb three levels per step. The high bit
+            // is figure occupancy, not a cliff or a construction cost.
+            w.plane_mut(Layer::Height)[(end.y * 24 + end.x) as usize] = 128 + i * 3;
+        }
+        let mut net = Network::new(&w, &r);
+        let a = place(&mut net, start);
+        let b = place(&mut net, end);
+        net.apply(0, Begin(a, Kind::Land)).unwrap();
+        let mut run = Replay::new(net.queries(), 1234);
+        let Change::Built { road, to } = road_command(&mut run, toward(end)).unwrap() else {
+            panic!()
+        };
+        assert_eq!(to, b);
+        assert_eq!(run.network().road(road).unwrap().steps, [d; 5]);
+        assert_eq!(run.network().revision(), net.revision() + 1);
+        assert_consistent(run.network());
+        assert_eq!(road_command(&mut run, toward(end)), Err(Error::NoDraft));
+        assert_eq!(run.network().counts(), (2, 1));
+        let mut rng = crate::sim::GameplayRng::new(1234);
+        for _ in 0..5 {
+            rng.draw();
+        }
+        run.schedule(
+            Stamp {
+                tick: 3,
+                sequence: 0,
+            },
+            Command::DrawForTest,
+        )
+        .unwrap();
+        assert_eq!(run.step()[0].outcome, Outcome::Draw(rng.draw()));
+    }
+}
+
+#[test]
+fn equal_length_ties_start_at_north_east_and_depend_on_the_replay_seed() {
+    let w = flat();
+    let r = rules();
+    let mut net = Network::new(&w, &r);
+    let a = place(&mut net, n(5, 6));
+    let end = n(6, 5);
+    place(&mut net, end);
+    net.apply(0, Begin(a, Kind::Land)).unwrap();
+    for (seed, expected) in [(0, [NorthEast, East]), (1 << 16, [East, NorthEast])] {
+        let mut run = Replay::new(net.queries(), seed);
+        let mut copy = Replay::new(net.queries(), seed);
+        let result = road_command(&mut run, toward(end));
+        assert_eq!(result, road_command(&mut copy, toward(end)));
+        assert!(run.checkpoint() == copy.checkpoint());
+        let Ok(Change::Built { road, .. }) = result else {
+            panic!()
+        };
+        assert_eq!(run.network().road(road).unwrap().steps, expected);
+    }
+}
+
+#[test]
+fn automatic_detours_avoid_foreign_and_unclaimed_land_trees_borders_and_raw_roads() {
+    let mut w = flat();
+    let r = rules();
+    w.plane_mut(Layer::Owner)[2] = 1;
+    w.plane_mut(Layer::Owner)[3] = 7;
+    w.plane_mut(Layer::ObjectHigh)[4] = 0xc4;
+    w.plane_mut(Layer::Right)[5] = 128;
+    w.plane_mut(Layer::Roads)[6] = 1;
+    let mut net = Network::new(&w, &r);
+    let a = place(&mut net, n(0, 0));
+    let end = n(8, 0);
+    place(&mut net, end);
+    net.apply(0, Begin(a, Kind::Land)).unwrap();
+    let mut run = Replay::new(net.queries(), 17);
+    let Change::Built { road, .. } = road_command(&mut run, toward(end)).unwrap() else {
+        panic!()
+    };
+    let path = run.network().road(road).unwrap();
+    assert_eq!(path.steps.len(), 9);
+    for x in 2..=6 {
+        assert!(!path.nodes.contains(&n(x, 0)));
+    }
+    assert_consistent(run.network());
+}
+
+#[test]
+fn automatic_branch_only_splits_the_clicked_road_and_never_crosses_a_flag() {
+    let w = flat();
+    let r = rules();
+    let mut net = Network::new(&w, &r);
+    let a = place(&mut net, n(3, 8));
+    let b = place(&mut net, n(11, 8));
+    let start = place(&mut net, n(5, 4));
+    let between = place(&mut net, n(6, 6));
+    let old = connect(&mut net, a, Kind::Land, &[East; 8]);
+    net.apply(0, Begin(start, Kind::Land)).unwrap();
+    let mut run = Replay::new(net.queries(), 1);
+    assert!(road_command(&mut run, toward(n(4, 8))).is_err()); // too close to a
+    assert_eq!(run.network().state, net.state);
+    let Change::Built { road, to } = road_command(&mut run, toward(n(7, 8))).unwrap() else {
+        panic!()
+    };
+    let live = run.network();
+    assert!(live.road(old).is_none());
+    assert_eq!(live.counts(), (5, 3));
+    assert_eq!(live.flag_at(n(7, 8)), Some(to));
+    assert_eq!(live.road(road).unwrap().steps.len(), 5);
+    assert!(live
+        .flag(between)
+        .unwrap()
+        .exits
+        .iter()
+        .all(Option::is_none));
+    assert_eq!(live.route(a, b, Mode::Walk).unwrap().route.unwrap().cost, 8);
+    assert_consistent(live);
+}
+
+#[test]
+fn blocked_or_hostile_targets_preserve_the_draft_network_and_rng() {
+    let mut w = flat();
+    let r = rules();
+    let target = n(8, 8);
+    for d in Direction::ALL {
+        let p = w.neighbour(target, d);
+        w.plane_mut(Layer::ObjectHigh)[(p.y * 24 + p.x) as usize] = 0xc4;
+    }
+    w.plane_mut(Layer::Owner)[5] = 1;
+    let mut net = Network::new(&w, &r);
+    let a = place(&mut net, n(0, 0));
+    place(&mut net, target);
+    net.apply(1, Place(n(5, 0))).unwrap();
+    net.apply(0, Begin(a, Kind::Land)).unwrap();
+    net.apply(0, Step(East)).unwrap();
+    let mut run = Replay::new(net.queries(), 88);
+    let mut idle = Replay::new(net.queries(), 88);
+    for (node, error) in [
+        (target, Error::Blocked),
+        (n(5, 0), Error::WrongOwner),
+        (n(0, 0), Error::Loop),
+    ] {
+        assert_eq!(road_command(&mut run, toward(node)), Err(error));
+        idle.step();
+        assert!(run.checkpoint() == idle.checkpoint());
+    }
+}
+
+#[test]
+fn waypoint_backtrack_and_cancel_preserve_manual_draft_semantics() {
+    let w = flat();
+    let r = rules();
+    let mut net = Network::new(&w, &r);
+    let a = place(&mut net, n(2, 4));
+    let mut run = Replay::new(net.queries(), 42);
+    let edit = |edit| Command::Build { player: 0, edit };
+    road_command(&mut run, edit(Begin(a, Kind::Land))).unwrap();
+    road_command(&mut run, edit(Step(East))).unwrap();
+    assert_eq!(
+        road_command(&mut run, toward(n(7, 4))),
+        Ok(Change::Preview(n(7, 4)))
+    );
+    assert_eq!(run.network().draft().unwrap().steps, [East; 5]);
+    assert_eq!(
+        road_command(&mut run, edit(Step(West))),
+        Ok(Change::Preview(n(6, 4)))
+    );
+    assert_eq!(road_command(&mut run, toward(n(3, 4))), Err(Error::Loop));
+    assert_eq!(road_command(&mut run, edit(Cancel)), Ok(Change::Cancelled));
+    assert_eq!(net.state, run.network().state);
+}
+
+#[test]
+fn automatic_waterway_needs_open_water_and_counts_the_manual_prefix() {
+    let mut w = flat();
+    let mut r = rules();
+    r.grounds[1] = Ground::Water;
+    w.plane_mut(Layer::Lower).fill(1);
+    w.plane_mut(Layer::Right).fill(1);
+    // A dry south face at x=8 leaves the eastbound edges swimmable,
+    // but that intermediate node no longer qualifies as open water.
+    for x in [0, 4, 6, 8, 10, 13, 18] {
+        w.plane_mut(Layer::Lower)[x] = 0;
+    }
+    for (x, span, succeeds) in [(0, 4, true), (6, 4, false), (13, 5, false)] {
+        let mut net = Network::new(&w, &r);
+        let a = place(&mut net, n(x, 0));
+        let end = n(x + span, 0);
+        place(&mut net, end);
+        net.apply(0, Begin(a, Kind::Water)).unwrap();
+        net.apply(0, Step(East)).unwrap();
+        let mut run = Replay::new(net.queries(), 1);
+        let result = road_command(&mut run, toward(end));
+        if succeeds {
+            let Ok(Change::Built { road, .. }) = result else {
+                panic!("{result:?}")
+            };
+            assert_eq!(run.network().road(road).unwrap().steps, [East; 4]);
+        } else {
+            assert!(result.is_err());
+            assert_eq!(run.network().state, net.state);
+        }
+    }
+}
+
+#[test]
+fn distant_click_limit_is_per_waypoint_and_a_manual_step_can_finish() {
+    let w = World::new(64, 32).unwrap().with_fixture_owner(0).unwrap();
+    let r = rules();
+    let mut net = Network::new(&w, &r);
+    let a = place(&mut net, n(0, 0));
+    let end = n(20, 0);
+    let b = place(&mut net, end);
+    net.apply(0, Begin(a, Kind::Land)).unwrap();
+    let mut run = Replay::new(net.queries(), 1234);
+    assert_eq!(road_command(&mut run, toward(end)), Err(Error::Blocked));
+    assert_eq!(net.state, run.network().state);
+    assert_eq!(
+        road_command(&mut run, toward(n(19, 0))),
+        Ok(Change::Preview(n(19, 0)))
+    );
+    let Change::Built { road, to } = road_command(
+        &mut run,
+        Command::Build {
+            player: 0,
+            edit: Step(East),
+        },
+    )
+    .unwrap() else {
+        panic!()
+    };
+    assert_eq!(b, to);
+    assert_eq!(run.network().road(road).unwrap().steps, [East; 20]);
+}
+
+#[test]
+fn distant_flag_detours_around_a_live_road_instead_of_splitting_it() {
+    let w = flat();
+    let r = rules();
+    let mut net = Network::new(&w, &r);
+    let a = place(&mut net, n(3, 8));
+    place(&mut net, n(11, 8));
+    let old = connect(&mut net, a, Kind::Land, &[East; 8]);
+    let c = place(&mut net, n(7, 4));
+    let end = n(7, 12);
+    place(&mut net, end);
+    net.apply(0, Begin(c, Kind::Land)).unwrap();
+    let mut run = Replay::new(net.queries(), 1234);
+    let Change::Built { road, .. } = road_command(&mut run, toward(end)).unwrap() else {
+        panic!()
+    };
+    let live = run.network();
+    assert_eq!(live.road(old), net.road(old));
+    assert_eq!(live.counts(), (4, 2));
+    assert!(live.road(road).unwrap().steps.len() > 8);
+    assert_consistent(live);
+}

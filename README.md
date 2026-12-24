@@ -22,8 +22,9 @@ chapter records. Players can survey, contest borders and launch expeditions.
 Campaign AI, combat and naval orders are still partial. The existing
 `--play` sandbox retains a single settlement, one resident per garrison
 and land-based harbor trade. See the [building guide and evidence](docs/M008_BUILDINGS.md)
-for individual limits. [Open M008 reports](docs/KNOWN_ISSUES.md) cover mill
-sails, production smoke and a worker seen standing after road demolition.
+for individual limits. [Known issues](docs/KNOWN_ISSUES.md) include stationary
+mill sails, missing production smoke, a worker seen standing after road
+demolition and animals that spawn but stay in place.
 
 For graphics, the target is the original German Gold presentation, including its
 integer arithmetic and animation timing. For simulation, we preserve gameplay
@@ -195,7 +196,7 @@ game data and a compatible engine version.
 In-game loading requires the same starting map. Use `--load` to change maps.
 A successful load replaces the current settlement, so save unsaved progress first.
 A rejected load leaves play intact. Check the terminal for details, verify the
-installation and try an intact backup. See [native formats v1 and v2](docs/NATIVE_SAVES.md).
+installation and try an intact backup. See [native save formats](docs/NATIVE_SAVES.md).
 DOS saves use a different format and remain untouched.
 
 ### Simulation speed
@@ -312,11 +313,21 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
   opens installed help. The arrow centers the entrance. Help describes the
   full DOS game. Storage policies, soldier reserves, demolition and production
   switches are unavailable in this sandbox.
-- Click a flag, select the road or waterway icon and follow the adjacent
-  direction markers. Click back to undo one step. Click the current tip for
-  the flag or cancel button. A legal junction finishes automatically.
-  While paused, Escape with the menu closed, X or the cancel button queues
-  one cancellation. The draft stays frozen until you press **P** to resume.
+- Click a friendly flag, choose **Straße bauen**, then click another
+  friendly flag. The shortest legal connection is built in one tick.
+  Click free terrain to extend the preview through a waypoint, or click
+  a splittable road to finish at a new junction. Gold searches up to
+  **19 steps per click**. Use waypoints for a longer detour. A waterway
+  allows four steps in total. A failed search leaves the draft intact.
+- **Click the starting flag again to cancel the whole draft**, even before
+  the first step. This also works after a waypoint. The flag stays in place.
+  See the [German Gold comparison](docs/M009_VERIFICATION.md#starting-flag-cancellation)
+  for the two short-draft differences.
+- For manual control, click adjacent direction markers. Green, yellow and
+  red indicate the grade. A back arrow on any other node undoes one step.
+  Click a non-origin tip for the flag or cancel button. Escape with the
+  menu closed and X also cancel. While paused, the preview clears immediately
+  and the cancellation waits for **P** to resume.
 - Select the road-removal page, then click its action. At a removable flag
   use the removal icon in the road actions. The release submits the removal
   directly. Occupied flags, cargo destinations and entrances remain protected.

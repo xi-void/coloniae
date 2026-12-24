@@ -193,6 +193,53 @@ These findings describe the supplied Blue Byte reconstruction. The [native check
 | `game/trans.cpp:386–395`, `game/owner.cpp:129–136`, `include/decor.hpp:6–13` | On a completed path, removable decoration disappears at interior points. The German executable stores this word at offset 7 of each nine-byte record beginning at 0x1cc4cc. All 55 words passed the boolean check. Flags replace the map object at their location. Carrier recruitment, road age and existing loads are outside this milestone. |
 | `game/maproad.cpp:41–144`, `include/g_way.hpp:9–14` | Two-bit fields store E, SE, SW edges and the node surface in ascending bit order. Reverse travel writes the opposite edge at the other node. Normal and water surfaces use 1 and 3. Mountain appearance depends on a separate right-triangle bit set from any mountain at the node. |
 
+### Automatic construction on terrain [S high, DOS spot checks]
+
+* `game/gamewin.cpp:210–244` sends both press and double-click through
+  `NearestNode` and `CURSORPANEL::SetCursor`. In `game/cursorpanel.cpp:46–137`
+  a neighbor uses a direct step. A distant click invokes `FindPath` with
+  20 levels and the continent shortcut off. This works for waypoints too.
+  `game/roadpanel.cpp:99–139` distinguishes reversing the last step, extending
+  an open preview and finishing at a friendly flag. `game/ctrlpanel.cpp:28–55`
+  sets the panel's player index separately from the visibility mask.
+* When the cursor stays put, `game/gamewin.cpp:229–238` and
+  `game/desktop.cpp:1214–1222` toggle the action window. The road controls
+  are in `game/actwin.cpp:1050–1082`. A reverse step pops one edge and
+  keeps construction active. Reaching a friendly flag by another edge
+  calls `PANELBASE::Finish`, which stops the cursor and removes the preview
+  before requesting a connection (`game/roadpanel.cpp:77–134,191–212`).
+  `TRANS::BuildRoad` rejects identical endpoint IDs with `ROADERR_SAMEFLAG`
+  before inserting the segment (`game/trans.cpp:338–355,402–409`).
+  This explains the [observed exit after longer drafts](M009_VERIFICATION.md#starting-flag-cancellation).
+  The separate `PANELBASE::Cancel(flag)` call at `game/trans.cpp:287`
+  handles flag removal. It is unsafe to infer a demolition request from a click.
+* `game/mouse.cpp:18,220,412–441` uses a double-click threshold of 20
+  nominal 60 Hz timer interrupts. Motion beyond two pixels on either axis
+  resets the DOS candidate. Both press types enter the same game window handler.
+* `game/flood.cpp:26–149,164–167` seeds the destination at level 20 and
+  searches levels 19 through 1. Each edge costs one. The start and target
+  bypass the interior predicate. Land interiors require passage, an unblocked
+  site and no road. Non-flag water interiors require all-water terrain and
+  no road. `MakeRoute` follows increasing levels from the cursor. Moving NW
+  then E starts the candidate ring at NE. Clockwise order continues E, SE,
+  SW, W, NW. `game/random.cpp:33–79` draws once per selected edge, including
+  unique choices, and reduces modulo the number of eligible neighbors.
+  This selection rule differs from freight routing below.
+* `game/sites.cpp:540–607` and `game/terrain.cpp:868–902` distinguish legal
+  forward moves from displayed hints. Only the unused donkey construction
+  mode imposes a one-level slope limit. Ordinary slopes affect the hint
+  and later travel, with no extra search weight. Water has four total steps.
+  `game/mapview.cpp:106–109,1697–1752` uses the masked destination height
+  minus the tip height. Level ground selects slot 60. Positive grades
+  select 61–63, negative grades 64–66, saturating at magnitude three.
+  A flag gets the grade halfway along the edge and marker 20 on its node.
+  Slots 67 and 21 mark reversal and the tip. `game/desk.cpp:464–482,570–620`
+  switches between the original road hands. Installed map lists confirm
+  green or green/yellow at magnitude 0–1, amber/yellow at 2 and red at 3+.
+* The [DOS and native comparison](M009_VERIFICATION.md#automatic-road-construction)
+  confirms a remote flag connection and a free waypoint. Exact RNG phase,
+  failure popups, complex splits and waterway traces remain open. See D45.
+
 ### Backward search and ties [S high, I for equivalence]
 
 - `game/range.cpp:149–288`, `include/range.hpp:10–15`, `game/aimer.cpp:505` and `game/transport.cpp:22,207` determine the next flag from a search **starting at the destination**. The requested origin's predecessor is the next hop. The inclusive find bound is 250. Open ends, completed visits and the immediate predecessor are skipped. The walking call excludes water and uses step count. The ware call enables water and both loading terms.

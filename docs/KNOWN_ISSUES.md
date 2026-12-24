@@ -1,6 +1,6 @@
-# Known issues from M008 playtesting
+# Known issues from native playtesting
 
-All three reports are **open**. The observations come from native playtesting.
+All four reports are **open**. The first three were reported during M008.
 The steps below are repeatable investigation setups. The original reports
 did not include an exact tick, command trace or saved game. A source trace
 can establish the expected behavior without reproducing the symptom.
@@ -99,6 +99,22 @@ Both pass. Neither identifies the worker in the reported game. Compare
 `src/logistics/mod.rs` road retirement with the displaced and returning
 branches of `src/logistics/travel.rs`. Capture worker ID, duty, home gate,
 road ID, cargo ID, motion, wait reason and the route result where available.
+
+## W01 · Animals spawn but stay in place
+
+**Open · Wildlife · Reported after M009.** The player sees animals appear
+on the map, but they remain where they spawned. In German Gold, animals
+walk around between spawns.
+
+The [M008 wildlife notes](M008_BUILDINGS.md#open-limits) document this
+limitation. Native `src/logistics/fields.rs` handles repopulation. Gold
+also updates individual animals in `FIGURES::RunAnimal`
+(`game/animals.cpp:121`).
+
+**Verification pending.** At 1× with the game running, follow one animal
+from its spawn point. Record its species, position and tick range. Compare
+its movement with German Gold, distinguishing travel between map nodes
+from animation in place or another animal spawning nearby.
 
 ## Collecting a reproducible report
 

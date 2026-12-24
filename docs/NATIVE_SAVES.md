@@ -60,7 +60,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 and the campaign extension below.
+Otherwise reject the older version. The reader accepts v1 and the two extensions below.
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -68,8 +68,8 @@ Record the build and compare typed checkpoints and ordered outcomes in tests.
 
 A campaign slot has version 2 in the same envelope. Its payload is the
 original settlement record followed by campaign state. The original command
-tags keep their indices. The campaign order variant comes last. Settlement
-writes continue to use v1. The campaign record includes the mode, chapter,
+tags keep their indices. Settlement writes continue to use v1 unless
+a future road command needs the extension below. The campaign record includes the mode, chapter,
 source fingerprint, rivals and their economies, active events, counts,
 permissions, sight, contacts, casualties, journeys, ships, result and unlocks.
 The script and diary are rebound from the local installation. No reference
@@ -82,6 +82,17 @@ depot identity, graph indexes, common ownership, actor routes and the
 mission fingerprint before replacing the current replay. Host unlock files
 are independent of replay. A victory adds the current and successor bits.
 See [M009](M009_CAMPAIGN.md) for validation limits and unresolved behavior.
+
+## Pending road command extension v3
+
+Only snapshots containing a future stamped `Command::RoadTo` use version 3.
+The command tag follows the campaign order and stores the player and
+destination. The settlement record is followed by an optional campaign
+record, with the bincode option tag. Re-encoding rejects a mismatched
+envelope. A normal open draft, completed road and the updated gameplay
+generator fit the original fields. Once those pending commands have run,
+settlements again write v1 and campaigns v2. Earlier builds cannot resume
+a v3 snapshot. The host click queue remains outside every snapshot.
 
 ## Validation and file replacement
 
@@ -120,7 +131,7 @@ cross-version migration or hostile-file sandbox is claimed.
 ## Slot identity and autosaving
 
 The ten manual paths and one automatic path each contain a self-contained
-v1 or v2 file. `src/files.rs` validates an existing manual slot with the native reader
+native file. `src/files.rs` validates an existing manual slot with the native reader
 and writes a `.previous.s2rs` recovery copy through the atomic writer before
 replacing it. Move an unreadable or damaged file aside explicitly. Automatic
 replacement requires a readable save and its matching companion record.

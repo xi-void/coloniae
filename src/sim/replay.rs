@@ -59,6 +59,11 @@ pub enum Command {
     /// Instrumentation for seeded fixture runs only. Never sent by the viewer.
     DrawForTest,
     Campaign(Order),
+    /// Distant terrain click. Append so existing save command tags stay stable.
+    RoadTo {
+        player: u8,
+        at: Node,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -178,6 +183,27 @@ impl<'a> Replay<'a> {
         }
     }
 
+    fn road_to(&mut self, player: u8, at: Node) -> Result<Change, RoadError> {
+        let mut rng = self.sim.gameplay;
+        let path = self.network.construction_path(player, at, &mut rng)?;
+        // No interleaved commands or actor updates. Each prefix is a private
+        // extension. Only the final step can split, link and notify logistics.
+        let mut result = Change::Preview(at);
+        for (i, d) in path.into_iter().enumerate() {
+            match self.build(player, Edit::Step(d)) {
+                Ok(change) => result = change,
+                Err(error) => {
+                    for _ in 0..i {
+                        self.build(player, Edit::Undo).expect("private road prefix");
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        self.sim.gameplay = rng;
+        Ok(result)
+    }
+
     pub fn simulation(&self) -> &Simulation {
         &self.sim
     }
@@ -229,6 +255,7 @@ impl<'a> Replay<'a> {
                         .and_then(|l| l.found_site(&mut self.network, player, at, kind)),
                 ),
                 Command::Build { player, edit } => Outcome::Build(self.build(player, edit)),
+                Command::RoadTo { player, at } => Outcome::Build(self.road_to(player, at)),
                 Command::BeginLand { player, at } => Outcome::Build(
                     self.network
                         .flag_at(at)

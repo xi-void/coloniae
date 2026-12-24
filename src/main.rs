@@ -839,6 +839,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             last_mouse = None;
         }
+        if let Some(ui) = &mut desktop {
+            ui.set_cancel_pending(controls.cancel_pending());
+        }
         if let Some(l) = replay.logistics() {
             let status = if let Some(d) = desktop.as_ref().and_then(|ui| ui.files.as_ref()) {
                 let slot = d

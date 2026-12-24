@@ -1,5 +1,5 @@
-//! Native v1. The schema follows the serialized field and variant order.
-//! Change VERSION before changing either. Never write engine memory images.
+//! Native snapshots. Version any change to serialized field or variant order.
+//! Never write engine memory images.
 use super::*;
 use bincode::Options;
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const MAGIC: &[u8; 8] = b"S2RSAVE\0";
 pub const VERSION: u16 = 1;
+const CAMPAIGN: u16 = 2;
+const PENDING_ROAD: u16 = 3;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -131,9 +133,21 @@ impl Save {
     }
 
     pub fn encode(&self) -> io::Result<Vec<u8>> {
-        // Plain settlements retain their byte-identical v1 representation.
-        let (version, payload) = if let Some(c) = &self.campaign {
-            (2, codec().serialize(&(self, c)).map_err(invalid)?)
+        // Only a future RoadTo needs the new command tag. Drafts and
+        // completed roads still use the original settlement/campaign schemas.
+        let (version, payload) = if self
+            .pending
+            .values()
+            .any(|c| matches!(c, Command::RoadTo { .. }))
+        {
+            (
+                PENDING_ROAD,
+                codec()
+                    .serialize(&(self, &self.campaign))
+                    .map_err(invalid)?,
+            )
+        } else if let Some(c) = &self.campaign {
+            (CAMPAIGN, codec().serialize(&(self, c)).map_err(invalid)?)
         } else {
             (VERSION, codec().serialize(self).map_err(invalid)?)
         };
@@ -152,9 +166,9 @@ impl Save {
             return Err(invalid("missing S2RS save header"));
         }
         let version = u16::from_le_bytes([bytes[8], bytes[9]]);
-        if version != VERSION && version != 2 {
+        if !matches!(version, VERSION | CAMPAIGN | PENDING_ROAD) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 or 2"
+                "unsupported native save version {version}, expected 1, 2 or 3"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -165,7 +179,12 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
-        let snapshot: Self = if version == 2 {
+        let snapshot: Self = if version == PENDING_ROAD {
+            let (mut base, session): (Self, Option<Box<Campaign>>) =
+                codec().deserialize(payload).map_err(invalid)?;
+            base.campaign = session;
+            base
+        } else if version == CAMPAIGN {
             let (mut base, session): (Self, Box<Campaign>) =
                 codec().deserialize(payload).map_err(invalid)?;
             base.campaign = Some(session);

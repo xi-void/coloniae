@@ -145,11 +145,18 @@ impl<'a> Renderer<'a> {
         }
         self.indexed.copy_from_slice(&self.terrain);
         if let Some((net, _)) = construction {
+            let preview = ui
+                .map_or_else(|| net.draft(), |ui| ui.visible_draft(net))
+                .is_some();
             for &(n, corners) in &self.visible {
                 if campaign.is_some_and(|c| !c.seen(n)) {
                     continue;
                 }
-                let mut byte = net.preview_byte(n);
+                let mut byte = if preview {
+                    net.preview_byte(n)
+                } else {
+                    net.road_byte(n)
+                };
                 if byte == 0 {
                     for (top, _) in &rivals {
                         byte = top.road_byte_inner(n, 0);

@@ -76,7 +76,8 @@ impl Interface {
                 desk.sprite(&self.art.sprites["handw"], (x - 16, y - 16));
                 return;
             }
-            let road = self.files.is_none() && net.draft().is_some() && self.menu.is_none();
+            let road =
+                self.files.is_none() && self.visible_draft(net).is_some() && self.menu.is_none();
             let (name, dx, dy) = match (self.right, road, self.left) {
                 (true, _, _) => ("handc", 15, 10),
                 (_, true, true) => ("handl", 10, 6),
@@ -171,7 +172,8 @@ impl Desk<'_> {
     fn markers(&mut self, camera: Camera, net: &Network) {
         let world = net.base.world;
         let screen = |n| camera.screen(world, net, n);
-        if let Some(draft) = net.draft() {
+        let draft = self.ui.visible_draft(net);
+        if let Some(draft) = draft {
             let here = draft.tip();
             let (x, y) = screen(here);
             let height = |n| i32::from(net.queries().elevation(n));
@@ -207,7 +209,7 @@ impl Desk<'_> {
                 && !self.ui.menu.as_ref().is_some_and(|m| m.area.contains(p))
         }) {
             let node = camera.pick(world, net, p);
-            let cursor = if net.draft().is_none() {
+            let cursor = if draft.is_none() {
                 Aid::at(net, node).map(Aid::cursor)
             } else {
                 None
@@ -371,4 +373,93 @@ fn diary_cell_wrap_preserves_each_gold_line_break() {
         lines,
         ["aa", "bbb c", "", "", "d", "", "end"].map(str::as_bytes)
     );
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_road_markers_follow_signed_grade_and_skip_illegal_directions() {
+    use crate::roads::Change;
+    use crate::world::{Ground, World, WorldRules};
+    use Direction::*;
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let world = World::new(32, 32).unwrap().with_fixture_owner(0).unwrap();
+    let rules = WorldRules::uniform_fixture(Ground::Meadow);
+    for set in 0..=2 {
+        let mut net = Network::new(&world, &rules);
+        let start = Node { x: 16, y: 16 };
+        let Change::Placed(id) = net.apply(0, Edit::Place(start)).unwrap() else {
+            panic!()
+        };
+        let tip = world.neighbour(start, East);
+        let end = world.neighbour(tip, East);
+        net.apply(0, Edit::Place(end)).unwrap();
+        net.apply(0, Edit::Begin(id, Kind::Land)).unwrap();
+        net.survey(start, 10);
+        for (d, h) in Direction::ALL.into_iter().zip([10, 11, 12, 17, 9, 7]) {
+            net.survey(world.neighbour(start, d), h);
+        }
+        let camera = Camera::at_site(&world, &net, start);
+        let gfx = Graphics::load(&root, set).unwrap();
+        let ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+        let check = |net: &Network, slots: &[(usize, Point)]| {
+            let mut actual = vec![1; WIDTH * HEIGHT];
+            Desk {
+                dst: &mut actual,
+                gfx: &gfx,
+                ui: &ui,
+            }
+            .markers(camera, net);
+            let mut expected = vec![1; WIDTH * HEIGHT];
+            for &(id, (x, y)) in slots {
+                let shape = gfx.shape(id).unwrap();
+                assert!(!shape.spans.is_empty());
+                blit(&mut expected, shape, x, y, &gfx.shadow);
+            }
+            assert!(actual == expected, "marker placement on set {set}");
+        };
+        let screen = |net: &Network, n| camera.screen(&world, net, n);
+        let mut slots: Vec<_> = Direction::ALL
+            .into_iter()
+            .zip([60, 61, 62, 63, 64, 66])
+            .map(|(d, id)| (id, screen(&net, world.neighbour(start, d))))
+            .collect();
+        slots.push((21, screen(&net, start)));
+        check(&net, &slots);
+        net.apply(0, Edit::Step(East)).unwrap();
+        net.survey(end, 8);
+        for d in [SouthEast, SouthWest, NorthWest, NorthEast] {
+            net.set_object(world.neighbour(tip, d), 0xc400);
+        }
+        let (x, y) = screen(&net, tip);
+        let (u, v) = screen(&net, end);
+        check(
+            &net,
+            &[
+                (65, ((x + u) / 2, (y + v) / 2)),
+                (20, (u, v)),
+                (67, screen(&net, start)),
+                (21, (x, y)),
+            ],
+        );
+        // Original palette colors differ by terrain set. Check the
+        // distinguishing hue in each grade without storing artwork.
+        for slot in 60..=66 {
+            let pixels = gfx
+                .shape(slot)
+                .unwrap()
+                .spans
+                .iter()
+                .flat_map(|r| &r.pixels);
+            assert!(pixels
+                .map(|&idx| gfx.palette[usize::from(idx)])
+                .any(|color| {
+                    let [_, r, g, b] = color.to_be_bytes();
+                    match slot {
+                        60 | 61 | 64 => g > r && g > b,
+                        62 | 65 => r == g && g > b,
+                        _ => r > g && r > b,
+                    }
+                }));
+        }
+    }
 }
