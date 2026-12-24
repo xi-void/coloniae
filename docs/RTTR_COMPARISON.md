@@ -71,3 +71,37 @@ Unresolved questions include how Gold resolves contention under equal-cost edits
 ### M004 cross-check
 
 At the pinned client revision, `libs/s25main/GamePlayer.cpp:662–694` considers both ends in the search for a carrier. `RoadSegment.cpp:242–266` illustrates notifications to carriers and a random choice. `buildings/nobHQ.cpp:322` leads to the client’s own starting inventory setup. These suggest useful tests for reversed roads, competing workers and initialization. The [Gold trace](ARCHAEOLOGY.md#m004-headquarters-and-first-delivery) determines the M004 path. Request a helper at the construction origin, distinguish a direct exit from a completed approach, poll in figure order, and read the supplied German stock records. The one-carrier fixture needs no random tie selection.
+
+## M012 · Interaction and recovery
+
+This comparison uses the [same two pinned revisions](#scope-and-provenance)
+in the read-only local trees. Paths below refer to `libs/s25main/` in
+s25client. libsiedler2 supplies useful file-format comparisons. It does
+not decide gameplay, button layout or dispatch eligibility. The original
+evidence and degree of confidence are in the [M012 source map](ARCHAEOLOGY.md#m012-player-interaction).
+
+| Question | German Gold | Secondary evidence | Native decision |
+|---|---|---|---|
+| Flag actions | Two specialist actions on ordinary flags. A stock building's entrance is special. | `ingameWindows/iwAction.cpp` · `msgButtonClickTabFlag` calls specialists. Its UI also has road upgrade and sea attack paths. | Use the installed German controls. Mouse and replay share one dispatch implementation. Do not infer extra actions from upstream tabs. |
+| Field search | Sample candidates around a flag with different radii and counts for each job. Reveals follow actual steps. | `figures/nofScout_Free.cpp` 37–46, 85–162 uses a randomized walking budget and radius 16. `figures/nofGeologist.cpp` 201–217, 300–333 has reservation logic and different candidate ranges. | Gold range 15 for scouts and 12 for geologists. Reserve targets deterministically. Keep finite signs and a derived live sight index. No persistent-sign option. |
+| Displaced workers | Release workplace and approach claims. A lost worker can wander or die. | `buildings/nobBaseWarehouse.cpp::DestroyBuilding` arranges evacuation. `figures/noFigure.cpp::goHome` and `startWandering` separate travel and fallback. | Retain active identity, profession and carried stock. A reachable accepting store is required. Retry after reconnection. Handle stacked evacuees and congested gates without deregistering them. |
+| Depot policy | Separate export and stop. Recruitment uses truncated local kit percentages on a periodic pulse. | `buildings/nobBaseWarehouse.cpp` · `handleSendoutEvent`, `handleCollectEvent` and `handleRecrutingEvent` include collection and random rounding. | Do not add a collection setting or a rounding draw. Preserve source commitments. Exclude export cycles and reevaluate admission on return. |
+| Attacks | Choose count and rank preference. Posts keep defenders. | `ingameWindows/iwAction.cpp` · `addAttackControls`, `msgButtonClickTabAttack` and `msgButtonClickTabSeaAttack` separate control display from dispatch. | Recheck sight, target and forces on execution. Keep the existing land encounter and expedition boundaries. |
+
+No upstream code or data was imported. Multiple workers losing the same
+route can still repeat searches. The linked-mills soak measures transport
+under load. It gives no upper bound for evacuation cost or scouting on
+large islands.
+
+### M012 warehouse dispatch
+
+| Decision | German Gold | RttR secondary evidence | Earlier native | Corrected native |
+|---|---|---|---|---|
+| Specialist order | Register on a qualifying flag. Test stock and reachability later. | `iwAction` calls the specialist service. The chosen store can debit before release. | Required an immediately available employee and exit. | Queue by flag ID and job. Resolve on a 16-frame pulse, retry a busy supplier and debit at departure. |
+| Exit and goods | Ordinary workers ignore ware slots. Voluntary exports check fullness for either kind. | `nobBaseWarehouse::handleLeaveEvent` prioritizes people. Only wares need space. | A return claimed the outgoing gate. Even a reserved export ware could block people. | Incoming personnel walk independently. Goods still need capacity. Voluntary personnel exports are deliberately exempt under D61. |
+| Congested roads | One human. Promotion after 100 qualifying uses net of decay requests a donkey. | `nofCarrier` evaluates productivity over 6,000 frames. | One human per segment, no promotion. | Staff independent roads from their eligible depots. Promotion and donkey work remain research findings. |
+| Labels | German action tips and bitmap fonts from the installation. | Separate UI, translations and assets. | A provisional diagnostic used the small numeric font. | No synthetic disabled reason. Use the original specialist tips and normal font. |
+
+See the [dispatch source map](M012_DISPATCH_EVIDENCE.md), [road use
+evidence](M012_ROAD_USAGE.md) and [UI comparison](M012_UI_AUDIT.md).
+The pinned revisions and notices above apply. No upstream code was used.

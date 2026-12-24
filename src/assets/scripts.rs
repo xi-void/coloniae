@@ -22,6 +22,10 @@ pub(crate) struct Scripts {
     pub build: [Vec<PoseStep>; 3],
     pub chop: Vec<PoseStep>,
     pub level: Vec<PoseStep>,
+    // M012 fixes the pose counts separately. Keep art and cues out of legacy
+    // save fingerprints, even for an expedition-free M009 campaign.
+    #[serde(skip)]
+    pub(crate) geology: [Vec<PoseStep>; 2],
     pub indoor: BTreeMap<BuildingKind, Vec<PoseStep>>,
     pub pictures: [usize; 32],
     plant: Vec<PoseStep>,
@@ -66,6 +70,10 @@ impl Scripts {
         }
         let chop = compile(r.0, 89)?;
         let level = compile(r.0, 3110)?;
+        let geology = [compile(r.0, 3507)?, compile(r.0, 3617)?];
+        if geology.each_ref().map(Vec::len) != [93, 19] {
+            return Err(invalid("unexpected German Gold survey script length"));
+        }
         let mut indoor = BTreeMap::new();
         let mut pictures = [0; 32];
         for k in BuildingKind::ALL {
@@ -134,6 +142,7 @@ impl Scripts {
                 .collect::<Result<_>>()?,
             chop,
             level,
+            geology,
             pictures,
             indoor,
             sow: compile(r.0, 743)?,
@@ -152,6 +161,7 @@ impl Scripts {
             build: Default::default(),
             chop: poses.clone(),
             level: poses.clone(),
+            geology: Default::default(),
             indoor: Default::default(),
             pictures: [0; 32],
             plantable: vec![0],

@@ -67,19 +67,20 @@ impl Depot {
         self.door_open
     }
 
-    // Default 100% recruit setting. Count arrivals independently
-    // of helper-to-private conversions, including above-cap starting stocks.
-    pub(super) fn replenish(&mut self, share: u16) -> (u16, u16) {
+    // TRANS::Recruit uses local kits and pre-arrival helpers. Truncate
+    // after multiplying, so a lone kit waits at a 90% setting.
+    pub(super) fn replenish(&mut self, share: u16, kits: u16, percent: u8) -> (u16, u16) {
+        use super::{Job, Material};
         let s = &mut self.stock;
         let incoming = share.max(1).min(100u16.saturating_sub(s.helpers()));
-        let trained = [s.helpers(), s.wares[10], s.wares[28], s.wares[29]]
-            .into_iter()
-            .min()
-            .unwrap();
-        for index in [10, 28, 29] {
-            s.wares[index] -= trained;
+        let possible = s.helpers().min(kits);
+        let trained = ((u32::from(possible) * u32::from(percent)) / 100) as u16;
+        let slot = &mut s.workers[Job::Private as usize];
+        let trained = trained.min(u16::MAX - *slot);
+        *slot += trained;
+        for m in [Material::Beer, Material::Sword, Material::Shield] {
+            s.wares[m as usize] -= trained;
         }
-        s.workers[22] += trained;
         s.workers[HELPER] = s.helpers() - trained + incoming;
         (incoming, trained)
     }

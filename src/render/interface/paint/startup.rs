@@ -1,10 +1,7 @@
 //! Gold's pre-game desktop has a fixed 640 x 480 coordinate system.
 //! It owns navigation only. A selection leaves via a typed host request.
 use super::*;
-use crate::assets::{
-    startup::{Atlas, Picture},
-    Glyphs,
-};
+use crate::assets::startup::{Atlas, Picture};
 use crate::logistics::Stock;
 use std::{
     collections::BTreeMap,
@@ -80,7 +77,6 @@ fn roman_selection(recorded: u16) -> (u16, u8) {
 pub struct Startup {
     gfx: Graphics,
     ui: Interface,
-    large: Glyphs,
     pages: BTreeMap<u16, Picture>,
     atlas: Atlas,
     maps: [Vec<maps::Entry>; 3],
@@ -107,7 +103,7 @@ impl Startup {
         let gfx = Graphics::load(&root, 0)?;
 
         let mut art = InterfaceArt::load(&root, &gfx)?;
-        let large = art.load_startup(&root)?;
+        art.load_startup(&root)?;
         let mut pages = BTreeMap::new();
         for n in [997, 10, 13, 15, 990, 895, 896, 666, 667] {
             pages.insert(n, Picture::setup(&root, n)?);
@@ -126,7 +122,6 @@ impl Startup {
         Ok(Self {
             gfx,
             ui: Interface::new(art),
-            large,
             pages,
             atlas: Atlas::load(&root)?,
             maps,

@@ -5,7 +5,7 @@ mod settings;
 pub(super) mod startup;
 mod windows;
 use crate::assets::{Graphics, Shape};
-use crate::logistics::{Logistics, Stage};
+use crate::logistics::Stage;
 use crate::render::blit;
 use crate::roads::Step;
 
@@ -25,7 +25,7 @@ impl Interface {
         flags: &FlagSprites,
     ) {
         let net = run.network();
-        let l = run.logistics().expect("game desktop");
+
         let mut desk = Desk { dst, gfx, ui: self };
         desk.markers(camera, net);
         for (name, x, y) in [
@@ -57,13 +57,13 @@ impl Interface {
             );
         }
         if !self.help_on_top() {
-            desk.settings(l);
+            desk.settings(run);
         }
         if let Some(menu) = &self.menu {
-            desk.menu(menu, l, flags);
+            desk.menu(menu, run, flags);
         }
         if self.help_on_top() {
-            desk.settings(l);
+            desk.settings(run);
         }
         if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {
             desk.diary(c)

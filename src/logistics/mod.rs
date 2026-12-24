@@ -2,6 +2,9 @@
 pub mod campaign;
 mod economy;
 mod fields;
+mod management;
+mod recovery;
+pub use management::{Manage, Management, Policy, StockItem};
 mod scenario;
 mod stores;
 mod validate;
@@ -86,6 +89,9 @@ pub enum Duty {
     Porter,
     Returning,
     Displaced,
+    Expedition,
+    Transfer(FlagId),
+    EvacuatingPorter,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +129,7 @@ impl Worker {
         self.id.0 & 3 == 3
     }
     pub fn porter(&self) -> bool {
-        self.duty == Duty::Porter
+        matches!(self.duty, Duty::Porter | Duty::EvacuatingPorter)
     }
 }
 
@@ -144,6 +150,15 @@ pub struct Counts {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Logistics {
+    // M012 save extension. Keep pre-M012 bincode layout intact.
+    #[serde(skip)]
+    pub(crate) field: campaign::FieldWork,
+    #[serde(skip)]
+    pub(crate) field_orders: VecDeque<(FlagId, Job)>,
+    #[serde(skip)]
+    pub(crate) lost: [u64; 31],
+    #[serde(skip)]
+    pub(crate) local_posts: campaign::Posts,
     pub(crate) works: Works,
     #[serde(skip)]
     disabled: u32,
@@ -212,6 +227,10 @@ impl Logistics {
         (
             network,
             Self {
+                field: Default::default(),
+                field_orders: VecDeque::new(),
+                lost: [0; 31],
+                local_posts: Default::default(),
                 disabled: 0,
                 contest: false,
                 shipyards: Default::default(),
@@ -365,16 +384,13 @@ impl Logistics {
             self.needed.remove(&r);
             self.load.retire(r);
             if let Some(Some(id)) = self.staff.remove(&r) {
-                let w = self.workers.get_mut(&id).unwrap();
-                w.duty = if matches!(w.duty, Duty::Recruit(_)) && net.road_at(w.node).is_some() {
-                    // Its assignment vanished, but it can walk home on
-                    // the still intact approach road.
-                    w.walk = None;
-                    Duty::Returning
-                } else {
-                    Duty::Displaced
-                };
-                w.waiting = Some(Wait::RemovedRoad);
+                self.retire_carrier(net, id);
+            }
+        }
+        if matches!(edit, Edit::RemoveFlag(_) | Edit::RemoveRoad(_)) {
+            self.interrupt_journeys(net);
+            if let Edit::RemoveFlag(flag) = edit {
+                self.field_orders.retain(|&(f, _)| f != flag);
             }
         }
         if let Change::Placed(id) | Change::Built { to: id, .. } = change {
@@ -385,6 +401,11 @@ impl Logistics {
                 }
             }
         }
+        self.reroute(net);
+        Ok(change)
+    }
+
+    fn reroute(&mut self, net: &Network) {
         for board in self.wares.values_mut() {
             if let Location::Flag { flag, .. } = board.location {
                 if board.delivered.is_none() {
@@ -403,7 +424,6 @@ impl Logistics {
                 }
             }
         }
-        Ok(change)
     }
 
     pub(crate) fn advance(
@@ -418,9 +438,11 @@ impl Logistics {
         // order phase first move on the following tick.
         let mut active = std::mem::take(&mut self.workers);
         active.retain(|_, w| {
-            // A failed land approach cannot improve until the graph changes.
-            // Recheck local congestion and productive work independently.
-            if w.retry_revision == Some(net.revision()) {
+            // Land assignments wake on topology edits. A displaced worker
+            // also rechecks when a new depot opens or an obstruction clears.
+            let retry_overland = frame.is_multiple_of(240)
+                && matches!(w.duty, Duty::Returning | Duty::EvacuatingPorter);
+            if w.retry_revision == Some(net.revision()) && !retry_overland {
                 return true;
             }
             w.retry_revision = None;
@@ -428,7 +450,10 @@ impl Logistics {
             if w.waiting == Some(Wait::Disconnected)
                 && matches!(
                     w.duty,
-                    Duty::Returning | Duty::Recruit(_) | Duty::Workplace(_, Task::Approach)
+                    Duty::Returning
+                        | Duty::EvacuatingPorter
+                        | Duty::Recruit(_)
+                        | Duty::Workplace(_, Task::Approach)
                 )
             {
                 w.retry_revision = Some(net.revision());
@@ -465,6 +490,7 @@ impl Logistics {
         duty: Duty,
         cargo: Option<WareId>,
     ) -> WorkerId {
+        debug_assert!(self.store(source).gate.is_none());
         let from = self.store(source).position;
         let id = self.depart(net, source, source, from, duty, cargo);
         let depot = self.store_mut(source);
@@ -481,98 +507,124 @@ impl Logistics {
         duty: Duty,
         cargo: Option<WareId>,
     ) -> WorkerId {
-        let id = WorkerId(self.next_worker);
-        self.next_worker += 1;
         let node = net.flag(exit).unwrap().position;
         let facing = Direction::SouthEast;
-        let motion = Some(Motion {
+        let actor = self.new_worker(home, node, Job::Helper, facing, duty);
+        actor.motion = Some(Motion {
             from,
             direction: facing,
             remaining: 242,
             speed: 14,
         });
-        self.workers.insert(
+        actor.cargo = cargo;
+        actor.id
+    }
+
+    fn new_worker(
+        &mut self,
+        home: FlagId,
+        node: Node,
+        job: Job,
+        facing: Direction,
+        duty: Duty,
+    ) -> &mut Worker {
+        let id = WorkerId(self.next_worker);
+        self.next_worker += 1;
+        self.workers.entry(id).or_insert(Worker {
+            home,
+            job,
+            entering: None,
+            retry_revision: None,
+            path: VecDeque::new(),
             id,
-            Worker {
-                home,
-                job: Job::Helper,
-                entering: None,
-                retry_revision: None,
-                path: VecDeque::new(),
-                id,
-                node,
-                owner: self.depot.owner,
-                motion,
-                facing,
-                duty,
-                cargo,
-                pickup: None,
-                waiting: None,
-                last_progress: self.tick,
-                goal: None,
-                walk: None,
-            },
-        );
-        id
+            node,
+            owner: self.depot.owner,
+            motion: None,
+            facing,
+            duty,
+            cargo: None,
+            pickup: None,
+            waiting: None,
+            last_progress: self.tick,
+            goal: None,
+            walk: None,
+        })
+    }
+
+    fn staff_roads(&mut self, net: &Network) {
+        if self.needed.is_empty() {
+            return;
+        }
+        if self.depots().all(|d| d.gate.is_some()) {
+            self.recruitment_wait = Some(Wait::DoorBusy);
+            return;
+        }
+        // A displaced helper gets first refusal if its road was rebuilt.
+        let returning: BTreeSet<_> = self
+            .workers
+            .values()
+            .filter(|w| w.duty == Duty::Displaced && w.job == Job::Helper)
+            .filter_map(|w| net.road_at(w.node))
+            .collect();
+        let mut available = self.depots().filter(|d| d.gate.is_none()).count();
+        let mut staffed = Vec::new();
+        let needed = std::mem::take(&mut self.needed);
+        for &road in &needed {
+            if returning.contains(&road) {
+                continue;
+            }
+            let origin = net.road(road).unwrap().from;
+            let source = match self.hiring(net, origin, Job::Helper) {
+                Ok(f) => f,
+                Err(HireError::Unavailable) => {
+                    self.recruitment_wait = Some(Wait::NoHelper);
+                    break;
+                }
+                Err(why) => {
+                    self.recruitment_wait
+                        .get_or_insert(if matches!(why, HireError::DoorBusy) {
+                            Wait::DoorBusy
+                        } else {
+                            Wait::Disconnected
+                        });
+                    continue;
+                }
+            };
+            self.store_mut(source).stock.workers[HELPER] -= 1;
+            let id = self.send_from(net, source, Duty::Recruit(road), None);
+            self.staff.insert(road, Some(id));
+            self.counts.recruited += 1;
+            staffed.push(road);
+            available -= 1;
+            if available == 0 {
+                break;
+            }
+        }
+        self.needed = needed;
+        for r in staffed {
+            self.needed.remove(&r);
+        }
     }
 
     fn orders(&mut self, net: &Network) {
         self.recruitment_wait = None;
         self.dispatch_wait = None;
+        // A road recruits one helper. Process requests at independent
+        // depots before considering lower-priority specialist requests.
+        self.staff_roads(net);
+        self.dispatch_field_orders(net);
         if self.depots().all(|d| d.gate.is_some()) {
-            if !self.needed.is_empty() {
-                self.recruitment_wait = Some(Wait::DoorBusy);
-            }
             if !self.requests.is_empty() {
                 self.dispatch_wait = Some(Wait::DoorBusy);
             }
             return;
         }
-        // Each ready depot has its own departure gate. Skip unreachable
-        // requests so they cannot permanently block a reachable segment.
-        let mut hire = None;
-        // A rebuild can finish before the displaced carrier has finished
-        // its last step. Give it first refusal at rest.
-        let mut returning = BTreeSet::new();
-        if !self.needed.is_empty() {
-            returning.extend(
-                self.workers
-                    .values()
-                    .filter(|w| w.duty == Duty::Displaced)
-                    .filter_map(|w| net.road_at(w.node)),
-            );
-        }
-        for &road in &self.needed {
-            if returning.contains(&road) {
-                continue;
-            }
-            let origin = net.road(road).unwrap().from;
-            match self.hiring(net, origin, Job::Helper) {
-                Ok(source) => {
-                    hire = Some((road, source));
-                    break;
-                }
-                Err(HireError::Unavailable) => {
-                    self.recruitment_wait = Some(Wait::NoHelper);
-                    break;
-                }
-                Err(HireError::DoorBusy) => self.recruitment_wait = Some(Wait::DoorBusy),
-                Err(HireError::NoPath) => {
-                    self.recruitment_wait.get_or_insert(Wait::Disconnected);
-                }
+        while self.staff_building(net) {
+            if self.depots().all(|d| d.gate.is_some()) {
+                return;
             }
         }
-        if let Some((r, source)) = hire {
-            self.store_mut(source).stock.workers[HELPER] -= 1;
-            let id = self.send_from(net, source, Duty::Recruit(r), None);
-            self.staff.insert(r, Some(id));
-            self.needed.remove(&r);
-            self.counts.recruited += 1;
-            return;
-        }
-        if self.staff_building(net) {
-            return;
-        }
+        self.collect_returns(net);
         self.order_materials(net);
         if self.requests.is_empty() {
             return;
@@ -633,7 +685,7 @@ impl Logistics {
         board.queued = self.queue_order;
         self.queue_order += 1;
         board.claimed_by = None;
-        if board.target == flag {
+        if board.target == flag && !board.to_building {
             board.next = None;
             board.delivered = Some(self.tick);
             self.counts.delivered += 1;

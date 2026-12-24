@@ -4,22 +4,35 @@ Reproduce the Settlers II Gold experience on native Linux. Preserve gameplay sem
 
 ## Development priorities
 
-- Complete the [vanilla experience in M010–M013](docs/MILESTONES.md#vanilla-gold-edition) before [optional extensions in M014–M017](docs/MILESTONES.md#future-extension-work). German Gold remains the default. Keep extension discovery, profiles and modded fixtures separate from vanilla regressions.
+- Complete the [vanilla experience in M010–M013](docs/MILESTONES.md#vanilla-gold-edition) and [M014 pathfinding, worker movement and logistics](docs/PATHFINDING_AND_MOVEMENT.md) before [optional extensions in M015–M018](docs/MILESTONES.md#future-extension-work). German Gold remains the default. Alternative graphics, enhanced presentation, additional civilizations, modified economic rules and experimental mechanics require explicit opt-in via extensions or future modding infrastructure. Keep extension discovery, profiles and modded fixtures separate from vanilla regressions.
 - Distinguish a tested simulation feature from player access. A mechanic is fully integrated only when players can find and operate it through the intended Gold interface. Keep CLI modes and diagnostic shortcuts for development. Verify ordinary play without relying on them.
 - Reuse working systems. In particular, preserve the M009 road builder, origin cancellation, geologist orders and [native save compatibility](docs/NATIVE_SAVES.md). Check the [known issues](docs/KNOWN_ISSUES.md) and milestone evidence before scheduling replacements.
+
+## Reference hierarchy for all milestones
+
+1. Investigate the relevant handlers before implementation. Use the reconstructed Blue Byte sources at `/home/anon/Work/settlers2decompiled/sources/` and the installed German Gold Edition at `/home/anon/Games/siedler2/` as primary references. German Gold is authoritative for presentation, interaction and gameplay semantics. Compare observable behavior under DOSBox where practical, with writes confined to a disposable copy. Use the available reverse-engineering skill when useful.
+2. Consult Return to the Roots at `/home/anon/Work/s25client/` and `/home/anon/Work/libsiedler2/` as secondary engineering references for road networks, routing, infrastructure management, logistics and determinism. Identify extensions, interface conventions and balance changes before drawing conclusions. Never treat RttR as the behavioral specification, use it to fill gaps in DOS evidence or implicitly adopt its presentation or gameplay additions.
+3. Where available, evaluate Widelands at `/home/anon/Work/widelands/` for smooth movement, render-time interpolation, animation synchronization, navigation and scaling large economies. It has no authority over gameplay or graphical fidelity. Record revision, licensing, trade-offs and applicability before drawing conclusions.
+4. Audit the Rust implementation against the evidence. Classify significant findings as **verified original behavior**, **observed original behavior**, **inferred behavior**, **secondary-reference behavior**, **intentional engineering deviation** or **unresolved uncertainty**. Investigate gaps further before proposing a substitute. Record findings in the archaeology, [architecture](docs/ARCHITECTURE.md), comparison and deviations reports as appropriate.
 
 ## Decisions and evidence
 
 - Trace mechanics to sources and observations in [the archaeology report](docs/ARCHAEOLOGY.md). Protect original geometry, economic ratios, costs, travel, capacity, congestion, settler roles and meaningful timing. Mark uncertainty and isolate disputed behavior. Record deliberate differences, evidence, impact and verification in [DEVIATIONS.md](docs/DEVIATIONS.md).
-- Read the reference tree, installation and saves in place, read-only. Write independent Rust. Never package proprietary code, executable data, copied tables, assets, saves, screenshots or private fixtures. Keep publishing disabled pending provenance and license review.
+- Verify recruitment and dispatch, road occupation and donkey assignment, warehouse logistics, distribution, production requirements, military behavior, exploration, prospecting, construction, demolition and economic priorities before changing them. Do not invent restrictions, cooldowns, capacity limits, availability checks or other gameplay rules for implementation convenience.
+- Read the reference tree, installation and saves in place, read-only. Write independent Rust. Never copy implementation code from external projects. Never package proprietary code, executable data, copied tables, assets, saves, screenshots or private fixtures. Keep publishing disabled pending provenance and license review.
 
 ## Presentation fidelity
 
 - Match Blue Byte graphics, audio and interaction. Trace input handlers, menu transitions, cursor placement, cue timing and loops. Compare with the installed German edition. Keep host settings and audio output independent of simulation state. Verify equivalent command streams with audio enabled, muted and absent.
-- Reproduce the German Gold presentation as closely as practical. For graphics, derive behavior from the reconstructed Blue Byte functions in `/home/anon/Work/settlers2decompiled/sources/` and verify against the original installation at `/home/anon/Games/siedler2/`. RttR (`s25client`, `libsiedler2`) is secondary evidence. A convenient upstream shortcut is insufficient justification for a visual change.
-- Trace projection, height, triangle alignment, texture selection and blending, illumination, shading, sprite placement, scale, clipping and order, vegetation, water, shadows, environmental animation and palette timing. Check integer widths, signed operations, division and rounding, index bounds and lookup order. Preserve visible effects of original arithmetic even when internal storage changes.
+- Preserve the original bitmap fonts, typography, German terminology, cursor behavior, window layouts, contextual menus, button states, interaction semantics, sound effects and music behavior. Avoid RttR presentation conventions, graphics shortcuts and replacement artwork. Keep provisional diagnostics in developer tools. Introducing modern controls, explanatory status messages or fallback fonts into normal play requires explicit authorization.
+- Trace projection, height, triangle alignment, texture selection and blending, terrain lighting and shading, shadows, transparency, palette cycling, fog of war, building and worker animations, sprite placement, scale, clipping and order, vegetation, water, environmental animation and palette timing. Check integer widths, signed operations, division and rounding, index bounds and lookup order. Preserve visible effects of original arithmetic even when internal storage changes.
 - Before a graphics change, identify the Gold functions, capture a reproducible baseline, then test fixed map, camera, phase and palette inputs. Compare original DOS output when available. Distinguish file evidence, native regression checks and direct DOS comparisons. Record uncertainties and deliberate differences. Keep captures and fixtures containing original data outside the repository. Avoid rewriting verified paths without evidence.
 - Simulation engineering preserves gameplay semantics while modernizing algorithms, determinism, reliability and performance. Presentation fidelity never permits a rendering call to alter gameplay state.
+
+## Engineering and movement quality
+
+- Improve pathfinding, worker navigation, congestion management, economic scheduling, spatial indexing, memory use, rendering performance, large-map support, simulation scalability, determinism and save reliability while preserving observable gameplay.
+- Treat road-network routing, individual navigation, movement animation and simulation scheduling as separate concerns. Optimize movement and pathfinding with reproducible benchmarks. Aim for smooth, consistent movement, stable deterministic routes, efficient congestion recovery and local recalculation after infrastructure changes. Avoid unnecessary oscillation or backtracking. Preserve road occupancy and economic rules even when they complicate routing. Keep render-time interpolation outside authoritative ticks, RNG, replay and saves.
 
 ## Engine rules
 
@@ -28,7 +41,7 @@ Reproduce the Settlers II Gold experience on native Linux. Preserve gameplay sem
 - Use due work, local changes and measured cache strategies for large economies. Avoid full-world scans per tick. Profile before optimizing, including before introducing threads. Never select simulation work by wall time.
 - Detect stalled jobs, invalid routes, unreachable targets and unsatisfied economic dependencies. Preserve ware identity, physical position and reservations. Diagnose shortages and backpressure separately from defects. No teleportation, free goods or capacity bypass.
 - Keep bounded endian-aware readers outside gameplay. Legacy saves are optional adapters. Never give DOS packing or allocation limits control of the native state model. Prefer small dependencies and CPU-friendly native rendering on Debian x86_64.
-- Use [RTTR_COMPARISON.md](docs/RTTR_COMPARISON.md) as an engineering reference. Pin revisions and examine notices before reuse. No upstream code or unreviewed mechanics in this project.
+- Use [RTTR_COMPARISON.md](docs/RTTR_COMPARISON.md) for comparisons. Pin reference revisions and examine license notices before evaluating reuse. Keep unreviewed mechanics outside this project.
 
 ## Milestone verification and Git
 

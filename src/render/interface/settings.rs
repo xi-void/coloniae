@@ -1,12 +1,15 @@
 //! Gold main selection, distribution, tools and their help windows.
 //! Geometry is shared by drawing and picking. Bars never capture the pointer.
 use super::{panel, InterfaceArt, Point, Rect, H, W};
-use crate::logistics::PriorityGroup;
+use crate::logistics::{Manage, PriorityGroup};
 use crate::sim::replay::Command;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum View {
     Main,
+    Military,
+    Transport,
+    Fleet,
     Goods,
     Tools,
     Help(usize),
@@ -28,6 +31,8 @@ pub(super) enum Part {
     Tab(usize),
     Menu(usize),
     Step(usize, bool),
+    Shift(u8),
+    Ship(u8),
     Reset,
     Info,
     Panel,
@@ -59,6 +64,9 @@ impl Window {
             Document(_) => 172,
             Quit => 190,
             Main => 175,
+            Military => 176,
+            Transport => 189,
+            Fleet => 187,
             Goods => 174,
             Tools => 184,
             Help(_) => 183,
@@ -85,6 +93,85 @@ impl Window {
             return;
         }
         if self.option_buttons(&mut add) {
+            return;
+        }
+        if self.view == Military {
+            // SETDEF pairs are down/up on the left/right.
+            for (i, (icon, tip)) in [
+                (101, 500),
+                (103, 510),
+                (105, 512),
+                (191, 514),
+                (111, 516),
+                (109, 517),
+                (107, 518),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for (dx, up) in [(0, false), (107, true)] {
+                    add(
+                        Step(i, up),
+                        self.rect(17 + dx, 25 + i as i32 * 32, 26, 26),
+                        icon + u8::from(up),
+                        tip + usize::from(up && i < 4),
+                    );
+                }
+            }
+            add(Info, self.rect(18, 250, 30, 32), 3, 504);
+            add(Reset, self.rect(120, 250, 30, 32), 173, 543);
+            return;
+        }
+        if self.view == Transport {
+            for i in 0..14 {
+                let col = match i % 6 {
+                    4 => 2,
+                    5 => 1,
+                    k => k,
+                };
+                add(
+                    Tab(i),
+                    self.rect(20 + col as i32 * 32, 25 + i as i32 * 17, 30, 30),
+                    0,
+                    0,
+                );
+            }
+            for (i, id) in [197, 15, 16, 198].into_iter().enumerate() {
+                add(
+                    Shift(i as u8),
+                    self.rect(118, 235 + 20 * i as i32, 30, 20),
+                    id,
+                    261 + i,
+                );
+            }
+            add(Info, self.rect(18, 285, 30, 30), 3, 504);
+            add(Reset, self.rect(60, 285, 48, 30), 173, 543);
+            return;
+        }
+        if self.view == Fleet {
+            add(Info, self.rect(18, 190, 30, 32), 3, 504);
+            for (i, id) in [84, 85, 86, 87, 89].into_iter().enumerate() {
+                add(
+                    Ship(i as u8),
+                    self.rect(55 + 28 * i as i32, 194, 28, 24),
+                    id,
+                    528 + i,
+                );
+            }
+            for (i, (x, y, icon, tip)) in [
+                (60, 61, 167, 536),
+                (80, 70, 168, 538),
+                (80, 90, 163, 539),
+                (60, 100, 164, 541),
+                (40, 90, 165, 540),
+                (40, 70, 166, 537),
+                (60, 81, 169, 542),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                add(Ship(5 + i as u8), self.rect(x, y, 18, 18), icon, tip);
+            }
             return;
         }
         if self.view == Main {
@@ -191,7 +278,8 @@ pub(super) struct Settings {
     passive: bool,
     pub tip: Option<usize>,
     drag: Point,
-    positions: [Option<Point>; 10],
+    positions: [Option<Point>; 13],
+    pub ship: Option<u8>,
     pub audio: AudioSettings,
     pub request: Option<HostRequest>,
     pub rolled: bool,
@@ -210,6 +298,9 @@ impl Settings {
             Document(0) => 7,
             Document(_) => 8,
             Quit => 9,
+            Military => 10,
+            Transport => 11,
+            Fleet => 12,
         }
     }
     fn remove(&mut self, i: usize) {
@@ -258,6 +349,9 @@ impl Settings {
             Document(_) => (440, 400),
             Quit => (240, 100),
             Main => (190, 238),
+            Military => (168, 298),
+            Transport => (166, 333),
+            Fleet => (252, 238),
             Goods => (226, 256),
             Tools => (166, 432),
             Help(t) => (
@@ -275,7 +369,7 @@ impl Settings {
         ));
         self.stack.push(Window {
             view,
-            page: 0,
+            page: if view == Transport { 4 } else { 0 },
             area: Rect(x.clamp(0, W - w), y.clamp(0, H - h), w, h),
             height: h,
             folded: false,
@@ -378,7 +472,33 @@ impl Settings {
                     Menu(10) => self.toggle(Options, art),
                     Control(action) => self.option(action, art),
                     Menu(0) => self.toggle(Goods, art),
+                    Menu(1) => self.toggle(Transport, art),
+                    Menu(8) => self.toggle(Military, art),
+                    Menu(9) => self.toggle(Fleet, art),
                     Menu(2) => self.toggle(Tools, art),
+                    Ship(i) => self.ship = Some(i),
+                    Step(i, up) if view == Military => {
+                        return Some(Some(Command::Manage(Manage::Military(i as u8, up))))
+                    }
+                    Shift(i) => {
+                        let at = win.page as u8;
+                        let dest = match i {
+                            0 => 0,
+                            1 => at.saturating_sub(1),
+                            2 => (at + 1).min(13),
+                            _ => 13,
+                        };
+                        if at != dest {
+                            win.page = dest.into();
+                            return Some(Some(Command::Manage(Manage::Transport(at, dest))));
+                        }
+                    }
+                    Reset if view == Transport => {
+                        return Some(Some(Command::Manage(Manage::ResetTransport)))
+                    }
+                    Reset if view == Military => {
+                        return Some(Some(Command::Manage(Manage::ResetMilitary)))
+                    }
                     Tab(i) => win.page = i,
                     Step(i, up) => {
                         return Some(Some(Command::Adjust {
@@ -393,7 +513,15 @@ impl Settings {
                             group: win.group(),
                         }))
                     }
-                    Info => self.toggle(Help(usize::from(view == Tools)), art),
+                    Info => self.toggle(
+                        Help(match view {
+                            Transport => art.help.len() - 3,
+                            Military => art.help.len() - 2,
+                            Fleet => art.help.len() - 1,
+                            _ => usize::from(view == Tools),
+                        }),
+                        art,
+                    ),
                     _ => {}
                 }
             }

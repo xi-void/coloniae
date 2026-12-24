@@ -143,6 +143,16 @@ fn gold_work_average_uses_integer_truncation_and_saturation() {
 }
 
 impl Building {
+    /// BUILDINGS::Remove discards buffered stock and finished goods. Inputs
+    /// already charged at StartWork must never be charged a second time.
+    pub(super) fn destroyed(&self) -> [u64; 31] {
+        let mut losses = self.stock.map(u64::from);
+        if let Some(lot) = self.output {
+            losses[lot.material as usize] += 1;
+        }
+        losses
+    }
+
     pub fn cost(&self, m: Material) -> u8 {
         self.kind.cost(m)
     }
@@ -200,6 +210,9 @@ impl Building {
 }
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Works {
+    /// Bound separately by the native save extension, preserving old snapshots.
+    #[serde(skip)]
+    pub(super) management: Management,
     pub(super) buildings: BTreeMap<FlagId, Building>,
     pub(super) at: BTreeMap<Node, FlagId>,
     #[serde(skip)]
@@ -224,6 +237,7 @@ pub(crate) struct Works {
 impl Works {
     pub(super) fn new(scripts: Arc<Scripts>, priorities: Priorities) -> Self {
         Self {
+            management: Management::default(),
             buildings: BTreeMap::new(),
             at: BTreeMap::new(),
             scripts,
@@ -476,34 +490,31 @@ impl Logistics {
             {
                 continue;
             }
-            let job = self.works.buildings[&f].job();
-            let source = match self.hiring(net, f, job) {
+            let wanted = self.works.buildings[&f].job();
+            let source = match self.hiring(net, f, wanted) {
                 Ok(f) => f,
                 Err(why) => {
                     let reason = match why {
                         HireError::NoPath => Blocker::NoPath,
                         HireError::DoorBusy => Blocker::DoorBusy,
-                        HireError::Unavailable => Blocker::NoWorker(job),
+                        HireError::Unavailable => Blocker::NoWorker(wanted),
                     };
                     self.works.buildings.get_mut(&f).unwrap().blocked = Some(reason);
                     continue;
                 }
             };
-            let stock = &mut self.store_mut(source).stock;
-            if stock.workers[job as usize] > 0 {
-                stock.workers[job as usize] -= 1;
+            let job = if wanted == Job::Private {
+                self.pick_soldier(self.store(source))
+                    .expect("eligible soldier")
             } else {
-                stock.workers[HELPER] -= 1;
-                if let Some(tool) = job.tool() {
-                    stock.wares[tool as usize] -= 1;
-                    self.works.production.equipped[tool as usize] += 1;
-                }
-                self.works.stats.converted += 1;
-            }
+                wanted
+            };
+            self.take_employee(source, job);
             let id = self.send_from(net, source, Duty::Workplace(f, Task::Approach), None);
             self.workers.get_mut(&id).unwrap().job = job;
             let b = self.works.buildings.get_mut(&f).unwrap();
             b.assigned = Some(id);
+            b.fully_trained = job == Job::General;
             b.blocked = None;
 
             self.works.vacant.remove(&f);
@@ -516,11 +527,23 @@ impl Logistics {
         let Some(source) = self.supply(net, f, m) else {
             return false;
         };
-        let id = self.reserve(m, f, true, self.tick);
-        self.wares.get_mut(&id).unwrap().source = source;
-        self.works.buildings.get_mut(&f).unwrap().inbound[m as usize] += 1;
-        self.works.index(f);
+        self.reserve_delivery(source, f, m);
         true
+    }
+
+    pub(super) fn reserve_delivery(&mut self, source: FlagId, target: FlagId, m: Material) {
+        let id = self.reserve(m, target, true, self.tick);
+        self.wares.get_mut(&id).unwrap().source = source;
+        self.record_inbound(target, m);
+    }
+
+    // Both direct and reserved deliveries occupy one unit of the same
+    // capacity. A store has ordinary construction inputs until it opens.
+    fn record_inbound(&mut self, target: FlagId, m: Material) {
+        if target != self.depot.flag && !self.stores.contains_key(&target) {
+            self.works.buildings.get_mut(&target).unwrap().inbound[m as usize] += 1;
+            self.works.index(target);
+        }
     }
     pub(super) fn order_materials(&mut self, net: &Network) {
         // Keep one reachable construction request in the same FIFO as
@@ -559,7 +582,7 @@ impl Logistics {
         let mut orders = Vec::new();
         for f in pending {
             let b = &self.works.buildings[&f];
-            if b.stage != Stage::Ready || b.exhausted {
+            if b.stage != Stage::Ready || b.exhausted || !self.management().ordering(f) {
                 continue;
             }
             let best = b
@@ -619,14 +642,31 @@ impl Logistics {
         self.counts.delivered += 1;
     }
     // Direct output uses the weighted demand and route cost.
-    fn destination(&mut self, net: &Network, from: FlagId, m: Material) -> Option<FlagId> {
+    pub(super) fn destination(
+        &mut self,
+        net: &Network,
+        from: FlagId,
+        m: Material,
+    ) -> Option<FlagId> {
         self.works.stats.route_checks += 1;
         net.customer(from, &self.load, |f| {
             self.works.stats.demand_checks += 1;
-            if f == self.depot.flag || self.stores.contains_key(&f) {
-                return 5;
+            let depot = if f == self.depot.flag {
+                Some(&self.depot)
+            } else {
+                self.stores.get(&f)
+            };
+            if let Some(depot) = depot {
+                return if f != from && self.works.management.accepts(f, StockItem::Ware(m)) {
+                    depot.storage_score(m)
+                } else {
+                    0
+                };
             }
-            if f == from || !self.works.consumers[m as usize].contains(&f) {
+            if f == from
+                || !self.works.management.ordering(f)
+                || !self.works.consumers[m as usize].contains(&f)
+            {
                 return 0;
             }
             let b = &self.works.buildings[&f];
@@ -679,15 +719,7 @@ impl Logistics {
             Some(Blocker::FullFlag)
         } else if let Some(to) = self.destination(net, f, material) {
             self.wares.get_mut(&id).unwrap().target = to;
-            if let Some(b) = self
-                .works
-                .buildings
-                .get_mut(&to)
-                .filter(|b| !b.kind.store() || b.stage != Stage::Ready)
-            {
-                b.inbound[material as usize] += 1;
-                self.works.index(to);
-            }
+            self.record_inbound(to, material);
             assert!(self.put(net, f, id));
             w.cargo = None;
             None
@@ -749,6 +781,7 @@ impl Logistics {
 
     pub(super) fn production(&mut self, net: &mut Network, rng: &mut GameplayRng, update: bool) {
         use BuildingKind::*;
+        self.fill_reserve();
         let ids: Vec<_> = self.works.buildings.keys().copied().collect();
         for f in ids {
             let b = self.works.buildings.get_mut(&f).unwrap();
@@ -777,6 +810,11 @@ impl Logistics {
                 b.productivity = productivity(b.productivity, std::mem::take(&mut b.work_done));
             }
             if b.stage != Stage::Ready || b.exhausted {
+                continue;
+            }
+            // Gold checks stop only at StartWork. A finished lot can still
+            // leave and a batch that consumed its inputs must complete.
+            if !self.works.management.producing(f) && b.started.is_none() && b.output.is_none() {
                 continue;
             }
             if b.started.is_some() {
@@ -887,6 +925,7 @@ impl Logistics {
                 self.count_start(f);
             }
         }
+        self.process_transfers(net);
     }
 
     fn count_start(&mut self, f: FlagId) {

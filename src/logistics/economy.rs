@@ -42,6 +42,32 @@ pub enum Material {
 use Material::*;
 
 impl Material {
+    /// Gold inventory order, independent of the current selection page.
+    pub const ALL: [Self; 31] = [
+        Log, Board, Stone, Pork, Grain, Flour, Fish, Ham, Bread, Water, Beer, Coal, Ore, Gold,
+        Iron, Coin, Tongs, Axe, Saw, Pickaxe, Hammer, Shovel, Crucible, Rod, Scythe, Cleaver,
+        RollingPin, Bow, Sword, Shield, Boat,
+    ];
+
+    pub(super) fn group(self) -> u8 {
+        match self {
+            Log => 0,
+            Board => 1,
+            Stone => 2,
+            Pork | Grain | Flour | Fish | Ham | Bread => 3,
+            Water => 4,
+            Beer => 5,
+            Coal => 6,
+            Ore => 7,
+            Gold => 8,
+            Iron => 9,
+            Coin => 10,
+            Sword | Shield => 12,
+            Boat => 13,
+            _ => 11, // tools
+        }
+    }
+
     pub const TOOLS: [Self; 12] = [
         Tongs, Axe, Saw, Pickaxe, Hammer, Shovel, Crucible, Rod, Scythe, Cleaver, RollingPin, Bow,
     ];
@@ -117,6 +143,38 @@ pub enum Job {
     Geologist = 21,
 }
 impl Job {
+    pub const ALL: [Job; 30] = [
+        Self::Helper,
+        Self::Woodcutter,
+        Self::Fisher,
+        Self::Forester,
+        Self::Carpenter,
+        Self::Stonemason,
+        Self::Hunter,
+        Self::Farmer,
+        Self::Miller,
+        Self::Baker,
+        Self::Butcher,
+        Self::Miner,
+        Self::Brewer,
+        Self::PigBreeder,
+        Self::DonkeyBreeder,
+        Self::Founder,
+        Self::Minter,
+        Self::Metalworker,
+        Self::Armorer,
+        Self::Builder,
+        Self::Leveler,
+        Self::Geologist,
+        Self::Private,
+        Self::PrivateFirstClass,
+        Self::Sergeant,
+        Self::Officer,
+        Self::General,
+        Self::Scout,
+        Self::Shipwright,
+        Self::Donkey,
+    ];
     pub const RANKS: [Job; 5] = [
         Self::Private,
         Self::PrivateFirstClass,

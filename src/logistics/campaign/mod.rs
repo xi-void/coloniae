@@ -12,7 +12,9 @@ use crate::{
     world::Layer,
 };
 pub use army::Battle;
+pub(crate) use army::{Alarms, Posts};
 use field::Party;
+pub use field::{FieldView, FieldWork};
 use serde::{Deserialize, Serialize};
 pub use ships::Vessel;
 use std::sync::Arc;
@@ -27,6 +29,10 @@ pub enum Order {
     Expedition(Node),
     Sail(Node),
     Found,
+    Scout(Node),
+    Sortie(Node, u8, bool),
+    Explore(u16, Direction),
+    Land(u16),
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResultState {
@@ -64,6 +70,8 @@ pub struct Campaign {
     defeated: u8,
     domain: Domain,
     military: army::Military,
+    #[serde(skip)]
+    pub(crate) alarms: Alarms,
     maritime: ships::Fleet,
     parties: Vec<Party>,
     signals: u64,
@@ -121,9 +129,6 @@ impl Campaign {
     }
     pub fn ships(&self) -> &[Vessel] {
         &self.maritime.vessels
-    }
-    pub fn signals_at(&self, n: Node) -> Option<u8> {
-        self.domain.signs.get(&n).copied()
     }
     pub(crate) fn rival_views(&self) -> impl Iterator<Item = (&Topology, &Logistics)> {
         self.rivals
@@ -208,6 +213,7 @@ impl Campaign {
             unlock: 0,
             defeated: 0,
             domain: Default::default(),
+            alarms: Alarms::default(),
             military: Default::default(),
             maritime: Default::default(),
             parties: vec![],
@@ -276,6 +282,7 @@ impl Campaign {
                 != 0
             || self.parties.iter().any(|p| !p.valid(w, l))
             || !self.military.valid(w, self.spec.players())
+            || !self.alarms.valid(w, &self.military.battles)
             || !self.maritime.valid(w, l)
         {
             return Err("invalid mission state");
@@ -299,6 +306,8 @@ impl Campaign {
             }
             side.topology = view.state;
         }
+        self.migrate_field(net, l)?;
+        self.refresh_visibility(w, l);
         Ok(())
     }
     pub(crate) fn command(
@@ -315,7 +324,9 @@ impl Campaign {
             return Err("Defeated");
         }
         match cmd {
-            Order::Survey(at) => self.survey(net, l, at),
+            Order::Survey(at) => l.expedition(net, at, Job::Geologist),
+            Order::Scout(at) => l.expedition(net, at, Job::Scout),
+            Order::Sortie(at, count, strong) => self.sortie(net, l, at, count, strong),
             Order::Attack(at) => self.launch(net, l, 0, at),
             _ => self.maritime.command(cmd, net, l),
         }
@@ -341,7 +352,13 @@ impl Campaign {
             }
             r.topology = view.state;
         }
-        self.move_parties(net, l);
+        l.advance_field(net, Some(self), rng);
+        if (frame + 4).is_multiple_of(32) {
+            l.promote_garrisons(&mut self.military.posts.ranks);
+            for r in &mut self.rivals {
+                r.economy.promote_garrisons(&mut self.military.posts.ranks);
+            }
+        }
         self.war(net, l, frame, rng);
         self.signals += self.maritime.advance(net, l, frame) as u64;
         for v in self.maritime.vessels.iter_mut() {

@@ -905,6 +905,14 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
     hashes.push(draw(&mut scene, c, &ui));
     click(&mut ui, &mut c, (590, 477));
     hashes.push(draw(&mut scene, c, &ui));
+    // A captured EV_LUP clears the book tip. Entering it again must
+    // reproduce the original hovered worker page, without changing stock.
+    for p in [(490, 477), (590, 477)] {
+        assert!(ui
+            .input(&run, &mut c, &flags, Some(p), false, false)
+            .is_none());
+    }
+    assert_eq!(draw(&mut scene, c, &ui), 0xc5d45d926a2ff6b5);
     assert_ne!(hashes[2], hashes[3]);
     assert!(ui.dismiss());
     for (p, left, right) in [
@@ -930,8 +938,8 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
         [
             0x887bab68b6639391,
             0xa69c6f7bd61d995f,
-            0x827ff4e5b8fd01ca,
-            0x7a61e7e0e73857e7,
+            0x876a4075b5803990,
+            0x785d375f1f4f67f2,
             0xfdb9351f0a6104ca
         ]
     );
@@ -998,9 +1006,11 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
         hashes,
         [
             0x34e81c310f3bd1f2,
-            0xbf289d70a1ef585f,
-            0x66c0bdccce812c8d,
-            0xef9447b290fdbd2b
+            // Independent return steps allow earlier departures. Compare
+            // these native frames alongside the replay and production checks.
+            0x9974a513b55a9c6f,
+            0x30729f9e41de3f1c,
+            0x22f91a0d74b22a68
         ]
     );
     let l = a.logistics().unwrap();
@@ -1258,7 +1268,7 @@ fn gold_distribution_tabs_buttons_and_non_interactive_bars() {
             0xc06fe071d3f982fa,
             0xdce71779695aa82f,
             0x575c60daac49bffd,
-            0xbc7310f25c57346f,
+            0xcf54b8095edbafa8,
             0x1171bcedf4ff34d6
         ]
     );
@@ -1332,7 +1342,7 @@ fn gold_dos_window_crops_match_native_rgb() {
         run.step();
         if t == 21 {
             click!((428, 412));
-            // Omit unsupported demolition and production controls.
+            // The Gold site picture stays unchanged until hovered.
             assert_eq!(crop(frame!(), 468, 305, 226, 147), 0x245c724c49857db6);
         }
     }

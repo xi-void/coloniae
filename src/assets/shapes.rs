@@ -121,7 +121,9 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                                 }
                                 _ => None,
                             }
-                        } else if (3150..3170).contains(&slot) && kind == 4 {
+                        } else if matches!(slot, 680..=692 | 695 | 3150..=3169) && kind == 4 {
+                            // Survey signs in MAP_*_Z use player-colour runs too.
+                            // The shared shadow (699) uses the normal shadow decoder.
                             Some(decode_flag(data, w, h, hx, hy)?)
                         } else if (matches!(slot,200..=699|1600..=2073|2180..=2187) && kind != 4)
                             || ((900..948).contains(&slot) && kind == 7)
@@ -279,5 +281,22 @@ mod tests {
         assert_eq!(m.spans[0].len, 2);
         assert!(decode(&[2, 0, 4, 0, 255], 3, 1, 0, 0, true).is_err());
         assert!(decode(&[0, 0, 3, 0, 255], 3, 1, 0, 0, true).is_err());
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn survey_markers_have_foreground_and_shadow_in_all_terrain_sets() {
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    for set in 0..3 {
+        let map = load(&super::read(&root.join(format!("DATA/MAP_{set}_Z.LST"))).unwrap()).unwrap();
+        for index in (680..=692).chain([695, 699]) {
+            let sign = map[index].as_ref().expect("installed survey marker");
+            assert!(!sign.spans.is_empty());
+            assert!(sign
+                .spans
+                .iter()
+                .all(|span| span.len > 0 && span.pixels.is_empty() == (index == 699)));
+        }
     }
 }

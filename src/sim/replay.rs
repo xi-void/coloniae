@@ -2,7 +2,7 @@
 use super::Simulation;
 pub mod save;
 use crate::logistics::campaign::{Campaign, Order};
-use crate::logistics::{BuildingKind, SiteError};
+use crate::logistics::{BuildingKind, Job, Manage, SiteError};
 use crate::logistics::{DispatchError, GoldStart, Logistics, PlacementError, WareId};
 use crate::roads::{Change, Edit, Error as RoadError, FlagId, Mode, Network, Topology};
 use crate::world::{Direction, Layer, Node, Queries, Road, Site, World, WorldRules};
@@ -64,6 +64,25 @@ pub enum Command {
         player: u8,
         at: Node,
     },
+    Manage(Manage),
+    Demolish {
+        at: Node,
+        entrance: FlagId,
+        remove_flag: bool,
+    },
+}
+
+impl Command {
+    pub(super) fn interaction(self) -> bool {
+        matches!(
+            self,
+            Self::Manage(_)
+                | Self::Demolish { .. }
+                | Self::Campaign(
+                    Order::Scout(_) | Order::Sortie(..) | Order::Explore(..) | Order::Land(_)
+                )
+        )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -127,6 +146,44 @@ impl<'a> Replay<'a> {
             sim: Simulation::with_seed(seed),
             pending: BTreeMap::new(),
         }
+    }
+
+    /// Initial setting only. Existing snapshots supply their own reserve targets.
+    pub fn initialize_reserve(&mut self) {
+        if let Some(l) = &mut self.logistics {
+            l.initialize_reserve();
+        }
+    }
+
+    pub fn can_demolish(&self, n: Node) -> bool {
+        self.logistics()
+            .is_some_and(|l| l.can_demolish(&self.network, 0, n))
+            && self.campaign().is_none_or(|c| c.can_demolish(n))
+    }
+
+    fn demolish(
+        &mut self,
+        at: Node,
+        entrance: FlagId,
+        remove_flag: bool,
+    ) -> Result<(), &'static str> {
+        if !self.can_demolish(at) {
+            return Err("Abbruch nicht möglich");
+        }
+        let l = self.logistics.as_mut().unwrap();
+        if l.building_at(at).is_none_or(|b| b.flag != entrance)
+            || !l.demolish(&mut self.network, 0, at)
+        {
+            return Err("Gebäude nicht mehr vorhanden");
+        }
+        if let Some(c) = self.campaign.as_mut() {
+            c.removed(&mut self.network, l, at, entrance);
+        }
+        if remove_flag {
+            l.edit(&mut self.network, 0, Edit::RemoveFlag(entrance))
+                .map_err(|_| "Gebäude abgerissen, Flagge bleibt")?;
+        }
+        Ok(())
     }
 
     pub fn campaign(&self) -> Option<&Campaign> {
@@ -295,9 +352,37 @@ impl<'a> Replay<'a> {
                         .queries()
                         .road_step(from, direction, road, player),
                 ),
+                Command::Manage(order) => Outcome::Campaign(
+                    self.logistics
+                        .as_mut()
+                        .filter(|_| {
+                            self.campaign.as_ref().is_none_or(|c| {
+                                c.result() != crate::logistics::campaign::ResultState::Defeat
+                            })
+                        })
+                        .is_some_and(|l| {
+                            order.flag().is_none_or(|f| {
+                                self.network.flag(f).is_some_and(|j| {
+                                    self.network.queries().owner(j.position) == Some(0)
+                                })
+                            }) && l.manage(0, order)
+                        })
+                        .then_some(())
+                        .ok_or("Auftrag nicht möglich"),
+                ),
+                Command::Demolish {
+                    at,
+                    entrance,
+                    remove_flag,
+                } => Outcome::Campaign(self.demolish(at, entrance, remove_flag)),
                 Command::Campaign(order) => {
                     Outcome::Campaign(match (&mut self.campaign, &mut self.logistics) {
                         (Some(session), Some(l)) => session.command(order, &mut self.network, l),
+                        (None, Some(l)) => match order {
+                            Order::Survey(n) => l.expedition(&self.network, n, Job::Geologist),
+                            Order::Scout(n) => l.expedition(&self.network, n, Job::Scout),
+                            _ => Err("No campaign"),
+                        },
                         _ => Err("No campaign"),
                     })
                 }
@@ -324,6 +409,9 @@ impl<'a> Replay<'a> {
                     self.sim.frame(),
                     &mut self.sim.gameplay,
                 );
+            } else {
+                logistics.advance_posts(&self.network, self.sim.frame());
+                logistics.advance_field(&self.network, None, &mut self.sim.gameplay);
             }
         }
         applied

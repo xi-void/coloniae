@@ -4,7 +4,8 @@ use super::super::options::{Control, ROWS};
 use super::*;
 
 impl Desk<'_> {
-    pub(super) fn settings(&mut self, l: &Logistics) {
+    pub(super) fn settings(&mut self, run: &Replay) {
+        let l = run.logistics().expect("game desktop");
         let s = &self.ui.settings;
         let art = &self.ui.art;
         for (z, win) in s.stack.iter().enumerate() {
@@ -44,16 +45,78 @@ impl Desk<'_> {
             if win.folded {
                 continue;
             }
+            let order = (win.view == View::Transport).then(|| l.transport_order());
+            let vessel = run.campaign().and_then(|c| c.ships().get(win.page));
             win.buttons(art, |part, r, icon, _| {
                 let (down, hover) = s.state(win.view, part);
                 if let Part::Control(action) = part {
                     self.option_button(action, r, icon, down, hover);
                     return;
                 }
-                self.gold_button(r, down, hover);
+                if let (Some(groups), Part::Tab(i)) = (&order, part) {
+                    self.gold_button(r, down || win.page == i, hover);
+                    let group = groups[i];
+                    match group {
+                        3 | 12 => {
+                            self.sprite(&art.icons[&if group == 3 { 62 } else { 93 }], r.center())
+                        }
+                        _ => self.slot(
+                            art.wares[[0, 1, 2, 0, 9, 10, 11, 12, 13, 14, 15, 20, 0, 30]
+                                [usize::from(group)]],
+                            r.center(),
+                        ),
+                    }
+                    return;
+                }
+                if let Part::Ship(i) = part {
+                    if i >= 5
+                        && vessel.is_none_or(|v| {
+                            !v.expedition || v.sailing() || (i == 11 && !v.landed())
+                        })
+                    {
+                        return;
+                    }
+                }
+                let disabled = matches!(part, Part::Menu(3..=7))
+                    || matches!(part, Part::Ship(_)) && vessel.is_none();
+                self.gold_button(r, down && !disabled, hover && !disabled);
                 self.sprite(&art.icons[&icon], r.center());
+                if disabled {
+                    self.tint(r, &self.gfx.panel_shade)
+                }
             });
             match win.view {
+                View::Military => {
+                    for i in 0..7 {
+                        self.bar(
+                            rect(45, 29 + 32 * i, 76, 16),
+                            l.management().military(i as u8),
+                        );
+                    }
+                }
+                View::Transport => {}
+                View::Fleet => {
+                    if let Some(v) = vessel {
+                        let slot = v.facing() as usize * 2 + if v.sailing() { 12 } else { 0 };
+                        for i in [slot + 1, slot] {
+                            if let Some(sprite) = &self.gfx.boats[i] {
+                                self.sprite(sprite, (win.area.0 + 165, win.area.1 + 130));
+                            }
+                        }
+                        self.label(
+                            format!(
+                                "{} / {}",
+                                win.page + 1,
+                                run.campaign().unwrap().ships().len()
+                            )
+                            .as_bytes(),
+                            rect(12, 147, 228, 20),
+                            false,
+                        );
+                    } else {
+                        self.label(&art.labels[&533], rect(12, 85, 228, 30), false);
+                    }
+                }
                 View::Goods | View::Tools => {
                     let goods = win.view == View::Goods;
                     if goods {

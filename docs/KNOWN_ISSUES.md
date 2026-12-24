@@ -1,6 +1,6 @@
 # Known issues from native playtesting
 
-All four reports are **open**. The first three were reported during M008.
+G01, G02 and W01 remain **open**. M012 addressed one cause of L01. The first three were reported during M008.
 The steps below are repeatable investigation setups. The original reports
 did not include an exact tick, command trace or saved game. A source trace
 can establish the expected behavior without reproducing the symptom.
@@ -65,7 +65,7 @@ Check the installed sprite references and the native settlement draw path.
 
 ## L01 · Worker remains standing after road demolition
 
-**Open · Logistics · Medium severity, provisional · M008.** The player saw
+**Recovery fixed for the reproduced case · Logistics · M008.** The player saw
 a porter or carrier remain standing after removing a road. Whether the worker
 or any ware was permanently stranded with a usable return route is unknown.
 
@@ -82,8 +82,8 @@ or any ware was permanently stranded with a usable return route is unknown.
    Check the board and worker counts before and after the edit.
 
 **Expected and evidence.** A deleted assignment must be retired. A reachable
-worker should be able to return or take a valid assignment, subject to door
-and flag capacity. An isolated worker can wait while retaining cargo.
+worker should be able to return or take a valid assignment, subject to route and
+admission. Ware slots restrict deposits. An isolated worker can wait while retaining cargo.
 A worker that remains tied to a retired road, or fails to resume with a
 usable path and free capacity, needs investigation. The original
 `TRANS::RemoveRoad`, `InterruptAt` and `DropRoad` in `game/trans.cpp:414–518`
@@ -91,14 +91,18 @@ interrupt affected figures. `game/figures.cpp:85–96` and
 `game/chaot.cpp:68–118,200–266` describe the subsequent free-worker state
 and store search. Native logistics must preserve identity and goods.
 
-**Partially verified, still open.** In `src/logistics/tests.rs`,
-`removed_mid_carry_waits_on_exact_tile_and_reconnects_without_cloning`
-checks isolated waiting with cargo and recovery on rebuilding.
-`cancelled_recruit_walks_home_on_the_remaining_approach` checks a recruit.
-Both pass. Neither identifies the worker in the reported game. Compare
-`src/logistics/mod.rs` road retirement with the displaced and returning
-branches of `src/logistics/travel.rs`. Capture worker ID, duty, home gate,
-road ID, cargo ID, motion, wait reason and the route result where available.
+**M012 investigation.** A displaced carrier on a former interior tile could
+wait forever for a road through that exact tile. [Recovery](M012_RECOVERY.md)
+now preserves the step, worker and any load. A carried load can wait until
+the next 240-tick boundary for a replacement road before walking back. A
+store must be reachable and accepting. The rapid-rebuild and cancelled
+recruit regressions still pass. New tests cover return without rebuilding,
+blocked admission, saved movement, disconnection, evacuation and an 84-step
+return. The [X11 run](M012_VERIFICATION.md) removed a staffed segment and
+observed the helper count increase after removal. The original report
+provided no save, so the exact actor in that session remains unknown.
+For another occurrence record worker ID, duty, position, flag, load, door
+and admission state, then allow at least 240 ticks plus travel time.
 
 ## W01 · Animals spawn but stay in place
 
@@ -156,7 +160,7 @@ These are separate from the four playtest reports above.
 - The [M010 screen guide](M010_STARTUP.md) lists disabled player setup,
   Intro and Credits, smaller game windows that scale the existing scene,
   incomplete DOS comparisons and the limits of older campaign profiles.
-  The four original playtest issues remain open.
+  See L01 above for the M012 recovery checks.
 
 ## M011 · Audio and in-game options
 
@@ -178,3 +182,41 @@ These are separate from the four playtest reports above.
   held-button repeat behavior, overlapping windows and pressed-state pixel
   parity need further DOS comparisons. The diagnostic overlay retains its
   separate bitmap glyphs. See [verification](M011_VERIFICATION.md).
+
+## L02 · Specialist actions blocked by a warehouse departure
+
+**Corrected in M012.** The action window used the result of immediate
+hiring as its availability check. A worker leaving HQ could disable both
+actions and replace their labels with “Lagerausgang besetzt” in the small
+numeric font. Requests at eligible flags now wait through a busy exit.
+A full flag still blocks freight deposits. An ordinary request lapses
+when no equipped source is reachable at resolution. Reissue it after
+reconnecting or restocking. See the [UI audit](M012_UI_AUDIT.md),
+[dispatch comparison](M012_DISPATCH_EVIDENCE.md) and
+[verification](M012_VERIFICATION.md).
+
+## M012 · Outstanding player interaction questions
+
+- **Dispatch.** Gold order priorities, harbor forwarding, combat obstructions
+  and overlapping door animations have partial coverage. Reinforcements still
+  use a separate march to a military post. Sustained road usage
+  and the [donkey request](M012_ROAD_USAGE.md) are traced only. Never assign
+  a second human to work one land segment.
+
+- **Recruitment.** Complete unreserved kits at one store recruited at 100%
+  on the 240-frame pulse. The reported failure was not reproduced in the
+  linked armory and brewery test. Check the percentage, held soldiers,
+  helpers and reservations before reporting a missing recruit.
+- **Returning workers.** Admission stop, an undeliverable load or a disconnected
+  island can still force a wait. Stocks burn on demolition. Warehouses can
+  evacuate many people at once. DOS fire and evacuation timing are open.
+- **Scouting and surveying.** Exact Gold triangle sight, target selection
+  in congested areas and sign lifetimes on migrated saves are approximate.
+  Free play still starts with an open map. Discovery mail is incomplete.
+- **Combat and ships.** Interception uses a stationary meeting point.
+  The compass chooses a reachable port using a directional aim. Exact
+  pursuit, post-capture administration, sea commerce and recall after
+  dispatch remain outside the verified behavior.
+- **Presentation.** Some developer diagnostics remain English. Harbor preparation and
+  overlapping tooltips are incomplete. Statistical pages are inactive. New panels and field actions
+  have partial DOS comparisons. See [the acceptance matrix](M012_VERIFICATION.md).

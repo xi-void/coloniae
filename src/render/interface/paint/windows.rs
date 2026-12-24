@@ -1,5 +1,6 @@
 use super::super::context::{stock_pos, NAMES};
 use super::*;
+use crate::logistics::{Job, Manage, Material, Policy};
 
 impl Desk<'_> {
     pub(super) fn tint(&mut self, Rect(x, y, w, h): Rect, map: &[u8; 256]) {
@@ -61,13 +62,16 @@ impl Desk<'_> {
         self.tile("back_04", Rect(x, y + 34, w - 2, 9));
     }
 
-    pub(super) fn menu(&mut self, m: &Menu, l: &Logistics, flags: &FlagSprites) {
+    pub(super) fn menu(&mut self, m: &Menu, run: &Replay, flags: &FlagSprites) {
+        let l = run.logistics().unwrap();
         let art = &self.ui.art;
         let Rect(x, y, w, h) = m.area;
         self.frame(
             m.area,
             match m.page {
-                Page::Site | Page::Workshop | Page::Stock(_) => "patter01",
+                Page::Site | Page::Workshop | Page::Stock(_) | Page::Reserve | Page::Destroy(_) => {
+                    "patter01"
+                }
                 _ => "back_01",
             },
         );
@@ -103,8 +107,63 @@ impl Desk<'_> {
         let mut tip = None;
         let content = m.area.offset(11, 21, w - 22, h - 33);
         match m.page {
+            Page::Attack => {
+                self.tab_space(m, 21);
+                if m.available == 0 {
+                    self.label(&art.labels[&265], m.area.offset(16, 66, 176, 30), false);
+                } else {
+                    self.draw_caption(
+                        format!("{}/{}", m.strength, m.available).as_bytes(),
+                        m.area.offset(43, 69, 52, 32),
+                        false,
+                        None,
+                        None,
+                        Some(&art.large),
+                    );
+                }
+            }
+            Page::Destroy(_) => {
+                if let Some(b) = l.building_at(m.node) {
+                    let slot = 250 + 5 * l.picture(b.kind);
+                    for i in [slot + 1, slot] {
+                        if let Some(shape) = flags.shape(i) {
+                            self.sprite(shape, (x + 100, y + 110));
+                        }
+                    }
+                    self.label(
+                        &art.labels[&(super::super::context::HOUSE + b.kind as usize)],
+                        m.area.offset(12, 120, 176, 20),
+                        false,
+                    );
+                }
+            }
+            Page::Reserve => {
+                self.label(&art.labels[&272], m.area.offset(11, 86, w - 10, 11), false);
+                for i in 0..5 {
+                    let (held, wanted) = l.management().reserve(i);
+                    let pos = y + 120 + 30 * i32::from(i);
+                    self.slot(2298, (x + 33, pos));
+                    self.slot(
+                        art.jobs
+                            .iter()
+                            .find(|&&(j, _)| j == 22 + usize::from(i))
+                            .unwrap()
+                            .1,
+                        (x + 33, pos),
+                    );
+                    self.caption(
+                        format!("{held}/{wanted}").as_bytes(),
+                        content,
+                        false,
+                        Some((x + 109, pos - 6, 1)),
+                    );
+                }
+            }
             Page::Stock(workers) => {
-                let stock = &l.depot_at(m.node).expect("store window").stock;
+                let Some(depot) = l.depot_at(m.node) else {
+                    return;
+                };
+                let stock = &depot.stock;
                 let values: &[u16] = if workers {
                     stock.workers()
                 } else {
@@ -144,11 +203,20 @@ impl Desk<'_> {
                         }
                     }
                     if ready && b.kind.garrison() > 0 {
-                        self.garrison(m.area, b, l.resident(b));
+                        self.garrison(
+                            m.area,
+                            b,
+                            l.resident(b),
+                            run.campaign()
+                                .map_or_else(|| l.local_ranks(m.node), |c| c.ranks(m.node)),
+                        );
                     } else if ready {
                         self.workshop(m.area, b);
                     } else {
                         self.label(&art.labels[&505], m.area.offset(11, 43, 216, 12), false);
+                        if cursor.is_some_and(|p| m.area.offset(12, 56, 200, 86).contains(p)) {
+                            self.construction(m.area, b);
+                        }
                     }
                 }
             }
@@ -161,7 +229,12 @@ impl Desk<'_> {
             let r = m.absolute(b.rect);
             let over = cursor.is_some_and(|p| r.contains(p)) && m.hover;
             let disabled = b.action == Action::Disabled;
-            let down = over && !disabled && m.pressed == Some(b.action);
+            let selected = match b.action {
+                Action::Mode(mode) => m.mode == mode,
+                Action::Strong(strong) => m.strong == strong,
+                _ => false,
+            };
+            let down = selected || (over && !disabled && m.pressed == Some(b.action));
             let hover = over && !disabled && m.pressed.is_none() && !self.ui.left;
             if over {
                 tip = Some(b.tip);
@@ -172,12 +245,40 @@ impl Desk<'_> {
                     self.sprite(&art.icons[&id], r.center());
                     self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
                 }
-                Icon::Coin => {
-                    self.bevel(r, 0, false, false);
-                    self.sprite(&art.sprites["iocon_301"], r.center());
+                Icon::Cell => {
+                    if let Action::Stay(Command::Manage(Manage::Storage(f, item, _))) = b.action {
+                        for (mode, icon, dy) in [(Policy::Stop, 204, -7), (Policy::Export, 203, 7)]
+                        {
+                            if l.management().policy(f, item, mode) {
+                                self.sprite(&art.icons[&icon], (r.0 + 19, r.1 + 14 + dy));
+                            }
+                        }
+                    }
+                    if down {
+                        self.tint(r, &self.gfx.shadow)
+                    }
+                }
+                Icon::Sign(up) => {
+                    self.bevel(r, 0, down, hover);
+                    self.button_label(if up { b"+" } else { b"-" }, r, down);
+                }
+                Icon::Coin(on) => {
+                    self.bevel(r, 0, down, hover);
+                    self.sprite(
+                        &art.sprites[if on { "iocon_301" } else { "iocon_300" }],
+                        r.center(),
+                    );
                 }
                 Icon::Io(id) => {
-                    self.bevel(r, 0, down, hover);
+                    self.bevel(
+                        r,
+                        usize::from(
+                            matches!(m.page, Page::Destroy(_)) && id == 14
+                                || m.page == Page::Attack && id == 7,
+                        ),
+                        down,
+                        hover,
+                    );
                     self.sprite(&art.icons[&id], r.center());
                 }
                 Icon::House(id) => {
@@ -198,14 +299,48 @@ impl Desk<'_> {
                 self.tint(r, &self.gfx.panel_shade);
             }
         }
-        if let Some(label) = tip {
+        if let Some(text) = tip.and_then(|label| art.labels.get(&label)) {
             let r = match m.page {
-                Page::Stock(_) => m.area.offset(12, 305, w - 24, 24),
-                Page::Site | Page::Workshop => return,
+                Page::Stock(_) | Page::Reserve => m.area.offset(12, 305, w - 24, 24),
+                Page::Site | Page::Workshop | Page::Destroy(_) => return,
                 _ => m.area.offset(11, h - 31, w - 22, 14),
             };
             self.tint(r, &self.gfx.panel_shade);
-            self.label(&art.labels[&label], r, false);
+            if matches!(m.page, Page::Stock(_) | Page::Reserve) {
+                // BLDWIN sets PANEL_NOFIT on the store's shared tip line.
+                self.draw_caption(text, r, false, None, Some(1), None);
+            } else {
+                self.label(text, r, false);
+            }
+        }
+    }
+
+    fn construction(&mut self, area: Rect, b: &crate::logistics::Building) {
+        let art = &self.ui.art;
+        let rate = area.offset(64, 120, 98, 16);
+        self.bar(rate, b.progress() as u8);
+        self.label(format!("{}%", b.progress()).as_bytes(), rate, true);
+        for (x, m) in [(28, Material::Board), (193, Material::Stone)] {
+            let i = m as usize;
+            if b.cost(m) == 0 {
+                continue;
+            }
+            self.slot(art.wares[i], (area.0 + x, area.1 + 78));
+            self.label(
+                format!("{}/{}", b.built[i] + b.stock[i], b.cost(m)).as_bytes(),
+                area.offset(x - 17, 92, 34, 14),
+                true,
+            );
+        }
+        let job = art
+            .jobs
+            .iter()
+            .find(|&&(j, _)| j == b.job() as usize)
+            .unwrap()
+            .1;
+        self.slot(job, (area.0 + 28, area.1 + 126));
+        if b.assigned.is_none() {
+            self.tint(area.offset(16, 114, 24, 24), &self.gfx.shadow)
         }
     }
 
@@ -213,7 +348,8 @@ impl Desk<'_> {
         &mut self,
         area: Rect,
         b: &crate::logistics::Building,
-        rank: Option<crate::logistics::Job>,
+        rank: Option<Job>,
+        reserves: &[u8],
     ) {
         use crate::logistics::Material;
         let art = &self.ui.art;
@@ -248,6 +384,13 @@ impl Desk<'_> {
                     .unwrap()
                     .1;
                 self.slot(icon, (x, y));
+                for (i, &r) in reserves.iter().take((soldiers - 1) as usize).enumerate() {
+                    if let Some(&(_, icon)) =
+                        art.jobs.iter().find(|&&(id, _)| id == 22 + usize::from(r))
+                    {
+                        self.slot(icon, (x + 22 * (i as i32 + 1), y));
+                    }
+                }
             }
         }
     }

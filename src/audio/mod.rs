@@ -182,7 +182,7 @@ impl Audio {
         }
         let visible = |at| {
             let (x, y) = camera.screen(run.world(), run.network(), at);
-            c.seen(at) && (0..WIDTH as i32).contains(&x) && (0..HEIGHT as i32).contains(&y)
+            c.visible(at) && (0..WIDTH as i32).contains(&x) && (0..HEIGHT as i32).contains(&y)
         };
         let mut cues = Vec::new();
         for &(at, attack, defense, turn) in &self.battles {

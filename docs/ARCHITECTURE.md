@@ -2,6 +2,28 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
+## Reference hierarchy
+
+1. **German Gold.** Use `/home/anon/Work/settlers2decompiled/sources/`
+   and `/home/anon/Games/siedler2/` for gameplay semantics, movement timing,
+   economic rules, presentation and interaction. Separate reconstructed
+   evidence from observed behavior and open questions.
+2. **Return to the Roots.** Consult `/home/anon/Work/s25client/` and
+   `/home/anon/Work/libsiedler2/` for engineering comparisons involving
+   road representation, routing, logistics, deterministic execution and
+   infrastructure management. Its interface and extensions cannot define
+   vanilla behavior.
+3. **Widelands.** When available, evaluate `/home/anon/Work/widelands/`
+   for movement smoothness, interpolation, synchronized animation and
+   large-scale navigation and economics. It has no authority over Gold
+   mechanics or presentation. Compare techniques independently and record
+   applicability, costs, revisions and license notices. See the [pinned
+   movement review](PATHFINDING_AND_MOVEMENT.md#widelands-engineering-review).
+
+Treat reference trees as read-only. Write independent Rust. Never copy
+external implementations or package game data. Record deliberate differences
+in [deviations](DEVIATIONS.md).
+
 ## Engine boundaries
 
 | Owner | Responsibility | Boundary |
@@ -71,13 +93,13 @@ The renderer keeps projected corners for visible cells, then overlays road faces
 
 `Replay::with_hq` consumes a validated `GoldStart`. The loader reads stock and slope speeds once. Placement verifies the site, gate, neutral ring and unopposed spread before writing. It removes editor start markers, updates the owner, border and site layers, and installs the building and stub. The entrance is a protected network flag. Only the startup pass touches the whole map. The original viewer and `--roads` remain isolated.
 
-Gold groups the HQ with stores. `Depot` owns its position, entrance ID, owner, inventory, departure gate and door. HQ placement and starting goods are separate from transport. The scheduler considers the HQ and all completed stores. Every order names its supplier. See [M008 logistics](#m008-logistics). Workers travel through the same links used for construction and pathfinding.
+Gold groups the HQ with stores. `Depot` owns its position, entrance ID, owner, inventory, departure gate and door. HQ placement and starting goods are separate from transport. The scheduler considers the HQ and all completed stores. A ware reservation names its supplier. Pending worker requests carry a target and profession. See [M008 logistics](#m008-logistics). Workers travel through the same links used for construction and pathfinding.
 
 1. Apply stamped edits and requests after the clock increment. Visit existing workers in stable ID order. A step sets the destination node and retains the origin, direction, speed and remaining fraction. Drawing interpolates from that state. Transfers require the worker to have finished the step.
 2. On frames divisible by 16, try to staff unfilled land roads from the depot. A successful departure removes one helper from inventory, holds the gate and keeps the assignment pending until settlement. A helper can walk across other roads to reach the job. The same gate admits a stock porter when a board can leave. Replenishment and training run after orders when the next frame is divisible by 240.
 3. `DispatchBoard` validates owner, target, available quantity and a land freight route. A reservation still counts in stock. Only a successful porter departure debits the board. A board ID subsequently points to one worker or one of eight numbered slots. Pickup claims reserve that slot's content without moving it. Completed deliveries remain in the destination slots. The demonstration does not credit a fictitious consumer.
 4. Use physical occupancy and active road usage for the weighted search. Recheck waiting boards on graph edits, preserving a claim if its next road survives unchanged. Recompute at handoff. The M003 ware probe remains able to inspect water routes. Transport excludes those until boatmen exist. Rechecking waiting boards and scanning active workers are baseline implementations to profile before scaling.
-5. On removal, retire the assignment and preserve a step already in progress. Walk a cancelled recruit home on a surviving approach. A disconnected carrier waits with its load or deposits at a legal flag. A rebuilt segment can reuse that carrier. Full flags block movement. The host can inspect waits and the age of a stalled board. Neither age nor a redraw repairs a route.
+5. On removal, retire the assignment and preserve a step already in progress. Walk a cancelled recruit home on a surviving approach. A disconnected carrier waits with its load or deposits at a legal flag. A rebuilt segment can reuse that carrier. Full flags can block deposits. They do not consume pedestrian capacity. The host can inspect waits and the age of a stalled board. Neither age nor a redraw repairs a route.
 
 The exact checkpoint includes the inventory, gate, jobs, worker motions, cargo, reservations, slot order, delivery ticks, load, movement phase, counters and next IDs. The [native adapter](NATIVE_SAVES.md) persists this state between sessions. See [evidence](ARCHAEOLOGY.md#m004-headquarters-and-first-delivery) and [scope decisions](DEVIATIONS.md).
 
@@ -195,8 +217,8 @@ store joins the settlement.
   Its builder walks inside before becoming available. Each store has a gate,
   stock, porter service and a queue of log origins. A worker remembers its
   home. A reserved ware remembers its source even if the roads change.
-- **Allocation.** Staffing checks the job, tools, helpers, an open door and a
-  walk route. Freight checks local stock less local reservations and uses the
+- **Allocation.** Staffing selects a reachable store with a worker or suitable
+  free equipment and helper, then checks the outgoing gate. Freight checks local stock less local reservations and uses the
   loaded freight cost. Ties use flag ID. A blocked door, no route and a missing
   worker are distinct. A cut does not release reserved cargo to another source.
   Existing output routing can now terminate at any reachable store. Preserve
@@ -294,8 +316,8 @@ production queues and a planner. Keep road and worker IDs local to a player.
 `Campaign` holds the shared political and exploration state, combatants,
 expedition manifests, diary, event subscriptions and completion result.
 The immutable mission definition is rebound on load. The [save format](NATIVE_SAVES.md)
-retains v1 for ordinary settlements and v2 for campaigns. Only a snapshot
-with a future stamped `RoadTo` uses the v3 envelope.
+retains v1 and v2 for older settlement and campaign state. A pending
+`RoadTo` can require v3. New player settings and active field work use v4. Pending flag requests require v5.
 
 Advance player commands, player economy, rival economies in player order,
 field journeys, military, maritime work, border publication and finally events.
@@ -304,7 +326,8 @@ audio renderer, unlock profile or choice of speed determine those rolls.
 Strength propagation runs on origin changes. Keep the two concepts of land
 ownership and explored nodes separate. Surveyors, ships and soldiers have
 physical positions and ordered steps. The first resident of a garrison
-remains a logistics worker, additional ranks are stored in the campaign.
+remains a logistics worker. Campaign and standalone posts now share the
+extra rank and reinforcement model.
 
 At a diary boundary the host returns outstanding ticks to the accumulator
 and stops adding elapsed time. Continue is a command on the next tick.
@@ -374,25 +397,104 @@ or effects RNG enters canonical state. Explicit bank reload builds the
 replacement before locking, then releases the previous synth after unlocking.
 
 The [audio guide](M011_AUDIO.md) lists resource formats and failure modes.
-For M014–M017, the sequence and timbre loaders are possible consumers of
+For M015–M018, the sequence and timbre loaders are possible consumers of
 namespaced presentation resources. Keep playback preferences host-local.
 No registry, manifest runtime, gameplay callback or mod dependency is added.
 
+### M012 player interaction
+
+The [control guide](M012_PLAYER_INTERACTION.md) describes the playable
+surface. These boundaries apply equally to startup, free play and campaigns.
+
+* **Intent and execution.** Context, settings and paint share the hit
+  rectangles in `src/render/interface/`. Selection, hover, attack count,
+  ship index, warehouse edit mode and the demolition question are local.
+  Release produces a typed intent. `Replay::step` applies it by tick and
+  sequence, rechecking ownership, target, staffing and capacity as
+  applicable. `Command::Manage` covers persistent settings,
+  `Command::Demolish` identifies the site and gate, and campaign orders
+  include survey, scouting, sorties and ship selection. A refused flag
+  removal after confirmed building demolition reports the remaining flag.
+  No cursor or sound callback owns a gameplay state transition.
+* **Economy.** `logistics/management.rs` holds transport order, stopped
+  workplaces, coin restrictions, storage policy, military settings and
+  reserves. Allocation checks unreserved stock. Exports enter the normal
+  transport system. A stopped batch can finish if already paid. An
+  evacuation retires the building indexes, footprints, demand and intake
+  claims. Account for burned goods explicitly. Keep moving cargo in its
+  current slot or hands. [Recovery](M012_RECOVERY.md) uses existing worker
+  IDs, steps, receiving gates and a bounded leg of a wrapped rescue path.
+  An unresolved journey can retry. A carrier can rejoin a rebuilt road.
+* **Dispatch.** A flag click names a job and a stable flag ID. The
+  [order phase](M012_DISPATCH_EVIDENCE.md) runs after movement every 16
+  frames. Resolve open road positions first, then flag requests in command
+  order, then vacancies and goods. Each ready depot has its own outbound
+  worker. A busy selected source keeps the request for a future pulse.
+  Route cost and stable IDs determine the source. Never debit workers or
+  equipment at click time. The v5 queue carries no stock reservation.
+  Explicit exports alternate on the separate building phase. Pending
+  goods, occupied slots and inbound footsteps are distinct from personnel
+  scheduling. The door image cannot grant or deny an order.
+* **Routing and movement.** Keep road assignment and weighted network
+  routing separate from a worker's terrain route, step interpolation and
+  the simulation schedule. Test topology edits, stranded work and
+  unnecessary detours with deterministic traces and profile representative
+  economies. Preserve one human per staffed land segment. See the
+  [road use investigation](M012_ROAD_USAGE.md) for the separate donkey role.
+* **Field work.** Both modes dispatch through `campaign/field.rs`. The
+  worker owns movement. Its expedition record owns the requested flag,
+  phase and remaining attempt count. Targets are reserved locally and
+  validated again before use. Signs have a row-based expiry. The actual
+  resource is sampled at work completion. `territory.rs` separates permanent
+  exploration from counted live sight. It compares current observer
+  positions and updates changed disks. Enemy rendering, battle audio and
+  targeting use current sight. Scout steps can change exploration. Rendering
+  a scout cannot reveal anything.
+* **Military.** A resident, extra ranks and inbound journeys are distinct.
+  Campaign and standalone garrisons use the same `Posts` code. A standalone
+  settlement uses interior occupation. Check demand at the existing
+  reinforcement phase and dispatch from reachable stores. A lost
+  connection or removed post can put a marching soldier into recovery.
+  Player field defense has one saved decision per attacked target.
+  Expedition ships still use the M009 port and cargo model.
+* **Persistence.** The host calls `Replay::initialize_reserve` on new
+  settlements. Headless comparisons to a new host session must do likewise.
+  A restored save supplies its own values. The
+  [v5 extension](NATIVE_SAVES.md#pending-specialist-requests-v5) preserves
+  accepted specialist requests before departure. The [v4 extension](NATIVE_SAVES.md#player-interaction-extension-v4)
+  keeps transient UI, rendered poses, capture state and the derived live
+  sight index outside the file. Rebind scripts and reconstruct observers
+  before the first frame.
+* **Costs.** Long rescue searches are triggered by interruption or a retry
+  opportunity. Searches for signs and scout goals start on phase changes.
+  The observer list still visits buildings to find lookouts. A large
+  simultaneous evacuation can repeat overland searches. Compass orders
+  scan the map for port sites on demand. The [stress results](M012_VERIFICATION.md)
+  measure ordinary economics separately from these costs.
+
 ## Planned vanilla integration
 
-The remaining [vanilla roadmap](MILESTONES.md#vanilla-gold-edition) builds
-on the existing session, desktop and replay boundaries.
-
-- **M012.** Bind original controls to the same validated commands as the
-  existing diagnostic paths. Reuse M009 survey orders and road construction.
-  Keep local navigation and cancellation feedback separate from stamped edits.
 - **M013.** Check ordinary player journeys against German Gold and compare
   the same simulation inputs in interactive, headless and restored runs.
   Use the [open reports](KNOWN_ISSUES.md) to identify missing cases.
 
+### M014 · Pathfinding, Worker Movement and Logistics Optimization
+
+**Proposed.** Take M013's verified simulation, movement and campaigns as
+the baseline. Profile network routing, off-road navigation, warehouse
+selection, scheduling and display separately. Evaluate selective invalidation
+against fresh searches after both topology and load changes. Keep route
+decisions, inventory, animation event timing and authoritative motion in
+integer tick order. A renderer may sample completed states using a bounded
+host fraction. It cannot move the simulation, alter occupancy, consume RNG
+or serialize its interpolation history. Test the renderer independently of
+the search implementation. The [M014 plan](PATHFINDING_AND_MOVEMENT.md)
+defines reference comparisons, hardware baselines and release criteria.
+No optimization or interpolation design is selected yet.
+
 ## Future extensions
 
-After vanilla verification, [M014–M017](MILESTONES.md#future-extension-work)
+After M014 verification, [M015–M018](MILESTONES.md#future-extension-work)
 cover profiles and catalogs, economy and presentation extensions, larger maps
 and scenarios, then optional scripting evaluation. The [modding proposal](MODDING_ARCHITECTURE.md)
 preserves the default Gold profile, read-only adapters, native save

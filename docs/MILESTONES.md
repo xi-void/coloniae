@@ -1,9 +1,10 @@
 # Milestone roadmap
 
-**[M011 audio and options](M011_VERIFICATION.md) has a native build.**
+**[M012 player interaction](M012_VERIFICATION.md) has a native build.**
 [Player controls](#m012--complete-player-interaction) and
 [vanilla verification](#m013--vanilla-fidelity-stability-and-refinement)
-precede [optional extensions](#future-extension-work). M012–M017 remain plans.
+precede [M014 movement and logistics](PATHFINDING_AND_MOVEMENT.md),
+then [optional extensions](#future-extension-work). M013–M018 remain plans.
 
 | Priority | What counts as complete |
 |---|---|
@@ -45,15 +46,18 @@ They were reviewed and committed separately before M010.
 ### Current limits
 
 - **Partial integration.** The menu starts a single settlement in free play.
-  Intro and Credits are disabled. Geologists, attacks and naval orders
-  have [provisional controls](../README.md#campaign-play). [M011](M011_AUDIO.md)
+  Intro and Credits are disabled. Expeditions and attacks have
+  [mouse controls](M012_PLAYER_INTERACTION.md). Fleet navigation and
+  combat behavior remain provisional. [M011](M011_AUDIO.md)
   adds the options panel, playback and visible work sounds. Per-cue
   timing and hardware fidelity still need comparison.
 - **Unverified in full play.** [Campaign fixtures](M009_VERIFICATION.md#verification-scope)
   exercise scripted events, unlocks and selected encounters. Progression
   through all 19 chapters by ordinary play remains open. See the
   [campaign source map](M009_CAMPAIGN.md) for combat, AI and shipping limits.
-- **Reported issues.** [G01, G02, L01 and W01](KNOWN_ISSUES.md) are open.
+- **Reported issues.** [G01, G02 and W01](KNOWN_ISSUES.md) are open.
+  M012 addresses the displaced-carrier case of L01. The original save
+  was unavailable.
   Preserve each report's evidence and uncertainty until verified. A passing
   isolated test alone cannot close a player report.
 
@@ -170,6 +174,19 @@ mouse interface without diagnostic shortcuts. Verify disabled and cancelled
 actions, pause, repeated clicks and save/resume. Compare the resulting
 ordered commands and checkpoints with equivalent headless runs.
 
+**M012 release scope.** [The player guide](M012_PLAYER_INTERACTION.md)
+covers the controls and the [verification record](M012_VERIFICATION.md)
+identifies the separate X11, replay, economy, exploration and battle
+scenarios. [Recovery](M012_RECOVERY.md), [management](M012_MANAGEMENT.md)
+and [field work](M012_EXPEDITIONS.md) describe their source evidence.
+Current sight is separate from remembered terrain. The v4 extension
+preserves assignments and policies. The M012 [warehouse correction](M012_DISPATCH_EVIDENCE.md)
+separates freight capacity and personnel, saves pending requests in v5
+and restores [Gold specialist tips](M012_UI_AUDIT.md). The [road usage
+investigation](M012_ROAD_USAGE.md) documents the separate donkey role.
+One continuous campaign demonstration
+covering every acceptance step remains unverified. No M013 work is included.
+
 ### M013 · Vanilla fidelity, stability and refinement
 
 Start from [open reports](KNOWN_ISSUES.md) and compare the affected states
@@ -193,17 +210,38 @@ profile tick time, route cost, throughput, memory and stalls. Report any
 remaining discrepancies and their player impact. Establish a stable, visually
 faithful and substantially complete vanilla release before extension work.
 
+## M014 · Pathfinding, Worker Movement and Logistics Optimization
+
+**Planned after M013.** Use the accepted vanilla release and its campaign
+traces as the control for the [movement and logistics plan](PATHFINDING_AND_MOVEMENT.md).
+Keep the 8 Hz simulation authoritative. Separate network routes, individual
+navigation, scheduling and visual interpolation. Profile the current code
+before selecting any search, cache or spatial index. Improve smoothness
+without changing arrival ticks, economic priorities or road occupancy.
+
+| Required evidence | Exit check |
+|---|---|
+| Route stability and recovery | Compare exact routes, costs, ties, edit invalidation and recovery across cuts, splits, ownership changes, reconnection and interrupted journeys. Track every worker and consignment. |
+| Movement and presentation | Verify slopes, entrances, junctions, carrying, wrapping and transitions at several frame rates, at 1× through 16× and across pause. Compare annotated native runs and matched German Gold frames. |
+| Scale and congestion | Profile small through industrial economies, multiple warehouses, saturated flags, synchronized edits and long runs. Attempt synthetic 5,000- and 10,000-worker cases. Record limits and measure the physical X270 before fixing targets. |
+| Simulation and compatibility | Compare timing, economic results, RNG, checkpoints, in-flight saves and replay with the M013 baseline. Require conservation, independent rendering and no demonstrated campaign regression. |
+
+**Exit check.** Supply the full benchmark record, profiling and visual
+evidence, automated regressions, interactive verification and tested native
+release specified in the plan. Investigate unexplained route, timing or
+economic differences before sign-off. Keep extension development separate.
+
 ## Future extension work
 
-M014–M017 follow the M013 vanilla review. The [modding architecture](MODDING_ARCHITECTURE.md)
+M015–M018 follow M014 verification. The [modding architecture](MODDING_ARCHITECTURE.md)
 remains a proposal. Each stage preserves the default Gold profile, original
 asset adapters, native save compatibility and independent vanilla regressions.
 
 | Stage | Scope and exit evidence |
 |---|---|
-| M014 · Content definitions and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaced IDs, explicit profiles, dependency resolution, stable load order, explicit patches and configurable content catalogs frozen per session. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
-| M015 · Economy and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the existing native save foundation. |
-| M016 · Maps and scenarios | Test larger native worlds, campaign extensions, new scenario definitions, objectives and custom declarative events across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
-| M017 · Optional scripting | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, deterministic execution, resource limits, save compatibility, replay and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
+| M015 · Content definitions and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaced IDs, explicit profiles, dependency resolution, stable load order, explicit patches and configurable content catalogs frozen per session. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
+| M016 · Economy and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the existing native save foundation. |
+| M017 · Maps and scenarios | Test larger native worlds, campaign extensions, new scenario definitions, objectives and custom declarative events across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
+| M018 · Optional scripting evaluation | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, deterministic execution, resource limits, save compatibility, replay and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
 
 Use the [RttR comparison](RTTR_COMPARISON.md) for experiments and bottleneck hypotheses. Keep upstream balance and optional extensions out of the default rule set.

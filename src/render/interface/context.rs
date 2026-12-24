@@ -1,7 +1,7 @@
 //! Gold activity pages and building windows. Layout is also the hit map.
 //! Keep building type, picture number and native capabilities separate.
 use super::*;
-use crate::logistics::Stage;
+use crate::logistics::{campaign::Order, Job, Manage, Material, Policy, Stage, StockItem};
 
 pub(super) const NAMES: usize = 65536;
 pub(super) const HOUSE: usize = NAMES + 50;
@@ -18,6 +18,9 @@ pub(super) enum Page {
     Stock(bool),
     Site,
     Workshop,
+    Reserve,
+    Destroy(bool),
+    Attack,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -25,6 +28,11 @@ pub(super) enum Action {
     Disabled,
     Page(Page),
     Issue(Command),
+    Stay(Command),
+    Mode(Policy),
+    Count(u8),
+    Strong(bool),
+    Confirm(Node, bool),
     Goto(Node),
     Help(usize),
     Close,
@@ -35,7 +43,9 @@ pub(super) enum Action {
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
     Io(u8),
-    Coin,
+    Coin(bool),
+    Cell,
+    Sign(bool),
     House(usize),
     Tab(u8, bool),
 }
@@ -58,6 +68,11 @@ pub(super) struct Menu {
     pub pressed: Option<Action>,
     pub restore: Option<Point>,
     pub focus: Option<Point>,
+    pub mode: Policy,
+    pub strong: bool,
+    pub strength: u8,
+    pub available: u8,
+    refreshed: u64,
     pub hover: bool,
     grip: Point,
     height: i32,
@@ -103,10 +118,22 @@ impl Menu {
             folded: false,
             height: 78,
             focus: None,
+            mode: Policy::Export,
+            strong: true,
+            strength: 1,
+            available: 0,
+            refreshed: run.simulation().ticks(),
             restore: None,
             hover: false,
         };
         if net.draft().is_none() {
+            if run.campaign().is_some_and(|c| c.enemy_post(node)) {
+                m.change(run, art, Page::Attack);
+                return Some(m);
+            }
+            if run.campaign().is_some_and(|c| !c.seen(node)) {
+                return None;
+            }
             if let Some(l) = economy {
                 if l.depot_at(node).is_some() {
                     m.area = placement(p, 167, 416);
@@ -165,26 +192,150 @@ impl Menu {
     fn layout(&mut self, run: &Replay, art: &InterfaceArt, requested: Option<Page>) {
         self.buttons.clear();
         self.height = match requested {
-            Some(page @ (Page::Stock(_) | Page::Site | Page::Workshop)) => {
-                self.information(run, page)
+            Some(Page::Destroy(remove)) => self.confirm(run, remove),
+            Some(Page::Attack) => self.attack(run),
+            Some(page @ (Page::Stock(_) | Page::Reserve | Page::Site | Page::Workshop)) => {
+                self.information(run, art, page)
             }
             _ => self.activity(run, art, requested),
         };
         self.fit();
     }
-    fn information(&mut self, run: &Replay, page: Page) -> i32 {
-        let net = run.network();
+    pub fn refresh(&mut self, run: &Replay, art: &InterfaceArt) -> bool {
+        if self.refreshed == run.simulation().ticks() || self.pressed.is_some() {
+            return true;
+        }
+        let due = self.refreshed / 4 != run.simulation().ticks() / 4;
+        self.refreshed = run.simulation().ticks();
+        let Some(l) = run.logistics() else {
+            return true;
+        };
+        match self.page {
+            Page::Workshop | Page::Site | Page::Destroy(_)
+                if l.building_at(self.node).is_none() =>
+            {
+                return false
+            }
+            Page::Stock(_) | Page::Reserve if l.depot_at(self.node).is_none() => return false,
+            Page::Roads if run.network().flag_at(self.node).is_none() => return false,
+            Page::Attack if run.campaign().is_none_or(|c| !c.enemy_post(self.node)) => {
+                return false
+            }
+            Page::Roads | Page::Attack if !due => return true,
+            Page::Roads | Page::Workshop | Page::Attack | Page::Site | Page::Stock(_) => {}
+            _ => return true,
+        }
+        self.change(run, art, self.page);
+        true
+    }
+    pub fn ask(&mut self, run: &Replay, art: &InterfaceArt, n: Node, remove: bool, p: Point) {
+        self.node = n;
+        self.title = 197;
+        self.area = placement(p, 200, 200);
+        self.change(run, art, Page::Destroy(remove));
+    }
+    fn confirm(&mut self, run: &Replay, remove_flag: bool) -> i32 {
+        self.page = Page::Destroy(remove_flag);
+        let b = run.logistics().unwrap().building_at(self.node).unwrap();
+        self.button(
+            Rect(14, 140, 66, 40),
+            Icon::Io(14),
+            219,
+            Action::Issue(Command::Demolish {
+                at: self.node,
+                entrance: b.flag,
+                remove_flag,
+            }),
+        );
+        self.button(Rect(82, 140, 66, 40), Icon::Io(22), 219, Action::Close);
+        self.button(
+            Rect(150, 140, 36, 40),
+            Icon::Io(89),
+            219,
+            Action::Goto(self.node),
+        );
+        200
+    }
+    fn attack(&mut self, run: &Replay) -> i32 {
+        self.page = Page::Attack;
+        self.button(
+            Rect(11, 21, 36, 44),
+            Icon::Tab(7, true),
+            236,
+            Action::Page(Page::Attack),
+        );
+        let n =
+            run.campaign()
+                .unwrap()
+                .attackers(run.network(), run.logistics().unwrap(), self.node);
+        self.available = n;
+        // FillAttack contributes its body to a direct page (no sub-row).
+        if n == 0 {
+            return 98 + 30;
+        }
+        self.strength = self.strength.min(n);
+        self.button(
+            Rect(13, 69, 24, 32),
+            Icon::Io(121),
+            270,
+            Action::Count(self.strength.saturating_sub(1).max(1)),
+        );
+        self.button(
+            Rect(97, 69, 24, 32),
+            Icon::Io(120),
+            269,
+            Action::Count(self.strength.saturating_add(1).min(n)),
+        );
+        for (x, id, tip, strong) in [(125, 12, 267, true), (157, 13, 268, false)] {
+            self.button(
+                Rect(x, 69, 32, 32),
+                Icon::Io(id),
+                tip,
+                Action::Strong(strong),
+            );
+        }
+        let count = i32::from(n.min(4));
+        let step = 110 / count;
+        for i in 0..count {
+            let value = if i == 0 {
+                1
+            } else {
+                i32::from(n) * (i + 1) / count
+            };
+            self.button(
+                Rect(13 + i * step, 103, step, 30),
+                Icon::Io(186 + i as u8),
+                266,
+                Action::Count(value as u8),
+            );
+        }
+        self.button(
+            Rect(125, 103, 64, 30),
+            Icon::Io(7),
+            271,
+            Action::Issue(Command::Campaign(Order::Sortie(
+                self.node,
+                self.strength,
+                self.strong,
+            ))),
+        );
+        98 + 80
+    }
+    fn information(&mut self, run: &Replay, art: &InterfaceArt, page: Page) -> i32 {
         let n = self.node;
-        let economy = run.logistics();
+        let l = run.logistics().unwrap();
         self.page = page;
-        let (w, h, flag) = if matches!(page, Page::Stock(_)) {
-            (167, 416, economy.unwrap().depot_at(n).unwrap().flag)
+        let b = l.building_at(n);
+        let store = matches!(page, Page::Stock(_) | Page::Reserve);
+        let (w, h, flag) = if store {
+            (167, 416, l.depot_at(n).unwrap().flag)
         } else {
-            (226, 194, economy.unwrap().building_at(n).unwrap().flag)
+            (226, 194, b.unwrap().flag)
         };
         self.area.2 = w;
         self.area.0 = self.area.0.clamp(0, W - w);
-        let go = net
+        let go = run
+            .network()
             .flag(flag)
             .map_or(Action::Disabled, |f| Action::Goto(f.position));
         self.button(Rect(w - 47, h - 47, 30, 32), Icon::Io(89), 219, go);
@@ -194,37 +345,139 @@ impl Menu {
             504,
             Action::Help(self.title - HOUSE),
         );
-        if let Page::Stock(workers) = page {
+        if b.is_some() {
+            let action = if run.can_demolish(n) {
+                Action::Confirm(n, false)
+            } else {
+                Action::Disabled
+            };
+            self.button(Rect(50, h - 47, 34, 32), Icon::Io(5), 503, action);
+        }
+        let stay = |m| Action::Stay(Command::Manage(m));
+        if store {
+            let hq = b.is_none();
+            let next = match page {
+                Page::Stock(false) => Page::Stock(true),
+                Page::Stock(true) if hq => Page::Reserve,
+                _ => Page::Stock(false),
+            };
             self.button(
-                Rect(50, h - 47, 66, 32),
+                if hq {
+                    Rect(50, h - 47, 66, 32)
+                } else {
+                    Rect(84, h - 47, 34, 32)
+                },
                 Icon::Io(66),
                 502,
-                Action::Page(Page::Stock(!workers)),
+                Action::Page(next),
             );
-            for (i, (icon, tip)) in [(193, 547), (194, 548), (205, 553)].into_iter().enumerate() {
+            let harbor = b.is_some_and(|b| b.kind == BuildingKind::Harbor);
+            let d = if harbor { 33 } else { 45 };
+            let workers = page == Page::Stock(true);
+            for (i, (icon, tip, action)) in [
+                (193, 547, Action::Mode(Policy::Export)),
+                (194, 548, Action::Mode(Policy::Stop)),
+                (
+                    205,
+                    553,
+                    stay(Manage::StoragePage(flag, workers, self.mode)),
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 self.button(
-                    Rect(16 + 47 * i as i32, h - 81, 43, 32),
+                    Rect(16 + (d + 2) * i as i32, h - 81, d - 2, 32),
                     Icon::Io(icon),
                     tip,
-                    Action::Disabled,
+                    if page == Page::Reserve {
+                        Action::Disabled
+                    } else {
+                        action
+                    },
                 );
             }
-        } else {
-            self.button(Rect(50, h - 47, 34, 32), Icon::Io(5), 503, Action::Disabled);
-            if page == Page::Workshop
-                && economy.unwrap().building_at(n).unwrap().kind.garrison() > 0
-            {
-                self.button(Rect(90, h - 47, 32, 32), Icon::Coin, 273, Action::Disabled);
-            } else if page == Page::Workshop {
+            if harbor && run.campaign().is_some() {
+                let action = if run
+                    .campaign()
+                    .unwrap()
+                    .ships()
+                    .iter()
+                    .any(|v| !v.sailing() && !v.loading() && !v.expedition)
+                {
+                    Action::Stay(Command::Campaign(Order::Expedition(n)))
+                } else {
+                    Action::Disabled
+                };
+                self.button(
+                    Rect(16 + (d + 2) * 3, h - 81, d - 2, 32),
+                    Icon::Io(158),
+                    535,
+                    action,
+                );
+            }
+            if page == Page::Reserve {
+                for i in 0..5 {
+                    for (x, up) in [(52, false), (116, true)] {
+                        self.button(
+                            Rect(x, 109 + 30 * i, 24, 24),
+                            Icon::Sign(up),
+                            NAMES + 142 + i as usize,
+                            stay(Manage::Reserve(i as u8, up)),
+                        );
+                    }
+                }
+            } else {
+                let jobs = art
+                    .jobs
+                    .iter()
+                    .map(|&(j, _)| (StockItem::Worker(Job::ALL[j]), NAMES + 120 + j))
+                    .take(if workers { 30 } else { 0 });
+                let wares = Material::ALL
+                    .into_iter()
+                    .map(|m| (StockItem::Ware(m), NAMES + m as usize))
+                    .take(if workers { 0 } else { 31 });
+                for (i, (item, tip)) in jobs.chain(wares).enumerate() {
+                    let (dx, dy) = stock_pos(i);
+                    self.button(
+                        Rect(15 + dx, 21 + dy, 28, 40),
+                        Icon::Cell,
+                        tip,
+                        stay(Manage::Storage(flag, item, self.mode)),
+                    );
+                }
+            }
+        } else if page == Page::Workshop {
+            let k = b.unwrap().kind;
+            if k.garrison() > 0 {
+                let on = l.management().coins(flag);
                 self.button(
                     Rect(90, h - 47, 32, 32),
-                    Icon::Io(178),
+                    Icon::Coin(on),
+                    273,
+                    stay(Manage::Coins(flag, !on)),
+                );
+            } else if k != BuildingKind::Lookout {
+                let mut x = 90;
+                if let Some(c) = run.campaign().filter(|_| k == BuildingKind::Shipyard) {
+                    let ship = c.building_ships(n);
+                    self.button(
+                        Rect(x, h - 47, 48, 32),
+                        Icon::Io(if ship { 200 } else { 201 }),
+                        519,
+                        Action::Stay(Command::Campaign(Order::Ships(n))),
+                    );
+                    x += 54;
+                }
+                let on = l.management().producing(flag);
+                self.button(
+                    Rect(x, h - 47, 32, 32),
+                    Icon::Io(if on { 178 } else { 179 }),
                     545,
-                    Action::Disabled,
+                    stay(Manage::Production(flag, !on)),
                 );
             }
         }
-
         h
     }
 
@@ -309,17 +562,30 @@ impl Menu {
                     if swim {
                         actions.push((77, 248, issue(Edit::Begin(id, Kind::Water))));
                     }
-                    if !economy.is_some_and(|l| id == l.depot().flag) {
-                        let remove = if economy.is_some_and(|l| l.protects(id)) {
+                    if let Some(l) = economy.filter(|l| id != l.depot().flag) {
+                        let remove = if let Some(b) = l.building(id) {
+                            if run.can_demolish(b.position) {
+                                Action::Confirm(b.position, true)
+                            } else {
+                                Action::Disabled
+                            }
+                        } else if l.protects(id) {
                             Action::Disabled
                         } else {
                             issue(Edit::RemoveFlag(id))
                         };
-                        actions.extend([
-                            (100, 234, remove),
-                            (2, 254, Action::Disabled),
-                            (78, 255, Action::Disabled),
-                        ]);
+                        actions.push((100, 234, remove));
+                        // Gold's MayGeologist and MayScout only exclude ready
+                        // stores here. Resolving a worker and a route belongs
+                        // to the simulation, never to the menu or its tips.
+                        for (icon, tip, job, order) in [
+                            (2, 254, Job::Geologist, Order::Survey(n)),
+                            (78, 255, Job::Scout, Order::Scout(n)),
+                        ] {
+                            if l.can_expedition(net, n, job).is_ok() {
+                                actions.push((icon, tip, Action::Issue(Command::Campaign(order))));
+                            }
+                        }
                     }
                 }
             }
@@ -444,6 +710,9 @@ impl Menu {
         if release {
             let pressed = self.pressed.take()?;
             if hit == Some(pressed) {
+                // CONTROL::Event clears the tip on a captured release, even
+                // when a disabled control suppresses its command.
+                self.hover = false;
                 return Some(pressed);
             }
         }
@@ -487,6 +756,16 @@ mod tests {
         let art = InterfaceArt::load(&root, &g).unwrap();
         assert_eq!(art.labels[&156], b"Aktionsfenster");
         assert_eq!(art.labels[&HOUSE], b"Holzf\x84ller");
+        assert_eq!(art.labels[&254], b"Gelehrten rufen");
+        assert_eq!(art.labels[&255], b"Erkunder aussenden");
+        assert_eq!(art.labels[&(NAMES + 142)], b"Sch\x81tze");
+        for (tip, width) in [(254, 107), (255, 141)] {
+            let advance: i32 = art.labels[&tip]
+                .iter()
+                .map(|&c| art.font[(c - 32) as usize].as_ref().unwrap().0)
+                .sum();
+            assert_eq!(advance, width);
+        }
         for &c in b"0123456789\x81\x84\x94" {
             let (advance, glyph) = art.font[(c - 32) as usize].as_ref().unwrap();
             assert!(*advance > 0 && !glyph.spans.is_empty());
@@ -707,6 +986,354 @@ mod installed_buildings {
             "{events:?}"
         );
     }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn busy_entrance_keeps_gold_specialist_tips_and_one_order_per_release() {
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let g = Graphics::load(&root, 0).unwrap();
+        let flags = FlagSprites::load(&root, 0).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &g).unwrap());
+        let mut world = World::new(32, 32).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let hq = Node { x: 16, y: 16 };
+        let stock = GoldStart::load(&root, Stock::High).unwrap();
+        let mut run = Replay::with_hq(&mut world, &rules, hq, stock, 1234).unwrap();
+        let home = run.logistics().unwrap().depot().flag;
+        let start = run.network().flag(home).unwrap().position;
+        let gate = start.adjacent(Direction::East).adjacent(Direction::East);
+        let menu = Menu::open(&run, &ui.art, start, (512, 384)).unwrap();
+        assert!(menu.buttons.iter().all(|b| !matches!(b.tip, 254 | 255)));
+        for edit in [
+            Edit::Begin(home, Kind::Land),
+            Edit::Step(Direction::East),
+            Edit::Step(Direction::East),
+            Edit::Finish,
+        ] {
+            apply(&mut run, build(edit));
+        }
+        for _ in 0..128 {
+            if run.logistics().unwrap().depot().door_open() {
+                break;
+            }
+            run.step();
+        }
+        assert!(run.logistics().unwrap().depot().door_open());
+        let mut c = Camera::at_site(run.world(), run.network(), gate);
+        let origin = c.screen(run.world(), run.network(), gate);
+        let before = run.checkpoint();
+        let mut orders = Vec::new();
+        // Freeze the replay as the host does while paused. The only possible
+        // change is the command returned to the host on a matching release.
+        for (tip, icon, order, expected_crc) in [
+            (254, 2, Order::Survey(gate), 0x8841_ab96),
+            (255, 78, Order::Scout(gate), 0xa4a2_dbfc),
+        ] {
+            assert_eq!(
+                ui.input(&run, &mut c, &flags, Some(origin), true, false),
+                None
+            );
+            let road = button(
+                &ui,
+                Action::Issue(build(Edit::Begin(
+                    run.network().flag_at(gate).unwrap(),
+                    Kind::Land,
+                ))),
+            );
+            ui.reposition_pointer(|p| p == road);
+            assert_eq!(ui.mouse, Some(road));
+            assert_eq!(
+                ui.input(&run, &mut c, &flags, Some(road), false, false),
+                None
+            );
+            let m = ui.menu.as_ref().unwrap();
+            let b = m.buttons.iter().find(|b| b.tip == tip).unwrap();
+            assert!(matches!(b.icon, Icon::Io(id) if id == icon));
+            // Hover high enough that the hand does not cover the tip line.
+            let r = m.absolute(b.rect);
+            let p = (r.0 + 2, r.1 + 2);
+            let Rect(x, y, w, h) = m.area.offset(11, 107, 180, 14);
+            assert_eq!(ui.input(&run, &mut c, &flags, Some(p), false, false), None);
+            let mut frame = vec![0; WIDTH * HEIGHT];
+            ui.draw(&mut frame, &g, c, &run, &flags);
+            let mut hash = crc32fast::Hasher::new();
+            for row in y..y + h {
+                let i = row as usize * WIDTH + x as usize;
+                hash.update(&frame[i..i + w as usize]);
+            }
+            assert_eq!(hash.finalize(), expected_crc);
+            // Dragging off cannot issue either action. Repeated sampling of
+            // the next press and release must issue exactly one.
+            assert_eq!(ui.input(&run, &mut c, &flags, Some(p), true, false), None);
+            assert_eq!(
+                ui.input(&run, &mut c, &flags, Some(road), false, false),
+                None
+            );
+            let commands = [true, true, true, false, false]
+                .map(|down| ui.input(&run, &mut c, &flags, Some(p), down, false));
+            assert_eq!(
+                commands,
+                [None, None, None, Some(Command::Campaign(order)), None]
+            );
+            orders.extend(commands.into_iter().flatten());
+            assert!(ui.menu.is_none());
+            ui.reposition_pointer(|p| p == origin);
+            assert_eq!(ui.mouse, Some(origin));
+        }
+        assert!(run.checkpoint() == before);
+
+        // Submit the same two releases together to the next running tick.
+        // The carrier is still leaving when both specialist orders arrive.
+        let tick = run.simulation().ticks() + 1;
+        for (sequence, command) in orders.into_iter().enumerate() {
+            run.schedule(
+                Stamp {
+                    tick,
+                    sequence: sequence as u32,
+                },
+                command,
+            )
+            .unwrap();
+        }
+        let events = run.step();
+        assert_eq!(events.len(), 2);
+        assert!(events
+            .iter()
+            .all(|e| e.outcome == Outcome::Campaign(Ok(()))));
+        let mut walked = [false; 2];
+        for _ in 0..256 {
+            for worker in run
+                .logistics()
+                .unwrap()
+                .expeditions()
+                .filter(|w| w.at != hq)
+            {
+                match worker.job {
+                    Job::Geologist => walked[0] = true,
+                    Job::Scout => walked[1] = true,
+                    _ => panic!("unexpected expedition job"),
+                }
+            }
+            run.step();
+        }
+        assert_eq!(walked, [true; 2]);
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn settlement_controls_match_ordered_headless_and_restored_play() {
+        use crate::sim::replay::save::{Save, Scenario};
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let g = Graphics::load(&root, 0).unwrap();
+        let flags = FlagSprites::load(&root, 0).unwrap();
+        let workers = Workers::load(&root, &g, &flags).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &g).unwrap());
+        let stock = GoldStart::load(&root, Stock::High).unwrap();
+        let mut world = World::new(32, 32).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let hq = Node { x: 16, y: 16 };
+        let site = Node { x: 20, y: 16 };
+        let gate = site.adjacent(Direction::SouthEast);
+        let mut run = Replay::with_hq(&mut world, &rules, hq, stock, 1234).unwrap();
+        run.initialize_reserve();
+        let snapshot = |r: &Replay| {
+            Save::capture(r, "PLAYER.WLD", Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap()
+        };
+        let mut headless = Save::decode(&snapshot(&run)).unwrap().resume(&run).unwrap();
+        let mut c: Camera;
+        let mut renderer = Renderer::new(run.world(), &g);
+        let center = (W / 2, H / 2);
+        let mut total = 0;
+        macro_rules! left {
+            ($p:expr) => {{
+                let p = $p;
+                let down = ui.input(&run, &mut c, &flags, Some(p), true, false);
+                assert!(ui
+                    .input(&run, &mut c, &flags, Some(p), true, false)
+                    .is_none());
+                let up = ui.input(&run, &mut c, &flags, Some(p), false, false);
+                assert!(down.is_none() || up.is_none());
+                down.or(up)
+            }};
+        }
+        macro_rules! open {
+            ($n:expr) => {{
+                c = Camera::at_site(run.world(), run.network(), $n);
+                assert_eq!(left!(center), None);
+                assert_eq!(ui.selection(), Some($n));
+                renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
+            }};
+        }
+        macro_rules! order {
+            ($actual:expr,$expected:expr) => {{
+                let expected = $expected;
+                let cmd = $actual.expect("mouse order");
+                assert_eq!(cmd, expected);
+                let stamp = Stamp {
+                    tick: run.simulation().ticks() + 1,
+                    sequence: 0,
+                };
+                run.schedule(stamp, cmd).unwrap();
+                headless.schedule(stamp, expected).unwrap();
+                let result = run.step();
+                assert_eq!(result, headless.step());
+                assert!(
+                    matches!(
+                        result[0].outcome,
+                        Outcome::Campaign(Ok(())) | Outcome::Build(Ok(_)) | Outcome::Found(Ok(_))
+                    ),
+                    "{result:?}"
+                );
+                assert!(headless.checkpoint() == run.checkpoint());
+                total += 1;
+            }};
+        }
+        macro_rules! act {
+            ($action:expr) => {{
+                let p = button(&ui, $action);
+                left!(p)
+            }};
+        }
+        macro_rules! close {
+            ($p:expr) => {{
+                let p = $p;
+                let before = run.checkpoint();
+                for right in [true, true, false] {
+                    assert_eq!(ui.input(&run, &mut c, &flags, Some(p), false, right), None);
+                }
+                assert!(before == run.checkpoint());
+            }};
+        }
+        macro_rules! wait {
+            ($n:expr) => {{
+                for _ in 0..$n {
+                    run.step();
+                    headless.step();
+                }
+                assert!(run.checkpoint() == headless.checkpoint());
+            }};
+        }
+        for cancel in [true, false] {
+            open!(site);
+            let found = Command::Found {
+                player: 0,
+                at: site,
+                kind: Woodcutter,
+            };
+            order!(act!(Action::Issue(found)), found);
+            let f = run.network().flag_at(gate).unwrap();
+            if !cancel {
+                let h = run.logistics().unwrap().depot().flag;
+                open!(hq.adjacent(Direction::SouthEast));
+                let start = build(Edit::Begin(h, Kind::Land));
+                order!(act!(Action::Issue(start)), start);
+                order!(
+                    left!(c.screen(run.world(), run.network(), gate)),
+                    Command::RoadTo {
+                        player: 0,
+                        at: gate
+                    }
+                );
+                wait!(12_000);
+                assert!(run.logistics().unwrap().building(f).unwrap().staffed());
+                for order in [Order::Survey(gate), Order::Scout(gate)] {
+                    open!(gate);
+                    let command = Command::Campaign(order);
+                    order!(act!(Action::Issue(command)), command);
+                    wait!(32);
+                }
+                let bytes = snapshot(&run);
+                assert_eq!(&bytes[8..10], &4u16.to_le_bytes());
+                run = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+                assert!(headless.checkpoint() == run.checkpoint());
+                ui.after_load();
+                open!(site);
+                let stop = Command::Manage(Manage::Production(f, false));
+                order!(act!(Action::Stay(stop)), stop);
+                assert!(!run.logistics().unwrap().management().producing(f));
+                close!(ui.menu.as_ref().unwrap().area.center());
+            }
+            open!(site);
+            assert_eq!(act!(Action::Confirm(site, false)), None);
+            renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
+            close!(ui.menu.as_ref().unwrap().area.center());
+            assert!(run.logistics().unwrap().building(f).is_some());
+            open!(site);
+            assert_eq!(act!(Action::Confirm(site, false)), None);
+            let remove = Command::Demolish {
+                at: site,
+                entrance: f,
+                remove_flag: false,
+            };
+            order!(act!(Action::Issue(remove)), remove);
+            assert!(run.logistics().unwrap().building(f).is_none());
+            assert_eq!(run.network().flag_at(gate), Some(f));
+        }
+        let road = site.adjacent(Direction::SouthWest);
+        let id = run.network().road_at(road).unwrap();
+        open!(road);
+        if ui.menu.as_ref().unwrap().page != Page::Dig {
+            assert_eq!(act!(Action::Page(Page::Dig)), None);
+        }
+        order!(
+            act!(Action::Issue(build(Edit::RemoveRoad(id)))),
+            build(Edit::RemoveRoad(id))
+        );
+        run = Save::decode(&snapshot(&run)).unwrap().resume(&run).unwrap();
+        wait!(6000);
+        open!(gate);
+        // The disconnected flag still offers both orders. No attempted
+        // recruitment is needed to open or dismiss its menu.
+        for order in [Order::Survey(gate), Order::Scout(gate)] {
+            button(&ui, Action::Issue(Command::Campaign(order)));
+        }
+        close!(ui.menu.as_ref().unwrap().area.center());
+        open!(hq);
+        let h = run.logistics().unwrap().depot().flag;
+        assert_eq!(act!(Action::Mode(Policy::Stop)), None);
+        let settings = Command::Manage(Manage::Storage(
+            h,
+            StockItem::Ware(Material::Log),
+            Policy::Stop,
+        ));
+        order!(act!(Action::Stay(settings)), settings);
+        assert_eq!(act!(Action::Page(Page::Stock(true))), None);
+        assert_eq!(act!(Action::Page(Page::Reserve)), None);
+        let reserve = ui.menu.as_ref().unwrap();
+        for b in &reserve.buttons {
+            if let Action::Stay(Command::Manage(Manage::Reserve(rank, _))) = b.action {
+                assert_eq!(b.tip, NAMES + 142 + usize::from(rank));
+            }
+        }
+        let disabled = button(&ui, Action::Disabled);
+        assert_eq!(left!(disabled), None);
+        assert!(ui.menu.as_ref().unwrap().page == Page::Reserve);
+        assert!(!ui.menu.as_ref().unwrap().hover);
+        let more = Command::Manage(Manage::Reserve(0, true));
+        order!(act!(Action::Stay(more)), more);
+        close!(ui.menu.as_ref().unwrap().area.center());
+        assert_eq!(left!(panel(1).center()), None);
+        for (main, ctrl, expected) in [
+            ((512, 405), (457, 273), Manage::Military(0, false)),
+            ((512, 308), (561, 463), Manage::Transport(4, 0)),
+        ] {
+            assert_eq!(left!(main), None);
+            renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
+            order!(left!(ctrl), Command::Manage(expected));
+            close!(center);
+        }
+        close!(center);
+        assert!(ui.settings.stack.is_empty());
+        assert_eq!(snapshot(&headless), snapshot(&run));
+        eprintln!(
+            "M012 mouse and ordered replay matched {total} orders at tick {}",
+            run.simulation().ticks()
+        );
+    }
+
     #[test]
     #[ignore = "requires German Gold game files"]
     fn all_new_buildings_use_gold_icons_real_construction_and_live_windows() {
@@ -772,6 +1399,15 @@ mod installed_buildings {
             let pos = button(&ui, Action::Issue(cmd));
             assert_eq!(click(&mut ui, &run, &mut c, &flags, pos), Some(cmd));
             apply(&mut run, cmd);
+            let entrance = at.adjacent(Direction::SouthEast);
+            let has_specialists = |run: &Replay, art: &InterfaceArt| {
+                let menu = Menu::open(run, art, entrance, center).unwrap();
+                menu.buttons
+                    .iter()
+                    .filter(|b| matches!(b.tip, 254 | 255))
+                    .count()
+            };
+            assert_eq!(has_specialists(&run, &ui.art), 2);
             assert_eq!(click(&mut ui, &run, &mut c, &flags, center), None);
             assert!(ui.menu.as_ref().unwrap().page == Page::Site);
             renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
@@ -786,6 +1422,10 @@ mod installed_buildings {
                 b.blocked
             );
             assert_eq!(l.economy().built, 1);
+            assert_eq!(
+                has_specialists(&run, &ui.art),
+                if kind.store() { 0 } else { 2 }
+            );
             let before = run.checkpoint();
             assert_eq!(
                 ui.input(&run, &mut c, &flags, Some(center), false, false),
@@ -824,26 +1464,26 @@ mod installed_buildings {
             assert!(ui.menu.is_none());
             assert!(before == run.checkpoint());
         }
-        // Native reference frames, not DOS captures.
+        // Native M012 frames with active demolition, production and coin controls.
         assert_eq!(
             frames,
             [
-                0x1287175e808d773a,
-                0x18ab16f694b852b9,
-                0xa2038f96431566c6,
-                0xeb05b1e98fee9637,
-                0xa76447f44d432244,
-                0x45853bae7ec4e1b9,
-                0xbba6580467285824,
-                0xa3f8b59a91001d3e,
-                0x7043b8392f33436b,
-                0x4c6ce8ddb467c8dd,
-                0xe49e9a1f5bb578c,
-                0x444ad45e794e7953,
-                0x19e0927ef13dc38e,
-                0x2851e0f148bfa04b,
-                0x7a0e00efc2c5b9e0,
-                0xa40380e9a1aed65
+                0x493818fb091321e6,
+                0x6c39cbd643594065,
+                0x88daf4a9edb203a6,
+                0xc87acc3d58bb6f4f,
+                0xb71cb8a149c459f0,
+                0x7eb7e41df5f93f65,
+                0xdc7161f698c1da50,
+                0x3369931c556b64ae,
+                0x0e4c95cd492565e7,
+                0x039708f02bcf392e,
+                0x01ba6f39a72e9e3e,
+                0x8033fc73f6d03e2d,
+                0x2c03c19fc00ed128,
+                0xbb2e72fafaeba931,
+                0x8f1be56d50c4e9e9,
+                0x427a72586b3add99
             ]
         );
     }

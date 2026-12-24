@@ -3,6 +3,8 @@ use super::*;
 use BuildingKind::*;
 use Material::*;
 
+mod management;
+
 const SITE: Node = Node { x: 22, y: 16 };
 const TARGET: Node = Node { x: 25, y: 16 };
 fn supplied(k: BuildingKind) -> GoldStart {
@@ -423,8 +425,16 @@ fn busy_store_entrance_is_distinct_from_a_missing_worker_and_a_cut_road() {
     );
     l.store_mut(store).gate = Some(WorkerId(123));
     assert_eq!(builder(&l, run.network()), Err(HireError::DoorBusy));
+    // FindFigure chooses the stocked store before SendFigure tests HOME.
+    assert_eq!(
+        l.hiring(run.network(), store, Job::Helper),
+        Err(HireError::DoorBusy)
+    );
+    l.store_mut(store).stock.workers[HELPER] = 0;
     assert_eq!(l.hiring(run.network(), store, Job::Helper), Ok(gate));
     let road = run.network().flag(gate).unwrap().exits[East as usize].unwrap();
     edit(&mut run, Edit::RemoveRoad(road));
     assert_eq!(builder(&l, run.network()), Err(HireError::NoPath));
 }
+
+mod recovery;

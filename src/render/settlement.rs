@@ -285,7 +285,7 @@ impl Painter<'_> {
         if matches!(w.duty, Duty::Workplace(_, Task::Inside | Task::Builder)) {
             return;
         }
-        if let Some(pose) = l.work_pose(w) {
+        if let Some(pose) = l.field_pose(w.id).or_else(|| l.work_pose(w)) {
             self.script(art, pose, x, y);
             return;
         }

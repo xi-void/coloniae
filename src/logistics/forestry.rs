@@ -7,14 +7,27 @@ fn harvestable(object: u16) -> bool {
     object & 0xfc38 == 0xc430 && kind <= 8 && kind != 5
 }
 
+pub(super) const MAX_WALK: usize = 60;
+
 /// Shortest passable path on the wrapped sheet, bounded by Gold MAX_WALK.
 pub(super) fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Direction>> {
+    trail_to(net, from, Some(MAX_WALK), |n| (n == to).then_some(())).map(|(_, path)| path)
+}
+
+/// Reuse passability and directional ties for returning workers. A single
+/// search can consider several rescue flags and return the selected depot.
+pub(super) fn trail_to<T>(
+    net: &Network,
+    from: Node,
+    limit: Option<usize>,
+    mut destination: impl FnMut(Node) -> Option<T>,
+) -> Option<(T, VecDeque<Direction>)> {
     let world = net.base.world;
     let q = net.queries();
     let mut fringe = VecDeque::from([(from, 0)]);
     let mut seen = BTreeMap::new();
     while let Some((at, distance)) = fringe.pop_front() {
-        if at == to {
+        if let Some(goal) = destination(at) {
             let mut path = VecDeque::new();
             let mut n = at;
             while n != from {
@@ -22,14 +35,14 @@ pub(super) fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Dire
                 path.push_front(d);
                 n = p;
             }
-            return Some(path);
+            return Some((goal, path));
         }
-        if distance == 60 {
+        if Some(distance) == limit || (at != from && !q.site(at).can_pass) {
             continue;
         }
         for d in Direction::ALL {
             let n = world.neighbour(at, d);
-            if n == from || seen.contains_key(&n) || (n != to && !q.site(n).can_pass) {
+            if n == from || seen.contains_key(&n) {
                 continue;
             }
             seen.insert(n, (at, d));

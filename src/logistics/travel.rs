@@ -74,7 +74,14 @@ impl Logistics {
             return true;
         }
         match w.duty {
+            Duty::Expedition => self.release(w),
             Duty::Workplace(f, task) => self.workplace(net, w, f, task, rng),
+            Duty::Transfer(to) => {
+                self.release(w);
+                w.home = to;
+                w.duty = Duty::Returning;
+                return self.walk_home(net, w);
+            }
             Duty::Porter => {
                 if w.node == self.store(w.home).position {
                     let d = self.store_mut(w.home);
@@ -83,6 +90,11 @@ impl Logistics {
                     }
                     // Restore the original reservation in its own depot.
                     if let Some(id) = w.cargo {
+                        if self.wares[&id].target == w.home && self.wares[&id].to_building {
+                            self.receive(id, w.home);
+                            self.release(w);
+                            return false;
+                        }
                         let material = self.wares[&id].material;
                         let tree = self.wares.get_mut(&id).unwrap().tree.take();
                         let d = self.store_mut(w.home);
@@ -99,9 +111,12 @@ impl Logistics {
                     self.release(w);
                     return false;
                 }
-                let id = w.cargo.unwrap();
-                if self.put(net, w.home, id) {
-                    w.cargo = None;
+                if let Some(id) = w.pickup {
+                    self.take(w, id);
+                } else if let Some(id) = w.cargo {
+                    if self.wares[&id].target != w.home && self.put(net, w.home, id) {
+                        w.cargo = None;
+                    }
                 }
                 self.walk(net, w, Direction::NorthWest, true);
             }
@@ -126,8 +141,8 @@ impl Logistics {
             Duty::Serve(r) => self.service(net, w, r),
             Duty::Displaced => {
                 self.release(w);
-                // Complete an already started step only. A severed interior
-                // has no legal exit until construction reaches it again.
+                // A split or quick reconstruction may let the original
+                // carrier resume the job with its existing load.
                 if let Some(f) = net.flag_at(w.node) {
                     if let Some(id) = w.cargo {
                         if self.wares[&id].to_building && self.wares[&id].target == f {
@@ -135,14 +150,13 @@ impl Logistics {
                             self.walk(net, w, Direction::NorthWest, true);
                             return true;
                         }
-                        if !self.put(net, f, id) {
-                            w.waiting = Some(Wait::FullFlag);
-                            return true;
+                        if self.put(net, f, id) {
+                            w.cargo = None;
                         }
-                        w.cargo = None;
                     }
                     w.duty = Duty::Returning;
                     w.walk = None;
+                    w.goal = None;
                 } else if let Some(r) = net.road_at(w.node).filter(|r| self.needed.contains(r)) {
                     self.needed.remove(&r);
                     self.staff.insert(r, Some(w.id));
@@ -158,34 +172,17 @@ impl Logistics {
                             road.from
                         });
                     }
-                } else {
+                } else if w.cargo.is_some() && !self.tick.is_multiple_of(240) {
+                    // Hold an interrupted load through the current orders
+                    // period. Never wait indefinitely for a missing road.
                     w.waiting = Some(Wait::RemovedRoad);
-                }
-            }
-            Duty::Returning => {
-                if w.node == self.store(w.home).position {
-                    let d = self.store_mut(w.home);
-                    if d.gate.is_none() {
-                        d.door_open = false;
-                    }
-                    d.stock.workers[w.job as usize] += 1;
-                    if w.job == Job::Helper {
-                        self.counts.returned += 1;
-                    }
-                    self.release(w);
-                    return false;
-                }
-                if net.flag_at(w.node) == Some(w.home) {
-                    if self.store(w.home).gate.is_none() {
-                        self.store_mut(w.home).gate = Some(w.id);
-                        self.walk(net, w, Direction::NorthWest, true);
-                    } else {
-                        w.waiting = Some(Wait::DoorBusy);
-                    }
                 } else {
-                    self.travel_to(net, w, w.home);
+                    w.duty = Duty::Returning;
+                    w.goal = None;
+                    return self.walk_home(net, w);
                 }
             }
+            Duty::Returning | Duty::EvacuatingPorter => return self.walk_home(net, w),
         }
         true
     }
@@ -255,7 +252,7 @@ impl Logistics {
             })
             .min_by_key(|id| {
                 let b = &self.wares[id];
-                (self.works.priorities.rank[b.material as usize], b.queued)
+                (self.transport_rank(b.material), b.queued)
             })
     }
 

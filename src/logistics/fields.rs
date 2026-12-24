@@ -63,8 +63,8 @@ pub(super) fn extract(net: &mut Network, at: Node, k: BuildingKind, rng: &mut Ga
 
 // Grow returns on odd ticks before the alternating field counter.
 // The first three rows advance at ticks 2, 6, 8, even on a short map.
-const FIELD_PERIOD: u64 = 256 * 3;
-fn next_growth(row: i32, tick: u64) -> u64 {
+pub(super) const FIELD_PERIOD: u64 = 256 * 3;
+pub(super) fn next_growth(row: i32, tick: u64) -> u64 {
     let y = row as u64;
     let first = 2 + 6 * (y / 2) + 4 * (y % 2);
     first + tick.saturating_sub(first).div_ceil(FIELD_PERIOD) * FIELD_PERIOD

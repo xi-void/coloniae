@@ -60,16 +60,16 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 and the two extensions below.
+Otherwise reject the older version. The reader accepts v1 and the four extensions below.
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
 ## Campaign extension v2
 
-A campaign slot has version 2 in the same envelope. Its payload is the
+A basic campaign slot has version 2 in the same envelope. Its payload is the
 original settlement record followed by campaign state. The original command
 tags keep their indices. Settlement writes continue to use v1 unless
-a future road command needs the extension below. The campaign record includes the mode, chapter,
+a pending road command or player interaction requires a newer extension. The campaign record includes the mode, chapter,
 source fingerprint, rivals and their economies, active events, counts,
 permissions, sight, contacts, casualties, journeys, ships, result and unlocks.
 The script and diary are rebound from the local installation. No reference
@@ -85,14 +85,59 @@ See [M009](M009_CAMPAIGN.md) for validation limits and unresolved behavior.
 
 ## Pending road command extension v3
 
-Only snapshots containing a future stamped `Command::RoadTo` use version 3.
+Absent v4 state, a future stamped `Command::RoadTo` selects version 3.
 The command tag follows the campaign order and stores the player and
 destination. The settlement record is followed by an optional campaign
 record, with the bincode option tag. Re-encoding rejects a mismatched
 envelope. A normal open draft, completed road and the updated gameplay
 generator fit the original fields. Once those pending commands have run,
-settlements again write v1 and campaigns v2. Earlier builds cannot resume
+settlements without newer state again write v1 and campaigns v2. Earlier builds cannot resume
 a v3 snapshot. The host click queue remains outside every snapshot.
+
+## Player interaction extension v4
+
+The header, checksum, length limit, slot metadata and atomic replacement
+are unchanged. Version 4 stores the v3 settlement and optional campaign
+pair followed by one interaction record. Use it for nondefault settings,
+field activity or signs, demolition losses by material, standalone troop
+journeys and ranks, campaign field-defense alarms, new pending order tags
+or the new transfer, evacuating porter and expedition duties. Commands
+and duties append tags. The two campaign reinforcement fields keep their
+original binary order. Reject a duplicate standalone roster in a campaign
+or an alarm in a single settlement. Validate policy bounds and references,
+worker and expedition associations, routes, ranks and campaign context
+before switching the live game.
+
+New host sessions initialize one requested HQ soldier per rank. Old
+snapshots keep their counts and zero reserve targets. Old campaigns with
+geologists migrate the active party into the common worker system on
+rebind. Preserve position and completed attempts without recruiting twice.
+Legacy signs start with minimum size and a fresh lifetime. Routes and waits
+can change on migration. Live observer disks are rebuilt from restored
+entities. See [field migration](M012_EXPEDITIONS.md#compatibility).
+
+Only write v4 when required. An older executable cannot read v4. Keep an
+older slot or backup for rollback. Reading v1–v3 does not guarantee that
+future ticks follow the old engine's results after a behavior correction.
+Within this version the replay, shadow continuation and snapshot tests
+check the same inputs at the same tick.
+
+## Pending specialist requests v5
+
+The M012 dispatch correction writes version 5 only while a flag order
+awaits resolution. It appends the ordered sequence of flag IDs and jobs
+to the v4 payload. Repeated entries are legal. Each represents one
+accepted request with no worker or tool charged yet. Validate the job
+and owned flag ID before resume. Restore source selection on the usual
+16-frame phase from the saved topology, stock, reservations and outgoing
+worker. Never reconstruct an order from a window or a mouse event.
+The checksum, size bounds, canonical re-encoding and atomic writes apply
+unchanged. Once the queue drains, choose the earliest applicable v1–v4
+layout again. Old binaries cannot read v5. Keep backups for rollback.
+
+The [dispatch regressions](M012_VERIFICATION.md) resume while an entrance
+is occupied and between specialist launches. They reject invalid jobs and
+orphaned flag IDs, compare canonical bytes and continue the same inputs.
 
 ## Validation and file replacement
 

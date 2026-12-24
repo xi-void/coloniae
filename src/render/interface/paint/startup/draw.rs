@@ -48,7 +48,7 @@ impl Startup {
             false,
             None,
             None,
-            Some(&self.large),
+            Some(&self.ui.art.large),
         );
         present(&mut self.frame, &self.canvas, &picture);
         Ok(&self.frame)
@@ -92,7 +92,7 @@ impl Startup {
                 false,
                 None,
                 None,
-                Some(&self.large),
+                Some(&self.ui.art.large),
             )
         };
         match self.page {
@@ -168,7 +168,7 @@ impl Startup {
                     false,
                     None,
                     None,
-                    Some(&self.large),
+                    Some(&self.ui.art.large),
                 );
             }
         }

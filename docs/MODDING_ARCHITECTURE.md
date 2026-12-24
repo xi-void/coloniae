@@ -2,7 +2,8 @@
 
 **Proposal only.** No mod loader or scripting runtime exists. Complete and
 verify the [vanilla milestones M010–M013](MILESTONES.md#vanilla-gold-edition)
-first. Startup, options, original controls and fidelity fixes have no
+and [M014 movement and logistics](PATHFINDING_AND_MOVEMENT.md) first.
+Startup, options, original controls and fidelity fixes have no
 dependency on package discovery, external catalogs or scripting.
 
 ## Extension milestones
@@ -13,10 +14,18 @@ presentation and persistence in every profile.
 
 | Planned stage | Design to exercise |
 |---|---|
-| M014 · Content definitions and profiles | Compare TOML and RON. Resolve [versioned manifests, namespaces, load order and conflicts](#package-identity-order-and-conflicts) into immutable catalogs for an explicit profile. |
-| M015 · Economy and presentation extensions | Use the [content contracts](#content-contracts) for custom resources, professions, buildings, recipes and policies. Bind graphics, animation, terrain sets and interface assets separately. |
-| M016 · Maps and scenarios | Extend [maps and scenarios](#graphics-maps-and-scenarios) with larger native worlds, objectives, ordered custom events and campaign progression. Resume from a save without repeating an event or losing an unlock. |
-| M017 · Optional scripting | Only for a demonstrated gap in declarative events, [evaluate bounded Lua and WebAssembly](#formats-and-optional-scripting). A decision to defer both remains valid. |
+| M015 · Content definitions and profiles | Compare TOML and RON. Resolve [versioned manifests, namespaces, load order and conflicts](#package-identity-order-and-conflicts) into immutable catalogs for an explicit profile. |
+| M016 · Economy and presentation extensions | Use the [content contracts](#content-contracts) for custom resources, professions, buildings, recipes and policies. Bind graphics, animation, terrain sets and interface assets separately. |
+| M017 · Maps and scenarios | Extend [maps and scenarios](#graphics-maps-and-scenarios) with larger native worlds, objectives, ordered custom events and campaign progression. Resume from a save without repeating an event or losing an unlock. |
+| M018 · Optional scripting evaluation | Only for a demonstrated gap in declarative events, [evaluate bounded Lua and WebAssembly](#formats-and-optional-scripting). A decision to defer both remains valid. |
+
+Use M014's versioned vanilla scenarios, timing and route comparisons as
+controls for M015 profile isolation and M016 content experiments. Cosmetic
+bindings must preserve movement timing and leave interpolation out of save
+identity. Re-run the M014 seam, invalidation, reachability and scale cases
+on M017's expanded maps. M018 may expose only deterministic simulation
+queries to scripts, never presentation phase, cache contents or wall time.
+These dependencies select no catalog format, runtime or pathfinder.
 
 ## What a player can rely on
 
@@ -167,7 +176,7 @@ use v1 and campaigns use v2. A future stamped `RoadTo` requires v3 while
 pending. Keep all three readable and preserve their existing vanilla write
 rules. Profile metadata is a future, independently versioned extension.
 Never infer a mod selection from an existing vanilla file. Test earlier
-vanilla saves alongside modded fixtures from M014 onward.
+vanilla saves alongside modded fixtures from M015 onward.
 
 A future save or replay header should distinguish a vanilla run from a modded
 run and include the following information.
@@ -220,7 +229,7 @@ wall time cannot drive script decisions.
 | [Sandboxed Lua](https://www.lua.org/manual/5.4/manual.html) | Short event handlers may be easy for scenario authors to write. | Evaluate restricted libraries, integer semantics, allocation limits, instruction hooks and state serialization. [Table traversal order](https://www.lua.org/manual/5.4/manual.html#pdf-next) cannot define game order. |
 | [WebAssembly](https://webassembly.org/docs/security/) | Isolated modules with declared imports allow multiple authoring languages. | Measure runtime size, startup, ABI overhead, memory limits and metering. Examine [determinism constraints](https://docs.wasmtime.dev/examples-deterministic-wasm-execution.html) including host imports, floating point, relaxed SIMD and memory growth. |
 
-Try TOML first in the M014 schema experiment. Compare the same nested recipe
+Try TOML first in the M015 schema experiment. Compare the same nested recipe
 and event in RON before deciding whether another syntax earns its maintenance
 cost. Use one validated internal model. **No scripting runtime is selected.**
 Require a concrete behavior that declarative events cannot express before

@@ -166,7 +166,7 @@ impl<'a> Renderer<'a> {
                 } else {
                     net.road_byte(n)
                 };
-                if byte == 0 {
+                if byte == 0 && campaign.is_some_and(|c| c.visible(n)) {
                     for (top, _) in &rivals {
                         byte = top.road_byte_inner(n, 0);
                         if byte != 0 {
@@ -199,10 +199,12 @@ impl<'a> Renderer<'a> {
             }
         }
         let mut patrols = std::collections::BTreeMap::new();
-        if let Some(c) = campaign {
-            for (at, d) in c.surveyors() {
-                patrols.insert(at, (Job::Geologist, d));
+        if let Some((l, _)) = economy {
+            for (n, r, d) in l.local_posts.arrivals() {
+                patrols.insert(n, (Job::RANKS[usize::from(r)], d));
             }
+        }
+        if let Some(c) = campaign {
             for (at, d, _) in c.shipwrights() {
                 patrols.insert(at, (Job::Shipwright, d));
             }
@@ -218,6 +220,8 @@ impl<'a> Renderer<'a> {
                 continue;
             }
             let Vertex { x, y, .. } = corners[0];
+            let live = campaign.is_none_or(|c| c.visible(n));
+            let rivals = if live { rivals.as_slice() } else { &[] };
             let object = if let Some((net, sprites)) = construction {
                 if let Some((l, workers)) = economy {
                     let mut paint = settlement::Painter {
@@ -247,7 +251,7 @@ impl<'a> Renderer<'a> {
                     } else if let Some(site) = l.building_at(n) {
                         paint.site(l, site, workers, x, y);
                     }
-                    for &(top, side) in &rivals {
+                    for &(top, side) in rivals {
                         if n == side.depot().position {
                             paint.headquarters(x, y, side.depot().door_open())
                         } else if let Some(b) = side.building_at(n) {
@@ -294,7 +298,14 @@ impl<'a> Renderer<'a> {
                 }
             }
             if let Some((l, art)) = economy {
-                if let Some(kind) = l.animal(n) {
+                if let Some((kind, size)) = l.signs_at(n) {
+                    for slot in [699, 680 + 3 * usize::from(kind) + usize::from(size)] {
+                        if let Some(s) = self.gfx.shape(slot) {
+                            blit(&mut self.indexed, s, x, y, &self.gfx.shadow)
+                        }
+                    }
+                }
+                if let Some(kind) = l.animal(n).filter(|_| live) {
                     let a = &art.animals[kind as usize];
                     let pic = if l.carcass(n) {
                         a.dead
@@ -313,7 +324,8 @@ impl<'a> Renderer<'a> {
                     blit(&mut self.indexed, marker, x, y, &self.gfx.shadow);
                 }
             }
-            if let (Some(c), Some((net, flags)), Some((_, art))) = (campaign, construction, economy)
+            if let (Some(c), Some((net, flags)), Some((_, art))) =
+                (campaign.filter(|_| live), construction, economy)
             {
                 let mut paint = settlement::Painter {
                     node: n,
@@ -323,32 +335,10 @@ impl<'a> Renderer<'a> {
                     flags,
                     phase,
                 };
-                if let Some(kind) = c.signals_at(n) {
-                    let size = if kind < 4 {
-                        usize::from((net.queries().resource(n) & 7).saturating_sub(1) / 2).min(2)
-                    } else {
-                        0
-                    };
-                    for slot in [699, 680 + usize::from(kind) * 3 + size] {
-                        if let Some(s) = self.gfx.shape(slot) {
-                            blit(paint.dst, s, x, y, &self.gfx.shadow)
-                        }
-                    }
-                }
                 if let Some(here) = visitors.get(&n) {
                     for &(side, w) in here {
                         paint.worker(net, side, w, art, x, y)
                     }
-                }
-                if let Some(&(job, d)) = patrols.get(&n) {
-                    paint.figure(
-                        art,
-                        job,
-                        None,
-                        false,
-                        (d as usize, phase as usize % 8),
-                        (x, y),
-                    )
                 }
                 for (_, count) in c.hulls().filter(|&(at, _)| at == n) {
                     let stage = usize::from(count - 1) / 4;
@@ -388,6 +378,26 @@ impl<'a> Renderer<'a> {
                             )
                         }
                     }
+                }
+            }
+            if let (Some((_, flags)), Some((_, art))) = (construction, economy) {
+                if let Some(&(job, d)) = patrols.get(&n).filter(|_| live) {
+                    let mut paint = settlement::Painter {
+                        node: n,
+                        cues: &mut self.cues,
+                        dst: &mut self.indexed,
+                        gfx: self.gfx,
+                        flags,
+                        phase,
+                    };
+                    paint.figure(
+                        art,
+                        job,
+                        None,
+                        false,
+                        (d as usize, phase as usize % 8),
+                        (x, y),
+                    )
                 }
             }
             if let (Some((_, flags)), Some((l, workers)), Some(here)) =

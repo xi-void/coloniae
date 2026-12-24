@@ -1,6 +1,7 @@
 //! Native snapshots. Version any change to serialized field or variant order.
 //! Never write engine memory images.
 use super::*;
+use crate::logistics::Duty;
 use bincode::Options;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -13,6 +14,8 @@ const MAGIC: &[u8; 8] = b"S2RSAVE\0";
 pub const VERSION: u16 = 1;
 const CAMPAIGN: u16 = 2;
 const PENDING_ROAD: u16 = 3;
+const INTERACTION: u16 = 4;
+const DISPATCH: u16 = 5;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -92,6 +95,17 @@ fn check_map(name: &str) -> io::Result<()> {
     Ok(())
 }
 
+// Appended independently of the v1 settlement and v2 campaign layouts.
+// Rival economies never receive human orders or expeditions.
+#[derive(Serialize, Deserialize, Default, PartialEq, Eq)]
+struct Interaction {
+    management: crate::logistics::Management,
+    field: crate::logistics::campaign::FieldWork,
+    lost: [u64; 31],
+    posts: crate::logistics::campaign::Posts,
+    alarms: crate::logistics::campaign::Alarms,
+}
+
 impl Save {
     pub fn capture(run: &Replay<'_>, map: &str, scenario: Scenario) -> io::Result<Self> {
         check_map(map)?;
@@ -133,9 +147,45 @@ impl Save {
     }
 
     pub fn encode(&self) -> io::Result<Vec<u8>> {
-        // Only a future RoadTo needs the new command tag. Drafts and
-        // completed roads still use the original settlement/campaign schemas.
-        let (version, payload) = if self
+        let extension = Interaction {
+            management: self.logistics.management().clone(),
+            field: self.logistics.field.clone(),
+            lost: self.logistics.lost,
+            posts: self.logistics.local_posts.clone(),
+            alarms: self
+                .campaign
+                .as_ref()
+                .map(|c| c.alarms.clone())
+                .unwrap_or_default(),
+        };
+        let (version, payload) = if !self.logistics.field_orders.is_empty() {
+            (
+                DISPATCH,
+                codec()
+                    .serialize(&(
+                        self,
+                        &self.campaign,
+                        extension,
+                        &self.logistics.field_orders,
+                    ))
+                    .map_err(invalid)?,
+            )
+        } else if extension != Interaction::default()
+            || self.pending.values().any(|c| c.interaction())
+            || self.logistics.workers().any(|w| {
+                matches!(
+                    w.duty,
+                    Duty::Transfer(_) | Duty::EvacuatingPorter | Duty::Expedition
+                )
+            })
+        {
+            (
+                INTERACTION,
+                codec()
+                    .serialize(&(self, &self.campaign, extension))
+                    .map_err(invalid)?,
+            )
+        } else if self
             .pending
             .values()
             .any(|c| matches!(c, Command::RoadTo { .. }))
@@ -166,9 +216,12 @@ impl Save {
             return Err(invalid("missing S2RS save header"));
         }
         let version = u16::from_le_bytes([bytes[8], bytes[9]]);
-        if !matches!(version, VERSION | CAMPAIGN | PENDING_ROAD) {
+        if !matches!(
+            version,
+            VERSION | CAMPAIGN | PENDING_ROAD | INTERACTION | DISPATCH
+        ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1, 2 or 3"
+                "unsupported native save version {version}, expected 1 through 5"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -179,7 +232,33 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
-        let snapshot: Self = if version == PENDING_ROAD {
+        let snapshot: Self = if version == INTERACTION || version == DISPATCH {
+            let (mut base, session, extension): (Self, Option<Box<Campaign>>, Interaction) =
+                if version == DISPATCH {
+                    let (mut base, campaign, interaction, queue): (Self, _, _, _) =
+                        codec().deserialize(payload).map_err(invalid)?;
+                    base.logistics.field_orders = queue;
+                    (base, campaign, interaction)
+                } else {
+                    codec().deserialize(payload).map_err(invalid)?
+                };
+            base.campaign = session;
+            if !base.logistics.restore_management(extension.management) {
+                return Err(invalid("invalid depot or production settings"));
+            }
+            if let Some(c) = &mut base.campaign {
+                c.alarms = extension.alarms;
+            } else if extension.alarms != Default::default() {
+                return Err(invalid("defense alarm outside a campaign"));
+            }
+            base.logistics.field = extension.field;
+            if base.campaign.is_some() && extension.posts != Default::default() {
+                return Err(invalid("duplicate occupation roster"));
+            }
+            base.logistics.local_posts = extension.posts;
+            base.logistics.lost = extension.lost;
+            base
+        } else if version == PENDING_ROAD {
             let (mut base, session): (Self, Option<Box<Campaign>>) =
                 codec().deserialize(payload).map_err(invalid)?;
             base.campaign = session;
@@ -249,6 +328,13 @@ impl Save {
             .rebind(original, base.world())
             .map_err(invalid)?;
         self.logistics.validate(&network, tick).map_err(invalid)?;
+        if !self
+            .logistics
+            .local_posts
+            .valid_local(base.world(), &self.logistics)
+        {
+            return Err(invalid("invalid local occupation roster"));
+        }
         match (&mut self.campaign, base.campaign()) {
             (Some(c), Some(initial)) => c
                 .rebind(initial, &network, &mut self.logistics, tick)

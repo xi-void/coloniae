@@ -298,6 +298,26 @@ impl<'a> Network<'a> {
         self.state.revision += 1;
     }
 
+    /// Remove only the door and occupied area. The junction and connected
+    /// roads are separate objects. Earthwork already performed remains.
+    pub(crate) fn detach(&mut self, site: Node, flag: FlagId, large: bool) {
+        if large {
+            for d in [Direction::West, Direction::NorthWest, Direction::NorthEast] {
+                self.state
+                    .footprints
+                    .remove(&self.base.world.neighbour(site, d));
+            }
+        }
+        self.state.objects.insert(site, 0);
+        self.state.entrances.remove(&flag);
+        self.state.revision += 1;
+    }
+
+    /// The origin of an in-flight load is historical, unlike its target.
+    pub(crate) fn allocated_flag(&self, flag: FlagId) -> bool {
+        flag.0 < self.state.next_flag
+    }
+
     pub(crate) fn survey(&mut self, n: Node, height: u8) {
         if self.base.world.elevation(n) == height {
             self.state.grades.remove(&n);

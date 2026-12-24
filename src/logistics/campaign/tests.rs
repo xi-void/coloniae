@@ -132,21 +132,29 @@ fn first_chapter_stock_permission_diary_survey_and_restored_continuation() {
     for _ in 0..3 {
         run.step();
     }
-    assert_eq!(run.campaign().unwrap().surveyors().count(), 1);
+    assert_eq!(run.logistics().unwrap().expeditions().count(), 1);
     assert_eq!(run.logistics().unwrap().depot.stock.workers[21], 3);
     let bytes = Save::capture(&run, "MISS200.WLD", Scenario::Settlement)
         .unwrap()
         .encode()
         .unwrap();
-    assert_eq!(&bytes[8..10], &2u16.to_le_bytes());
+    assert_eq!(&bytes[8..10], &4u16.to_le_bytes());
     let mut restored = Save::decode(&bytes).unwrap().resume(&run).unwrap();
-    for _ in 0..3000 {
+    let mut sounds = BTreeSet::new();
+    for _ in 0..5000 {
+        let l = run.logistics().unwrap();
+        for e in l.expeditions().filter(|e| e.work.is_some()) {
+            let frame = l.field_pose(e.id).unwrap();
+            assert!(!frame.figure && matches!(frame.picture,314..=329|357..=363));
+            sounds.insert(frame.sound);
+        }
         run.step();
         restored.step();
     }
+    assert!(sounds.contains(&6) && sounds.contains(&31));
     assert!(run.checkpoint() == restored.checkpoint());
-    assert_eq!(run.campaign().unwrap().surveyors().count(), 0);
-    assert_eq!(run.campaign().unwrap().domain.signs.len(), 15);
+    assert_eq!(run.logistics().unwrap().expeditions().count(), 0);
+    assert_eq!(run.logistics().unwrap().field.sign_count(), 15);
     assert_eq!(run.logistics().unwrap().depot.stock.workers[21], 4);
 }
 
@@ -279,17 +287,47 @@ fn shipyard_consumes_thirteen_boards_before_a_builder_can_found_a_port() {
             c.maritime.advance(net, l, 99);
         }
         assert!(!c.ships()[0].expedition);
+        // A second run of the same loading request can equip a builder.
+        // Conversion and embarkation must account for exactly one worker.
+        let mut conversion = c.clone();
+        let mut economy = l.clone();
+        let mut roads = Network::from_queries(net.queries());
+        let stock = &mut economy.store_mut(dock).stock;
+        stock.workers[HELPER] = 1;
+        stock.wares[Material::Hammer as usize] = 1;
+        conversion.maritime.advance(&mut roads, &mut economy, 99);
+        let stock = &economy.store(dock).stock;
+        assert_eq!(stock.workers[Job::Builder as usize], 1);
+        assert_eq!(stock.workers[HELPER], 0);
+        assert_eq!(stock.wares[Material::Hammer as usize], 0);
+        conversion.maritime.advance(&mut roads, &mut economy, 99);
+        assert!(conversion.ships()[0].expedition);
+        assert_eq!(economy.store(dock).stock, Inventory::default());
+        assert_eq!(
+            economy.works.production.equipped[Material::Hammer as usize],
+            1
+        );
+
         l.store_mut(dock).stock.workers[Job::Builder as usize] = 1;
         c.maritime.advance(net, l, 99);
         assert!(c.ships()[0].expedition);
         assert_eq!(l.store(dock).stock, Inventory::default());
-        c.command(Order::Sail(dest), net, l).unwrap();
+        assert!(c
+            .command(Order::Explore(1, Direction::West), net, l)
+            .is_err());
+        let mut old = c.clone();
+        old.command(Order::Sail(dest), net, l).unwrap();
+        c.command(Order::Explore(0, Direction::West), net, l)
+            .unwrap();
+        assert_eq!(old.ships(), c.ships());
         assert!(c.command(Order::Found, net, l).is_err());
         assert_eq!(net.queries().owner(dest), None);
         for _ in 0..1000 {
             c.maritime.advance(net, l, 99);
         }
-        c.command(Order::Found, net, l).unwrap();
+        assert!(c.ships()[0].landed());
+        assert!(c.command(Order::Land(1), net, l).is_err());
+        c.command(Order::Land(0), net, l).unwrap();
         assert!(c.command(Order::Found, net, l).is_err());
         assert!(!c.ships()[0].expedition);
         let b = l.building_at(dest).unwrap();

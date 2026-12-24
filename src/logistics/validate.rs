@@ -70,6 +70,7 @@ impl Logistics {
         let works = &self.works;
         if self.tick != tick
             || self.phase > 3
+            || self.lost.iter().any(|&count| count > i64::MAX as u64)
             || [self.next_worker, self.next_ware, self.queue_order]
                 .iter()
                 .any(|&v| v > i64::MAX as u64)
@@ -162,6 +163,7 @@ impl Logistics {
         {
             return Err("invalid scheduled world work");
         }
+        self.validate_expeditions(net)?;
         self.check_workers(net)?;
         self.check_cargo(net)
     }
@@ -249,9 +251,14 @@ impl Logistics {
                         return Err("invalid workplace task or animation step");
                     }
                 }
-                Duty::Porter if a.node != self.store(a.home).position && a.cargo.is_none() => {
+                Duty::Porter
+                    if a.node != self.store(a.home).position
+                        && a.cargo.is_none()
+                        && a.pickup.is_none() =>
+                {
                     return Err("missing porter load")
                 }
+                Duty::Transfer(f) if !self.depot_id(f) => return Err("missing transfer depot"),
                 _ => {}
             }
         }
@@ -303,7 +310,7 @@ impl Logistics {
                 || v.owner != self.depot.owner
                 || v.last_progress > self.tick
                 || net.flag(v.target).is_none()
-                || !self.depot_id(v.source) && self.building(v.source).is_none()
+                || !net.allocated_flag(v.source)
                 || v.next.is_some_and(|r| net.road(r).is_none())
                 || v.claimed_by
                     .is_some_and(|a| self.workers.get(&a).is_none_or(|w| w.pickup != Some(id)))
@@ -317,9 +324,20 @@ impl Logistics {
             } else if !seen.contains(&id) {
                 return Err("untracked ware");
             }
-            if v.to_building && !self.depot_id(v.target) && v.source != v.target {
+            if v.to_building && !self.depot_id(v.target) {
                 if self.building(v.target).is_none() {
                     return Err("missing ware recipient");
+                }
+                if v.source == v.target {
+                    // A fresh output carried by a producer has not yet
+                    // reserved any downstream consumer's capacity.
+                    if !matches!(v.location, Location::Carried(by) if matches!(
+                        self.workers[&by].duty,
+                        Duty::Workplace(f, Task::Haul | Task::Leave) if f == v.source
+                    )) {
+                        return Err("unassigned output without its producer");
+                    }
+                    continue;
                 }
                 let count = &mut inbound.entry(v.target).or_insert([0; 31])[v.material as usize];
                 *count = count.checked_add(1).ok_or("inbound count overflow")?;

@@ -6,6 +6,17 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
+**M012 adds [settlement controls, scouts and geologists](docs/M012_PLAYER_INTERACTION.md).**
+Click a connected field flag to send specialists. Repeated orders wait
+for a busy exit. Ware slots are independent of pedestrian traffic. See the
+[warehouse dispatch comparison](docs/M012_DISPATCH_EVIDENCE.md).
+Click a workshop to stop
+production or a site to cancel construction. **M** opens transport and military
+settings. Manage goods, workers and soldier reserves at the HQ. **Export
+valuable goods before demolition.** Workers walk back, but stock burns.
+See [the verification report](docs/M012_VERIFICATION.md) for what was
+exercised in X11, DOSBox and headless scenarios.
+
 **M011 adds [native audio and in-game options](docs/M011_AUDIO.md).**
 Press **F12** in a settlement to control music and effects, open the Gold
 documents, save, load or end the session. The default FM player uses the
@@ -30,12 +41,12 @@ artwork, labels, fonts and work animations.
 **M009 adds [campaign play](#campaign-play).** The ten Roman missions use
 the German scripts and diary. Nine World Campaign maps use the installed
 chapter records. Players can survey, contest borders and launch expeditions.
-Campaign AI, combat and naval orders are still partial. The existing
-`--play` sandbox retains a single settlement, one resident per garrison
-and land-based harbor trade. See the [building guide and evidence](docs/M008_BUILDINGS.md)
-for individual limits. [Known issues](docs/KNOWN_ISSUES.md) include stationary
-mill sails, missing production smoke, a worker seen standing after road
-demolition and animals that spawn but stay in place.
+Campaign AI, combat and naval orders are still partial. Free play and
+`--play` retain one settlement, open terrain and land-based harbor trade.
+Use interior occupation to send more soldiers to staffed garrisons. See
+[building evidence](docs/M008_BUILDINGS.md) and [known issues](docs/KNOWN_ISSUES.md)
+for outstanding limits, including stationary mill sails, missing production
+smoke and wildlife that stays in place.
 
 For graphics, the target is the original German Gold presentation, including its
 integer arithmetic and animation timing. For simulation, we preserve gameplay
@@ -225,8 +236,10 @@ wins from this version onward. Old unlocks alone cannot prove a win.
 | Shift+F10 over a destination area | Send the first idle expedition toward the nearest reachable unowned harbor site |
 | Shift+F11 after arrival | Found the port with the ship's builder, four boards and six stones |
 
-The F-key orders are provisional native controls. Use the window title and
-terminal for results. Campaign cues use the native mixer and installed sound archive.
+The F-key orders are development shortcuts. In ordinary play, use a field
+flag, a visible hostile post, the shipyard and harbor, and the ship register
+under **M**. See [player controls](docs/M012_PLAYER_INTERACTION.md) for the
+available actions and restrictions. Detailed order results appear in developer output. Campaign cues use the native mixer and installed sound archive.
 See [evidence and outstanding differences](docs/M009_CAMPAIGN.md) and
 [verification](docs/M009_VERIFICATION.md) for what has been tested.
 
@@ -237,6 +250,10 @@ In `--play`, `--hq`, `--economy` or a loaded settlement, **F2** opens
 **Ctrl+O** also work while paused. Time keeps passing with a window open
 unless you pause with **P**. Let any pending construction input execute
 before saving. Viewers and diagnostic demos have no file dialog.
+
+New settlement settings, signs and expeditions use the [v4 save extension](docs/NATIVE_SAVES.md#player-interaction-extension-v4).
+Waiting scout and geologist orders use [v5](docs/NATIVE_SAVES.md#pending-specialist-requests-v5).
+M012 reads v1–v5. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -318,7 +335,9 @@ completion, staffing, productivity and current input stock. Initial HQ reserves 
 The plan includes a sawmill using HQ logs. Its coal and iron ore are finite.
 The two farms, mill, bakery, well, pig farm and slaughterhouse can continue
 after the mines run out. Connect every entrance by land. The plan leaves
-additional construction to the player. There are no geologist signs or mine demolition.
+additional construction to the player. To check for coal and groundwater
+send geologists from connected flags near (6, 55) and (16, 52).
+Open a mine and confirm demolition to retire it.
 
 ### Expanding a settlement
 
@@ -386,11 +405,14 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
   the opening click before clicking the action. Closing restores the pointer.
   If X11 or XWayland restricts motion, target buttons manually. Scrolling
   can be limited to the window when the server refuses capture.
-- Click a store or the HQ to inspect stock. The book switches between wares and workers.
+- Click a store or the HQ to inspect stock. The book switches between
+  wares and workers, then HQ reserves. Select export or admission stop and
+  click a stock cell to change that policy.
   Click a building for the construction order or its workplace panel. **i**
   opens installed help. The arrow centers the entrance. Help describes the
-  full DOS game. Storage policies, soldier reserves, demolition and production
-  switches are unavailable in this sandbox.
+  full DOS game. Hover over the construction panel to check supplies and
+  progress. The production switch stops new work. The burning house asks
+  for confirmation before cancellation or demolition. The entrance remains.
 - Click a friendly flag, choose **Straße bauen**, then click another
   friendly flag. The shortest legal connection is built in one tick.
   Click free terrain to extend the preview through a waypoint, or click
@@ -528,6 +550,7 @@ cargo run --release --locked --example delivery
 cargo run --release --locked --example timber
 cargo run --release --locked --example economy
 cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocapture
+S2_LARGE_SOAK=1 cargo test --release --locked --lib congestion_soak -- --nocapture
 S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
 cargo run --release --locked --example campaign
 S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
@@ -550,8 +573,13 @@ S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example camp
 | [M009 follow-up · verified](docs/M009_VERIFICATION.md#automatic-road-construction) | Automatic roads, manual directions, waypoints and starting-flag cancellation |
 | [M010 · verified](docs/M010_VERIFICATION.md) | German title, main menu, free play, both campaigns, native load and resume, display size and return to menu |
 | [M011 · native build](docs/M011_VERIFICATION.md) | Options, German documentation, FM and SoundFont synthesis, native effects and configuration |
-| [M012–M013 · planned](docs/MILESTONES.md#vanilla-gold-edition) | Complete player controls, then vanilla fidelity and stability |
-| [M014–M017 · proposed](docs/MILESTONES.md#future-extension-work) | Explicit content profiles, economy and presentation extensions, maps and scenarios, then optional scripting evaluation |
+| [M012 · native build](docs/M012_VERIFICATION.md) | Player controls, demolition, physical recovery, expeditions and management |
+| [M013 · planned](docs/MILESTONES.md#vanilla-gold-edition) | Vanilla fidelity and stability |
+| [M014 · planned](docs/PATHFINDING_AND_MOVEMENT.md) | Pathfinding, Worker Movement and Logistics Optimization |
+| [M015 · proposed](docs/MILESTONES.md#future-extension-work) | Content definitions and profiles |
+| [M016 · proposed](docs/MILESTONES.md#future-extension-work) | Economy and presentation extensions |
+| [M017 · proposed](docs/MILESTONES.md#future-extension-work) | Maps and scenarios |
+| [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Optional scripting evaluation |
 
 German Gold remains the default when optional extensions arrive.
 

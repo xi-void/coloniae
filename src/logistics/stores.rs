@@ -9,7 +9,31 @@ pub(super) enum HireError {
     DoorBusy,
 }
 
+impl Depot {
+    /// FoundWareDest favors stores with an imbalance in the three
+    /// recruiting goods. Route cost and tie breaking are applied later.
+    pub(super) fn storage_score(&self, m: Material) -> u32 {
+        use Material::{Beer, Shield, Sword};
+        let pair = match m {
+            Beer => [Sword, Shield],
+            Sword => [Beer, Shield],
+            Shield => [Beer, Sword],
+            _ => return 5,
+        };
+        let stock = |m| u32::from(self.stock.wares[m as usize]);
+        let average = pair.into_iter().map(stock).sum::<u32>() / 2;
+        (5 + 5 * average.saturating_sub(stock(m))).min(100)
+    }
+}
+
 impl Logistics {
+    /// INVENTORY::CanMake falls back through the ranks in the chosen
+    /// direction. No soldier is ever created by issuing a tool.
+    pub(crate) fn pick_soldier(&self, d: &Depot) -> Option<Job> {
+        self.preferred_ranks()
+            .find(|&j| d.stock.workers[j as usize] > 0)
+    }
+
     pub fn depots(&self) -> impl Iterator<Item = &Depot> {
         std::iter::once(&self.depot).chain(self.stores.values())
     }
@@ -49,22 +73,42 @@ impl Logistics {
     // depot is open. Only report a broken route if no candidate can walk.
     pub(super) fn hiring(&self, net: &Network, to: FlagId, job: Job) -> Result<FlagId, HireError> {
         let eligible = |d: &Depot| {
+            if Job::RANKS.contains(&job) {
+                return self.pick_soldier(d).is_some();
+            }
             d.stock.workers[job as usize] > 0
-                || (job != Job::Private
+                || (job != Job::Donkey
                     && d.stock.helpers() > 0
-                    && job.tool().is_none_or(|m| d.stock.wares[m as usize] > 0))
+                    && job.tool().is_none_or(|m| self.stock_left(d, m) > 0))
         };
-        if let Some(f) = self.nearest(net, to, |d| d.gate.is_none() && eligible(d)) {
-            Ok(f)
-        } else if self
-            .nearest(net, to, |d| d.gate.is_some() && eligible(d))
-            .is_some()
-        {
-            Err(HireError::DoorBusy)
+        // RANGE::FindFigure ranks stocked sources before SendFigure
+        // tests the chosen exit. A busy door cannot lengthen a route.
+        if let Some(f) = self.nearest(net, to, eligible) {
+            if self.store(f).gate.is_some() {
+                Err(HireError::DoorBusy)
+            } else {
+                Ok(f)
+            }
         } else if self.depots().any(eligible) {
             Err(HireError::NoPath)
         } else {
             Err(HireError::Unavailable)
+        }
+    }
+
+    /// Called only after source, supply and departure have been checked.
+    /// A returned professional takes precedence over another conversion.
+    pub(super) fn take_employee(&mut self, source: FlagId, job: Job) {
+        let stock = &mut self.store_mut(source).stock;
+        if stock.workers[job as usize] > 0 {
+            stock.workers[job as usize] -= 1;
+        } else {
+            stock.workers[HELPER] -= 1;
+            if let Some(tool) = job.tool() {
+                stock.wares[tool as usize] -= 1;
+                self.works.production.equipped[tool as usize] += 1;
+            }
+            self.works.stats.converted += 1;
         }
     }
 
@@ -88,11 +132,29 @@ impl Logistics {
     }
     pub(super) fn replenish_stores(&mut self) {
         let share = (usize::from(self.depot.land) / 200 / (1 + self.stores.len())) as u16;
+        let percent = self.management().military(0);
+        // A queued porter still owns the reserved units at its departure gate.
+        // Count them once for the whole recruitment pulse.
+        let mut held = BTreeMap::<FlagId, [u16; 3]>::new();
+        const KIT: [Material; 3] = [Material::Beer, Material::Sword, Material::Shield];
+        for id in &self.requests {
+            let ware = &self.wares[id];
+            if let Some(i) = KIT.iter().position(|&m| m == ware.material) {
+                held.entry(ware.source).or_default()[i] += 1;
+            }
+        }
         for depot in std::iter::once(&mut self.depot).chain(self.stores.values_mut()) {
-            let (arrivals, trained) = depot.replenish(share);
+            let reserved = held.get(&depot.flag).copied().unwrap_or_default();
+            let complete = KIT
+                .into_iter()
+                .zip(reserved)
+                .map(|(m, n)| depot.stock.wares[m as usize] - n)
+                .min()
+                .unwrap();
+            let (arrivals, trained) = depot.replenish(share, complete, percent);
             self.counts.arrivals += u64::from(arrivals);
             self.counts.trained += u64::from(trained);
-            for m in [Material::Beer, Material::Sword, Material::Shield] {
+            for m in KIT {
                 self.works.production.used[m as usize] += u64::from(trained);
             }
         }
@@ -121,7 +183,11 @@ impl Logistics {
     }
 
     pub(super) fn breed(&mut self, net: &Network, f: FlagId) {
-        let home = self.nearest(net, f, |_| true);
+        let home = self.nearest(net, f, |d| {
+            !self
+                .management()
+                .policy(d.flag, StockItem::Worker(Job::Donkey), Policy::Stop)
+        });
         let b = self.works.buildings.get_mut(&f).unwrap();
         let Some(home) = home else {
             b.step -= 1;
@@ -137,35 +203,61 @@ impl Logistics {
         self.works.production.donkeys += 1;
     }
 
-    // Default, unthreatened occupation is 10% of capacity, minimum one.
-    // Every Gold garrison holds fewer than ten, so the single resident
-    // remains a real Worker. Promotion changes that worker in place.
     pub(super) fn promote(&mut self) {
-        for &f in &self.works.garrisons {
-            let b = self.works.buildings.get_mut(&f).unwrap();
-            if b.training <= 20 {
-                continue;
-            }
-            b.training = 0;
-            let coin = Material::Coin as usize;
-            if b.stock[coin] == 0 {
-                continue;
-            }
-            let w = self.workers.get_mut(&b.assigned.unwrap()).unwrap();
-            if let Some(&next) = Job::RANKS.get(w.job as usize + 1 - Job::Private as usize) {
-                w.job = next;
-                b.stock[coin] -= 1;
-                self.works.production.used[coin] += 1;
-                self.works.production.promotions += 1;
-                b.fully_trained = next == Job::General;
-                if b.fully_trained {
-                    self.works.consumers[coin].remove(&f);
-                } else {
-                    self.works.consumers[coin].insert(f);
-                }
-            }
+        // Campaign::advance supplies the other ranks on this same tick.
+        if !self.contest {
+            let mut ranks = std::mem::take(&mut self.local_posts.ranks);
+            self.promote_garrisons(&mut ranks);
+            self.local_posts.ranks = ranks;
         }
     }
+
+    /// Gold's GARRISON::Promote trains one resident of each eligible rank
+    /// with a single coin. Descending order rules out double promotions.
+    pub(super) fn promote_garrisons(&mut self, reserves: &mut BTreeMap<Node, Vec<u8>>) {
+        let coin = Material::Coin as usize;
+        let mut reindex = Vec::new();
+        for &f in &self.works.garrisons {
+            let b = self.works.buildings.get_mut(&f).unwrap();
+            let Some(actor) = b.assigned.filter(|_| b.staffed()) else {
+                continue;
+            };
+            let w = self.workers.get_mut(&actor).unwrap();
+            let ranks = reserves
+                .get_mut(&b.position)
+                .map_or(&mut [][..], Vec::as_mut_slice);
+            let mut promoted = 0;
+            if b.training > 20 {
+                b.training = 0;
+                if b.stock[coin] > 0 {
+                    for i in (0..Job::RANKS.len() - 1).rev() {
+                        if w.job == Job::RANKS[i] {
+                            w.job = Job::RANKS[i + 1];
+                        } else if let Some(rank) = ranks.iter_mut().find(|r| **r == i as u8) {
+                            *rank += 1;
+                        } else {
+                            continue;
+                        }
+                        promoted += 1;
+                    }
+                }
+            }
+            if promoted != 0 {
+                b.stock[coin] -= 1;
+                self.works.production.used[coin] += 1;
+                self.works.production.promotions += promoted;
+            }
+            let trained = w.job == Job::General && ranks.iter().all(|&rank| rank == 4);
+            if promoted != 0 || trained != b.fully_trained {
+                b.fully_trained = trained;
+                reindex.push(f);
+            }
+        }
+        for f in reindex {
+            self.works.index(f);
+        }
+    }
+
     pub fn resident(&self, b: &Building) -> Option<Job> {
         if !b.staffed() {
             return None;

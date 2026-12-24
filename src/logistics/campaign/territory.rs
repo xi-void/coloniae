@@ -8,6 +8,12 @@ pub(super) struct Domain {
     visible_posts: BTreeSet<Node>,
     pub changed: bool,
     revealed: usize,
+    // These are derived on load. Memory of an explored cell outlives the
+    // observer who revealed it, but live units should not remain visible.
+    #[serde(skip)]
+    observers: BTreeSet<(Node, usize)>,
+    #[serde(skip)]
+    live: BTreeMap<Node, usize>,
 }
 impl Domain {
     pub fn valid(&self, w: &World, count: usize) -> bool {
@@ -36,6 +42,51 @@ pub(super) fn distance(w: &World, a: Node, b: Node) -> i32 {
     best
 }
 impl Campaign {
+    pub fn visible(&self, n: Node) -> bool {
+        self.seen(n) && self.domain.live.contains_key(&n)
+    }
+
+    pub(super) fn refresh_visibility(&mut self, w: &World, home: &Logistics) {
+        let posts = self
+            .domain
+            .origins
+            .iter()
+            .filter_map(|(&n, &(owner, radius))| {
+                (owner == 0).then_some((n, usize::from(radius) + 2))
+            });
+        let lookouts = home
+            .buildings()
+            .filter(|b| b.kind == BuildingKind::Lookout && b.stage == Stage::Ready && b.staffed())
+            .map(|b| (b.position, usize::from(b.kind.sight())));
+        let scouts = home
+            .expeditions()
+            .filter(|e| e.job == Job::Scout)
+            .map(|e| (e.at, 4));
+        let ships = self.ships().iter().map(|s| (s.position(), 3));
+        let observers: BTreeSet<_> = posts.chain(lookouts).chain(scouts).chain(ships).collect();
+        if self.domain.observers == observers {
+            return;
+        }
+        // Update only changed disks. Two scouts can observe the same cell,
+        // and a tower may stay in place after both have moved away.
+        let disk = |at, radius| std::iter::once(at).chain(fields::nearby(w, at, radius));
+        for &(at, radius) in self.domain.observers.difference(&observers) {
+            for n in disk(at, radius) {
+                let count = self.domain.live.get_mut(&n).expect("registered observer");
+                *count -= 1;
+                if *count == 0 {
+                    self.domain.live.remove(&n);
+                }
+            }
+        }
+        for &(at, radius) in observers.difference(&self.domain.observers) {
+            for n in disk(at, radius) {
+                *self.domain.live.entry(n).or_default() += 1;
+            }
+        }
+        self.domain.observers = observers;
+    }
+
     pub(super) fn borders(&mut self, net: &mut Network, home: &mut Logistics) {
         let w = net.base.world;
         let mut origins = BTreeMap::new();
@@ -196,8 +247,12 @@ impl Campaign {
             self.domain.origins = origins;
             change = true;
         }
+        self.refresh_visibility(w, home);
         if change {
-            for &n in &self.domain.seen {
+            for &n in self.domain.live.keys() {
+                if !self.seen(n) {
+                    continue;
+                }
                 if let Some(p) = net.queries().owner(n) {
                     self.contacts |= 1 << p
                 }

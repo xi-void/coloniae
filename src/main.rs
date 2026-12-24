@@ -102,6 +102,41 @@ fn short_taps_keep_their_order_across_a_slow_redraw() {
     );
 }
 
+// A paused desktop cannot issue fresh orders. Keep the existing
+// draft-cancel exception, which only takes effect on the next live tick.
+fn accept_mouse_command(cmd: Command, paused: bool) -> bool {
+    !paused
+        || matches!(
+            cmd,
+            Command::Build {
+                edit: Edit::Cancel,
+                ..
+            }
+        )
+}
+
+#[test]
+fn paused_specialist_clicks_cannot_recruit_or_accumulate_on_resume() {
+    let n = Node { x: 1, y: 1 };
+    for order in [Order::Scout(n), Order::Survey(n)] {
+        let cmd = Command::Campaign(order);
+        assert_eq!(
+            [true, true, true, false]
+                .into_iter()
+                .filter(|&pause| accept_mouse_command(cmd, pause))
+                .count(),
+            1
+        );
+    }
+    assert!(accept_mouse_command(
+        Command::Build {
+            player: 0,
+            edit: Edit::Cancel
+        },
+        true
+    ));
+}
+
 fn play_key(
     key: Key,
     drafting: bool,
@@ -476,6 +511,7 @@ fn session(
     } else {
         Replay::new(Queries::new(&map.world, gfx.rules()), 1234)
     };
+    replay.initialize_reserve();
     let world = replay.world();
     let workers = if hq {
         Some(Workers::load(root, &gfx, sprites.as_ref().unwrap())?)
@@ -645,7 +681,9 @@ fn session(
                         );
                         let order = match key {
                             Key::F5 => Order::Survey(n),
-                            Key::F7 => Order::Attack(n),
+                            // Keep the legacy Attack tag readable, but new keyboard
+                            // and mouse sorties both require current sight.
+                            Key::F7 => Order::Sortie(n, 1, true),
                             Key::F8 => Order::Ships(n),
                             Key::F9 => Order::Expedition(n),
                             Key::F11 => Order::Found,
@@ -712,7 +750,9 @@ fn session(
                 if let Some(message) = controls.tick(&mut replay, world, &mut camera) {
                     let (flags, segments) = replay.network().counts();
                     let status = format!("Flags {flags}  |  Roads {segments}  |  {message}");
-                    window.set_title(&format!("{title}  |  {status}"));
+                    if overlay {
+                        window.set_title(&format!("{title}  |  {status}"));
+                    }
                     println!("{status}");
                 }
                 audio.campaign(&replay, camera);
@@ -888,19 +928,8 @@ fn session(
                     left,
                     window.get_mouse_down(MouseButton::Right),
                 ) {
-                    if !paused
-                        || matches!(
-                            cmd,
-                            Command::Build {
-                                edit: Edit::Cancel,
-                                ..
-                            }
-                        )
-                    {
+                    if accept_mouse_command(cmd, paused) {
                         controls.mouse(cmd, &replay);
-                    } else {
-                        window
-                            .set_title(&format!("{title}  |  Paused, P to resume before building"));
                     }
                 }
             }
@@ -974,11 +1003,16 @@ fn session(
                     c.result()
                 )
             });
-            let status = format!(
-                "{}X  {campaign}{status} {flash}{}",
-                speed.factor(),
-                throughput.warning
-            );
+            let status = if interactive && !overlay {
+                let state = if paused { "Pause  " } else { "" };
+                format!("{state}{}×  {flash}{}", speed.factor(), throughput.warning)
+            } else {
+                format!(
+                    "{}X  {campaign}{status} {flash}{}",
+                    speed.factor(),
+                    throughput.warning
+                )
+            };
             if status != last_status {
                 window.set_title(&format!("{title}  |  {status}"));
                 println!("tick {}  {status}", l.tick());

@@ -326,6 +326,36 @@ impl Interface {
         }
     }
 
+    fn ship_action(&mut self, run: &Replay, camera: &mut Camera, button: u8) -> Option<Command> {
+        use crate::logistics::campaign::Order;
+        let ships = run.campaign()?.ships();
+        let page = &mut self
+            .settings
+            .stack
+            .iter_mut()
+            .find(|w| w.view == View::Fleet)?
+            .page;
+        let last = ships.len().checked_sub(1)?;
+        let ship = ships.get(*page)?;
+        let index = u16::try_from(*page).ok()?;
+        match button {
+            0 => *page = 0,
+            1 => *page = page.saturating_sub(1),
+            2 => *page = (*page + 1).min(last),
+            3 => *page = last,
+            4 => *camera = Camera::at_site(run.world(), run.network(), ship.position()),
+            5..=10 if ship.expedition && !ship.sailing() => {
+                return Some(Command::Campaign(Order::Explore(
+                    index,
+                    Direction::ALL[usize::from(button - 5)],
+                )))
+            }
+            11 if ship.landed() => return Some(Command::Campaign(Order::Land(index))),
+            _ => {}
+        }
+        None
+    }
+
     /// Sample both buttons independently. A drag into a button cannot arm it.
     pub fn input(
         &mut self,
@@ -345,6 +375,14 @@ impl Interface {
         let moved = self.mouse != mouse;
         if let Some(menu) = &mut self.menu {
             menu.focus = None;
+        }
+        if self
+            .menu
+            .as_mut()
+            .is_some_and(|m| !m.refresh(run, &self.art))
+        {
+            self.close_menu();
+            return None;
         }
         if let Some(m) = &mut self.menu {
             if m.page == Page::Site
@@ -408,6 +446,20 @@ impl Interface {
             m.hover |= moved || click;
             match m.sample(mouse, click, release)? {
                 Action::Disabled | Action::Move => {}
+                Action::Stay(cmd) => return Some(cmd),
+                Action::Mode(mode) => {
+                    m.mode = mode;
+                    m.change(run, &self.art, m.page);
+                }
+                Action::Count(n) => {
+                    m.strength = n;
+                    m.change(run, &self.art, m.page);
+                }
+                Action::Strong(strong) => {
+                    m.strong = strong;
+                    m.change(run, &self.art, m.page);
+                }
+                Action::Confirm(n, remove) => m.ask(run, &self.art, n, remove, mouse?),
                 Action::Page(page) => m.change(run, &self.art, page),
                 Action::Help(id) => self.settings.toggle(View::Help(id + 2), &self.art),
                 Action::Roll => m.fold(),
@@ -442,6 +494,9 @@ impl Interface {
         {
             if click && !help_top {
                 self.menu = None;
+            }
+            if let Some(i) = self.settings.ship.take() {
+                return self.ship_action(run, camera, i);
             }
             return action;
         }

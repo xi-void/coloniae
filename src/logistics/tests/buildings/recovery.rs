@@ -1,0 +1,389 @@
+//! Exercise the player command and native checkpoint boundary during evacuation.
+use super::*;
+
+fn remove(at: Node, entrance: FlagId) -> Command {
+    Command::Demolish {
+        at,
+        entrance,
+        remove_flag: false,
+    }
+}
+
+fn demolish(run: &mut Replay, at: Node) -> FlagId {
+    let entrance = run.logistics().unwrap().building_at(at).unwrap().flag;
+    assert_eq!(send(run, remove(at, entrance)), Outcome::Campaign(Ok(())));
+    assert!(run.logistics().unwrap().building(entrance).is_none());
+    assert_eq!(run.network().queries().object(at), 0);
+    assert_eq!(
+        run.network().flag_at(at.adjacent(SouthEast)),
+        Some(entrance)
+    );
+    entrance
+}
+
+fn until(run: &mut Replay, condition: impl Fn(&Logistics) -> bool) {
+    for _ in 0..15_000 {
+        if condition(run.logistics().unwrap()) {
+            return;
+        }
+        run.step();
+    }
+    panic!("worker phase not reached");
+}
+
+fn continue_identically(run: &mut Replay, ticks: usize) {
+    let mut resumed = resume_copy(run);
+    for _ in 0..ticks {
+        assert_eq!(run.step(), resumed.step());
+        let l = run.logistics().unwrap();
+        l.validate(run.network(), l.tick()).unwrap();
+    }
+    assert_eq!(run.checkpoint(), resumed.checkpoint());
+}
+
+fn balanced(run: &Replay) {
+    let l = run.logistics().unwrap();
+    let used = l.economy();
+    for (m, count) in [(Board, used.boards_used), (Stone, used.stones_used)] {
+        let i = m as usize;
+        assert_eq!(
+            u64::from(l.depot.stock.wares[i]) + l.demolition_losses()[i] + count,
+            12
+        );
+    }
+    assert_eq!(l.wares().count(), 0);
+    assert_eq!(l.depot.stock.workers[Job::Builder as usize], 1);
+    l.works.check_demand();
+}
+
+#[test]
+fn isolated_cancellation_keeps_flag_clears_footprint_and_refuses_hq() {
+    let (mut w, r) = flat();
+    let mut run = start(&mut w, &r, 12, 12);
+    let home = run.logistics().unwrap().depot.flag;
+    assert!(!run.can_demolish(START));
+    assert!(matches!(
+        send(&mut run, remove(START, home)),
+        Outcome::Campaign(Err(_))
+    ));
+    let f = build(&mut run, SITE, Fortress);
+    assert!(!run
+        .logistics()
+        .unwrap()
+        .can_demolish(run.network(), 1, SITE));
+    assert_eq!(demolish(&mut run, SITE), f);
+    assert!(matches!(
+        send(&mut run, remove(SITE, f)),
+        Outcome::Campaign(Err(_))
+    ));
+    for d in [West, NorthWest, NorthEast] {
+        assert!(!run.network().queries().site(SITE.adjacent(d)).marked);
+    }
+    assert_eq!(build(&mut run, SITE, Fortress), f);
+    continue_identically(&mut run, 100);
+}
+
+#[test]
+fn cancelled_at_every_handoff_preserves_stock_and_returns_the_builder() {
+    for phase in 0..6 {
+        let (mut w, r) = flat();
+        let mut run = single(&mut w, &r, supplied(Mill), Mill);
+        until(&mut run, |l| match phase {
+            0 => l
+                .workers()
+                .any(|w| w.job == Job::Builder && w.motion.is_some()),
+            1 => l.workers().any(|w| w.porter() && w.cargo.is_some()),
+            2 => l.workers().any(|w| w.pickup.is_some()),
+            3 => l.workers().any(|w| {
+                matches!(w.duty, Duty::Serve(_)) && w.cargo.is_some() && w.motion.is_some()
+            }),
+            4 => l.workers().any(|w| w.entering.is_some()),
+            _ => l
+                .building_at(SITE)
+                .is_some_and(|b| b.stage == Stage::Construction && b.built[1] > 0),
+        });
+        let f = demolish(&mut run, SITE);
+        assert!(run.network().flag(f).unwrap().exits[West as usize].is_some());
+        continue_identically(&mut run, 2_500);
+        balanced(&run);
+    }
+}
+
+#[test]
+fn demolition_preserves_an_outdoor_workers_identity_and_harvest() {
+    let (mut w, r) = flat();
+    set(&mut w, TARGET, 0xc430);
+    let mut run = single(&mut w, &r, supplied(Woodcutter), Woodcutter);
+    until(&mut run, |l| {
+        l.workers()
+            .any(|w| w.job == Job::Woodcutter && w.cargo.is_some())
+    });
+    let actor = run
+        .logistics()
+        .unwrap()
+        .workers()
+        .find(|w| w.job == Job::Woodcutter)
+        .unwrap();
+    let (id, log) = (actor.id, actor.cargo.unwrap());
+    demolish(&mut run, SITE);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.workers[&id].cargo, Some(log));
+    assert_eq!(l.wares[&log].tree, Some(TARGET));
+    assert_eq!(l.workers[&id].duty, Duty::Returning);
+    assert!(l.works.claims.is_empty());
+    continue_identically(&mut run, 2_000);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.depot.stock.workers[Job::Woodcutter as usize], 1);
+    assert_eq!(l.depot.stock.wares[Log as usize], 1);
+    balanced(&run);
+}
+
+#[test]
+fn military_dismissal_keeps_rank_and_releases_land() {
+    let (mut w, r) = flat();
+    let mut stock = supplied(Barracks);
+    stock.inventory.wares[Coin as usize] = 4;
+    let mut run = single(&mut w, &r, stock, Barracks);
+    until(&mut run, |l| l.production_stats().promotions == 4);
+    let expanded = Node { x: 27, y: 16 };
+    assert_eq!(run.network().queries().owner(expanded), Some(0));
+    demolish(&mut run, SITE);
+    assert_eq!(run.network().queries().owner(expanded), None);
+    assert_eq!(run.logistics().unwrap().depot.land(), 271);
+    continue_identically(&mut run, 1_000);
+    assert_eq!(
+        run.logistics().unwrap().depot.stock.workers[Job::General as usize],
+        1
+    );
+    balanced(&run);
+}
+
+#[test]
+fn store_evacuation_includes_actual_stock_and_every_resident() {
+    let (mut w, r) = flat();
+    let mut stock = supplied(Storehouse);
+    stock.inventory.workers[Job::Builder as usize] = 1;
+    let mut run = single(&mut w, &r, stock, Storehouse);
+    until(&mut run, |l| {
+        l.depot_at(SITE)
+            .is_some_and(|d| d.stock.workers[Job::Builder as usize] == 1 && d.stock.helpers() > 1)
+    });
+    let home = run.logistics().unwrap().depot.flag;
+    let change = Command::Manage(Manage::Storage(
+        home,
+        StockItem::Ware(Board),
+        Policy::Export,
+    ));
+    assert_eq!(send(&mut run, change), Outcome::Campaign(Ok(())));
+    until(&mut run, |l| l.depot_at(SITE).unwrap().stock.boards() > 0);
+    let store = run.logistics().unwrap().depot_at(SITE).unwrap();
+    let count = u64::from(store.stock.boards());
+    let helpers = usize::from(store.stock.helpers());
+    demolish(&mut run, SITE);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.demolition_losses()[Board as usize], count);
+    assert_eq!(l.depots().count(), 1);
+    assert!(
+        l.workers()
+            .filter(|w| w.job == Job::Helper && !w.porter())
+            .count()
+            >= helpers
+    );
+    assert_eq!(l.depot.stock.workers[Job::Builder as usize], 0);
+    continue_identically(&mut run, 2_500);
+    balanced(&run);
+    let l = run.logistics().unwrap();
+    let active = l
+        .workers()
+        .filter(|w| !w.porter() && w.job == Job::Helper)
+        .count() as u64;
+    assert_eq!(
+        u64::from(l.depot.stock.helpers()) + active,
+        12 + l.counts.arrivals
+    );
+}
+
+#[test]
+fn lost_road_returns_its_idle_or_loaded_carrier_with_no_rebuild() {
+    for loaded in [false, true] {
+        let (mut w, r) = flat();
+        let mut run = start(&mut w, &r, 3, 1);
+        let road = east(&mut run);
+        let cargo = loaded.then(|| request(&mut run));
+        until(&mut run, |l| {
+            l.workers().any(|w| {
+                w.duty == Duty::Serve(road)
+                    && w.node.x == 18
+                    && w.motion.is_none()
+                    && w.cargo == cargo
+            })
+        });
+        let by = run.logistics().unwrap().staff[&road].unwrap();
+        edit(&mut run, Edit::RemoveRoad(road));
+        assert!(run.logistics().unwrap().workers.contains_key(&by));
+        continue_identically(&mut run, 600);
+        let l = run.logistics().unwrap();
+        assert_eq!(l.counts.returned, 1);
+        assert_eq!(l.workers().count(), 0);
+        check(&run, 3, 1);
+        if let Some(id) = cargo {
+            assert!(matches!(l.wares[&id].location,Location::Flag{flag,..} if flag==l.depot.flag));
+            assert_eq!(l.counts.delivered, 0);
+            east(&mut run);
+            continue_identically(&mut run, 300);
+            assert!(run.logistics().unwrap().wares[&id].delivered.is_some());
+        }
+    }
+}
+
+#[test]
+fn severed_approach_releases_vacancy_and_specialist_recovers() {
+    let (mut w, r) = flat();
+    let mut run = single(&mut w, &r, supplied(Mill), Mill);
+    until(&mut run, |l| {
+        l.workers().any(|w| w.job == Job::Builder && w.node.x == 18)
+    });
+    let f = run.logistics().unwrap().building_at(SITE).unwrap().flag;
+    let road = run.network().flag(f).unwrap().exits[West as usize].unwrap();
+    edit(&mut run, Edit::RemoveRoad(road));
+    assert!(run.logistics().unwrap().works.vacant.contains(&f));
+    continue_identically(&mut run, 400);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.depot.stock.workers[Job::Builder as usize], 1);
+    link(&mut run, GATE, 6);
+    until(&mut run, |l| l.building(f).unwrap().staffed());
+    demolish(&mut run, SITE);
+    continue_identically(&mut run, 1_000);
+    balanced(&run);
+    assert_eq!(
+        run.logistics().unwrap().depot.stock.workers[Job::Miller as usize],
+        1
+    );
+}
+
+#[test]
+fn cancellation_releases_a_reservation_without_an_extra_copy() {
+    let (mut w, r) = flat();
+    let (mut net, mut l) = Logistics::found(&mut w, &r, START, supplied(Mill)).unwrap();
+    let f = l.found_site(&mut net, 0, SITE, Mill).unwrap();
+    let id = l.reserve(Board, f, true, 0);
+    l.works.buildings.get_mut(&f).unwrap().inbound[BOARD] += 1;
+    l.works.index(f);
+    assert_eq!(l.available(Board), 11);
+    assert!(l.demolish(&mut net, 0, SITE));
+    assert_eq!(l.available(Board), 12);
+    assert_eq!(l.depot.stock.boards(), 12);
+    assert!(!l.wares.contains_key(&id));
+    assert!(l.requests.is_empty());
+    assert_eq!(l.demolition_losses()[BOARD], 0);
+    l.validate(&net, 0).unwrap();
+}
+
+#[test]
+fn worker_waits_for_a_permitted_depot_then_walks_back() {
+    let (mut w, r) = flat();
+    let mut run = start(&mut w, &r, 3, 0);
+    let road = east(&mut run);
+    until(&mut run, |l| {
+        l.workers()
+            .any(|w| w.duty == Duty::Serve(road) && w.node.x == 18)
+    });
+    let home = run.logistics().unwrap().depot.flag;
+    let policy = Command::Manage(Manage::Storage(
+        home,
+        StockItem::Worker(Job::Helper),
+        Policy::Stop,
+    ));
+    assert_eq!(send(&mut run, policy), Outcome::Campaign(Ok(())));
+    edit(&mut run, Edit::RemoveRoad(road));
+    continue_identically(&mut run, 275);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.counts.returned, 0);
+    assert!(l.workers().any(|w| w.waiting == Some(Wait::Disconnected)));
+    assert_eq!(send(&mut run, policy), Outcome::Campaign(Ok(())));
+    continue_identically(&mut run, 160);
+    assert_eq!(run.logistics().unwrap().counts.returned, 1);
+    check(&run, 3, 0);
+}
+
+#[test]
+fn outgoing_porter_survives_the_destruction_of_its_source() {
+    let (mut w, r) = flat();
+    let mut stock = supplied(Storehouse);
+    stock.inventory.workers[Job::Builder as usize] = 1;
+    let mut run = single(&mut w, &r, stock, Storehouse);
+    until(&mut run, |l| l.depot_at(SITE).is_some());
+    let home = run.logistics().unwrap().depot.flag;
+    let local = run.logistics().unwrap().depot_at(SITE).unwrap().flag;
+    let export = |f| Command::Manage(Manage::Storage(f, StockItem::Ware(Board), Policy::Export));
+    assert_eq!(send(&mut run, export(home)), Outcome::Campaign(Ok(())));
+    until(&mut run, |l| l.depot_at(SITE).unwrap().stock.boards() > 0);
+    assert_eq!(send(&mut run, export(home)), Outcome::Campaign(Ok(())));
+    until(&mut run, |l| l.wares().count() == 0);
+    assert_eq!(send(&mut run, export(local)), Outcome::Campaign(Ok(())));
+    until(&mut run, |l| {
+        l.workers()
+            .any(|w| w.porter() && w.home == local && w.cargo.is_some())
+    });
+    let actor = run
+        .logistics()
+        .unwrap()
+        .workers()
+        .find(|w| w.porter() && w.home == local && w.cargo.is_some())
+        .unwrap();
+    let (by, load) = (actor.id, actor.cargo.unwrap());
+    demolish(&mut run, SITE);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.workers[&by].duty, Duty::EvacuatingPorter);
+    assert_eq!(l.wares[&load].location, Location::Carried(by));
+    assert_eq!(l.wares[&load].target, home);
+    continue_identically(&mut run, 2_000);
+    balanced(&run);
+}
+
+#[test]
+fn distant_rescue_uses_multiple_walks_and_no_position_jump() {
+    let mut w = World::new(192, 32).unwrap();
+    let r = WorldRules::uniform_fixture(Ground::Meadow);
+    let (net, mut l) = Logistics::found(&mut w, &r, START, fixture(0, 0)).unwrap();
+    let remote = Node { x: 100, y: 17 };
+    assert!(forestry::trail(&net, remote, GATE).is_none());
+    l.recover_field(&net, remote, Job::Builder, West);
+    let mut run = Replay::prepared(net, l, 123);
+    run.step();
+    let actor = run.logistics().unwrap().workers().next().unwrap();
+    assert_eq!(actor.motion.unwrap().from, remote);
+    assert_eq!(actor.path.len(), forestry::MAX_WALK - 1);
+    continue_identically(&mut run, 1_600);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.depot.stock.workers[Job::Builder as usize], 1);
+    assert!(l.workers().next().is_none());
+}
+
+#[test]
+fn free_play_occupation_sends_withdraws_and_saves_reinforcements() {
+    let (mut w, r) = flat();
+    let mut stock = supplied(Barracks);
+    stock.inventory.workers[Job::Private as usize] = 3;
+    let mut run = single(&mut w, &r, stock, Barracks);
+    for _ in 0..9 {
+        assert_eq!(
+            send(&mut run, Command::Manage(Manage::Military(4, true))),
+            Outcome::Campaign(Ok(()))
+        );
+    }
+    until(&mut run, |l| l.local_posts.arrivals().next().is_some());
+    continue_identically(&mut run, 400);
+    let extra = usize::from(Barracks.garrison()) - 1;
+    assert_eq!(run.logistics().unwrap().local_ranks(SITE).len(), extra);
+    assert_eq!(
+        send(&mut run, Command::Manage(Manage::ResetMilitary)),
+        Outcome::Campaign(Ok(()))
+    );
+    continue_identically(&mut run, 1000);
+    assert!(run.logistics().unwrap().local_ranks(SITE).is_empty());
+    assert_eq!(run.logistics().unwrap().depot.stock.workers[22], 2);
+    demolish(&mut run, SITE);
+    continue_identically(&mut run, 1000);
+    assert_eq!(run.logistics().unwrap().depot.stock.workers[22], 3);
+}

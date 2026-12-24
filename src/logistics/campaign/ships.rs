@@ -38,6 +38,12 @@ impl Vessel {
     pub fn facing(&self) -> Direction {
         self.trip.facing
     }
+    pub fn landed(&self) -> bool {
+        self.expedition && !self.sailing() && self.destination.is_some()
+    }
+    pub fn loading(&self) -> bool {
+        self.loading.is_some()
+    }
     pub fn sailing(&self) -> bool {
         !self.trip.route.is_empty()
     }
@@ -56,6 +62,32 @@ fn required(m: Material) -> u16 {
     BuildingKind::Harbor.cost(m).into()
 }
 impl Campaign {
+    pub(crate) fn can_demolish(&self, n: Node) -> bool {
+        self.outcome != ResultState::Defeat
+            && !self.domain.captured.contains_key(&n)
+            && !self.military.battles.iter().any(|b| b.target == n)
+            && self
+                .maritime
+                .yards
+                .get(&n)
+                .is_none_or(|y| y.worker.is_none())
+    }
+    pub(crate) fn removed(&mut self, net: &mut Network, l: &mut Logistics, n: Node, f: FlagId) {
+        self.military.posts.withdraw_post(net, l, n);
+        self.maritime.yards.remove(&n);
+        l.shipyards.remove(&n);
+        self.maritime.colonies.remove(&n);
+        if let Some(t) = self.maritime.builders.remove(&f) {
+            l.recover_field(net, t.at, Job::Builder, t.facing);
+        }
+        for v in &mut self.maritime.vessels {
+            if v.loading == Some(f) {
+                v.loading = None;
+                v.trip.route.clear();
+            }
+        }
+        self.borders(net, l);
+    }
     pub fn hulls(&self) -> impl Iterator<Item = (Node, u8)> + '_ {
         self.maritime
             .yards
@@ -169,16 +201,30 @@ impl Fleet {
                 ship.loading = Some(harbor.flag);
                 ship.trip.route = steps;
             }
-            Order::Sail(n) => {
+            Order::Sail(_) | Order::Explore(..) => {
                 let w = net.base.world;
+                let (v, n) = if let Order::Explore(index, d) = order {
+                    let v = self
+                        .vessels
+                        .get_mut(usize::from(index))
+                        .filter(|v| v.expedition && !v.sailing())
+                        .ok_or("Schiff nicht bereit")?;
+                    let target = (0..12).fold(v.position(), |at, _| w.neighbour(at, d));
+                    (v, target)
+                } else {
+                    let Order::Sail(n) = order else {
+                        unreachable!()
+                    };
+                    let v = self
+                        .vessels
+                        .iter_mut()
+                        .find(|v| v.expedition && !v.sailing())
+                        .ok_or("No idle expedition")?;
+                    (v, n)
+                };
                 if w.wrap(n) != n {
                     return Err("Invalid target");
                 }
-                let v = self
-                    .vessels
-                    .iter_mut()
-                    .find(|v| v.expedition && !v.sailing())
-                    .ok_or("No idle expedition")?;
                 let here = v.position();
                 let mut options: Vec<_> = w
                     .plane(Layer::Lower)
@@ -190,7 +236,8 @@ impl Fleet {
                         y: i as i32 / w.width(),
                     })
                     .filter(|&p| {
-                        net.queries().owner(p).is_none()
+                        v.destination != Some(p)
+                            && net.queries().owner(p).is_none()
                             && net.queries().site(p).allows(crate::world::Size::Large)
                     })
                     .map(|p| (territory::distance(w, p, n), p))
@@ -207,11 +254,15 @@ impl Fleet {
                 v.destination = Some(dest);
                 v.trip.route = route;
             }
-            Order::Found => {
+            Order::Found | Order::Land(_) => {
                 let ship = self
                     .vessels
                     .iter_mut()
-                    .find(|v| v.expedition && !v.sailing() && v.destination.is_some())
+                    .enumerate()
+                    .find(|(i, v)| {
+                        v.landed() && (order == Order::Found || order == Order::Land(*i as u16))
+                    })
+                    .map(|(_, v)| v)
                     .ok_or("Wait for expedition landfall")?;
                 let at = ship.destination.unwrap();
                 if !land(net, l, at) {
@@ -259,7 +310,12 @@ impl Fleet {
                         trip.route = back;
                     }
                 }
-            } else if frame % 48 == 46 && b.stock[1] > 0 && b.staffed() && b.home {
+            } else if l.management().producing(f)
+                && frame % 48 == 46
+                && b.stock[1] > 0
+                && b.staffed()
+                && b.home
+            {
                 let Some(route) = path(net, n, y.shore, 16, false) else {
                     continue;
                 };
@@ -270,6 +326,10 @@ impl Fleet {
             }
         }
         self.builders.retain(|&f, t| {
+            if t.wait == 0 && !t.road_intact(net) {
+                l.recover_field(net, t.at, Job::Builder, t.facing);
+                return false;
+            }
             if !t.walk(net.base.world, 16) {
                 return true;
             }
@@ -318,13 +378,15 @@ impl Fleet {
             if l.store(f).stock.workers[builder] == 0 {
                 if let std::collections::btree_map::Entry::Vacant(request) = self.builders.entry(f)
                 {
-                    if let Some(src) =
-                        l.nearest(net, f, |d| d.stock.workers[builder] > 0 && d.gate.is_none())
-                    {
-                        if let Some(mut route) = field::road_path(net, src, f) {
+                    if let Ok(src) = l.hiring(net, f, Job::Builder) {
+                        if src == f {
+                            // Make a builder from a local helper and hammer once.
+                            l.take_employee(src, Job::Builder);
+                            l.store_mut(src).stock.workers[builder] += 1;
+                        } else if let Some(mut route) = field::road_path(net, src, f) {
                             route.push_front(net.flag(src).unwrap().position);
                             route.push_back(l.store(f).position);
-                            l.store_mut(src).stock.workers[builder] -= 1;
+                            l.take_employee(src, Job::Builder);
                             request.insert(Journey::new(l.store(src).position, route));
                         }
                     }

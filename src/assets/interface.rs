@@ -27,6 +27,7 @@ pub struct InterfaceArt {
     pub(crate) tiles: BTreeMap<&'static str, Tile>,
     pub(crate) icons: BTreeMap<u8, Shape>,
     pub(crate) font: Glyphs,
+    pub(crate) large: Glyphs,
     pub(crate) labels: BTreeMap<usize, Vec<u8>>,
     pub(crate) tabs: Vec<(u8, usize, Vec<usize>)>,
     pub(crate) tools: Vec<[u8; 2]>,
@@ -145,8 +146,7 @@ fn bitmap(r: &mut Reader<'_>, glyph: bool) -> Result<(i32, Shape)> {
 }
 
 impl InterfaceArt {
-    pub(crate) fn load_startup(&mut self, root: &Path) -> Result<Glyphs> {
-        let desk = Archive::load(root, "DATA/RESOURCE")?;
+    pub(crate) fn load_startup(&mut self, root: &Path) -> Result<()> {
         let io = Archive::load(root, "DATA/IO/IO")?;
         for id in ["iobob_03", "iobob_04", "cast_30"] {
             self.sprites.insert(id, io.sprite(id)?);
@@ -174,7 +174,7 @@ impl InterfaceArt {
         for id in [170, 250] {
             self.labels.insert(65536 + id, people[id].to_vec());
         }
-        desk.font("font14")
+        Ok(())
     }
 
     pub fn load(root: &Path, gfx: &Graphics) -> Result<Self> {
@@ -206,6 +206,7 @@ impl InterfaceArt {
             return Err(invalid("oversized diary portrait"));
         }
         sprites.insert("cast_01", cast);
+        sprites.insert("iocon_300", io.sprite("iocon_300")?);
         sprites.insert("iocon_301", io.sprite("iocon_301")?);
         let mut icons = BTreeMap::new();
         for id in [12, 14, 15, 16, 20, 21, 22, 29, 30, 61, 96, 97, 98, 99] {
@@ -214,7 +215,9 @@ impl InterfaceArt {
         for id in [
             0, 1, 2, 3, 5, 14, 18, 19, 27, 32, 44, 47, 49, 50, 51, 52, 58, 78, 89, 90, 146, 161,
             162, 178, 193, 194, 205, 65, 66, 76, 77, 92, 100, 114, 115, 116, 117, 118, 119, 120,
-            121, 148, 157, 173, 174, 180, 196,
+            121, 148, 157, 173, 174, 180, 196, 7, 13, 62, 84, 85, 86, 87, 93, 101, 102, 103, 104,
+            105, 106, 107, 108, 109, 110, 111, 112, 158, 163, 164, 165, 166, 167, 168, 169, 179,
+            186, 187, 188, 189, 191, 192, 197, 198, 200, 201, 203, 204,
         ] {
             icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
         }
@@ -261,6 +264,14 @@ impl InterfaceArt {
             254, 255, 257, 258, 259, 502, 503, 505, 544, 545, 547, 548, 553, 139, 140, 142, 143,
             147, 148, 174, 175, 183, 184, 185, 187, 205, 260, 504, 543,
         ] {
+            label(id)?;
+        }
+        for id in (261..=272)
+            .chain(510..=519)
+            .chain(528..=542)
+            .chain([176, 189, 197, 236, 500, 501])
+            .chain(65716..65730)
+        {
             label(id)?;
         }
         let mut icon = |r: &mut Reader<'_>| -> Result<u8> {
@@ -337,6 +348,9 @@ impl InterfaceArt {
             });
             help.push(help_lines(root, id as u16)?);
         }
+        help.push(help_lines(root, 1009)?);
+        help.push(help_lines(root, 1002)?);
+        help.push(help_lines(root, 1004)?);
         let mut wares = [0; 31];
         for (i, slot) in wares.iter_mut().enumerate() {
             *slot = 2200 + usize::from(Reader(&exe[0x1cb4ba + i * 5..]).word()?);
@@ -386,6 +400,7 @@ impl InterfaceArt {
             wares,
             jobs,
             font: desk.font("font11")?,
+            large: desk.font("font14")?,
             numbers: desk.font("font09")?,
         })
     }

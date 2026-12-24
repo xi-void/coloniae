@@ -641,3 +641,61 @@ References below are relative to the read-only reconstructed tree.
 | High for the selected install | `game/music.cpp:445`, `DRIVERS/MDI.INI`, `SETT_SND.AD` and `.OPL` | AIL selects the installed global timbre library. The local driver is Sound Blaster. Decode the two-operator instruments at runtime. Exact Miles voice and gain choices remain unresolved. |
 | High for loop 1, partial for other tracks | `game/main.cpp:220–258,351`, `game/music.cpp:315,546–579,1017–1055`, `game/gamefile.cpp:458` | Start before the menu. Restart on load. The driver receives sequence zero and indefinite repeats. A German DOS recording distinguishes track 1's embedded loop from a full restart. See `audio/xmi.rs` and `audio/clock.rs`. |
 | High for effects data, partial for dispatch | `game/sfx.cpp:18–123`, `music.cpp:619–705`, `anims.cpp:136–168`, `mailbox.cpp` | Installed IDs 3, 4/5 and 22 correspond to axe, saw and building work. 53–55 cover fighting. Click 61 and notification 64 use different rates. OP_SOUND does not occupy a pose tick. Exact combat dispatch and other ambient sounds need further evidence. |
+
+## M012 player interaction
+
+Read the following paths relative to the reconstructed German Gold root.
+The [control guide](M012_PLAYER_INTERACTION.md) maps them to normal play.
+References are evidence for behavior. No code, executable records, artwork
+or personal test captures are distributed.
+
+| Investigation | Primary evidence and finding | Confidence and follow-up |
+|---|---|---|
+| Context and cursor | `game/actwin.cpp` around 383–410, 529–607, 655–656 and `ACTIVITYWIN::Command` at 1005. The flag page has two specialist orders. The attack page requests a quantity and rank preference. The existing road handler still owns the draft. | High for actions. DOSBox Roman I offered road construction at the HQ gate and both specialist buttons at a connected field flag. The existing [road comparison](M009_VERIFICATION.md#starting-flag-cancellation) records the intentionally different origin click. |
+| Buildings | `game/bldwin.cpp` around 365–370, `BLDWIN::Command` at 537 and `DESTROYWIN::Command` at 1107. A separate confirmation distinguishes a building from its flag. A stock cell edits goods or jobs. HQ reserves have a separate page. | High for commands and stock page order. DOSBox showed 1/1 for the first rank and 0/1 on higher rows. Native construction details are exposed on hover to retain the observed resting layout. |
+| Evacuation | `game/buildings.cpp` 332–610 and 2322–2385, `game/trans.cpp` 414–518, `game/figures.cpp` 85–96 and `game/chaot.cpp` 68–122, 154–266. Stored stock, outstanding requests, moving loads and occupants have different lifetimes. | High for release and the possibility of loss. [Interruption evidence](M012_RECOVERY.md) distinguishes our preservation policy and unresolved evacuation timing. |
+| Survey and exploration | `game/aimer.cpp` 165–202, 326–397, `game/mapaimer.cpp` 376–426, 544–559 and 652–665, `game/owner.cpp` 365–454 and 1307–1462. Search near the requested flag. Sample real deposits and reveal from physical movement. | High for professions, tools, radii, sign classes and installed Roman scripts. DOSBox showed both workers leaving. Target ties, fog edges and exact timing remain open. See [field trace](M012_EXPEDITIONS.md). |
+| Recruitment and stores | `game/trans.cpp` · `Tick` and `Recruit`, `game/inventory.cpp` · `SendOut`, `game/range.cpp` · `FoundWareDest`, `game/priowin.cpp` 399, 578, 726 and 843. Apply a percentage to the smallest local kit count. Transport has fourteen ordered groups. | High. The [management report](M012_MANAGEMENT.md) gives the installed executable offsets and the one-kit reproduction. DOSBox showed the transport and seven military rows. |
+| Occupation and attacks | `game/garrison.cpp` · `Occupation` at 408, `AvailableAttackers` at 441 and `Attack` at 551. Leave a resident, reduce available forces with distance and permit rank choice. `game/army.cpp` · `Send` at 830 and `Attack` at 937 distinguish a field response from combat at the door. | High for the distinction. Medium for correspondence to native threat and distance. Native selection revalidates the target, uses stable source ordering and waits at one interception point. The Gold target recheck defect described near `actwin.cpp:1026` is excluded. |
+| Sea orders | `game/bldwin.cpp` · `BLDWIN::Command` and `HARBORWIN::Command`, `game/shipwin.cpp` 157–163, 197–251. The selected ship has directional steering and a separate founding order. Gold also offers cancellation. | High for control identity. Low for native route parity. The M009 fleet uses a directional port search and has no recall control. |
+
+The sign branch of `game/objpics.cpp` 77–78 and 138–139 uses separate
+foreground and shadow slots from `include/shapes.hpp` 38–39. All three
+installed MAP lists store the foreground as type 4. Handling only ordinary
+type 2 images leaves survey shadows on the ground. See the [installation
+and pixel check](M012_EXPEDITIONS.md#visible-signs).
+
+The direct observations used German Gold V1.51 in DOSBox on a private
+copy. They establish the inspected choices and layouts. They do not prove
+that a particular native route, battle or tick count matches a DOS run.
+
+### M012 warehouse orders, traffic and interface
+
+- **Verified original behavior.** `game/actwin.cpp` 383–410 and
+  1105–1116, `game/orders.cpp` 112–140, 256–328 and 472–582 and
+  `game/range.cpp` 340–387 separate flag eligibility, creating a
+  request and selecting a supplier. The installed German binary confirms
+  the distinct checks in `BUILDINGS::SendFigure`, `SendWare` and
+  `INVENTORIES::SendOut`. The latter applies a shared slot check to
+  voluntary exports. See the [function and offset map](M012_DISPATCH_EVIDENCE.md).
+- **Observed original behavior.** In Roman I at 640 × 480, building a
+  two-step east road from the HQ and reopening the new flag after repeated
+  specialist clicks showed the normal German tips. Workers walked and the
+  water discovery diary appeared. This session did not establish the
+  scheduler's exact frame, selection among equal suppliers or behavior
+  with every slot occupied.
+- **Verified original behavior.** Gold uses a decaying use count and
+  requests a donkey on promotion. See [events and binary checks](M012_ROAD_USAGE.md).
+  The [interface audit](M012_UI_AUDIT.md) separates asset glyph evidence
+  from live DOS observations and captured native output.
+- **Inferred behavior and unresolved uncertainty.** The reconstruction and
+  observations support treating a delayed departure as pending work.
+  Exact contention among equally ranked requests, transient door poses,
+  forwarding through ports and collision waits still need paired traces.
+  `game/desktop.cpp` 532–536, 2157–2172 and 2368–2406 establish pause
+  handling and guarded shortcuts. Mouse suppression in every paused
+  window has not been independently established. Native pause retains
+  stamped orders and suppresses new specialist commands.
+- **Secondary-reference behavior and intentional engineering deviation.**
+  [Compare the schedulers](RTTR_COMPARISON.md#m012-warehouse-dispatch)
+  and see D56, D57 and D61 in [deviations](DEVIATIONS.md).
