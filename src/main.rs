@@ -290,7 +290,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut scene = Renderer::new(world, &gfx);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let title = format!(
-        "Settlers2-RS  |  M007  |  {name}  |  {} x {}",
+        "Settlers2-RS  |  M008  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );

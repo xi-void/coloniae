@@ -277,6 +277,18 @@ impl Logistics {
                 b.home = true;
                 b.manned = true;
                 b.blocked = None;
+                let sight = usize::from(b.kind.sight());
+                if b.kind.garrison() > 0 {
+                    let gained = super::depot::extend(net, site, self.depot.owner, b.kind.radius());
+                    self.depot.land = self.depot.land.saturating_add(gained);
+                }
+                if sight > 0 {
+                    self.works.revealed.insert(site);
+                    self.works
+                        .revealed
+                        .extend(super::fields::nearby(world, site, sight));
+                    self.works.index(f);
+                }
             }
         }
     }

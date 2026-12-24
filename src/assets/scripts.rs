@@ -21,14 +21,32 @@ pub(crate) struct Scripts {
     pub level: Vec<PoseStep>,
     pub indoor: BTreeMap<BuildingKind, Vec<PoseStep>>,
     pub pictures: [usize; 32],
+    plant: Vec<PoseStep>,
+    quarry: Vec<PoseStep>,
+    shoot: Vec<Vec<PoseStep>>,
+    carcass: Vec<PoseStep>,
+    pub(crate) plantable: Vec<u16>,
+    pub(crate) species: [u8; 8],
+    huntable: [bool; 9],
     sow: Vec<PoseStep>,
     harvest: Vec<PoseStep>,
     fish: Vec<Vec<PoseStep>>,
 }
 
 impl Scripts {
+    pub(crate) fn huntable(&self, kind: u8) -> bool {
+        self.huntable
+            .get(usize::from(kind))
+            .copied()
+            .unwrap_or(false)
+    }
+
     pub(crate) fn outside(&self, work: Outdoor) -> &[PoseStep] {
         match work {
+            Outdoor::Plant => &self.plant,
+            Outdoor::Quarry => &self.quarry,
+            Outdoor::Shoot(dir) => &self.shoot[dir as usize],
+            Outdoor::Dress => &self.carcass,
             Outdoor::Sow => &self.sow,
             Outdoor::Harvest => &self.harvest,
             Outdoor::Fish(dir) => &self.fish[dir as usize],
@@ -67,7 +85,50 @@ impl Scripts {
             compile(r.0, 3386)?,
             compile(r.0, 3402)?,
         ];
+        let plantable: Vec<_> = (0..9u16)
+            .filter(|&i| exe[0x1cc26c + usize::from(i) * 4 + 1] == 1)
+            .collect();
+        if plantable.is_empty() {
+            return Err(invalid("missing plantable tree types"));
+        }
+        // ANIMAL::huntable also controls the population limit in a forest.
+        let mut huntable = [false; 9];
+        for (i, flag) in huntable.iter_mut().enumerate() {
+            let at = 0x1cc6fc + 56 * i;
+            *flag = match Reader(
+                exe.get(at..)
+                    .ok_or_else(|| invalid("missing animal record"))?,
+            )
+            .word()?
+            {
+                0 => false,
+                1 => true,
+                _ => return Err(invalid("invalid animal hunting flag")),
+            };
+        }
+        let mut species = [0; 8];
+        let mut table = Reader(
+            exe.get(0x1cc6ec..)
+                .ok_or_else(|| invalid("missing species table"))?,
+        );
+        for kind in &mut species {
+            let i = table.word()?;
+            if huntable.get(usize::from(i)) != Some(&true) {
+                return Err(invalid("invalid huntable animal"));
+            }
+            *kind = i as u8;
+        }
         Ok(Self {
+            plantable,
+            huntable,
+            species,
+            plant: compile(r.0, 211)?,
+            quarry: compile(r.0, 178)?,
+            carcass: compile(r.0, 2906)?,
+            shoot: [2453, 2884, 2895, 2937, 2948, 2959]
+                .into_iter()
+                .map(|pc| compile(r.0, pc))
+                .collect::<Result<_>>()?,
             chop,
             level,
             pictures,
@@ -90,6 +151,13 @@ impl Scripts {
             level: poses.clone(),
             indoor: Default::default(),
             pictures: [0; 32],
+            plantable: vec![0],
+            species: [1; 8],
+            huntable: std::array::from_fn(|i| matches!(i, 1..=5 | 8)),
+            plant: poses.clone(),
+            quarry: poses.clone(),
+            shoot: vec![poses.clone(); 6],
+            carcass: poses.clone(),
             sow: poses.clone(),
             harvest: poses.clone(),
             fish: vec![poses; 6],

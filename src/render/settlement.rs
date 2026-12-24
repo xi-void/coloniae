@@ -95,6 +95,41 @@ impl Painter<'_> {
             }
             Stage::Ready => {
                 self.pair(base, x, y, 100);
+                use crate::logistics::BuildingKind::*;
+                let phase = usize::from(self.phase);
+                let mut draw = |shape: Option<&crate::assets::Shape>, (dx, dy): (i32, i32)| {
+                    if let Some(s) = shape {
+                        blit(self.dst, s, x + dx, y + dy, &self.gfx.shadow);
+                    }
+                };
+                match b.kind {
+                    Harbor => draw(
+                        self.flags
+                            .shape(500 + 5 * ((phase + usize::from(b.flag.phase())) & 7)),
+                        (0, 0),
+                    ),
+                    Storehouse => {}
+                    Catapult => draw(art.work.get(1776).and_then(Option::as_ref), (-7, -18)),
+                    DonkeyBreeder => {
+                        for i in 0..usize::from(b.productivity / 26) {
+                            let frame = art.stable_frames[((l.tick() as usize + 15 * i) / 2) % 40];
+                            draw(self.gfx.shape(2180 + usize::from(frame)), art.stable[i]);
+                        }
+                    }
+                    k if k.garrison() > 0 && b.staffed() => {
+                        let site = &art.sites[k as usize];
+                        draw(
+                            self.gfx
+                                .shape(3162 + ((phase + usize::from(b.flag.phase())) & 7)),
+                            (site.pennant.0, site.pennant.1 - 2),
+                        );
+                        draw(self.gfx.shape(3150 + (phase & 3)), site.threat);
+                    }
+                    _ => {}
+                }
+                if l.depot_at(b.position).is_some_and(|d| d.door_open()) {
+                    draw(self.flags.shape(base + 4), (0, 0));
+                }
                 if let Some(step) = l.production_pose(b) {
                     self.script(art, step, x, y)
                 }
@@ -166,6 +201,13 @@ impl Painter<'_> {
             if dir < 6 {
                 let (job, load) = match step.picture as u8 {
                     0 => (Job::Helper, None),
+                    3 => (Job::Forester, None),
+                    5 => (Job::Stonemason, None),
+                    6 => (Job::Hunter, None),
+                    12 => (Job::Brewer, None),
+                    14 => (Job::DonkeyBreeder, None),
+                    16 => (Job::Minter, None),
+                    18 => (Job::Armorer, None),
                     8 => (Job::Miller, None),
                     9 => (Job::Baker, None),
                     13 => (Job::PigBreeder, None),
@@ -187,6 +229,14 @@ impl Painter<'_> {
         (dir, frame): (usize, usize),
         at: (i32, i32),
     ) {
+        if job == Job::Donkey {
+            for slot in [2048 + dir % 3, 2000 + dir * 8 + frame] {
+                if let Some(shape) = self.gfx.shape(slot) {
+                    blit(self.dst, shape, at.0, at.1, &self.gfx.shadow);
+                }
+            }
+            return;
+        }
         let pose = art.pose(job, material, fat, dir, frame);
         for shape in [
             self.gfx.shape(900 + dir * 8 + frame).unwrap(),

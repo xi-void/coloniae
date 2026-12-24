@@ -23,11 +23,14 @@ pub enum Stage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blocker {
     NoPath,
+    DoorBusy,
     NoWorker(Job),
     Missing(Material),
     NoTrees,
     Exhausted,
     NoField,
+    NoGame,
+    NoTarget,
     NoFood,
     NoToolSelected,
     BusyTree,
@@ -36,6 +39,10 @@ pub enum Blocker {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outdoor {
+    Plant,
+    Quarry,
+    Shoot(Direction),
+    Dress,
     Sow,
     Harvest,
     Fish(Direction),
@@ -97,6 +104,9 @@ pub struct Building {
     pub stock: [u8; 31],
     pub inbound: [u8; 31],
     pub exhausted: bool,
+    pub training: u8,
+    next_sword: bool,
+    pub(super) fully_trained: bool,
     pub built: [u8; 3],
     pub step: u8,
     pub started: Option<u64>,
@@ -169,7 +179,10 @@ impl Building {
                     && self.built[i] + self.stock[i] + self.inbound[i] < self.cost(m)
             }
             Stage::Ready => {
-                !self.exhausted && self.stock[i] + self.inbound[i] < self.kind.capacity(m)
+                !self.exhausted
+                    && !self.fully_trained
+                    && (self.kind.garrison() == 0 || self.manned)
+                    && self.stock[i] + self.inbound[i] < self.kind.capacity(m)
             }
         }
     }
@@ -192,11 +205,17 @@ pub(crate) struct Works {
     pub(super) stats: Economy,
     pub(super) vacant: BTreeSet<FlagId>,
 
-    consumers: [BTreeSet<FlagId>; 31],
+    pub(super) consumers: [BTreeSet<FlagId>; 31],
     pub(super) priorities: Priorities,
     pub(super) production: Production,
     pub(super) fields: BTreeMap<u64, Vec<Node>>,
-    pub(super) stored_trees: VecDeque<Node>,
+    pub(super) saplings: BTreeMap<u64, Vec<Node>>,
+    pub(super) animals: BTreeMap<Node, Vec<u8>>,
+    pub(super) hunting: bool,
+    pub(super) carcasses: BTreeSet<Node>,
+    pub(super) wildlife_scan: u8,
+    pub(super) garrisons: BTreeSet<FlagId>,
+    pub(super) revealed: BTreeSet<Node>,
     pub(super) claims: BTreeSet<Node>,
     pub(super) stumps: BTreeMap<u64, Vec<Node>>,
 }
@@ -209,10 +228,16 @@ impl Works {
             priorities,
             production: Default::default(),
             fields: Default::default(),
+            saplings: Default::default(),
+            animals: Default::default(),
+            hunting: false,
+            carcasses: Default::default(),
+            wildlife_scan: 0,
             stats: Economy::default(),
             vacant: BTreeSet::new(),
             consumers: Default::default(),
-            stored_trees: VecDeque::new(),
+            garrisons: Default::default(),
+            revealed: Default::default(),
             claims: BTreeSet::new(),
             stumps: BTreeMap::new(),
         }
@@ -282,6 +307,11 @@ impl Logistics {
     pub fn economy(&self) -> Economy {
         self.works.stats
     }
+    pub(crate) fn military_near(&self, net: &Network, n: Node) -> bool {
+        super::fields::nearby(net.base.world, n, 4).any(|p| {
+            p == self.depot.position || self.building_at(p).is_some_and(|b| b.kind.garrison() > 0)
+        })
+    }
     /// Shared by the activity menu and the authoritative command path.
     pub(crate) fn plan_site(
         &self,
@@ -293,7 +323,11 @@ impl Logistics {
         let world = net.base.world;
         let n = world.wrap(at);
         let gate = world.neighbour(n, Direction::SouthEast);
-        if player != self.depot.owner || [n, gate].iter().any(|&p| world.owner(p) != Some(player)) {
+        if player != self.depot.owner
+            || [n, gate]
+                .iter()
+                .any(|&p| net.queries().owner(p) != Some(player))
+        {
             return Err(SiteError::WrongOwner);
         }
         if net.draft().is_some()
@@ -307,10 +341,17 @@ impl Logistics {
         }
         let q = net.queries();
         let size = kind.size();
-        if !q.site(n).allows(size) || world.border(gate) || q.terrain(gate).any_swim() {
+        if (kind == BuildingKind::Harbor && !world.harbor(n))
+            || (kind.garrison() > 0 && self.military_near(net, n))
+            || !q.site(n).allows(size)
+            || q.border(gate)
+            || q.terrain(gate).any_swim()
+        {
             return Err(SiteError::InvalidSite);
         }
-        let level = matches!(size, Size::Medium | Size::Large) && q.slope(n) != 0;
+        let level = kind != BuildingKind::Harbor
+            && matches!(size, Size::Medium | Size::Large)
+            && q.slope(n) != 0;
         if let Some(id) = net.flag_at(gate) {
             let j = net.flag(id).unwrap();
             if j.flag.owner != player
@@ -363,6 +404,9 @@ impl Logistics {
                 stock: [0; 31],
                 inbound: [0; 31],
                 exhausted: false,
+                training: 0,
+                next_sword: false,
+                fully_trained: false,
                 built: [0; 3],
                 step: 0,
                 started: None,
@@ -380,40 +424,32 @@ impl Logistics {
             },
         );
         self.works.at.insert(n, f);
+        self.works.hunting |= kind == BuildingKind::Hunter;
         self.works.vacant.insert(f);
         Ok(f)
     }
     pub(super) fn available(&self, m: Material) -> usize {
-        let reserved = self
-            .requests
-            .iter()
-            .filter(|id| self.wares[id].material == m)
-            .count();
-        usize::from(self.depot.stock.wares[m as usize]) - reserved
+        self.stock_left(&self.depot, m)
+    }
+    fn has_material(&self, m: Material) -> bool {
+        self.depots().any(|d| self.stock_left(d, m) > 0)
     }
     pub(super) fn staff_building(&mut self, net: &Network) -> bool {
         for &f in &self.works.vacant {
-            let b = self.works.buildings.get_mut(&f).unwrap();
-            let job = b.job();
-            let stock = &mut self.depot.stock;
-            if stock.workers[job as usize] == 0
-                && (stock.helpers() == 0
-                    || job
-                        .tool()
-                        .is_some_and(|tool| stock.wares[tool as usize] == 0))
-            {
-                b.blocked = Some(Blocker::NoWorker(job));
-                continue;
-            }
-            if net
-                .route(self.depot.flag, f, Mode::Walk)
-                .unwrap()
-                .route
-                .is_none()
-            {
-                b.blocked = Some(Blocker::NoPath);
-                continue;
-            }
+            let job = self.works.buildings[&f].job();
+            let source = match self.hiring(net, f, job) {
+                Ok(f) => f,
+                Err(why) => {
+                    let reason = match why {
+                        HireError::NoPath => Blocker::NoPath,
+                        HireError::DoorBusy => Blocker::DoorBusy,
+                        HireError::Unavailable => Blocker::NoWorker(job),
+                    };
+                    self.works.buildings.get_mut(&f).unwrap().blocked = Some(reason);
+                    continue;
+                }
+            };
+            let stock = &mut self.store_mut(source).stock;
             if stock.workers[job as usize] > 0 {
                 stock.workers[job as usize] -= 1;
             } else {
@@ -424,7 +460,7 @@ impl Logistics {
                 }
                 self.works.stats.converted += 1;
             }
-            let id = self.send(net, Duty::Workplace(f, Task::Approach), None);
+            let id = self.send_from(net, source, Duty::Workplace(f, Task::Approach), None);
             self.workers.get_mut(&id).unwrap().job = job;
             let b = self.works.buildings.get_mut(&f).unwrap();
             b.assigned = Some(id);
@@ -437,10 +473,11 @@ impl Logistics {
         false
     }
     fn order(&mut self, net: &Network, f: FlagId, m: Material) -> bool {
-        if self.available(m) == 0 || net.freight(self.depot.flag, f, &self.load).is_none() {
+        let Some(source) = self.supply(net, f, m) else {
             return false;
-        }
-        self.reserve(m, f, true, self.tick);
+        };
+        let id = self.reserve(m, f, true, self.tick);
+        self.wares.get_mut(&id).unwrap().source = source;
         self.works.buildings.get_mut(&f).unwrap().inbound[m as usize] += 1;
         self.works.index(f);
         true
@@ -452,15 +489,19 @@ impl Logistics {
         if self.requests.iter().any(|id| {
             let cargo = &self.wares[id];
             cargo.to_building
-                && self.works.buildings[&cargo.target].stage == Stage::Construction
+                && self
+                    .works
+                    .buildings
+                    .get(&cargo.target)
+                    .is_some_and(|b| b.stage == Stage::Construction)
                 && net
-                    .freight(self.depot.flag, cargo.target, &self.load)
+                    .freight(cargo.source, cargo.target, &self.load)
                     .is_some()
         }) {
             return;
         }
         for m in [Material::Board, Material::Stone] {
-            if self.available(m) == 0 {
+            if !self.has_material(m) {
                 continue;
             }
             let flags: Vec<_> = self.works.consumers[m as usize].iter().copied().collect();
@@ -486,7 +527,11 @@ impl Logistics {
                 .inputs()
                 .iter()
                 .copied()
-                .filter(|&m| b.wants(m) && self.available(m) > 0)
+                .filter(|&m| {
+                    b.wants(m)
+                        && self.has_material(m)
+                        && (self.stores.is_empty() || self.supply(net, f, m).is_some())
+                })
                 .min_by_key(|&m| b.stock[m as usize] + b.inbound[m as usize]);
             if let Some(m) = best {
                 let i = m as usize;
@@ -505,15 +550,13 @@ impl Logistics {
         let ware = self.wares.remove(&id).unwrap();
         assert_eq!(ware.target, f);
         let i = ware.material as usize;
-        if f == self.depot.flag {
-            self.depot.stock.wares[i] += 1;
+        if f == self.depot.flag || self.stores.contains_key(&f) {
+            self.store_mut(f).stock.wares[i] += 1;
             self.works.production.stored[i] += 1;
             let stats = &mut self.works.stats;
             if ware.material == Material::Log {
                 stats.logs_stored += 1;
-                if let Some(tree) = ware.tree {
-                    self.works.stored_trees.push_back(tree)
-                }
+                self.store_mut(f).logs.push_back(ware.tree);
             } else if ware.material == Material::Board {
                 stats.boards_stored += 1;
                 if let Some(tree) = ware.tree {
@@ -540,7 +583,7 @@ impl Logistics {
         self.works.stats.route_checks += 1;
         net.customer(from, &self.load, |f| {
             self.works.stats.demand_checks += 1;
-            if f == self.depot.flag {
+            if f == self.depot.flag || self.stores.contains_key(&f) {
                 return 5;
             }
             if f == from || !self.works.consumers[m as usize].contains(&f) {
@@ -573,6 +616,7 @@ impl Logistics {
         self.wares.insert(
             id,
             Ware {
+                source: from,
                 owner: w.owner,
                 material: m,
                 tree,
@@ -595,7 +639,12 @@ impl Logistics {
             Some(Blocker::FullFlag)
         } else if let Some(to) = self.destination(net, f, material) {
             self.wares.get_mut(&id).unwrap().target = to;
-            if let Some(b) = self.works.buildings.get_mut(&to) {
+            if let Some(b) = self
+                .works
+                .buildings
+                .get_mut(&to)
+                .filter(|b| !b.kind.store() || b.stage != Stage::Ready)
+            {
                 b.inbound[material as usize] += 1;
                 self.works.index(to);
             }
@@ -648,7 +697,12 @@ impl Logistics {
         b.assigned = None;
         b.completed = Some(self.tick);
         self.works.stats.built += 1;
-        self.works.vacant.insert(f);
+        if !b.kind.store() {
+            self.works.vacant.insert(f);
+        }
+        if b.kind.garrison() > 0 {
+            self.works.garrisons.insert(f);
+        }
         self.works.index(f);
         true
     }
@@ -660,8 +714,22 @@ impl Logistics {
             let b = self.works.buildings.get_mut(&f).unwrap();
             let Some(actor) = b.assigned else { continue };
             if b.stage == Stage::Construction {
+                let store = b.kind.store();
                 if b.home && self.build_step(f) {
+                    if store {
+                        self.open_store(f, actor);
+                    }
                     self.workers.get_mut(&actor).unwrap().duty = Duty::Returning;
+                }
+                continue;
+            }
+            if b.stage == Stage::Ready && b.kind.garrison() > 0 {
+                if b.staffed() && b.training < 100 {
+                    b.training += match b.kind.size() {
+                        Size::Small => 1,
+                        Size::Medium => 2,
+                        _ => 4,
+                    };
                 }
                 continue;
             }
@@ -674,7 +742,10 @@ impl Logistics {
             if b.started.is_some() {
                 b.work_done += 2;
             }
-            if matches!(b.kind, Woodcutter | Farm | Fishery) {
+            if matches!(
+                b.kind,
+                Woodcutter | Farm | Fishery | Forester | Quarry | Hunter
+            ) {
                 if b.started.is_some() {
                     b.step += 1;
                     if b.step >= b.kind.steps() {
@@ -698,6 +769,19 @@ impl Logistics {
             if !b.home {
                 continue;
             }
+            if b.kind == Lookout {
+                continue;
+            }
+            if b.kind == Catapult {
+                // In the single-player sandbox there is no opposing garrison.
+                // Gold never fires at friendly buildings or consumes a stone without a target.
+                b.blocked = Some(if b.stock[Material::Stone as usize] == 0 {
+                    Blocker::Missing(Material::Stone)
+                } else {
+                    Blocker::NoTarget
+                });
+                continue;
+            }
             if let Some(lot) = b.output.take() {
                 b.work_done += 1;
                 b.home = false;
@@ -711,9 +795,20 @@ impl Logistics {
                 if b.step < b.kind.steps() {
                     continue;
                 }
-                let product = match b.kind.output() {
-                    Some(m) => m,
-                    None => {
+                let product = match b.kind {
+                    DonkeyBreeder => {
+                        self.breed(net, f);
+                        continue;
+                    }
+                    Armory => {
+                        b.next_sword = !b.next_sword;
+                        if b.next_sword {
+                            Material::Shield
+                        } else {
+                            Material::Sword
+                        }
+                    }
+                    Metalworks => {
                         let Some(t) = self.works.priorities.tool(rng) else {
                             // A player can disable every tool mid-batch.
                             b.step -= 1;
@@ -723,6 +818,7 @@ impl Logistics {
                         self.works.production.tools += 1;
                         t
                     }
+                    k => k.output().expect("fixed indoor product"),
                 };
                 let lot = b.batch.take().unwrap_or(Lot {
                     material: product,

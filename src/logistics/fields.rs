@@ -7,7 +7,11 @@ use crate::{
 
 // Visit the center separately. Gold continues to the first successful
 // ring candidate even when the center satisfied the one-hit limit.
-fn nearby(world: &World, origin: Node, radius: usize) -> impl Iterator<Item = Node> + '_ {
+pub(super) fn nearby(
+    world: &World,
+    origin: Node,
+    radius: usize,
+) -> impl Iterator<Item = Node> + '_ {
     let mut at = origin;
     (1..=radius)
         .flat_map(|r| {
@@ -65,13 +69,35 @@ fn next_growth(row: i32, tick: u64) -> u64 {
     let first = 2 + 6 * (y / 2) + 4 * (y % 2);
     first + tick.saturating_sub(first).div_ceil(FIELD_PERIOD) * FIELD_PERIOD
 }
+fn stone(obj: u16) -> bool {
+    obj & 0xfc00 == 0xcc00 && obj & 7 != 0
+}
 fn ripe(obj: u16) -> bool {
     obj & 0xfc07 == 0xd003
 }
 
 impl Works {
+    fn schedule_tree(&mut self, n: Node, tick: u64) {
+        // Grow visits one tree row every two ticks, including absent rows.
+        let first = 2 * (1 + n.y as u64);
+        let due = first + tick.saturating_sub(first).div_ceil(512) * 512;
+        self.saplings.entry(due).or_default().push(n);
+    }
     pub(super) fn initial_fields(&mut self, world: &World) {
+        for &(n, kind) in &world.animals {
+            self.animals.entry(n).or_default().push(kind);
+        }
         for (i, &hi) in world.plane(Layer::ObjectHigh).iter().enumerate() {
+            if hi & 0xfc == 0xc4
+                && world.plane(Layer::ObjectLow)[i] & 0x38 < 0x30
+                && world.plane(Layer::ObjectLow)[i] & 8 == 0
+            {
+                let n = Node {
+                    x: i as i32 % world.width(),
+                    y: i as i32 / world.width(),
+                };
+                self.schedule_tree(n, 0);
+            }
             if hi & 0xfc == 0xd0 && world.plane(Layer::ObjectLow)[i] & 7 < 3 {
                 let n = Node {
                     x: i as i32 % world.width(),
@@ -84,7 +110,64 @@ impl Works {
 }
 
 impl Logistics {
+    pub(crate) fn carcass(&self, n: Node) -> bool {
+        self.works.carcasses.contains(&n)
+    }
+    pub(crate) fn animal(&self, n: Node) -> Option<u8> {
+        self.works.animals.get(&n)?.first().copied()
+    }
+    pub(super) fn repopulate(&mut self, net: &Network, rng: &mut GameplayRng) {
+        let w = net.base.world;
+        self.works.wildlife_scan = self.works.wildlife_scan.wrapping_add(1);
+        let start = self.works.wildlife_scan;
+        let x = i32::from(start % 16) * 16;
+        let y = i32::from(start / 16) * 16;
+        if x >= w.width() || y >= w.height() {
+            return;
+        }
+        let mut trees = 0;
+        let mut animals = 0;
+        let mut first = None;
+        for y in y..(y + 16).min(w.height()) {
+            for x in x..(x + 16).min(w.width()) {
+                let n = Node { x, y };
+                if let Some(group) = self.works.animals.get(&n) {
+                    animals += group
+                        .iter()
+                        .filter(|&&kind| self.works.scripts.huntable(kind))
+                        .count();
+                }
+                if animals >= 4 {
+                    return;
+                }
+                if net.queries().object(n) & 0xfc38 == 0xc430 {
+                    trees += 1;
+                    first.get_or_insert(n);
+                }
+            }
+        }
+        if trees > 64 {
+            let species = self.works.scripts.species[usize::from(rng.draw() & 7)];
+            self.works
+                .animals
+                .entry(first.unwrap())
+                .or_default()
+                .push(species);
+        }
+    }
+
     pub(super) fn grow_fields(&mut self, net: &mut Network) {
+        if let Some(nodes) = self.works.saplings.remove(&self.tick) {
+            for n in nodes {
+                let obj = net.queries().object(n);
+                if obj & 0xfc08 == 0xc400 && obj & 0x30 != 0x30 {
+                    net.set_object(n, obj + 0x10);
+                    if obj & 0x30 != 0x20 {
+                        self.works.schedule_tree(n, self.tick + 1)
+                    }
+                }
+            }
+        }
         if let Some(nodes) = self.works.fields.remove(&self.tick) {
             for n in nodes {
                 let obj = net.queries().object(n);
@@ -112,40 +195,65 @@ impl Logistics {
         use Outdoor::*;
         let full = self.full(f);
         let b = self.works.buildings.get_mut(&f).unwrap();
-        if full {
+        if full && b.kind != BuildingKind::Forester {
             b.blocked = Some(Blocker::FullFlag);
             return;
         }
-        let fish = b.kind == BuildingKind::Fishery;
         let world = net.base.world;
         let gate = net.flag(f).unwrap().position;
         let q = net.queries();
         let same_land =
             |p| world.get(Layer::Continent, p) == world.get(Layer::Continent, b.position);
-        let mut work = if fish { Fish(Direction::East) } else { Harvest };
-        let mut candidates: Vec<_> = nearby(world, b.position, if fish { 8 } else { 2 })
+        let (mut work, radius, limit) = match b.kind {
+            BuildingKind::Forester => (Plant, 6, 8),
+            BuildingKind::Quarry => (Quarry, 8, 2),
+            BuildingKind::Hunter => (Shoot(Direction::East), 21, 1),
+            BuildingKind::Fishery => (Fish(Direction::East), 8, 3),
+            BuildingKind::Farm => (Harvest, 2, 3),
+            _ => unreachable!(),
+        };
+        let mut candidates: Vec<_> = nearby(world, b.position, radius)
             .filter(|&p| {
-                if fish {
+                if matches!(work, Fish(_)) {
                     let v = q.resource(p);
-                    v & 0x18 == 0 && v & 7 != 0 && q.terrain(p).0 == [Ground::Water; 6]
-                } else {
-                    same_land(p) && ripe(q.object(p))
+                    return v & 0x18 == 0 && v & 7 != 0 && q.terrain(p).0 == [Ground::Water; 6];
                 }
+                same_land(p)
+                    && match work {
+                        Plant => q.site(p).can_grow,
+                        Quarry => stone(q.object(p)),
+                        Shoot(_) => self
+                            .works
+                            .animals
+                            .get(&p)
+                            .is_some_and(|a| a.iter().any(|&v| self.works.scripts.huntable(v))),
+                        Harvest => ripe(q.object(p)),
+                        _ => false,
+                    }
             })
-            .take(3)
+            .take(limit)
             .collect();
         if candidates.is_empty() {
-            if fish {
-                b.blocked = Some(Blocker::Exhausted);
-                b.exhausted = true;
-                return;
+            match work {
+                Fish(_) | Quarry => {
+                    b.blocked = Some(Blocker::Exhausted);
+                    b.exhausted = true;
+                    return;
+                }
+                Shoot(_) => {
+                    b.blocked = Some(Blocker::NoGame);
+                    return;
+                }
+                Harvest => {
+                    work = Sow;
+                    candidates.extend(
+                        nearby(world, b.position, 2)
+                            .filter(|&n| same_land(n) && q.site(n).can_grow)
+                            .take(4),
+                    );
+                }
+                _ => {}
             }
-            work = Sow;
-            candidates.extend(
-                nearby(world, b.position, 2)
-                    .filter(|&n| same_land(n) && q.site(n).can_grow)
-                    .take(4),
-            );
         }
         candidates.retain(|p| !self.works.claims.contains(p));
         if candidates.is_empty() {
@@ -157,12 +265,16 @@ impl Logistics {
             b.blocked = Some(Blocker::NoPath);
             return;
         };
-        let stand = if fish {
+        let stand = if matches!(work, Fish(_) | Shoot(_)) {
             let Some(d) = path.pop_back() else {
                 b.blocked = Some(Blocker::NoPath);
                 return;
             };
-            work = Fish(d);
+            work = if matches!(work, Shoot(_)) {
+                Shoot(d)
+            } else {
+                Fish(d)
+            };
             world.neighbour(target, d.opposite())
         } else {
             target
@@ -210,7 +322,13 @@ impl Logistics {
         if step == 0 {
             let q = net.queries();
             let valid = match work {
-                Outdoor::Sow => q.site(target).can_grow,
+                Outdoor::Plant | Outdoor::Sow => q.site(target).can_grow,
+                Outdoor::Quarry => stone(q.object(target)),
+                Outdoor::Shoot(_) | Outdoor::Dress => self
+                    .works
+                    .animals
+                    .get(&target)
+                    .is_some_and(|a| a.iter().any(|&v| self.works.scripts.huntable(v))),
                 Outdoor::Harvest => ripe(q.object(target)),
                 Outdoor::Fish(_) => q.resource(target) & 7 != 0,
             };
@@ -236,8 +354,65 @@ impl Logistics {
             );
             return;
         }
+        if let Outdoor::Shoot(dir) = work {
+            // The final step is made after the shot, before dressing the game.
+            self.works.carcasses.insert(target);
+            w.path.push_back(dir);
+            w.duty = Duty::Workplace(
+                f,
+                Task::Outside {
+                    target,
+                    stand: target,
+                    work: Outdoor::Dress,
+                    pose: None,
+                },
+            );
+            return;
+        }
         self.works.claims.remove(&target);
         let cargo = match work {
+            Outdoor::Plant => {
+                let mut winner = None;
+                let mut best = 0;
+                for &kind in &self.works.scripts.plantable {
+                    let roll = 1 + rng.draw() % 200;
+                    if roll > best {
+                        best = roll;
+                        winner = Some(kind)
+                    }
+                }
+                if let Some(kind) = winner.filter(|_| net.queries().site(target).can_grow) {
+                    net.set_object(target, 0xc400 | (kind << 6) | (rng.draw() & 7));
+                    self.works.schedule_tree(target, self.tick);
+                    self.works.production.trees_planted += 1;
+                }
+                None
+            }
+            Outdoor::Quarry => {
+                let obj = net.queries().object(target);
+                if stone(obj) {
+                    net.set_object(target, if obj & 7 == 1 { 0 } else { obj - 1 });
+                    self.works.production.quarried += 1;
+                    Some(Material::Stone)
+                } else {
+                    None
+                }
+            }
+            Outdoor::Dress => {
+                self.works.carcasses.remove(&target);
+                let group = self.works.animals.get_mut(&target).unwrap();
+                let i = group
+                    .iter()
+                    .position(|&k| self.works.scripts.huntable(k))
+                    .unwrap();
+                group.remove(i);
+                if group.is_empty() {
+                    self.works.animals.remove(&target);
+                }
+                self.works.production.hunted += 1;
+                Some(Material::Ham)
+            }
+            Outdoor::Shoot(_) => unreachable!(),
             Outdoor::Sow => {
                 if net.queries().site(target).can_grow {
                     net.set_object(target, 0xd000 | ((rng.draw() & 1) << 8));

@@ -87,6 +87,7 @@ pub struct World {
     width: i32,
     height: i32,
     planes: [Vec<u8>; LAYERS],
+    pub(crate) animals: Vec<(Node, u8)>,
 }
 
 impl World {
@@ -101,6 +102,7 @@ impl World {
             width: width.into(),
             height: height.into(),
             planes,
+            animals: Vec::new(),
         })
     }
 

@@ -478,7 +478,7 @@ used a private copy of the user's German 1.51 installation. See the
   `ROM_ICON.LST` uses the picture index, which can differ from type ID.
   HQ type 24 has no catalogue choice. Harbor sites and military proximity
   require separate checks. See `game/sites.cpp:704–732` for the four-ring
-  restriction. In the native sandbox only HQ currently contributes to it.
+  restriction. M008 checks HQ and existing garrison sites, including unfinished ones.
   Campaign unlock state is absent. Site size gates tabs, then a separate
   build check gates each command. Disabled choices use the installed artwork.
   See `game/controls.cpp:157–170,577–631,2357–2430` and
@@ -519,3 +519,28 @@ used a private copy of the user's German 1.51 installation. See the
   The counters do not choose tasks, consume stock or advance an RNG.
   Unobserved production states, clipping and multi-window overlap still
   need direct comparison.
+
+## M008 remaining buildings
+
+See the [building-by-building evidence and limits](M008_BUILDINGS.md) and
+[verification](M008_VERIFICATION.md). The German V1.51 installation supplies
+the descriptions, pictures and work sequences. Keep them outside the project.
+
+- **High confidence.** The 32 building IDs include a separately founded HQ at
+  24. The 31 remaining entries have checked costs, classes, input limits, jobs
+  and sizes. The packed output ID alone is insufficient. In
+  `game/buildings.cpp:792–901,1449–1532` the armory alternates its output,
+  a donkey is a figure and a completed store takes its builder.
+- **High confidence.** `game/sites.cpp:704–753` checks four military
+  exclusion rings and the lower triangle harbor mark. `game/houseaimer.cpp:124–154`
+  places occupation at soldier entry. `game/garrison.cpp:331–359,379–438,498–526`
+  separates desired occupancy, training and promotion from construction.
+- **High confidence in file data and thresholds.** `game/gamefile.cpp:151–182`
+  reads editor animal records after the planes. `game/animals.cpp:310–384`
+  counts only huntable animals. The local 48 plain WLD maps have 2,158
+  editor records, including 72 outside their physical rectangles. No safe
+  recovery of those coordinates was established. See D36.
+- **Medium confidence in native equivalence.** Compare untimed screenshots
+  separately from live input and economic traces. Native tests exercise the
+  full menu-to-work path. Multi-store dispatch order, hunting, animation phase
+  and uncontested borders still need matched DOS observations.

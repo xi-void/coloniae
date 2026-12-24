@@ -6,7 +6,10 @@ pub(super) fn conserved(l: &Logistics, initial: &[(Material, u64)]) {
     let stats = l.production_stats();
     for &(m, count) in initial {
         let i = m as usize;
-        let stock = l.depot().stock.wares()[i] as u64;
+        let stock = l
+            .depots()
+            .map(|d| u64::from(d.stock.wares()[i]))
+            .sum::<u64>();
         let cargo = l
             .wares()
             .filter(|(_, w)| w.material == m && w.location != Location::Reserved)

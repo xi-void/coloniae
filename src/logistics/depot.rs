@@ -57,6 +57,7 @@ pub struct Depot {
     pub(crate) gate: Option<super::WorkerId>,
     pub(crate) door_open: bool,
     pub(crate) land: u16,
+    pub(super) logs: VecDeque<Option<Node>>,
 }
 impl Depot {
     pub fn land(&self) -> u16 {
@@ -66,13 +67,11 @@ impl Depot {
         self.door_open
     }
 
-    // One store, default 100% recruit setting. Count arrivals independently
+    // Default 100% recruit setting. Count arrivals independently
     // of helper-to-private conversions, including above-cap starting stocks.
-    pub(super) fn replenish(&mut self) -> (u16, u16) {
+    pub(super) fn replenish(&mut self, share: u16) -> (u16, u16) {
         let s = &mut self.stock;
-        let incoming = (self.land / 200)
-            .max(1)
-            .min(100u16.saturating_sub(s.helpers()));
+        let incoming = share.max(1).min(100u16.saturating_sub(s.helpers()));
         let trained = [s.helpers(), s.wares[10], s.wares[28], s.wares[29]]
             .into_iter()
             .min()
@@ -182,4 +181,69 @@ pub(super) fn occupy(
     w.plane_mut(Layer::ObjectHigh)[i] = 0x40;
     w.plane_mut(Layer::Roads)[i] = 0x44;
     Ok(region.len() as u16)
+}
+
+// The first resident expands the settlement. Propagate only through neutral
+// or friendly nodes on the physical sheet. Recompute just the changed
+// border and its neighbours, including seams for the drawn edge endpoints.
+pub(super) fn extend(net: &mut crate::roads::Network, site: Node, player: u8, radius: u8) -> u16 {
+    let world = net.base.world;
+    let mut fringe = VecDeque::from([(site, radius)]);
+    let mut seen = BTreeSet::from([site]);
+    let mut dirty = BTreeSet::new();
+    let mut gained = 0;
+    while let Some((at, r)) = fringe.pop_front() {
+        if net.queries().owner(at).is_none() {
+            net.state.claims.insert(at, player);
+            gained += 1;
+            dirty.insert(at);
+            for d in Direction::ALL {
+                dirty.insert(world.neighbour(at, d));
+            }
+        }
+        if r < 2 {
+            continue;
+        }
+        for d in Direction::ALL {
+            let p = at.adjacent(d);
+            if p == world.wrap(p)
+                && seen.insert(p)
+                && net.queries().owner(p).is_none_or(|o| o == player)
+            {
+                fringe.push_back((p, r - 1));
+            }
+        }
+    }
+    let mut ends = dirty.clone();
+    for &n in &dirty {
+        let owned = |p| net.queries().owner(p) == Some(player);
+        if !owned(n) {
+            continue;
+        }
+        let mut edges = 0;
+        for d in [Direction::East, Direction::SouthEast, Direction::SouthWest] {
+            let next = world.neighbour(n, d);
+            ends.insert(next);
+            if owned(next)
+                && [1, 5].iter().any(|offset| {
+                    !owned(world.neighbour(n, Direction::ALL[(d as usize + offset) % 6]))
+                })
+            {
+                edges |= 16 << (d as u8);
+            }
+        }
+        net.state.edges.insert(n, edges);
+    }
+    for n in ends {
+        let q = net.queries();
+        if q.owner(n) != Some(player) {
+            continue;
+        }
+        let border = q.border_edges(n) != 0
+            || Direction::ALL[..3].iter().any(|d| {
+                q.border_edges(world.neighbour(n, d.opposite())) & (16 << (*d as u8)) != 0
+            });
+        net.state.borders.insert(n, border);
+    }
+    gained
 }

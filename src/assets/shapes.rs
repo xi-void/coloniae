@@ -107,9 +107,7 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                         } else if list == List::Roman {
                             match (slot, kind) {
                                 (0, 4) => Some(decode_flag(data, w, h, hx, hy)?),
-                                (250 | 254, 2)
-                                | (251, 7)
-                                | (300..=439 | 450..=451 | 455..=456, 2 | 7) => {
+                                (250..=451 | 455..=456 | 500..=539, 2 | 7) => {
                                     Some(decode(data, w, h, hx, hy, kind == 7)?)
                                 }
                                 (100..=107 | 140..=147, 4) => {
@@ -120,9 +118,9 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                                 }
                                 _ => None,
                             }
-                        } else if (3162..3170).contains(&slot) && kind == 4 {
+                        } else if (3150..3170).contains(&slot) && kind == 4 {
                             Some(decode_flag(data, w, h, hx, hy)?)
-                        } else if ((200..680).contains(&slot) && kind != 4)
+                        } else if (matches!(slot,200..=679|1600..=2073|2180..=2187) && kind != 4)
                             || ((900..948).contains(&slot) && kind == 7)
                             || (matches!(slot, 20..=22 | 40..=45 | 50..=55 | 60..=67 | 2200..=2330)
                                 && kind == 2)

@@ -158,7 +158,7 @@ impl<'a> Renderer<'a> {
                         flags: sprites,
                         phase,
                     };
-                    paint.border(corners, self.world.get(Layer::Territory, n));
+                    paint.border(corners, net.queries().border_edges(n));
                     if n == l.depot().position {
                         paint.headquarters(x, y, l.depot().door_open());
                     } else if let Some(site) = l.building_at(n) {
@@ -191,6 +191,21 @@ impl<'a> Renderer<'a> {
             if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
                 for shape in [shadow, image].into_iter().flatten() {
                     blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
+                }
+            }
+            if let Some((l, art)) = economy {
+                if let Some(kind) = l.animal(n) {
+                    let a = &art.animals[kind as usize];
+                    let pic = if l.carcass(n) {
+                        a.dead
+                    } else {
+                        a.walk + usize::from(phase) % a.frames
+                    };
+                    for slot in [a.shadow + a.shadows[0], pic] {
+                        if let Some(sprite) = self.gfx.shape(1600 + slot) {
+                            blit(&mut self.indexed, sprite, x, y, &self.gfx.shadow);
+                        }
+                    }
                 }
             }
             if let (Some((net, _)), Some(_)) = (construction, ui.filter(|i| i.aid_visible())) {

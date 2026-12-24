@@ -129,6 +129,9 @@ pub(crate) struct Topology {
     pub(crate) objects: BTreeMap<Node, u16>,
     pub(crate) footprints: BTreeSet<Node>,
     pub(crate) resources: BTreeMap<Node, u8>,
+    pub(crate) claims: BTreeMap<Node, u8>,
+    pub(crate) edges: BTreeMap<Node, u8>,
+    pub(crate) borders: BTreeMap<Node, bool>,
     pub(crate) grades: BTreeMap<Node, u8>,
     entrances: BTreeSet<FlagId>,
     home: Option<FlagId>,
@@ -424,7 +427,7 @@ impl<'a> Network<'a> {
 
     pub(crate) fn check_site(&self, player: u8, n: Node) -> Result<Flag, Error> {
         let q = self.queries();
-        if self.base.world.owner(n) != Some(player) {
+        if q.owner(n) != Some(player) {
             return Err(Error::WrongOwner);
         }
         if q.flag(n).is_some() || self.base.world.get(Layer::Roads, n) != 0 {

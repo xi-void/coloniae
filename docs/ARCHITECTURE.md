@@ -2,7 +2,7 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
-## M007 boundaries
+## M008 boundaries
 
 | Owner | Responsibility | Boundary |
 |---|---|---|
@@ -16,9 +16,10 @@ The goal is the Settlers II experience without its engine limitations. The Germa
 | `src/render/interface.rs` and `interface/paint.rs` | Pointer, activity window, Bauhilfe, grade markers and stock pages | Inspect immutable replay state and return a command or a local UI change. |
 | `src/roads/mod.rs` | Owned flags, six directional links, indexed physical paths and a construction draft | Validate and commit edits locally. No assumption of available carriers. |
 | `src/roads/routing.rs` | Bounded backward route search, forward customer selection and statistics | Read immutable topology and optional loads. No global marks or cache. |
-| `src/logistics/depot.rs` | HQ placement and territory, inventory by Gold ID, store admission and replenishment | Only startup mutates the owned map. One uncontested player, one store. |
+| `src/logistics/depot.rs` | HQ placement and territory, inventory by Gold ID, store admission and replenishment | Only startup mutates the owned map. Uncontested land gains use a sparse overlay. |
+| `src/logistics/stores.rs` | Store selection, local reservations and gates, helper supply, donkey returns and promotion | Stock and worker identity stay local. Select reachable stores by cost and stable ID. |
 | `src/logistics/mod.rs` and `travel.rs` | Staffing, worker motion, reservations, slots, actual freight and handoff | No presentation, external data reads or job completion on timeout. |
-| `src/logistics/industry.rs` | Construction, staff, inputs, demand, work pulses, output and accounting | One store and 15 workplace kinds. Calls transport for every external transfer. |
+| `src/logistics/industry.rs` | Construction, staff, inputs, demand, work pulses, output and accounting | 31 construction kinds plus a separately founded HQ. Calls transport for every external transfer. |
 | `src/logistics/economy.rs` and `fields.rs` | Recipes, workers, priorities, batch counts, field growth, harvests and extraction | Gold IDs are local to the current content model. Store changes to deposits in the network overlay. |
 | `src/render/interface/settings.rs` and `paint/settings.rs` | Main selection, distribution, tools and help | Use one set of hit rectangles for drawing and input. Only confirmed adjustments and defaults reach replay. |
 | `src/logistics/forestry.rs` | Site preparation, off-road travel, tree claims, work steps and stump decay | Reads the loaded scripts. Changes only affected nodes. |
@@ -51,7 +52,7 @@ The renderer keeps projected corners for visible cells, then overlays road faces
 
 `Replay::with_hq` consumes a validated `GoldStart`. The loader reads stock and slope speeds once. Placement verifies the site, gate, neutral ring and unopposed spread before writing. It removes editor start markers, updates the owner, border and site layers, and installs the building and stub. The entrance is a protected network flag. Only the startup pass touches the whole map. The original viewer and `--roads` remain isolated.
 
-Gold groups the HQ with stores. `Depot` owns its position, entrance ID, owner, inventory, departure gate and door. HQ placement and starting goods are separate from transport. The current scheduler has exactly one source depot. Future stores will need an explicit source choice and identity on orders. Workers travel through the same links used for construction and pathfinding.
+Gold groups the HQ with stores. `Depot` owns its position, entrance ID, owner, inventory, departure gate and door. HQ placement and starting goods are separate from transport. The scheduler considers the HQ and all completed stores. Every order names its supplier. See [M008 logistics](#m008-logistics). Workers travel through the same links used for construction and pathfinding.
 
 1. Apply stamped edits and requests after the clock increment. Visit existing workers in stable ID order. A step sets the destination node and retains the origin, direction, speed and remaining fraction. Drawing interpolates from that state. Transfers require the worker to have finished the step.
 2. On frames divisible by 16, try to staff unfilled land roads from the depot. A successful departure removes one helper from inventory, holds the gate and keeps the assignment pending until settlement. A helper can walk across other roads to reach the job. The same gate admits a stock porter when a board can leave. Replenishment and training run after orders when the next frame is divisible by 240.
@@ -154,6 +155,41 @@ The two starts on AKARTE07 share `Replay::with_hq`. The interactive economy plan
 - **Congestion.** Unclaimed freight on a road is ordered by the installed transport rank and then queue age. At a full intermediate flag, probe for an eligible reverse load on that same segment. Recheck on arrival, take it, then fill the freed slot with the incoming load and return on foot. Each ware keeps its own ID, owner, destination and reservation. Without reverse freight the carrier waits. Report a sustained lack of progress without fabricating a delivery.
 - **Presentation.** `InterfaceArt` parses the installed German text arrays, packed page and tool descriptions, named icons, border states, fonts and help. Buttons capture a press and commit on release inside. Window order, position, roll-up, selected category, help, hover and drag stay in the desktop. `Adjust` and `ResetPriorities` are ordered simulation inputs. A page reset affects just that category. Preferences for absent consumers cannot create economic demand. The bars on the six pages use the original palette thresholds and integer widths. The earlier combined list was removed.
 - **Verification.** `Production` records output, recipe use, equipment, mining and returns into storage separately from construction and delivery counters. The installed test compares independently initialized headless and rendered settlements. The synthetic grid checks conservation even for cargo held by a carrier or inside a workplace. Timing and RSS live in the driver. See [measurements](M007_VERIFICATION.md) and [the Gold trace](ARCHAEOLOGY.md#m007-food-mines-tools-and-distribution).
+
+### M008 logistics
+
+The [building evidence](M008_BUILDINGS.md) covers the 16 additions. Earlier
+milestone examples use a single HQ. The rules below apply when another
+store joins the settlement.
+
+- **Identity and dispatch.** The HQ remains the startup anchor. A completed
+  storehouse or harbor creates an empty `Depot` keyed by its entrance flag.
+  Its builder walks inside before becoming available. Each store has a gate,
+  stock, porter service and a queue of log origins. A worker remembers its
+  home. A reserved ware remembers its source even if the roads change.
+- **Allocation.** Staffing checks the job, tools, helpers, an open door and a
+  walk route. Freight checks local stock less local reservations and uses the
+  loaded freight cost. Ties use flag ID. A blocked door, no route and a missing
+  worker are distinct. A cut does not release reserved cargo to another source.
+  Existing output routing can now terminate at any reachable store. Preserve
+  the common order phase and single departure decision per 16 ticks for now.
+  Compare with multi-store traces before increasing throughput.
+- **Local changes.** Index growth by due tick and animals by node. A scheduled
+  visit rechecks the current object. The first soldier entering a garrison adds
+  reachable neutral territory to the network overlay. Update affected border
+  nodes and edges. Live placement, rendering and routing read the same queries.
+  Scout sight records observations separately from ownership.
+- **Replay.** The simulation owns the growth schedule, animal claims, pending
+  carcasses, alternating armory output, training, rank and sight. These are
+  checkpoint data alongside depot state, workers and freight. Capture the
+  gameplay RNG and all pending events in any future save adapter. The UI
+  binds stock pages to a position and reads the resident and local counters.
+  Redrawing, switching pages and dismissal cannot request goods or consume RNG.
+- **Scale.** Candidate selection currently walks the store set and can issue
+  a route query per candidate. Local availability checks scan outstanding
+  reservations. The large mill soak measures one store. Measure many-store
+  networks, cuts and contention separately before adding cached routes,
+  incremental reservation counts or additional departure scheduling.
 
 ### Two fidelity policies
 

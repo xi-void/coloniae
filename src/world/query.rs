@@ -238,6 +238,25 @@ impl<'a> Queries<'a> {
                 .is_some_and(|t| t.has_road(self.world.wrap(n)))
     }
 
+    /// Uncontested military occupation is an overlay on the imported sheet.
+    pub fn owner(self, n: Node) -> Option<u8> {
+        self.topology
+            .and_then(|t| t.claims.get(&self.world.wrap(n)))
+            .copied()
+            .or_else(|| self.world.owner(n))
+    }
+    pub fn border(self, n: Node) -> bool {
+        self.topology
+            .and_then(|t| t.borders.get(&self.world.wrap(n)))
+            .copied()
+            .unwrap_or_else(|| self.world.border(n))
+    }
+    pub(crate) fn border_edges(self, n: Node) -> u8 {
+        self.topology
+            .and_then(|t| t.edges.get(&self.world.wrap(n)))
+            .copied()
+            .unwrap_or_else(|| self.world.get(Layer::Territory, n) & 0x70)
+    }
     pub fn resource(self, n: Node) -> u8 {
         self.topology
             .and_then(|t| t.resources.get(&self.world.wrap(n)))
@@ -262,7 +281,6 @@ impl<'a> Queries<'a> {
     }
 
     fn occupancy(self, n: Node, terrain: Terrain) -> Occupancy {
-        let w = self.world;
         if terrain.excluded() {
             return Occupancy::Closed;
         }
@@ -284,7 +302,7 @@ impl<'a> Queries<'a> {
             || self.marked(n)
         {
             Occupancy::Closed
-        } else if w.border(n) {
+        } else if self.border(n) {
             Occupancy::PassOnly
         } else {
             Occupancy::Clear
@@ -299,7 +317,7 @@ impl<'a> Queries<'a> {
     }
 
     fn entrance(self, n: Node) -> bool {
-        if self.world.border(n) {
+        if self.border(n) {
             return false;
         }
         if let Some(flag) = self.flag(n) {
@@ -378,7 +396,7 @@ impl<'a> Queries<'a> {
     }
 
     pub fn may_place(self, n: Node, player: u8, size: Size) -> bool {
-        self.world.owner(n) == Some(player) && self.site(n).allows(size)
+        self.owner(n) == Some(player) && self.site(n).allows(size)
     }
 
     /// One forward step, including the panel's endpoint ownership check.
@@ -403,7 +421,9 @@ impl<'a> Queries<'a> {
                 previous_steps < 4
                     && edge.swim
                     && (flag.is_some()
-                        || (!self.has_road(to) && w.owner(to) == Some(player) && !w.border(to)))
+                        || (!self.has_road(to)
+                            && self.owner(to) == Some(player)
+                            && !self.border(to)))
             }
         }
     }

@@ -635,7 +635,7 @@ mod timber {
         for world in [&mut w, &mut twin] {
             plant(world, TREE, 0xc430);
             plant(world, Node { x: 13, y: 18 }, 0xc570); // non-timber kind 5
-            plant(world, Node { x: 13, y: 19 }, 0xc420); // immature
+            plant(world, Node { x: 13, y: 19 }, 0xc560); // immature non-timber tree, matures during the run
             plant(world, Node { x: 13, y: 20 }, 0xc438); // already falling
         }
         let mut a = chain(&mut w, &r, stock());
@@ -942,3 +942,5 @@ mod timber {
 
 mod economy;
 mod scale;
+
+mod buildings;

@@ -93,13 +93,31 @@ fn validate_industries(exe: &[u8]) -> Result<()> {
             _ => 4,
         };
         let j = 0x1cb96c + k.job() as usize * 8;
-        if row[3] != k.job() as u8
+        let job = if k.store() { 255 } else { k.job() as u8 };
+        if row[3] != job
+            || row[0]
+                != if k.store() {
+                    2
+                } else if k.garrison() > 0 {
+                    3
+                } else {
+                    1
+                }
+            || row[18] != k.radius()
+            || row[19] != k.sight()
+            || row[21]
+                != if k == BuildingKind::Lookout {
+                    1
+                } else {
+                    k.garrison()
+                }
             || row[7] != k.steps()
             || row[16] != k.cost(Material::Board)
             || row[17] != k.cost(Material::Stone)
             || row[22] != size
             || k.output().is_some_and(|m| row[4] != m as u8)
-            || exe.get(j + 3).copied() != Some(k.job().tool().map_or(255, |m| m as u8))
+            || (!k.store()
+                && exe.get(j + 3).copied() != Some(k.job().tool().map_or(255, |m| m as u8)))
         {
             return Err(invalid(format!("unsupported Gold rules for {k:?}")));
         }

@@ -15,11 +15,13 @@ pub enum Material {
     Ham,
     Bread,
     Water,
-    Coal = 11,
+    Beer,
+    Coal,
     Ore,
     Gold,
     Iron,
-    Tongs = 16,
+    Coin,
+    Tongs,
     Axe,
     Saw,
     Pickaxe,
@@ -31,6 +33,9 @@ pub enum Material {
     Cleaver,
     RollingPin,
     Bow,
+    Sword,
+    Shield,
+    Boat,
 }
 use Material::*;
 
@@ -50,6 +55,11 @@ impl Material {
             Ham => "Schinken",
             Bread => "Brot",
             Water => "Wasser",
+            Beer => "Bier",
+            Coin => "Münze",
+            Sword => "Schwert",
+            Shield => "Schild",
+            Boat => "Boot",
             Coal => "Kohle",
             Ore => "Eisenerz",
             Gold => "Gold",
@@ -76,33 +86,56 @@ pub enum Job {
     Helper,
     Woodcutter,
     Fisher,
-    Carpenter = 4,
-    Farmer = 7,
+    Forester,
+    Carpenter,
+    Stonemason,
+    Hunter,
+    Farmer,
     Miller,
     Baker,
     Butcher,
     Miner,
-    PigBreeder = 13,
-    Founder = 15,
-    Metalworker = 17,
-    Builder = 19,
+    Brewer,
+    PigBreeder,
+    DonkeyBreeder,
+    Founder,
+    Minter,
+    Metalworker,
+    Armorer,
+    Builder,
     Leveler,
+    Private = 22,
+    PrivateFirstClass,
+    Sergeant,
+    Officer,
+    General,
+    Scout,
+    Shipwright,
+    Donkey,
 }
 impl Job {
+    pub const RANKS: [Job; 5] = [
+        Self::Private,
+        Self::PrivateFirstClass,
+        Self::Sergeant,
+        Self::Officer,
+        Self::General,
+    ];
     pub(crate) fn tool(self) -> Option<Material> {
         Some(match self {
-            Self::Builder => Hammer,
-            Self::Leveler => Shovel,
+            Self::Builder | Self::Armorer | Self::Shipwright => Hammer,
+            Self::Leveler | Self::Forester => Shovel,
             Self::Carpenter => Saw,
             Self::Woodcutter => Axe,
             Self::Farmer => Scythe,
             Self::Baker => RollingPin,
-            Self::Miner => Pickaxe,
+            Self::Miner | Self::Stonemason => Pickaxe,
             Self::Fisher => Rod,
             Self::Butcher => Cleaver,
-            Self::Founder => Crucible,
+            Self::Founder | Self::Minter => Crucible,
             Self::Metalworker => Tongs,
-            Self::Helper | Self::Miller | Self::PigBreeder => return None,
+            Self::Hunter | Self::Scout => Bow,
+            _ => return None,
         })
     }
 }
@@ -110,45 +143,127 @@ impl Job {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(usize)]
 pub enum BuildingKind {
-    Woodcutter = 0,
-    Fishery = 3,
-    Sawmill = 5,
+    Woodcutter,
+    Forester,
+    Quarry,
+    Fishery,
+    Hunter,
+    Sawmill,
     Farm,
     PigFarm,
-    Slaughterhouse = 9,
+    DonkeyBreeder,
+    Slaughterhouse,
     Mill,
     Bakery,
     Smelter,
     Metalworks,
-    GoldMine = 18,
+    Armory,
+    Mint,
+    Shipyard,
+    Brewery,
+    GoldMine,
     IronMine,
     CoalMine,
     GraniteMine,
-    Well = 30,
+    Storehouse,
+    Harbor,
+    // 24 is the separately founded headquarters.
+    Barracks = 25,
+    Guardhouse,
+    Watchtower,
+    Fortress,
+    Lookout,
+    Well,
+    Catapult,
 }
 use BuildingKind::*;
 
 pub(crate) const FOOD: &[Material] = &[Fish, Bread, Ham];
 impl BuildingKind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 31] = [
         Woodcutter,
-        Sawmill,
+        Forester,
+        Quarry,
         Fishery,
-        Well,
+        Hunter,
+        Sawmill,
         Farm,
+        PigFarm,
+        DonkeyBreeder,
+        Slaughterhouse,
         Mill,
         Bakery,
-        PigFarm,
-        Slaughterhouse,
         Smelter,
         Metalworks,
-        GraniteMine,
-        CoalMine,
-        IronMine,
+        Armory,
+        Mint,
+        Shipyard,
+        Brewery,
         GoldMine,
+        IronMine,
+        CoalMine,
+        GraniteMine,
+        Storehouse,
+        Harbor,
+        Barracks,
+        Guardhouse,
+        Watchtower,
+        Fortress,
+        Lookout,
+        Well,
+        Catapult,
     ];
+    pub fn store(self) -> bool {
+        matches!(self, Storehouse | Harbor)
+    }
+    pub fn garrison(self) -> u8 {
+        match self {
+            Barracks => 2,
+            Guardhouse => 3,
+            Watchtower => 6,
+            Fortress => 9,
+            _ => 0,
+        }
+    }
+    pub fn sight(self) -> u8 {
+        match self {
+            Barracks => 11,
+            Guardhouse => 12,
+            Watchtower => 13,
+            Fortress => 14,
+            Lookout => 20,
+            Harbor => 6,
+            _ => 0,
+        }
+    }
+    pub fn radius(self) -> u8 {
+        match self {
+            Barracks => 9,
+            Guardhouse => 10,
+            Watchtower => 11,
+            Fortress => 12,
+            Harbor => 5,
+            _ => 0,
+        }
+    }
     pub fn name(self) -> &'static str {
         match self {
+            Forester => "Förster",
+            Quarry => "Steinbruch",
+            Hunter => "Jäger",
+            DonkeyBreeder => "Eselzucht",
+            Armory => "Waffenschmiede",
+            Mint => "Münzprägerei",
+            Shipyard => "Werft",
+            Brewery => "Brauerei",
+            Storehouse => "Lagerhaus",
+            Harbor => "Hafen",
+            Barracks => "Baracke",
+            Guardhouse => "Wachstube",
+            Watchtower => "Wachturm",
+            Fortress => "Festung",
+            Lookout => "Aussichtsturm",
+            Catapult => "Katapult",
             Woodcutter => "Holzfäller",
             Sawmill => "Sägewerk",
             Fishery => "Fischer",
@@ -168,13 +283,23 @@ impl BuildingKind {
     }
     pub fn size(self) -> Size {
         match self {
-            Woodcutter | Fishery | Well => Size::Small,
-            Farm | PigFarm => Size::Large,
+            Woodcutter | Forester | Quarry | Hunter | Fishery | Well | Barracks | Guardhouse
+            | Lookout => Size::Small,
+            Farm | PigFarm | DonkeyBreeder | Harbor | Fortress => Size::Large,
             IronMine | GoldMine | GraniteMine | CoalMine => Size::Mine,
             _ => Size::Medium,
         }
     }
     pub fn cost(self, ware: Material) -> u8 {
+        match (self, ware) {
+            (Storehouse | Harbor | Fortress | Lookout | Catapult, Board) => return 4,
+            (Watchtower, Board) => return 3,
+            (Guardhouse | Shipyard | Storehouse, Stone) => return 3,
+            (Watchtower, Stone) => return 5,
+            (Harbor, Stone) => return 6,
+            (Fortress, Stone) => return 7,
+            _ => {}
+        }
         match (self.size(), ware) {
             (Size::Large, Board | Stone) => 3,
             (Size::Mine, Board) => 4,
@@ -184,6 +309,19 @@ impl BuildingKind {
     }
     pub fn job(self) -> Job {
         match self {
+            Forester => Job::Forester,
+            Quarry => Job::Stonemason,
+            Hunter => Job::Hunter,
+            DonkeyBreeder => Job::DonkeyBreeder,
+            Armory => Job::Armorer,
+            Mint => Job::Minter,
+            Shipyard => Job::Shipwright,
+            Brewery => Job::Brewer,
+            // Stores retain their builder rather than ordering another worker.
+            Storehouse | Harbor => Job::Builder,
+            Barracks | Guardhouse | Watchtower | Fortress => Job::Private,
+            Lookout => Job::Scout,
+            Catapult => Job::Helper,
             Woodcutter => Job::Woodcutter,
             Sawmill => Job::Carpenter,
             Well => Job::Helper,
@@ -203,7 +341,12 @@ impl BuildingKind {
             Sawmill => &[Log],
             Mill => &[Grain],
             Bakery => &[Flour, Water],
-            PigFarm => &[Grain, Water],
+            PigFarm | DonkeyBreeder | Brewery => &[Grain, Water],
+            Armory => &[Iron, Coal],
+            Mint => &[Gold, Coal],
+            Shipyard => &[Board],
+            Catapult => &[Stone],
+            Barracks | Guardhouse | Watchtower | Fortress => &[Coin],
             Slaughterhouse => &[Pork],
             Smelter => &[Ore, Coal],
             Metalworks => &[Iron, Board],
@@ -214,6 +357,15 @@ impl BuildingKind {
     pub fn capacity(self, m: Material) -> u8 {
         if !self.inputs().contains(&m) {
             0
+        } else if self.garrison() > 0 {
+            match self {
+                Barracks => 1,
+                Guardhouse => 2,
+                Watchtower => 4,
+                _ => 6,
+            }
+        } else if self == Catapult {
+            4
         } else if self.size() == Size::Mine {
             2
         } else {
@@ -224,7 +376,13 @@ impl BuildingKind {
         match self {
             Farm => 3,
             Fishery => 17,
-            Woodcutter | Metalworks => 14,
+            Forester => 7,
+            DonkeyBreeder => 10,
+            Brewery => 6,
+            Catapult => 2,
+            Armory => 12,
+            Storehouse | Harbor | Barracks | Guardhouse | Watchtower | Fortress | Lookout => 0,
+            Woodcutter | Quarry | Hunter | Mint | Shipyard | Metalworks => 14,
             Smelter | IronMine | GoldMine | GraniteMine | CoalMine => 12,
             _ => 5,
         }
@@ -245,7 +403,13 @@ impl BuildingKind {
             GraniteMine => Stone,
             CoalMine => Coal,
             Smelter => Iron,
-            Metalworks => return None,
+            Quarry => Stone,
+            Hunter => Ham,
+            Mint => Coin,
+            Brewery => Beer,
+            Shipyard => Boat,
+            Metalworks | Forester | DonkeyBreeder | Armory | Storehouse | Harbor | Barracks
+            | Guardhouse | Watchtower | Fortress | Lookout | Catapult => return None,
         })
     }
 }
@@ -255,7 +419,7 @@ pub enum Priority {
     SiteBoards,
     Input(BuildingKind, Material),
     Tool(Material),
-    /// A Gold preference whose consumer has no playable workplace yet.
+    /// M007 command encoding. Resolve it to the typed input before applying.
     OtherInput(u8, Material),
 }
 use Priority::*;
@@ -291,22 +455,18 @@ impl PriorityGroup {
             Self::Grain => &[
                 Input(Mill, Grain),
                 Input(PigFarm, Grain),
-                OtherInput(8, Grain),
-                OtherInput(17, Grain),
+                Input(DonkeyBreeder, Grain),
+                Input(Brewery, Grain),
             ],
-            Self::Iron => &[OtherInput(14, Iron), Input(Metalworks, Iron)],
-            Self::Coal => &[
-                OtherInput(14, Coal),
-                Input(Smelter, Coal),
-                OtherInput(15, Coal),
-            ],
-            Self::Boards => &[SiteBoards, Input(Metalworks, Board), OtherInput(16, Board)],
+            Self::Iron => &[Input(Armory, Iron), Input(Metalworks, Iron)],
+            Self::Coal => &[Input(Armory, Coal), Input(Smelter, Coal), Input(Mint, Coal)],
+            Self::Boards => &[SiteBoards, Input(Metalworks, Board), Input(Shipyard, Board)],
             // Follow the visible labels. Gold groupInfo reverses the last pair.
             Self::Water => &[
                 Input(Bakery, Water),
-                OtherInput(17, Water),
+                Input(Brewery, Water),
                 Input(PigFarm, Water),
-                OtherInput(8, Water),
+                Input(DonkeyBreeder, Water),
             ],
             Self::Tools => &[
                 Tool(Tongs),
@@ -336,6 +496,17 @@ pub struct Priorities {
     pub(crate) boards: u8,
     overrides: std::collections::BTreeMap<Priority, u8>,
 }
+impl Priority {
+    fn canonical(self) -> Option<Self> {
+        match self {
+            OtherInput(id, m) => BuildingKind::ALL
+                .into_iter()
+                .find(|&k| k as u8 == id)
+                .map(|k| Input(k, m)),
+            p => Some(p),
+        }
+    }
+}
 impl Priorities {
     pub(crate) fn new(tools: [u8; 12], base: [u8; 32], rank: [u8; 31]) -> Self {
         Self {
@@ -348,6 +519,7 @@ impl Priorities {
         }
     }
     pub fn get(&self, which: Priority) -> Option<u8> {
+        let which = which.canonical()?;
         match which {
             Tool(t) => Material::TOOLS
                 .iter()
@@ -391,6 +563,7 @@ impl Priorities {
             .unwrap_or(self.base[k as usize])
     }
     pub(super) fn change(&mut self, which: Priority, up: bool) -> Option<u8> {
+        let which = which.canonical()?;
         let v = self.get(which)?;
         let n = if up {
             (v + 10).min(100)
@@ -432,6 +605,11 @@ pub struct Production {
     pub stored: [u64; 31],
     pub equipped: [u64; 31],
     pub planted: u64,
+    pub trees_planted: u64,
+    pub hunted: u64,
+    pub quarried: u64,
+    pub donkeys: u64,
+    pub promotions: u64,
     pub extracted: u64,
     pub tools: u64,
 }

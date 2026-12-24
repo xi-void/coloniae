@@ -35,9 +35,10 @@ impl Logistics {
     }
 
     pub(super) fn release(&mut self, w: &Worker) {
-        if self.depot.gate == Some(w.id) {
-            self.depot.gate = None;
-            self.depot.door_open = false;
+        let depot = self.store_mut(w.home);
+        if depot.gate == Some(w.id) {
+            depot.gate = None;
+            depot.door_open = false;
         }
     }
 
@@ -51,15 +52,14 @@ impl Logistics {
             // Gold decrements an unsigned remaining fraction each tick.
             // Reaching zero clears MOVING. Idle dispatch runs next tick.
             m.remaining = m.remaining.saturating_sub(m.speed);
-            if self.depot.gate == Some(w.id)
-                && self.tick.is_multiple_of(5)
-                && (15..240).contains(&m.remaining)
-            {
-                self.depot.door_open = m.direction == Direction::NorthWest;
-                if self.depot.door_open {
+            let check = self.tick.is_multiple_of(5);
+            let d = self.store_mut(w.home);
+            if d.gate == Some(w.id) && check && (15..240).contains(&m.remaining) {
+                d.door_open = m.direction == Direction::NorthWest;
+                if d.door_open {
                     // Incoming store porters free the shared dispatch gate
                     // during the return animation (FIGURES::Step).
-                    self.depot.gate = None;
+                    d.gate = None;
                 }
             }
             if m.remaining == 0 {
@@ -76,17 +76,21 @@ impl Logistics {
         match w.duty {
             Duty::Workplace(f, task) => self.workplace(net, w, f, task, rng),
             Duty::Porter => {
-                if w.node == self.depot.position {
-                    if self.depot.gate.is_none() {
-                        self.depot.door_open = false;
+                if w.node == self.store(w.home).position {
+                    let d = self.store_mut(w.home);
+                    if d.gate.is_none() {
+                        d.door_open = false;
                     }
-                    // A porter unable to drop its load walks it back inside.
+                    // Restore the original reservation in its own depot.
                     if let Some(id) = w.cargo {
-                        let load = self.wares.get_mut(&id).unwrap();
-                        self.depot.stock.wares[load.material as usize] += 1;
-                        if let Some(tree) = load.tree.take() {
-                            self.works.stored_trees.push_front(tree)
+                        let material = self.wares[&id].material;
+                        let tree = self.wares.get_mut(&id).unwrap().tree.take();
+                        let d = self.store_mut(w.home);
+                        d.stock.wares[material as usize] += 1;
+                        if material == Material::Log {
+                            d.logs.push_front(tree)
                         }
+                        let load = self.wares.get_mut(&id).unwrap();
                         self.requests.push_back(id);
                         load.location = Location::Reserved;
                         load.last_progress = self.tick;
@@ -96,7 +100,7 @@ impl Logistics {
                     return false;
                 }
                 let id = w.cargo.unwrap();
-                if self.put(net, self.depot.flag, id) {
+                if self.put(net, w.home, id) {
                     w.cargo = None;
                 }
                 self.walk(net, w, Direction::NorthWest, true);
@@ -159,26 +163,27 @@ impl Logistics {
                 }
             }
             Duty::Returning => {
-                if w.node == self.depot.position {
-                    if self.depot.gate.is_none() {
-                        self.depot.door_open = false;
+                if w.node == self.store(w.home).position {
+                    let d = self.store_mut(w.home);
+                    if d.gate.is_none() {
+                        d.door_open = false;
                     }
-                    self.depot.stock.workers[w.job as usize] += 1;
+                    d.stock.workers[w.job as usize] += 1;
                     if w.job == Job::Helper {
                         self.counts.returned += 1;
                     }
                     self.release(w);
                     return false;
                 }
-                if net.flag_at(w.node) == Some(self.depot.flag) {
-                    if self.depot.gate.is_none() {
-                        self.depot.gate = Some(w.id);
+                if net.flag_at(w.node) == Some(w.home) {
+                    if self.store(w.home).gate.is_none() {
+                        self.store_mut(w.home).gate = Some(w.id);
                         self.walk(net, w, Direction::NorthWest, true);
                     } else {
                         w.waiting = Some(Wait::DoorBusy);
                     }
                 } else {
-                    self.travel_to(net, w, self.depot.flag);
+                    self.travel_to(net, w, w.home);
                 }
             }
         }

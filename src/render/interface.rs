@@ -26,7 +26,7 @@ pub enum Aid {
 impl Aid {
     pub fn at(net: &Network, n: Node) -> Option<Self> {
         let world = net.base.world;
-        if world.owner(n) != Some(0) {
+        if net.queries().owner(n) != Some(0) {
             return None;
         }
         Some(match net.queries().site(n).size {
@@ -230,7 +230,15 @@ impl Interface {
                     .and_then(|l| l.building_at(m.node))
                     .is_some_and(|b| b.stage == crate::logistics::Stage::Ready)
             {
-                m.change(run, &self.art, Page::Workshop);
+                let page = if run
+                    .logistics()
+                    .is_some_and(|l| l.depot_at(m.node).is_some())
+                {
+                    Page::Stock(false)
+                } else {
+                    Page::Workshop
+                };
+                m.change(run, &self.art, page);
             }
         }
         let over_menu =

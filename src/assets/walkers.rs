@@ -5,13 +5,25 @@ use std::path::Path;
 
 pub struct Workers {
     pub(crate) sites: Vec<SiteArt>,
-    professions: [(usize, bool); 21],
+    pub(crate) stable: [(i32, i32); 3],
+    pub(crate) stable_frames: [u8; 40],
+    pub(crate) animals: Vec<AnimalArt>,
+    professions: [(usize, bool); 30],
     output: std::collections::BTreeMap<(usize, usize), (usize, bool)>,
     jobs: std::collections::BTreeMap<usize, Vec<Pose>>,
     loads: Vec<Vec<Pose>>,
     pub(crate) work: Vec<Option<Shape>>,
 }
+pub(crate) struct AnimalArt {
+    pub walk: usize,
+    pub frames: usize,
+    pub shadow: usize,
+    pub dead: usize,
+    pub shadows: [usize; 6],
+}
 pub(crate) struct SiteArt {
+    pub pennant: (i32, i32),
+    pub threat: (i32, i32),
     pub door: (i32, i32),
     pub start: usize,
     pub spots: [(i32, i32); 6],
@@ -24,6 +36,13 @@ impl SiteArt {
             .ok_or_else(|| invalid("missing Roman building anchors"))?;
         let mut r = Reader(&record[6..]);
         let door = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
+        let pennant = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
+        let threat = if (25..=28).contains(&kind) {
+            let i = 0x1c9998 + (kind - 25) * 2;
+            (i32::from(data[i] as i8), i32::from(data[i + 1] as i8))
+        } else {
+            (0, 0)
+        };
         let start = usize::from(record[21]);
         if start >= 6 {
             return Err(invalid("invalid builder start"));
@@ -34,7 +53,13 @@ impl SiteArt {
                 i32::from(record[28 + i] as i8),
             )
         });
-        Ok(Self { door, start, spots })
+        Ok(Self {
+            door,
+            start,
+            spots,
+            pennant,
+            threat,
+        })
     }
 }
 pub(crate) struct Pose {
@@ -82,7 +107,43 @@ impl Workers {
         if gfx.carry.iter().any(|&i| gfx.shape(2200 + i).is_none()) {
             return Err(invalid("missing ware art"));
         }
+        let mut animals = Vec::new();
+        for kind in 0..9 {
+            let mut r = Reader(&exe[0x1cc6fc + 56 * kind + 8..]);
+            let walk = r.length()?;
+            let frames = r.length()?;
+            r.take(8)?;
+            let dead = r.length()?;
+            let shadow = r.length()?;
+            let mut shadows = [0; 6];
+            for v in &mut shadows {
+                *v = r.length()?
+            }
+            if !(1..=8).contains(&frames)
+                || walk + 6 * frames > 500
+                || dead >= 500
+                || shadow >= 500
+                || shadows.iter().any(|&v| v > 5)
+            {
+                return Err(invalid("invalid animal picture record"));
+            }
+            animals.push(AnimalArt {
+                walk,
+                frames,
+                shadow,
+                dead,
+                shadows,
+            });
+        }
+        let stable = std::array::from_fn(|i| {
+            let at = 0x1c9958 + i * 2;
+            (i32::from(exe[at] as i8), i32::from(exe[at + 1] as i8))
+        });
+        let stable_frames = exe[0x1c9970..][..40].try_into().unwrap();
         Ok(Self {
+            animals,
+            stable,
+            stable_frames,
             sites: (0..32)
                 .map(|k| SiteArt::read(&exe, k))
                 .collect::<Result<_>>()?,

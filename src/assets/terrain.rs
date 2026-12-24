@@ -14,8 +14,8 @@ impl Map {
         Self::decode(&read(path)?).map_err(|e| invalid(format!("{}: {e}", path.display())))
     }
 
-    /// Plain WORLD_V1.0 maps only. Validate the framing of the animal tail
-    /// without spawning anything or changing the stored object planes.
+    /// Plain WORLD_V1.0 maps only. Retain valid animal records independently
+    /// of the stored object planes. Some Gold maps have off-sheet records.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader(bytes);
         if r.take(10)? != b"WORLD_V1.0" {
@@ -59,8 +59,31 @@ impl Map {
             }
             plane.copy_from_slice(data);
         }
-        while r.byte()? != 0xff {
-            r.take(4)?;
+        loop {
+            let code = r.byte()?;
+            if code == 0xff {
+                break;
+            }
+            let n = Node {
+                x: i32::from(r.word()?),
+                y: i32::from(r.word()?),
+            };
+            // WLD editor species are numbered differently from map figures.
+            let kind = match code {
+                1 => 1,
+                2 => 3,
+                3 => 4,
+                4 => 5,
+                5 => 6,
+                6 => 8,
+                _ => continue,
+            };
+            if n == world.wrap(n) {
+                if world.animals.len() == 65536 {
+                    return Err(invalid("too many animal records"));
+                }
+                world.animals.push((n, kind));
+            }
         }
         if !r.0.is_empty() {
             return Err(invalid("trailing bytes after animal terminator"));
@@ -102,6 +125,25 @@ mod tests {
         assert_eq!(map.world.width(), 4);
         assert_eq!(map.world.plane(Layer::Scratch), &[0; 8]);
         assert_eq!(map.world.plane(Layer::Continent), &[13; 8]);
+    }
+
+    #[test]
+    fn animal_records_preserve_order_and_duplicates_without_wrapping_bad_positions() {
+        let mut bytes = tiny();
+        bytes.pop();
+        for code in [1, 2, 3, 4, 5, 6, 6, 0, 7] {
+            bytes.extend([code, 3, 0, 1, 0]);
+        }
+        bytes.extend([3, 4, 0, 1, 0, 255]);
+        let map = Map::decode(&bytes).unwrap();
+        let n = Node { x: 3, y: 1 };
+        assert_eq!(
+            map.world.animals,
+            [1, 3, 4, 5, 6, 8, 8].map(|kind| (n, kind))
+        );
+        assert!(Map::decode(&bytes[..bytes.len() - 2]).is_err());
+        bytes.push(255);
+        assert!(Map::decode(&bytes).is_err());
     }
 
     #[test]

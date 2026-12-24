@@ -1,9 +1,11 @@
-//! One depot, physical workers and flag-to-flag transport.
+//! Physical workers, local inventories and flag-to-flag transport.
 mod economy;
 mod fields;
 mod scenario;
+mod stores;
 pub use economy::{BuildingKind, Job, Material, Priorities, Priority, PriorityGroup, Production};
 pub use scenario::{schedule_economy, ECONOMY_MAP};
+use stores::HireError;
 mod forestry;
 mod industry;
 use industry::Works;
@@ -45,6 +47,7 @@ pub enum Location {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ware {
+    pub source: FlagId,
     pub material: Material,
     /// Tree coordinate follows harvested timber through sawing.
     pub tree: Option<Node>,
@@ -90,6 +93,7 @@ pub enum Wait {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Worker {
+    pub home: FlagId,
     pub job: Job,
     path: VecDeque<Direction>,
     entering: Option<FlagId>,
@@ -136,6 +140,7 @@ pub struct Counts {
 pub struct Logistics {
     pub(crate) works: Works,
     depot: Depot,
+    stores: BTreeMap<FlagId, Depot>,
     speeds: [[u8; 4]; 3],
     phase: usize,
     tick: u64,
@@ -174,6 +179,7 @@ impl Logistics {
             gate: None,
             door_open: false,
             land,
+            logs: Default::default(),
         };
         let mut works = Works::new(start.scripts, start.priorities);
         works.initial_fields(world);
@@ -182,6 +188,7 @@ impl Logistics {
             Self {
                 works,
                 depot,
+                stores: Default::default(),
                 speeds: start.speeds,
                 phase: 0,
                 tick: 0,
@@ -276,6 +283,7 @@ impl Logistics {
         self.wares.insert(
             id,
             Ware {
+                source: self.depot.flag,
                 material,
                 tree: None,
                 to_building,
@@ -408,20 +416,45 @@ impl Logistics {
         if (frame + 2).is_multiple_of(48) {
             self.production(net, rng, (frame + 2).is_multiple_of(960));
         }
+        if (frame + 4).is_multiple_of(32) {
+            self.promote();
+        }
         self.grow_fields(net);
         self.decay(net);
         if (frame + 1).is_multiple_of(240) {
-            let (arrivals, trained) = self.depot.replenish();
-            self.counts.arrivals += u64::from(arrivals);
-            self.counts.trained += u64::from(trained);
+            self.replenish_stores();
+        }
+        if self.works.hunting && (frame + 7).is_multiple_of(8) {
+            self.repopulate(net, rng);
         }
     }
 
-    fn send(&mut self, net: &Network, duty: Duty, cargo: Option<WareId>) -> WorkerId {
+    fn send_from(
+        &mut self,
+        net: &Network,
+        source: FlagId,
+        duty: Duty,
+        cargo: Option<WareId>,
+    ) -> WorkerId {
+        let from = self.store(source).position;
+        let id = self.depart(net, source, source, from, duty, cargo);
+        let depot = self.store_mut(source);
+        depot.gate = Some(id);
+        depot.door_open = true;
+        id
+    }
+    fn depart(
+        &mut self,
+        net: &Network,
+        home: FlagId,
+        exit: FlagId,
+        from: Node,
+        duty: Duty,
+        cargo: Option<WareId>,
+    ) -> WorkerId {
         let id = WorkerId(self.next_worker);
         self.next_worker += 1;
-        let from = self.depot.position;
-        let node = net.flag(self.depot.flag).unwrap().position;
+        let node = net.flag(exit).unwrap().position;
         let facing = Direction::SouthEast;
         let motion = Some(Motion {
             from,
@@ -432,6 +465,7 @@ impl Logistics {
         self.workers.insert(
             id,
             Worker {
+                home,
                 job: Job::Helper,
                 entering: None,
                 retry_revision: None,
@@ -450,15 +484,13 @@ impl Logistics {
                 walk: None,
             },
         );
-        self.depot.gate = Some(id);
-        self.depot.door_open = true;
         id
     }
 
     fn orders(&mut self, net: &Network) {
         self.recruitment_wait = None;
         self.dispatch_wait = None;
-        if self.depot.gate.is_some() {
+        if self.depots().all(|d| d.gate.is_some()) {
             if !self.needed.is_empty() {
                 self.recruitment_wait = Some(Wait::DoorBusy);
             }
@@ -467,7 +499,7 @@ impl Logistics {
             }
             return;
         }
-        // One ready depot, one shared departure gate. Skip unreachable
+        // Each ready depot has its own departure gate. Skip unreachable
         // requests so they cannot permanently block a reachable segment.
         let mut hire = None;
         // A rebuild can finish before the displaced carrier has finished
@@ -485,25 +517,25 @@ impl Logistics {
             if returning.contains(&road) {
                 continue;
             }
-            if self.depot.stock.helpers() == 0 {
-                self.recruitment_wait = Some(Wait::NoHelper);
-                break;
-            }
             let origin = net.road(road).unwrap().from;
-            if net
-                .route(self.depot.flag, origin, Mode::Walk)
-                .unwrap()
-                .route
-                .is_some()
-            {
-                hire = Some(road);
-                break;
+            match self.hiring(net, origin, Job::Helper) {
+                Ok(source) => {
+                    hire = Some((road, source));
+                    break;
+                }
+                Err(HireError::Unavailable) => {
+                    self.recruitment_wait = Some(Wait::NoHelper);
+                    break;
+                }
+                Err(HireError::DoorBusy) => self.recruitment_wait = Some(Wait::DoorBusy),
+                Err(HireError::NoPath) => {
+                    self.recruitment_wait.get_or_insert(Wait::Disconnected);
+                }
             }
-            self.recruitment_wait = Some(Wait::Disconnected);
         }
-        if let Some(r) = hire {
-            self.depot.stock.workers[HELPER] -= 1;
-            let id = self.send(net, Duty::Recruit(r), None);
+        if let Some((r, source)) = hire {
+            self.store_mut(source).stock.workers[HELPER] -= 1;
+            let id = self.send_from(net, source, Duty::Recruit(r), None);
             self.staff.insert(r, Some(id));
             self.needed.remove(&r);
             self.counts.recruited += 1;
@@ -516,24 +548,34 @@ impl Logistics {
         if self.requests.is_empty() {
             return;
         }
-        if self.full(self.depot.flag) {
-            self.dispatch_wait = Some(Wait::FullFlag);
-            return;
-        }
+        let mut wait = Wait::Disconnected;
         let Some(i) = self.requests.iter().position(|id| {
-            net.freight(self.depot.flag, self.wares[id].target, &self.load)
-                .is_some()
+            let ware = &self.wares[id];
+            if self.store(ware.source).gate.is_some() {
+                wait = Wait::DoorBusy;
+                return false;
+            }
+            if self.full(ware.source) {
+                wait = Wait::FullFlag;
+                return false;
+            }
+            net.freight(ware.source, ware.target, &self.load).is_some()
         }) else {
-            self.dispatch_wait = Some(Wait::Disconnected);
+            self.dispatch_wait = Some(wait);
             return;
         };
         let id = self.requests.remove(i).unwrap();
-        let porter = self.send(net, Duty::Porter, Some(id));
+        let source = self.wares[&id].source;
+        let material = self.wares[&id].material;
+        let porter = self.send_from(net, source, Duty::Porter, Some(id));
+        self.store_mut(source).stock.wares[material as usize] -= 1;
+        let tree = if material == Material::Log {
+            self.store_mut(source).logs.pop_front().flatten()
+        } else {
+            None
+        };
         let board = self.wares.get_mut(&id).unwrap();
-        self.depot.stock.wares[board.material as usize] -= 1;
-        if board.material == Material::Log {
-            board.tree = self.works.stored_trees.pop_front();
-        }
+        board.tree = tree;
         board.location = Location::Carried(porter);
         board.last_progress = self.tick;
         self.counts.dispatched += 1;

@@ -6,11 +6,20 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
-**[M007 is complete](docs/M007_VERIFICATION.md).** Play a Roman settlement
-with 15 workplace types. Feed miners, smelt ore, make tools and follow the
-wares through a network of staffed roads. The **Aktionsfenster**, building, **Verteilung** and **Werkzeuge**
-windows use the German installation's artwork, labels and fonts. This is a
-single-settlement sandbox. Progress lasts until you quit.
+**[M008 adds the remaining 16 building types](docs/M008_VERIFICATION.md).**
+A Roman settlement now has 31 construction choices plus the starting HQ.
+Grow timber, cut stone, hunt, distribute supplies through several stores and
+turn beer and weapons into recruits. The German installation supplies the
+artwork, labels, fonts and work animations.
+
+This is a single-settlement sandbox. Construction, staffing and local work
+are available. Garrisons have one resident, catapults have no enemy targets,
+shipyards make boats and harbors serve land traffic. Combat, sea voyages and
+saving between sessions are unavailable. See the [building guide and evidence](docs/M008_BUILDINGS.md)
+for individual limits. [Open M008 reports](docs/KNOWN_ISSUES.md) cover mill
+sails, production smoke and a worker seen standing after road demolition.
+Native save/load and deterministic resume are the next priority. M008 has
+no save files, save location or load shortcut.
 
 For graphics, the target is the original German Gold presentation, including its
 integer arithmetic and animation timing. For simulation, we preserve gameplay
@@ -115,20 +124,41 @@ This lets it compete with the mill. A fresh `--play` game uses Gold defaults.
 Both starts use normal stock. No workers, buildings or products are granted.
 Use **V** for double speed or **Tab** for 16× diagnostic playback. Watch **BUILT**, **FOOD**, **MINED**,
 **IRON**, **TOOLS** and **STORED** in the window title. STORED counts tools
-carried into HQ. Click a workplace for its construction order or, after
+carried into storage. Click a workplace for its construction order or, after
 completion, staffing, productivity and current input stock. Initial HQ reserves can feed the first batches.
 
 | Supply | What to build |
 | --- | --- |
 | Bread | Place two farms with free fertile land, a mill, a well over groundwater and a bakery. One flour and one water make one bread. |
 | Ham and fish | A pig farm consumes grain and water. The slaughterhouse processes its pork. A fishery needs a reachable shore and fish. |
-| Minerals | Build on mine sites near a matching deposit. On the planned map the iron and coal mines are at (8, 56) and (6, 54). Each extraction consumes one fish, bread or ham. Granite gives stone. Gold goes to storage. |
+| Minerals | Build on mine sites near a matching deposit. On the planned map the iron and coal mines are at (8, 56) and (6, 54). Each extraction consumes one fish, bread or ham. Granite gives stone. The mint uses gold and coal. |
 | Tools | A smelter consumes iron ore and coal. The metalworks consumes iron and a board. Each batch produces one tool. Replenish timber with a woodcutter and sawmill. |
 
 The plan includes a sawmill using HQ logs. Its coal and iron ore are finite.
 The two farms, mill, bakery, well, pig farm and slaughterhouse can continue
-after the mines run out. Connect every entrance by land. This milestone has
-one HQ, no geologist signs, no new territory and no mine demolition.
+after the mines run out. Connect every entrance by land. The plan leaves
+additional construction to the player. There are no geologist signs or mine demolition.
+
+### Expanding a settlement
+
+Use `--play` for a fresh start. Click a yellow site marker, choose a size
+and select the building in **Aktionsfenster**. Link the southeast entrance
+to the road network. A grey choice can reflect local terrain, a missing
+harbor marker or proximity to a military site.
+
+- Place **Förster** near open ground and **Holzfäller** nearby. Leave room
+  for saplings to mature. **Steinbruch** needs surface rocks and **Jäger**
+  needs game. A mature forest can replenish wildlife.
+- **Lagerhaus** accepts local output and can send its own workers and supplies.
+  **Hafen** requires a designated harbor site. Click either store and use the book.
+- Send grain and water to **Brauerei** for beer or **Eselzucht** for donkeys.
+  **Waffenschmiede** uses iron and coal, alternating shields and swords.
+  A helper, a beer and both weapons must meet in the same store for recruitment.
+  **Münzprägerei** supplies coins for soldiers. **Werft** turns boards into boats.
+- Place a barracks or larger garrison beyond the four-ring exclusion zone.
+  A soldier must arrive to claim nearby neutral ground. **Aussichtsturm**
+  needs a scout. The sandbox already displays the map. **Katapult** can
+  stock ammunition and waits while there is no target.
 
 ### Distribution and tools
 
@@ -143,8 +173,8 @@ up at top right, or close it at top left, with right click or with **Escape**.
 
 Food priorities apply to all three meals. Delivery also depends on local
 stock and travel cost. Tool weights are relative. Set them all to zero to
-hold production until you enable a tool. Settings for workplaces outside
-M007 are retained for the session and have no consumer yet. Other main-menu
+hold production until you enable a tool. The distribution settings include
+the new workplaces. Other main-menu
 icons are visible but their windows are outside this milestone.
 
 Keep `DATA/TXT/ONGAME.GER`, `DATA/TXT/NAMES.GER` and the German help files
@@ -176,7 +206,7 @@ accelerated playback. **P** pauses or resumes. **Tab** toggles the separate
   the opening click before clicking the action. Closing restores the pointer.
   If X11 or XWayland restricts motion, target buttons manually. Scrolling
   can be limited to the window when the server refuses capture.
-- Click the HQ to inspect stock. The book switches between wares and workers.
+- Click a store or the HQ to inspect stock. The book switches between wares and workers.
   Click a building for the construction order or its workplace panel. **i**
   opens installed help. The arrow centers the entrance. Help describes the
   full DOS game. Storage policies, soldier reserves, demolition and production
@@ -320,8 +350,9 @@ S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --
 | M005 · complete | Site leveling, construction, woodcutting, milling and delivery of new boards to HQ |
 | M006 · complete | Classic mouse construction, HQ inventory, Bauhilfe and mission decorations |
 | M007 · complete | Playable economy with distribution priorities, food, mines and tools |
-| M008 | Versioned native saves, replay and deterministic resume |
-| M009 | Territory, military, ships, AI and campaign progression |
+| M008 · complete | Remaining 16 buildings, local depots and single-settlement garrisons |
+| Next · planned | Versioned native saves, replay and deterministic resume |
+| M009 · deferred | Territory, military, ships, AI and campaign progression |
 
 See the [milestone plan](docs/MILESTONES.md), [engine architecture](docs/ARCHITECTURE.md)
 and [project conventions](AGENTS.md). Future logistics must preserve travel, capacity

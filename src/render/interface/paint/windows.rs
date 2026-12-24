@@ -104,7 +104,7 @@ impl Desk<'_> {
         let content = m.area.offset(11, 21, w - 22, h - 33);
         match m.page {
             Page::Stock(workers) => {
-                let stock = &l.depot().stock;
+                let stock = &l.depot_at(m.node).expect("store window").stock;
                 let values: &[u16] = if workers {
                     stock.workers()
                 } else {
@@ -143,7 +143,9 @@ impl Desk<'_> {
                             self.sprite(shape, (x + 119, y + if ready { 111 } else { 131 }));
                         }
                     }
-                    if ready {
+                    if ready && b.kind.garrison() > 0 {
+                        self.garrison(m.area, b, l.resident(b));
+                    } else if ready {
                         self.workshop(m.area, b);
                     } else {
                         self.label(&art.labels[&505], m.area.offset(11, 43, 216, 12), false);
@@ -169,6 +171,10 @@ impl Desk<'_> {
                     self.bevel(r, if active { 2 } else { 1 }, down, hover);
                     self.sprite(&art.icons[&id], r.center());
                     self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
+                }
+                Icon::Coin => {
+                    self.bevel(r, 0, false, false);
+                    self.sprite(&art.sprites["iocon_301"], r.center());
                 }
                 Icon::Io(id) => {
                     self.bevel(r, 0, down, hover);
@@ -200,6 +206,49 @@ impl Desk<'_> {
             };
             self.tint(r, &self.gfx.panel_shade);
             self.label(&art.labels[&label], r, false);
+        }
+    }
+
+    fn garrison(
+        &mut self,
+        area: Rect,
+        b: &crate::logistics::Building,
+        rank: Option<crate::logistics::Job>,
+    ) {
+        use crate::logistics::Material;
+        let art = &self.ui.art;
+        for (x, m) in [(28, Material::Sword), (206, Material::Shield)] {
+            let pos = (area.0 + x, area.1 + 39);
+            self.slot(2298, pos);
+            self.slot(art.wares[m as usize], pos);
+        }
+        let coin = Material::Coin;
+        let coins = i32::from(b.kind.capacity(coin));
+        let soldiers = i32::from(b.kind.garrison());
+        for (n, offset) in [(coins, 72), (soldiers, 110)] {
+            let x = area.0 + 124 - 11 * n;
+            let y = area.1 + offset;
+            if offset == 72 {
+                for j in 0..n {
+                    self.slot(art.wares[coin as usize], (x + j * 22, y));
+                }
+            }
+            for _ in 0..3 {
+                self.tint(Rect(x - 12, y - 12, 22 * n, 24), &self.gfx.shadow);
+            }
+            if offset == 72 {
+                for j in 0..i32::from(b.stock[coin as usize]) {
+                    self.slot(art.wares[coin as usize], (x + j * 22, y));
+                }
+            } else if let Some(job) = rank {
+                let icon = art
+                    .jobs
+                    .iter()
+                    .find(|&&(id, _)| id == job as usize)
+                    .unwrap()
+                    .1;
+                self.slot(icon, (x, y));
+            }
         }
     }
 
