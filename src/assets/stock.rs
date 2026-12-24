@@ -46,6 +46,11 @@ impl GoldStart {
                 return Err(invalid("invalid slope speed"));
             }
         }
-        Ok(Self { inventory, speeds })
+        let scripts = super::Scripts::load(root)?.into();
+        Ok(Self {
+            inventory,
+            speeds,
+            scripts,
+        })
     }
 }

@@ -1,0 +1,274 @@
+use super::*;
+use crate::{sim::GameplayRng, world::Layer};
+use Direction::*;
+
+fn harvestable(object: u16) -> bool {
+    let kind = (object >> 6) & 15;
+    object & 0xfc38 == 0xc430 && kind <= 8 && kind != 5
+}
+
+/// Shortest passable path on the wrapped sheet, bounded by Gold MAX_WALK.
+fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Direction>> {
+    let world = net.base.world;
+    let q = net.queries();
+    let mut fringe = VecDeque::from([(from, 0)]);
+    let mut seen = BTreeMap::new();
+    while let Some((at, distance)) = fringe.pop_front() {
+        if at == to {
+            let mut path = VecDeque::new();
+            let mut n = at;
+            while n != from {
+                let (p, d) = seen[&n];
+                path.push_front(d);
+                n = p;
+            }
+            return Some(path);
+        }
+        if distance == 60 {
+            continue;
+        }
+        for d in Direction::ALL {
+            let n = world.neighbour(at, d);
+            if n == from || seen.contains_key(&n) || (n != to && !q.site(n).can_pass) {
+                continue;
+            }
+            seen.insert(n, (at, d));
+            fringe.push_back((n, distance + 1));
+        }
+    }
+    None
+}
+
+impl Logistics {
+    pub(super) fn start_chop(
+        &mut self,
+        net: &Network,
+        f: FlagId,
+        id: WorkerId,
+        rng: &mut GameplayRng,
+    ) {
+        if self.full(f) {
+            self.works.buildings.get_mut(&f).unwrap().blocked = Some(Blocker::FullFlag);
+            return;
+        }
+        let world = net.base.world;
+        let gate = net.flag(f).unwrap().position;
+        let b = self.works.buildings.get_mut(&f).unwrap();
+        let mut p = b.position;
+        let land = world.get(Layer::Continent, p);
+        let mut trees = Vec::new();
+        let mut busy = false;
+        'search: for radius in 1..=6 {
+            p = world.neighbour(p, NorthWest);
+            for d in Direction::ALL {
+                for _ in 0..radius {
+                    p = world.neighbour(p, d);
+                    if world.get(Layer::Continent, p) != land
+                        || !harvestable(net.queries().object(p))
+                    {
+                        continue;
+                    }
+                    if self.works.claims.contains(&p) {
+                        busy = true;
+                        continue;
+                    }
+                    trees.push(p);
+                    if trees.len() == 5 {
+                        break 'search;
+                    }
+                }
+            }
+        }
+        if trees.is_empty() {
+            b.blocked = Some(if busy {
+                Blocker::BusyTree
+            } else {
+                Blocker::NoTrees
+            });
+            return;
+        }
+        let tree = trees[usize::from(rng.draw()) % trees.len()];
+        let Some(path) = trail(net, gate, tree) else {
+            b.blocked = Some(Blocker::NoPath);
+            return;
+        };
+        self.works.claims.insert(tree);
+        b.cutting = Some(tree);
+        b.home = false;
+        b.started = Some(self.tick);
+        b.blocked = None;
+        let mut w = self.workers.remove(&id).unwrap();
+        w.path = path;
+        w.duty = Duty::Workplace(f, Task::ToTree(tree));
+        self.walk(net, &mut w, SouthEast, true);
+        self.workers.insert(id, w);
+    }
+    pub(super) fn decay(&mut self, net: &mut Network) {
+        if let Some(nodes) = self.works.stumps.remove(&self.tick) {
+            for n in nodes {
+                let obj = net.queries().object(n);
+                if obj & 0xfc00 != 0xd400 {
+                    continue;
+                }
+                if obj & 0x380 == 0 {
+                    net.set_object(n, 0);
+                } else {
+                    net.set_object(n, obj - 0x80);
+                    self.works
+                        .stumps
+                        .entry(self.tick + 256)
+                        .or_default()
+                        .push(n);
+                }
+            }
+        }
+    }
+    fn offroad(&mut self, net: &Network, w: &mut Worker, to: Node) -> bool {
+        if w.node == to {
+            return true;
+        }
+        if w.path.front().is_none_or(|&d| {
+            !net.queries()
+                .site(net.base.world.neighbour(w.node, d))
+                .can_pass
+        }) {
+            let Some(path) = trail(net, w.node, to) else {
+                w.waiting = Some(Wait::Disconnected);
+                return false;
+            };
+            w.path = path;
+        }
+        if let Some(d) = w.path.pop_front() {
+            self.walk(net, w, d, false);
+        }
+        false
+    }
+
+    pub(super) fn workplace(&mut self, net: &mut Network, w: &mut Worker, f: FlagId, task: Task) {
+        let gate = net.flag(f).unwrap().position;
+        let site = self.works.buildings[&f].position;
+        let world = net.base.world;
+        let next = |task| Duty::Workplace(f, task);
+        match task {
+            Task::Approach => {
+                self.release(w);
+                if w.node != gate {
+                    self.travel_to(net, w, f);
+                    self.works.buildings.get_mut(&f).unwrap().blocked =
+                        w.waiting.map(|_| Blocker::NoPath);
+                    return;
+                }
+                w.walk = None;
+                match w.job {
+                    Job::Leveler => {
+                        let height = |n| u16::from(net.queries().elevation(n));
+                        let sum = height(site)
+                            + Direction::ALL
+                                .into_iter()
+                                .map(|d| height(world.neighbour(site, d)))
+                                .sum::<u16>();
+                        w.duty = next(Task::Level {
+                            spot: 0,
+                            height: (sum / 7) as u8,
+                            step: 0,
+                        });
+                        self.walk(net, w, West, false);
+                    }
+                    Job::Builder => {
+                        w.duty = next(Task::Builder);
+                        self.works.buildings.get_mut(&f).unwrap().builder_since = self.tick;
+                        self.works.buildings.get_mut(&f).unwrap().home = true;
+                        self.build_step(f);
+                    }
+                    _ => {
+                        w.duty = next(Task::Enter);
+                        self.walk(net, w, NorthWest, true);
+                    }
+                }
+            }
+            Task::Level { spot, height, step } => {
+                if step < self.works.scripts.level.len() {
+                    w.duty = next(Task::Level {
+                        spot,
+                        height,
+                        step: step + 1,
+                    });
+                    return;
+                }
+                net.survey(w.node, height);
+                if spot == 4 {
+                    net.survey(site, height);
+                    net.survey(gate, height);
+                    let b = self.works.buildings.get_mut(&f).unwrap();
+                    b.stage = Stage::Construction;
+                    b.assigned = None;
+                    b.blocked = None;
+                    self.works.stats.leveled += 1;
+                    self.works.vacant.insert(f);
+                    w.duty = Duty::Returning;
+                    self.walk(net, w, SouthWest, false);
+                } else {
+                    w.duty = next(Task::Level {
+                        spot: spot + 1,
+                        height,
+                        step: 0,
+                    });
+                    self.walk(net, w, Direction::ALL[(usize::from(spot) + 4) % 6], false);
+                }
+            }
+            Task::Inside | Task::Builder => {}
+            Task::ToTree(tree) => {
+                if !self.offroad(net, w, tree) {
+                    return;
+                }
+                if harvestable(net.queries().object(tree)) {
+                    w.duty = next(Task::Chop(0));
+                } else {
+                    self.works.claims.remove(&tree);
+                    self.works.buildings.get_mut(&f).unwrap().cutting = None;
+                    w.duty = next(Task::Haul);
+                }
+            }
+            Task::Chop(i) => {
+                let tree = w.node;
+                if let Some(pose) = self.works.scripts.chop.get(i + 1) {
+                    if let Some(stage) = pose.fell {
+                        let obj = net.queries().object(tree);
+                        net.set_object(tree, (obj & !0x30) | 8 | (u16::from(stage) << 4));
+                    }
+                    w.duty = next(Task::Chop(i + 1));
+                } else {
+                    net.set_object(tree, 0xd79f);
+                    let until = (tree.y as u64 + 256 - ((self.tick - 1) % 256)) % 256;
+                    self.works
+                        .stumps
+                        .entry(self.tick + until)
+                        .or_default()
+                        .push(tree);
+                    self.works.claims.remove(&tree);
+                    self.works.buildings.get_mut(&f).unwrap().cutting = None;
+                    self.works.stats.felled += 1;
+                    self.make_cargo(w, Material::Log, Some(tree), f);
+                    w.duty = next(Task::Haul);
+                }
+            }
+            Task::Haul | Task::Leave => {
+                if !self.offroad(net, w, gate) {
+                    return;
+                }
+                if w.cargo.is_some() && !self.deposit_output(net, w, f) {
+                    return;
+                }
+                w.duty = next(Task::Enter);
+                self.walk(net, w, NorthWest, true);
+            }
+            Task::Enter => {
+                w.duty = next(Task::Inside);
+                let b = self.works.buildings.get_mut(&f).unwrap();
+                b.home = true;
+                b.manned = true;
+                b.blocked = None;
+            }
+        }
+    }
+}

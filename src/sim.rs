@@ -38,7 +38,7 @@ impl Pacer {
 }
 
 /// Game stream from game/random.cpp:22–58. Only the top carry bit
-/// survives into a later output. No draws are scheduled by the bootstrap.
+/// survives into a later output. Tree selection uses this stream.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GameplayRng {
     current: u16,
@@ -100,7 +100,7 @@ impl Simulation {
     pub fn step(&mut self) {
         self.ticks = self.ticks.wrapping_add(1);
         self.frame = (self.frame + 1) % FRAME_PERIOD;
-        // The first actor pass will run here, after the counter increment.
+        // Replay drains commands and advances actors after this increment.
     }
 }
 

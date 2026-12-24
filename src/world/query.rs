@@ -206,11 +206,29 @@ impl<'a> Queries<'a> {
 
     pub fn object(self, n: Node) -> u16 {
         let n = self.world.wrap(n);
+        if let Some(&v) = self.topology.and_then(|t| t.objects.get(&n)) {
+            return v;
+        }
         if self.topology.is_some_and(|t| t.cleared(n)) {
             0
         } else {
             self.world.object(n)
         }
+    }
+
+    pub fn elevation(self, n: Node) -> u8 {
+        self.topology
+            .and_then(|t| t.grades.get(&self.world.wrap(n)).copied())
+            .unwrap_or_else(|| self.world.elevation(n))
+    }
+
+    pub fn slope(self, n: Node) -> u8 {
+        let h = self.elevation(n);
+        Direction::ALL
+            .into_iter()
+            .map(|d| h.abs_diff(self.elevation(self.world.neighbour(n, d))))
+            .max()
+            .unwrap()
     }
 
     pub fn has_road(self, n: Node) -> bool {
@@ -306,10 +324,10 @@ impl<'a> Queries<'a> {
         if !self.entrance(entrance) {
             return site;
         }
-        let rise = w.elevation(entrance).saturating_sub(w.elevation(n));
+        let rise = self.elevation(entrance).saturating_sub(self.elevation(n));
         if terrain.mountain() && rise <= 3 {
             site.size = Size::Mine;
-        } else if terrain.meadow() && rise <= 1 && w.slope(n) <= 3 {
+        } else if terrain.meadow() && rise <= 1 && self.slope(n) <= 3 {
             site.size = if tree {
                 Size::Small
             } else {
@@ -322,7 +340,7 @@ impl<'a> Queries<'a> {
     fn house_size(self, n: Node) -> Size {
         use Direction::*;
         let w = self.world;
-        let height = w.elevation(n);
+        let height = self.elevation(n);
         let mut medium = [West, NorthWest, NorthEast].into_iter().any(|d| {
             let part = w.neighbour(n, d);
             self.has_road(part) || self.flag(part).is_some()
@@ -332,7 +350,7 @@ impl<'a> Queries<'a> {
             let first = w.neighbour(n, d);
             for second in [d, Direction::ALL[(i + 1) % 6]] {
                 let other = w.neighbour(first, second);
-                if height.abs_diff(w.elevation(other)) > 2 {
+                if height.abs_diff(self.elevation(other)) > 2 {
                     return Size::Small;
                 }
                 medium |= self.object(other) & 0xc000 == 0x4000;

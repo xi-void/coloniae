@@ -1,14 +1,51 @@
 #![forbid(unsafe_code)]
 mod construction;
-use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
+use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 use settlers2_rs::assets::{FlagSprites, Graphics, Map, Workers};
-use settlers2_rs::logistics::{schedule_delivery, GoldStart, Stock};
+use settlers2_rs::logistics::{schedule_delivery, schedule_timber, GoldStart, Stock};
 use settlers2_rs::render::{Camera, Renderer, HEIGHT, WIDTH};
 use settlers2_rs::sim::{replay::Replay, Pacer};
 use settlers2_rs::world::{Direction, Layer, Node, Queries, WorldRules};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::env;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+// A press and release can both arrive during one redraw. Capture the X11
+// event order before the library reduces it to the final set of held keys.
+#[derive(Default)]
+struct KeyEvents {
+    held: BTreeSet<Key>,
+    presses: Rc<RefCell<Vec<Key>>>,
+}
+
+impl InputCallback for KeyEvents {
+    fn add_char(&mut self, _: u32) {}
+
+    fn set_key_state(&mut self, key: Key, down: bool) {
+        if !down {
+            self.held.remove(&key);
+        } else if self.held.insert(key) {
+            self.presses.borrow_mut().push(key);
+        }
+    }
+}
+
+#[test]
+fn short_taps_keep_their_order_across_a_slow_redraw() {
+    let mut keys = KeyEvents::default();
+    for key in [Key::Key3, Key::Key3, Key::F, Key::Key5, Key::C] {
+        keys.set_key_state(key, true);
+        keys.set_key_state(key, true);
+        keys.set_key_state(key, false);
+    }
+    assert_eq!(
+        *keys.presses.borrow(),
+        [Key::Key3, Key::Key3, Key::F, Key::Key5, Key::C]
+    );
+}
 
 fn main() -> std::process::ExitCode {
     if let Err(e) = run() {
@@ -25,11 +62,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut roads = false;
     let mut hq = false;
     let mut demo = false;
+    let mut timber = false;
+    let mut fast = false;
     let mut map_file = PathBuf::from("DATA/MAPS/MISS200.WLD");
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--roads") => roads = true,
             Some("--delivery") => demo = true,
+            Some("--timber") => timber = true,
             Some("--hq") => hq = true,
             Some("--data") => {
                 root = Some(
@@ -50,10 +90,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --hq | --delivery]\n\
+                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --hq | --delivery | --timber]\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
+                --timber opens the MISS200 timber chain. Enter starts, Space pauses, Tab toggles 16x playback.\n\
+                C starts a woodcutter, M a sawmill on the selected site in HQ mode.\n\
                 --delivery opens the MISS200 demo. Enter starts, Space pauses or resumes.\n\
                 --hq starts a Roman HQ at the map start. B orders a board to a connected flag.\n\
                 F place/finish, R land, V water, 1..6 move/extend E SE SW W NW NE.\n\
@@ -71,18 +113,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let root = root
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join("Games/siedler2")))
         .ok_or("supply the German Gold installation with --data DIR")?;
-    if [roads, hq, demo, inspect.is_some()]
+    if [roads, hq, demo, timber, inspect.is_some()]
         .into_iter()
         .filter(|x| *x)
         .count()
         > 1
     {
-        return Err("select one of --inspect, --roads, --hq or --delivery".into());
+        return Err("select one of --inspect, --roads, --hq, --timber or --delivery".into());
     }
-    if demo && !map_file.ends_with("DATA/MAPS/MISS200.WLD") {
-        return Err("--delivery uses the default MISS200 map. Use --hq for other maps.".into());
+    if (demo || timber) && !map_file.ends_with("DATA/MAPS/MISS200.WLD") {
+        return Err("Both demos use the default MISS200 map. Use --hq for other maps.".into());
     }
-    hq |= demo;
+    hq |= demo || timber;
     let path = root.join(map_file);
     let mut map = Map::load(&path)?;
     if roads {
@@ -131,7 +173,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             start
         },
     );
-    let mut paused = demo;
+    let mut paused = demo || timber;
+    if timber {
+        schedule_timber(&mut replay)?;
+    }
     if demo {
         schedule_delivery(&mut replay)?;
     }
@@ -139,12 +184,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut scene = Renderer::new(world, &gfx);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let title = format!(
-        "Settlers2-RS  |  M004  |  {name}  |  {} x {}",
+        "Settlers2-RS  |  M005  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );
     let mut window = Window::new(&title, WIDTH, HEIGHT, WindowOptions::default())?;
     window.set_target_fps(60);
+    let events = KeyEvents::default();
+    let presses = Rc::clone(&events.presses);
+    window.set_input_callback(Box::new(events));
     let mut controls = construction::Controls::default();
     let mut last_status = String::new();
     if roads {
@@ -160,16 +208,37 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut last = started;
     let mut fps_start = started;
     let (mut frames, mut fps) = (0u32, 0u32);
-    while window.is_open() && !window.is_key_down(Key::Escape) {
+    'display: while window.is_open() {
         let now = Instant::now();
         let elapsed = now - last;
         last = now;
-        let batch = if paused { 0 } else { pacer.advance(elapsed) };
-        if hq
-            && (window.is_key_pressed(Key::Space, KeyRepeat::No)
-                || (paused && window.is_key_pressed(Key::Enter, KeyRepeat::No)))
-        {
-            paused = !paused;
+        let batch = if paused {
+            0
+        } else {
+            pacer.advance(if fast {
+                elapsed.saturating_mul(16)
+            } else {
+                elapsed
+            })
+        };
+        for key in presses.borrow_mut().drain(..) {
+            match key {
+                Key::Escape => break 'display,
+                Key::Tab if hq => fast = !fast,
+                Key::Space if hq => paused = !paused,
+                Key::Enter if hq => paused = false,
+                Key::Home => camera = home,
+                Key::F3 => overlay = !overlay,
+                _ if roads
+                    || (hq
+                        && !paused
+                        && (!demo || replay.simulation().ticks() >= 15)
+                        && (!timber || replay.simulation().ticks() >= 21)) =>
+                {
+                    controls.input(key)
+                }
+                _ => {}
+            }
         }
         for _ in 0..batch {
             if let Some(message) = controls.tick(&mut replay, world, &mut camera) {
@@ -199,17 +268,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             last_mouse = None;
         }
-        if window.is_key_pressed(Key::Home, KeyRepeat::No) {
-            camera = home;
-        }
-        if window.is_key_pressed(Key::F3, KeyRepeat::No) {
-            overlay = !overlay;
-        }
-        if roads || (hq && !paused && (!demo || replay.simulation().ticks() >= 15)) {
-            controls.input(&window);
-        }
         if let Some(l) = replay.logistics() {
-            let status = construction::status(l, paused, demo);
+            let status = if timber || l.buildings().next().is_some() {
+                construction::timber_status(l, paused, fast)
+            } else {
+                construction::status(l, paused, demo)
+            };
             if status != last_status {
                 window.set_title(&format!("{title}  |  {status}"));
                 println!("tick {}  {status}", l.tick());
@@ -240,7 +304,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         window.update_with_buffer(output, WIDTH, HEIGHT)?;
         frames += 1;
     }
-    let center = camera.center_node(world);
+    let center = camera.selected(world, replay.network());
     println!(
         "{name}  ticks={}  fps={fps}  center=({}, {})",
         replay.simulation().ticks(),

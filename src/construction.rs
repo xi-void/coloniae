@@ -1,6 +1,6 @@
 //! Keyboard adapter for the explicit player-zero construction fixture.
 //! Resolve consecutive keys against successive ticks, even on a fast keyboard.
-use minifb::{Key, KeyRepeat, Window};
+use minifb::Key;
 use settlers2_rs::render::Camera;
 use settlers2_rs::roads::{Change, Edit, FlagId, Kind, Mode};
 use settlers2_rs::sim::replay::{Command, Outcome, Replay, Stamp};
@@ -15,7 +15,9 @@ const DIRECTIONS: [Key; 6] = [
     Key::Key5,
     Key::Key6,
 ];
-const ACTIONS: [Key; 9] = [
+const ACTIONS: [Key; 11] = [
+    Key::C,
+    Key::M,
     Key::B,
     Key::F,
     Key::R,
@@ -39,13 +41,10 @@ pub struct Controls {
 }
 
 impl Controls {
-    pub fn input(&mut self, window: &Window) {
-        self.pending.extend(
-            window
-                .get_keys_pressed(KeyRepeat::No)
-                .into_iter()
-                .filter(|key| DIRECTIONS.contains(key) || ACTIONS.contains(key)),
-        );
+    pub fn input(&mut self, key: Key) {
+        if DIRECTIONS.contains(&key) || ACTIONS.contains(&key) {
+            self.pending.push_back(key);
+        }
     }
 
     fn command(
@@ -55,10 +54,22 @@ impl Controls {
         world: &World,
         camera: &mut Camera,
     ) -> Action {
-        let n = camera.center_node(world);
         let net = sim.network();
+        let n = camera.selected(world, net);
         let flag = net.flag_at(n);
         let edit = match key {
+            Key::C | Key::M => {
+                use settlers2_rs::logistics::BuildingKind;
+                return Action::Schedule(Command::Found {
+                    player: 0,
+                    at: n,
+                    kind: if key == Key::C {
+                        BuildingKind::Woodcutter
+                    } else {
+                        BuildingKind::Sawmill
+                    },
+                });
+            }
             Key::B => return Action::Schedule(Command::DispatchBoard { player: 0, to: n }),
             Key::F if net.draft().is_some() => Edit::Finish,
             Key::F => Edit::Place(n),
@@ -112,7 +123,7 @@ impl Controls {
                 let dir = Direction::ALL[DIRECTIONS.iter().position(|&k| k == key).unwrap()];
                 if net.draft().is_none() {
                     let node = world.neighbour(n, dir);
-                    *camera = Camera::at(world, node);
+                    *camera = Camera::at_site(world, net, node);
                     return Action::Message(format!("At {},{}", node.x, node.y));
                 }
                 Edit::Step(dir)
@@ -144,14 +155,20 @@ impl Controls {
             if applied.stamp.sequence == 100
                 && matches!(
                     applied.outcome,
-                    Outcome::Build(Ok(_)) | Outcome::Dispatch(Ok(_))
+                    Outcome::Build(Ok(_)) | Outcome::Dispatch(Ok(_)) | Outcome::Found(Ok(_))
                 )
             {
                 continue;
             }
             let net = sim.network();
-            let mut center = |id| *camera = Camera::at(world, net.flag(id).unwrap().position);
+            let mut center =
+                |id| *camera = Camera::at_site(world, net, net.flag(id).unwrap().position);
             status = Some(match applied.outcome {
+                Outcome::Found(Ok(id)) => {
+                    center(id);
+                    "Site established, connect its flag".into()
+                }
+                Outcome::Found(Err(e)) => format!("Cannot build  |  {e:?}"),
                 Outcome::Dispatch(Ok(_)) => "Board requested".into(),
                 Outcome::Dispatch(Err(e)) => format!("Cannot dispatch  |  {e:?}"),
                 Outcome::Build(Ok(Change::Placed(id))) => {
@@ -163,7 +180,7 @@ impl Controls {
                     "Road built".into()
                 }
                 Outcome::Build(Ok(Change::Preview(n))) => {
-                    *camera = Camera::at(world, n);
+                    *camera = Camera::at_site(world, net, n);
                     let Some(d) = net.draft() else { continue };
                     format!(
                         "{:?}  |  {} step{}  |  1-6 extend, F finish, X cancel",
@@ -260,5 +277,68 @@ pub fn status(l: &settlers2_rs::logistics::Logistics, paused: bool, demo: bool) 
         serving,
         c.delivered,
         phase
+    )
+}
+
+pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool, fast: bool) -> String {
+    use settlers2_rs::logistics::{Blocker, Material, Stage};
+    let e = l.economy();
+    let speed = if fast { "16X" } else { "1X" };
+    let phase = if paused {
+        if l.tick() == 0 {
+            "ENTER TO START   TAB FOR SPEED"
+        } else {
+            "PAUSED   SPACE TO RESUME"
+        }
+    } else if l.workers().any(|w| {
+        w.waiting.is_some_and(|s| {
+            matches!(
+                s,
+                settlers2_rs::logistics::Wait::RemovedRoad
+                    | settlers2_rs::logistics::Wait::Disconnected
+            )
+        })
+    }) || l.buildings().any(|b| b.blocked == Some(Blocker::NoPath))
+    {
+        "ROAD DISCONNECTED"
+    } else if l
+        .buildings()
+        .any(|b| matches!(b.blocked, Some(Blocker::NoWorker(_))))
+    {
+        "NEED WORKER OR TOOL"
+    } else if l
+        .buildings()
+        .any(|b| matches!(b.blocked, Some(Blocker::FullFlag | Blocker::NoDestination)))
+    {
+        "OUTPUT BLOCKED"
+    } else if l.buildings().any(|b| b.stage == Stage::Leveling) {
+        "LEVELING SITE"
+    } else if l.buildings().any(|b| b.stage == Stage::Construction) {
+        "CONSTRUCTION"
+    } else if l.buildings().any(|b| b.blocked == Some(Blocker::NoTrees)) {
+        "NO TREES IN RANGE"
+    } else if e.fresh_stored > 0 {
+        "NEW BOARD IN HQ"
+    } else if e.fresh_sawn > 0 {
+        "BOARD TO HQ"
+    } else if l
+        .buildings()
+        .any(|b| b.started.is_some() && b.kind == settlers2_rs::logistics::BuildingKind::Sawmill)
+    {
+        "SAWING"
+    } else if l
+        .buildings()
+        .any(|b| b.blocked == Some(Blocker::Missing(Material::Log)))
+    {
+        "WAITING FOR LOG"
+    } else {
+        "STAFFING"
+    };
+    format!(
+        "{speed}  BUILT {}  FELLED {}  SAWN {}  HQ BOARDS {}   {phase}",
+        e.built,
+        e.felled,
+        e.sawn,
+        l.depot().stock.boards()
     )
 }

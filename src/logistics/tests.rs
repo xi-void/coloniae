@@ -14,6 +14,7 @@ fn fixture(helpers: u16, boards: u16) -> GoldStart {
     stock.wares[BOARD] = boards;
     // Synthetic travel rates, independent of the installed table.
     GoldStart {
+        scripts: crate::assets::Scripts::fixture().into(),
         inventory: stock,
         speeds: [[8; 4], [16; 4], [20; 4]],
     }
@@ -525,4 +526,415 @@ fn cancelled_recruit_walks_home_on_the_remaining_approach() {
     assert_eq!((l.counts.returned, l.counts.dispatched), (1, 0));
     assert_eq!(l.depot.stock.helpers(), 1);
     assert_eq!(l.workers().count(), 1);
+}
+
+mod timber {
+    use super::*;
+    const TREE: Node = Node { x: 12, y: 18 };
+    const CUT: Node = Node { x: 15, y: 18 };
+    const MILL: Node = Node { x: 18, y: 18 };
+    fn plant(w: &mut World, p: Node, object: u16) {
+        let index = (p.x + p.y * w.width()) as usize;
+        let [lo, hi] = object.to_le_bytes();
+        w.plane_mut(Layer::ObjectHigh)[index] = hi;
+        w.plane_mut(Layer::ObjectLow)[index] = lo;
+    }
+    fn stock() -> GoldStart {
+        let mut s = fixture(4, 4);
+        s.inventory.wares[2] = 2;
+        for job in [Job::Builder, Job::Leveler, Job::Woodcutter, Job::Carpenter] {
+            s.inventory.workers[job as usize] = 1;
+        }
+        s
+    }
+    fn chain<'a>(w: &'a mut World, r: &'a WorldRules, s: GoldStart) -> Replay<'a> {
+        let mut run = Replay::with_hq(w, r, START, s, 1234).unwrap();
+        schedule_timber(&mut run).unwrap();
+        run
+    }
+    fn valid(run: &mut Replay) {
+        for c in run.step() {
+            assert!(
+                matches!(c.outcome, Outcome::Build(Ok(_)) | Outcome::Found(Ok(_))),
+                "{c:?}"
+            );
+        }
+    }
+    fn balance(run: &Replay, initial: [u64; 3]) {
+        conservation(run, initial, 8);
+    }
+    fn conservation(run: &Replay, initial: [u64; 3], workers: u64) {
+        let l = run.logistics().unwrap();
+        l.works.check_demand();
+        let e = l.economy();
+        let mut goods = [0u64; 3];
+        let mut active = BTreeSet::new();
+        for (i, total) in goods.iter_mut().enumerate() {
+            *total = u64::from(l.depot.stock.wares[i]);
+        }
+        for (id, load) in l.wares() {
+            assert_eq!(load.owner, 0);
+            match load.location {
+                Location::Reserved => {
+                    assert!(l.requests.contains(&id));
+                    continue;
+                }
+                Location::Flag { flag, slot } => assert_eq!(l.slots(flag)[slot as usize], Some(id)),
+                Location::Carried(w) => assert_eq!(l.workers[&w].cargo, Some(id)),
+            }
+            goods[load.material as usize] += 1;
+        }
+        for (&f, slots) in &l.slots {
+            for id in slots.iter().flatten() {
+                assert!(active.insert(*id));
+                assert!(matches!(l.wares[id].location,Location::Flag{flag,..} if flag==f));
+            }
+        }
+        for w in l.workers() {
+            if let Some(id) = w.cargo {
+                assert!(active.insert(id));
+            }
+            if let Some(step) = w.motion {
+                assert_eq!(run.world().neighbour(step.from, step.direction), w.node)
+            }
+        }
+        for b in l.buildings() {
+            if let Some(id) = b.assigned {
+                assert!(matches!(l.workers[&id].duty,Duty::Workplace(f,_) if f==b.flag));
+            }
+            for (i, total) in goods.iter_mut().enumerate() {
+                *total += u64::from(b.stock[i]);
+                assert_eq!(usize::from(b.inbound[i]),l.wares().filter(|(_,w)|w.to_building && w.target==b.flag && w.material as usize==i && !matches!(w.location,Location::Carried(id) if matches!(l.workers[&id].duty,Duty::Workplace(..)))).count());
+            }
+            assert!(b.inbound[0] + b.stock[0] <= 6);
+            goods[1] += u64::from(b.pending_board());
+        }
+        assert_eq!(
+            goods,
+            [
+                initial[0] + e.felled - e.logs_used,
+                initial[1] + e.sawn - e.boards_used,
+                initial[2] - e.stones_used
+            ]
+        );
+        let total = l.workers().filter(|w| !w.porter()).count() as u64
+            + l.depot
+                .stock
+                .workers
+                .iter()
+                .copied()
+                .map(u64::from)
+                .sum::<u64>();
+        assert_eq!(total, workers + l.counts.arrivals);
+    }
+    #[test]
+    fn exact_minimum_inputs_and_one_real_tree_across_frame_wrap() {
+        let (mut w, r) = flat();
+        let (mut twin, _) = flat();
+        for world in [&mut w, &mut twin] {
+            plant(world, TREE, 0xc430);
+            plant(world, Node { x: 13, y: 18 }, 0xc570); // non-timber kind 5
+            plant(world, Node { x: 13, y: 19 }, 0xc420); // immature
+            plant(world, Node { x: 13, y: 20 }, 0xc438); // already falling
+        }
+        let mut a = chain(&mut w, &r, stock());
+        let mut b = chain(&mut twin, &r, stock());
+        let mut start = None;
+        let mut carried = false;
+        for tick in 1..=12_000 {
+            valid(&mut a);
+            valid(&mut b);
+            balance(&a, [0, 4, 2]);
+            assert_eq!(a.checkpoint(), b.checkpoint());
+            let l = a.logistics().unwrap();
+            let e = l.economy();
+            if e.logs_used == 1 && start.is_none() {
+                start = Some(tick);
+            }
+            if e.sawn == 1 {
+                assert!(tick >= start.unwrap() + 5 * 48);
+            }
+            carried |= l
+                .workers()
+                .any(|w| w.job == Job::Woodcutter && w.cargo.is_some());
+        }
+        let l = a.logistics().unwrap();
+        let e = l.economy();
+        assert_eq!((e.felled, e.sawn, e.fresh_stored, e.leveled), (1, 1, 1, 0));
+        assert!(carried);
+        assert_eq!(e.first_return.unwrap().1, TREE);
+        assert_eq!(a.network().queries().object(TREE), 0);
+        assert_eq!(l.building_at(CUT).unwrap().blocked, Some(Blocker::NoTrees));
+        assert_eq!(
+            l.building_at(MILL).unwrap().blocked,
+            Some(Blocker::Missing(Material::Log))
+        );
+        assert_eq!(&l.depot.stock.wares[..3], &[0, 1, 0]);
+        assert_eq!(l.depot.stock.workers[Job::Builder as usize], 1);
+    }
+    #[test]
+    fn leveler_surveys_seven_nodes_before_construction_and_returns() {
+        let (mut w, r) = flat();
+        let n = MILL.adjacent(East);
+        w.plane_mut(Layer::Height)[(n.x + n.y * 32) as usize] = 2;
+        let mut run = chain(&mut w, &r, stock());
+        for _ in 0..4000 {
+            valid(&mut run);
+            balance(&run, [0, 4, 2]);
+            if let Some(b) = run.logistics().unwrap().building_at(MILL) {
+                if b.stage == Stage::Leveling {
+                    assert_eq!((b.built, b.stock, b.inbound), ([0; 3], [0; 3], [0; 3]));
+                }
+            }
+        }
+        let l = run.logistics().unwrap();
+        assert_eq!(l.economy().leveled, 1);
+        assert_eq!(l.depot.stock.workers[20], 1);
+        assert_eq!(run.world().elevation(n), 2);
+        assert_eq!(run.network().queries().slope(MILL), 0);
+        assert_eq!(l.building_at(MILL).unwrap().stage, Stage::Ready);
+    }
+    #[test]
+    fn tools_and_missing_materials_cannot_be_bypassed() {
+        for tool in [false, true] {
+            let (mut w, r) = flat();
+            let mut s = stock();
+            s.inventory.workers[19] = 0;
+            s.inventory.wares[20] = tool as u16;
+            s.inventory.wares[2] = 1;
+            let mut run = chain(&mut w, &r, s);
+            for _ in 0..4600 {
+                valid(&mut run);
+            }
+            let l = run.logistics().unwrap();
+            assert_eq!(l.economy().converted, u64::from(tool));
+            assert_eq!(l.depot.stock.wares[20], 0);
+            assert_eq!(l.economy().built, u64::from(tool));
+            assert_eq!(
+                l.building_at(MILL).unwrap().blocked,
+                Some(if tool {
+                    Blocker::Missing(Material::Stone)
+                } else {
+                    Blocker::NoWorker(Job::Builder)
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn disconnected_mill_holds_output_then_returns_the_same_board() {
+        let (mut w, r) = flat();
+        plant(&mut w, TREE, 0xc430);
+        let mut run = chain(&mut w, &r, stock());
+        for _ in 0..6000 {
+            valid(&mut run);
+            if run.logistics().unwrap().economy().logs_used == 1 {
+                break;
+            }
+        }
+        let f = run.logistics().unwrap().building_at(CUT).unwrap().flag;
+        let road = run.network().flag(f).unwrap().exits[East as usize].unwrap();
+        edit(&mut run, Edit::RemoveRoad(road));
+        for _ in 0..450 {
+            valid(&mut run);
+            balance(&run, [0, 4, 2]);
+        }
+        let l = run.logistics().unwrap();
+        let b = l.building_at(MILL).unwrap();
+        assert_eq!(b.blocked, Some(Blocker::NoDestination));
+        let id = l.workers[&b.assigned.unwrap()].cargo.unwrap();
+        assert_eq!(l.ware(id).unwrap().tree, Some(TREE));
+        assert_eq!(l.depot.stock.boards(), 0);
+        edit(&mut run, Edit::Begin(f, Kind::Land));
+        for _ in 0..3 {
+            edit(&mut run, Edit::Step(East));
+        }
+        for _ in 0..1000 {
+            valid(&mut run);
+            balance(&run, [0, 4, 2]);
+        }
+        let e = run.logistics().unwrap().economy();
+        assert_eq!(e.first_return.unwrap().2, id);
+        assert_eq!(e.fresh_stored, 1);
+    }
+
+    #[test]
+    fn clustered_cancellation_and_demand() {
+        use std::time::Instant;
+        let (mut w, r) = flat();
+        for y in 22..=24 {
+            for x in 10..=22 {
+                plant(&mut w, Node { x, y }, 0xc430);
+            }
+        }
+        let mut supplies = fixture(35, 24);
+        supplies.inventory.wares[2] = 12;
+        for job in [Job::Builder, Job::Woodcutter, Job::Carpenter] {
+            supplies.inventory.workers[job as usize] = 10;
+        }
+        let mut run = Replay::with_hq(&mut w, &r, START, supplies, 1234).unwrap();
+        let grid = || {
+            (17..=21)
+                .step_by(2)
+                .flat_map(|y| (12..=20).step_by(2).map(move |x| Node { x, y }))
+        };
+        for n in grid().filter(|&n| n != GATE) {
+            edit(&mut run, Edit::Place(n));
+        }
+        let mut lines = Vec::new();
+        for n in grid() {
+            if n.x < 20 {
+                lines.push((n, [East, East]));
+            }
+            if n.y < 21 {
+                lines.push((n, [SouthEast, SouthWest]));
+            }
+        }
+        let link = |run: &mut Replay, n, dirs: [Direction; 2]| {
+            let flag = run.network().flag_at(n).unwrap();
+            edit(run, Edit::Begin(flag, Kind::Land));
+            edit(run, Edit::Step(dirs[0]));
+            let Change::Built { road, .. } = edit(run, Edit::Step(dirs[1])) else {
+                panic!()
+            };
+            road
+        };
+        let roads: Vec<_> = lines.iter().map(|&(n, d)| link(&mut run, n, d)).collect();
+        assert_eq!(run.network().counts(), (15, 22));
+        for n in grid().filter(|n| n.y > 17) {
+            let at = n.adjacent(NorthWest);
+            let kind = if n.y == 21 {
+                BuildingKind::Woodcutter
+            } else {
+                BuildingKind::Sawmill
+            };
+            assert!(
+                matches!(
+                    send(
+                        &mut run,
+                        Command::Found {
+                            player: 0,
+                            at,
+                            kind
+                        }
+                    ),
+                    Outcome::Found(Ok(_))
+                ),
+                "{n:?}"
+            );
+        }
+        // Cut the entire connected grid in one tick with a pickup pending.
+        for _ in 0..3500 {
+            valid(&mut run);
+            if run
+                .logistics()
+                .unwrap()
+                .wares()
+                .any(|(_, w)| w.claimed_by.is_some())
+            {
+                break;
+            }
+        }
+        let tick = run.simulation().ticks() + 1;
+        for (i, &id) in roads.iter().enumerate() {
+            run.schedule(
+                Stamp {
+                    tick,
+                    sequence: i as u32,
+                },
+                Command::Build {
+                    player: 0,
+                    edit: Edit::RemoveRoad(id),
+                },
+            )
+            .unwrap();
+        }
+        let start = Instant::now();
+        valid(&mut run);
+        let cancel = start.elapsed();
+        assert_eq!(run.network().counts(), (15, 0));
+        assert!(run.logistics().unwrap().economy().lost_claims > 0);
+        conservation(&run, [0, 24, 12], 65);
+        for (n, d) in lines {
+            link(&mut run, n, d);
+        }
+        let mut sample = Vec::new();
+        let mut search = Vec::new();
+        for i in 0..12000 {
+            let before = run.logistics().unwrap().economy().route_checks;
+            let start = Instant::now();
+            let trace = run.step();
+            let dt = start.elapsed().as_nanos();
+            assert!(trace.is_empty());
+            sample.push(dt);
+            if run.logistics().unwrap().economy().route_checks > before {
+                search.push(dt);
+            }
+            if i % 48 == 0 {
+                conservation(&run, [0, 24, 12], 65);
+            }
+        }
+        let e = run.logistics().unwrap().economy();
+        assert_eq!(e.built, 10, "{e:?}");
+        assert_eq!(
+            (e.felled, e.logs_used, e.sawn, e.fresh_stored),
+            (39, 39, 39, 39)
+        );
+        sample.sort_unstable();
+        search.sort_unstable();
+        println!(
+            "timber-grid-v1 seed=1234 flags=15 roads=22 sites=10 cancel_ns={} median_ns={} p95_ns={} demand_ticks={} demand_median_ns={} {e:?}",
+            cancel.as_nanos(), sample[6000], sample[11400], search.len(), search[search.len()/2]
+        );
+        conservation(&run, [0, 24, 12], 65);
+    }
+
+    #[test]
+    fn illegal_sites_are_atomic_and_entrance_is_protected() {
+        let (mut w, r) = flat();
+        let mut run = start(&mut w, &r, 1, 0);
+        for (player, at) in [(1, CUT), (0, START), (0, Node { x: 0, y: 0 })] {
+            assert!(matches!(
+                send(
+                    &mut run,
+                    Command::Found {
+                        player,
+                        at,
+                        kind: BuildingKind::Sawmill
+                    }
+                ),
+                Outcome::Found(Err(_))
+            ));
+            assert_eq!(run.network().counts(), (1, 0));
+        }
+        let Outcome::Found(Ok(f)) = send(
+            &mut run,
+            Command::Found {
+                player: 0,
+                at: CUT,
+                kind: BuildingKind::Woodcutter,
+            },
+        ) else {
+            panic!()
+        };
+        assert_eq!(run.network().road_byte(CUT), 0x44);
+        assert!(!run.network().queries().site(CUT).can_pass);
+        assert_eq!(
+            send(
+                &mut run,
+                Command::Build {
+                    player: 0,
+                    edit: Edit::RemoveFlag(f)
+                }
+            ),
+            Outcome::Build(Err(Error::ProtectedFlag))
+        );
+        for _ in 0..80 {
+            run.step();
+        }
+        assert_eq!(
+            run.logistics().unwrap().building(f).unwrap().blocked,
+            Some(Blocker::NoWorker(Job::Builder))
+        );
+    }
 }

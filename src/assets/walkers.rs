@@ -1,11 +1,39 @@
-//! Gold WALKER / ABOB lists use shared row dictionaries. Decode only
-//! helper bodies and the board carrier, including both body variants.
+//! Gold WALKER / ABOB lists use shared row dictionaries.
 use super::{invalid, read, shapes::shade_row, FlagSprites, Graphics, Reader, Result, Shape};
+use crate::logistics::{Job, Material};
 use std::path::Path;
 
 pub struct Workers {
-    empty: Vec<Pose>,
-    board: Vec<Pose>,
+    pub(crate) sites: [SiteArt; 2],
+    jobs: std::collections::BTreeMap<usize, Vec<Pose>>,
+    loads: [Vec<Pose>; 3],
+    pub(crate) work: Vec<Option<Shape>>,
+}
+pub(crate) struct SiteArt {
+    pub door: (i32, i32),
+    pub start: usize,
+    pub spots: [(i32, i32); 6],
+}
+impl SiteArt {
+    fn read(data: &[u8], kind: usize) -> Result<Self> {
+        let pos = 0x1c8718 + kind * 36;
+        let record = data
+            .get(pos..pos + 36)
+            .ok_or_else(|| invalid("missing Roman building anchors"))?;
+        let mut r = Reader(&record[6..]);
+        let door = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
+        let start = usize::from(record[21]);
+        if start >= 6 {
+            return Err(invalid("invalid builder start"));
+        }
+        let spots = std::array::from_fn(|i| {
+            (
+                i32::from(record[22 + i] as i8),
+                i32::from(record[28 + i] as i8),
+            )
+        });
+        Ok(Self { door, start, spots })
+    }
 }
 pub(crate) struct Pose {
     pub back: Shape,
@@ -17,20 +45,63 @@ impl Workers {
         if [0, 250, 251, 254].iter().any(|&i| flags.shape(i).is_none())
             || (900..948)
                 .chain(3162..3170)
-                .chain([2223])
+                .chain(2222..=2224)
                 .any(|i| gfx.shape(i).is_none())
         {
             return Err(invalid("missing HQ, worker or ware frame"));
         }
         let folder = root.join("DATA/BOBS");
+        let jobs = read(&folder.join("JOBS.BOB"))?;
+        let loads = read(&folder.join("CARRIER.BOB"))?;
+        let exe = read(&root.join("S2.EXE"))?;
+        crate::world::WorldRules::parse(&exe)?;
         Ok(Self {
-            empty: decode(&read(&folder.join("JOBS.BOB"))?, 0)?,
-            board: decode(&read(&folder.join("CARRIER.BOB"))?, 23)?,
+            sites: [SiteArt::read(&exe, 0)?, SiteArt::read(&exe, 5)?],
+            jobs: [0, 5, 6, 22, 23, 61, 62]
+                .into_iter()
+                .map(|j| Ok((j, decode(&jobs, j)?)))
+                .collect::<Result<_>>()?,
+            loads: [
+                decode(&loads, 22)?,
+                decode(&loads, 23)?,
+                decode(&loads, 24)?,
+            ],
+            work: super::shapes::work_art(&read(&root.join("DATA/CBOB/ROM_BOBS.LST"))?)?,
         })
     }
-    pub(crate) fn pose(&self, carrying: bool, fat: bool, dir: usize, phase: usize) -> &Pose {
-        let frames = if carrying { &self.board } else { &self.empty };
-        &frames[usize::from(fat) * 48 + dir * 8 + phase]
+    pub(crate) fn pose(
+        &self,
+        job: Job,
+        cargo: Option<Material>,
+        fat: bool,
+        dir: usize,
+        phase: usize,
+    ) -> &Pose {
+        let frames = match (job, cargo) {
+            (Job::Helper, Some(m)) => &self.loads[m as usize],
+            _ => {
+                &self.jobs[&match job {
+                    Job::Helper => 0,
+                    Job::Builder => 23,
+                    Job::Leveler => 22,
+                    Job::Carpenter => {
+                        if cargo.is_some() {
+                            62
+                        } else {
+                            6
+                        }
+                    }
+                    Job::Woodcutter => {
+                        if cargo.is_some() {
+                            61
+                        } else {
+                            5
+                        }
+                    }
+                }]
+            }
+        };
+        &frames[usize::from(fat && job == Job::Helper) * 48 + dir * 8 + phase]
     }
 }
 
@@ -71,7 +142,11 @@ fn expand(rows: &Rows, data: &[u8], dy: i32) -> Result<Shape> {
             &mut spans,
         )?;
     }
-    Ok(Shape { spans })
+    Ok(Shape {
+        spans,
+        height: rows.offsets.len() / 2,
+        hot_y: i32::from(rows.hot),
+    })
 }
 fn decode(bytes: &[u8], body: usize) -> Result<Vec<Pose>> {
     let mut r = Reader(bytes);

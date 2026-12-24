@@ -513,3 +513,53 @@ fn all_six_exits_commit_without_leaking_draft_bits() {
     assert_eq!(net.counts(), (6, 0));
     assert_consistent(&net);
 }
+
+#[test]
+fn producer_scores_are_distance_adjusted_and_stop_after_ten_positive_hits() {
+    let w = flat();
+    let rules = rules();
+    let mut net = Network::new(&w, &rules);
+    let flags: Vec<_> = (0..12).map(|i| place(&mut net, n(2 * i, 12))).collect();
+    let mut roads = Vec::new();
+    for &from in &flags[..11] {
+        roads.push(connect(&mut net, from, Kind::Land, &[East, East]));
+    }
+    let mut load = Load::default();
+    let pick = |load: &Load, second| {
+        net.customer(flags[0], load, |f| {
+            if f == flags[1] {
+                5
+            } else if f == flags[2] {
+                second
+            } else {
+                0
+            }
+        })
+    };
+    // The two costs are 12 and 24. Equal adjusted scores retain the first.
+    assert_eq!(pick(&load, 6), Some(flags[1]));
+    assert_eq!(pick(&load, 7), Some(flags[2]));
+    load.busy(roads[1], 20);
+    assert_eq!(pick(&load, 7), Some(flags[1]));
+    assert_eq!(
+        net.customer(flags[0], &load, |f| if f == flags[0] {
+            0
+        } else if f == flags[11] {
+            100
+        } else if f == flags[10] {
+            70
+        } else {
+            5
+        }),
+        Some(flags[10])
+    );
+    assert_eq!(net.customer(flags[0], &load, |_| 0), None);
+    for id in roads {
+        load.busy(id, 23);
+    }
+    // Ten 25-point edges put flag 10 above STORE_DIST (245).
+    assert_eq!(
+        net.customer(flags[0], &load, |f| if f == flags[10] { 100 } else { 0 }),
+        None
+    );
+}

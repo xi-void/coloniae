@@ -1,10 +1,19 @@
-//! One depot, physical workers and flag-to-flag transport. No production.
+//! One depot, physical workers and flag-to-flag transport.
+mod forestry;
+mod industry;
+use industry::Works;
+pub use industry::{
+    schedule_timber, Blocker, Building, BuildingKind, Economy, Job, Material, SiteError, Stage,
+    Task,
+};
 mod depot;
 mod travel;
 use crate::roads::{Change, Edit, Error, FlagId, Kind, Load, Mode, Network, RoadId};
 use crate::world::{Direction, Node, World, WorldRules};
+#[cfg(test)]
+use depot::BOARD;
+use depot::HELPER;
 pub use depot::{Depot, GoldStart, Inventory, PlacementError, Stock};
-use depot::{BOARD, HELPER};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -33,7 +42,11 @@ pub enum Location {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Board {
+pub struct Ware {
+    pub material: Material,
+    /// Tree coordinate follows harvested timber through sawing.
+    pub tree: Option<Node>,
+    pub to_building: bool,
     pub owner: u8,
     pub target: FlagId,
     pub location: Location,
@@ -43,6 +56,8 @@ pub struct Board {
     next: Option<RoadId>,
     queued: u64,
 }
+/// Original board-only interface. Use `wares()` for the whole economy.
+pub type Board = Ware;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Motion {
@@ -54,6 +69,7 @@ pub struct Motion {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Duty {
+    Workplace(FlagId, Task),
     Recruit(RoadId),
     Serve(RoadId),
     Porter,
@@ -72,6 +88,10 @@ pub enum Wait {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Worker {
+    pub job: Job,
+    path: VecDeque<Direction>,
+    entering: Option<FlagId>,
+    retry_revision: Option<u64>,
     pub id: WorkerId,
     pub owner: u8,
     /// As in Gold, node is the destination during interpolation.
@@ -111,6 +131,7 @@ pub struct Counts {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Logistics {
+    pub(crate) works: Works,
     depot: Depot,
     speeds: [[u8; 4]; 3],
     phase: usize,
@@ -120,7 +141,7 @@ pub struct Logistics {
     requests: VecDeque<WareId>,
     slots: BTreeMap<FlagId, [Option<WareId>; 8]>,
     workers: BTreeMap<WorkerId, Worker>,
-    wares: BTreeMap<WareId, Board>,
+    wares: BTreeMap<WareId, Ware>,
     load: Load,
     next_worker: u64,
     next_ware: u64,
@@ -154,6 +175,7 @@ impl Logistics {
         Ok((
             network,
             Self {
+                works: Works::new(start.scripts),
                 depot,
                 speeds: start.speeds,
                 phase: 0,
@@ -180,10 +202,16 @@ impl Logistics {
     pub fn workers(&self) -> impl Iterator<Item = &Worker> {
         self.workers.values()
     }
-    pub fn boards(&self) -> impl Iterator<Item = (WareId, &Board)> {
+    pub fn boards(&self) -> impl Iterator<Item = (WareId, &Ware)> {
+        self.wares().filter(|(_, w)| w.material == Material::Board)
+    }
+    pub fn wares(&self) -> impl Iterator<Item = (WareId, &Ware)> {
         self.wares.iter().map(|(&id, b)| (id, b))
     }
-    pub fn board(&self, id: WareId) -> Option<&Board> {
+    pub fn board(&self, id: WareId) -> Option<&Ware> {
+        self.ware(id).filter(|w| w.material == Material::Board)
+    }
+    pub fn ware(&self, id: WareId) -> Option<&Ware> {
         self.wares.get(&id)
     }
     pub fn slots(&self, flag: FlagId) -> [Option<WareId>; 8] {
@@ -202,7 +230,7 @@ impl Logistics {
         self.tick
     }
     pub fn stalled(&self, age: u64) -> impl Iterator<Item = WareId> + '_ {
-        self.boards()
+        self.wares()
             .filter(move |(_, b)| {
                 b.delivered.is_none() && self.tick.saturating_sub(b.last_progress) >= age
             })
@@ -223,18 +251,30 @@ impl Logistics {
         if player != self.depot.owner || net.flag(target).unwrap().flag.owner != player {
             return Err(DispatchError::WrongOwner);
         }
-        if self.requests.len() >= usize::from(self.depot.stock.boards()) {
+        if self.available(Material::Board) == 0 {
             return Err(DispatchError::NoStock);
         }
         if net.freight(self.depot.flag, target, &self.load).is_none() {
             return Err(DispatchError::Unreachable);
         }
+        Ok(self.reserve(Material::Board, target, false, tick))
+    }
+    fn reserve(
+        &mut self,
+        material: Material,
+        target: FlagId,
+        to_building: bool,
+        tick: u64,
+    ) -> WareId {
         let id = WareId(self.next_ware);
         self.next_ware += 1;
         self.wares.insert(
             id,
-            Board {
-                owner: player,
+            Ware {
+                material,
+                tree: None,
+                to_building,
+                owner: self.depot.owner,
                 target,
                 location: Location::Reserved,
                 delivered: None,
@@ -245,7 +285,7 @@ impl Logistics {
             },
         );
         self.requests.push_back(id);
-        Ok(id)
+        id
     }
 
     pub(crate) fn edit(
@@ -304,6 +344,7 @@ impl Logistics {
                         .and_then(|p| p.roads.first().copied());
                     if next != board.next {
                         if let Some(id) = board.claimed_by.take() {
+                            self.works.stats.lost_claims += 1;
                             let w = self.workers.get_mut(&id).unwrap();
                             w.pickup = None;
                             w.goal = None;
@@ -316,16 +357,46 @@ impl Logistics {
         Ok(change)
     }
 
-    pub(crate) fn advance(&mut self, net: &Network, tick: u64, frame: u16) {
+    pub(crate) fn advance(
+        &mut self,
+        net: &mut Network,
+        tick: u64,
+        frame: u16,
+        rng: &mut crate::sim::GameplayRng,
+    ) {
         self.tick = tick;
         // Process by persistent figure ID. Spawns from this tick's later
         // order phase first move on the following tick.
         let mut active = std::mem::take(&mut self.workers);
-        active.retain(|_, w| self.advance_worker(net, w));
+        active.retain(|_, w| {
+            // A failed land approach cannot improve until the graph changes.
+            // Recheck local congestion and productive work independently.
+            if w.retry_revision == Some(net.revision()) {
+                return true;
+            }
+            w.retry_revision = None;
+            let keep = self.advance_worker(net, w);
+            if w.waiting == Some(Wait::Disconnected)
+                && matches!(
+                    w.duty,
+                    Duty::Returning | Duty::Recruit(_) | Duty::Workplace(_, Task::Approach)
+                )
+            {
+                w.retry_revision = Some(net.revision());
+            }
+            keep
+        });
         self.workers = active;
+        if frame.is_multiple_of(240) {
+            self.request_logs(net);
+        }
         if frame.is_multiple_of(16) {
             self.orders(net);
         }
+        if (frame + 2).is_multiple_of(48) {
+            self.production(net, rng);
+        }
+        self.decay(net);
         if (frame + 1).is_multiple_of(240) {
             let (arrivals, trained) = self.depot.replenish();
             self.counts.arrivals += u64::from(arrivals);
@@ -348,6 +419,10 @@ impl Logistics {
         self.workers.insert(
             id,
             Worker {
+                job: Job::Helper,
+                entering: None,
+                retry_revision: None,
+                path: VecDeque::new(),
                 id,
                 node,
                 owner: self.depot.owner,
@@ -421,6 +496,10 @@ impl Logistics {
             self.counts.recruited += 1;
             return;
         }
+        if self.staff_building(net) {
+            return;
+        }
+        self.order_materials(net);
         if self.requests.is_empty() {
             return;
         }
@@ -437,8 +516,11 @@ impl Logistics {
         };
         let id = self.requests.remove(i).unwrap();
         let porter = self.send(net, Duty::Porter, Some(id));
-        self.depot.stock.wares[BOARD] -= 1;
         let board = self.wares.get_mut(&id).unwrap();
+        self.depot.stock.wares[board.material as usize] -= 1;
+        if board.material == Material::Log {
+            board.tree = self.works.stored_trees.pop_front();
+        }
         board.location = Location::Carried(porter);
         board.last_progress = self.tick;
         self.counts.dispatched += 1;

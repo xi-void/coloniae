@@ -2,8 +2,10 @@
 mod graphics;
 mod iff;
 mod rules;
+mod scripts;
 mod shapes;
 mod stock;
+pub(crate) use scripts::{PoseStep, Scripts};
 mod walkers;
 pub use walkers::Workers;
 mod terrain;

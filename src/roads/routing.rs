@@ -92,7 +92,7 @@ impl Network<'_> {
         self.traverse(from, to, mode, limit, load, mode == Mode::Ware)
     }
 
-    /// M004 has helpers but no boat service. Keep ware weights on land.
+    /// There is no boat service yet. Keep ware weights on land.
     pub(crate) fn freight(&self, from: FlagId, to: FlagId, load: &Load) -> Option<Route> {
         self.traverse(from, to, Mode::Ware, FIND_LIMIT, load, false)
             .ok()?
@@ -110,6 +110,44 @@ impl Network<'_> {
     ) -> Result<Search, Error> {
         let owner = self.flag(from).ok_or(Error::MissingFlag)?.flag.owner;
         self.owned(owner, to)?;
+        Ok(self.scan(to, mode, limit, load, water, |f, _| f == from))
+    }
+
+    /// Walk outwards from a producer. The first ten eligible destinations
+    /// in range order compete. Equal adjusted scores keep the first hit.
+    pub(crate) fn customer(
+        &self,
+        source: FlagId,
+        load: &Load,
+        mut priority: impl FnMut(FlagId) -> u32,
+    ) -> Option<FlagId> {
+        let mut best = None;
+        let mut score = 0;
+        let mut tries = 0;
+        self.scan(source, Mode::Ware, 245, load, false, |f, cost| {
+            let raw = priority(f);
+            if raw != 0 {
+                let adjusted = raw.saturating_sub(cost / 10).max(1);
+                if adjusted > score {
+                    best = Some(f);
+                    score = adjusted;
+                }
+                tries += 1;
+            }
+            tries == 10
+        });
+        best
+    }
+
+    fn scan(
+        &self,
+        to: FlagId,
+        mode: Mode,
+        limit: u32,
+        load: &Load,
+        water: bool,
+        mut stop: impl FnMut(FlagId, u32) -> bool,
+    ) -> Search {
         let mut result = Search {
             revision: self.revision(),
             route: None,
@@ -131,7 +169,7 @@ impl Network<'_> {
         let mut free = BTreeSet::new();
         let mut next_slot = 1usize;
         while let Some((cost, slot, here)) = open.pop_first() {
-            if here == from {
+            if stop(here, cost) {
                 let mut path = Route {
                     flags: vec![here],
                     roads: Vec::new(),
@@ -200,6 +238,6 @@ impl Network<'_> {
             free.insert(slot);
             result.stats.peak_frontier = result.stats.peak_frontier.max(open.len());
         }
-        Ok(result)
+        result
     }
 }

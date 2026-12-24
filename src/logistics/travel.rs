@@ -2,14 +2,15 @@ use super::*;
 use crate::roads::Segment;
 
 impl Logistics {
-    fn walk(&mut self, net: &Network, w: &mut Worker, dir: Direction, gate: bool) {
+    pub(super) fn walk(&mut self, net: &Network, w: &mut Worker, dir: Direction, gate: bool) {
         let world = net.base.world;
         let from = w.node;
         let to = world.neighbour(from, dir);
         let speed = if gate {
             14
         } else {
-            let rise = i16::from(world.elevation(to)) - i16::from(world.elevation(from));
+            let rise =
+                i16::from(net.queries().elevation(to)) - i16::from(net.queries().elevation(from));
             self.phase = (self.phase + 1) & 3;
             self.speeds[if rise > 1 {
                 0
@@ -33,14 +34,14 @@ impl Logistics {
         }
     }
 
-    fn release(&mut self, w: &Worker) {
+    pub(super) fn release(&mut self, w: &Worker) {
         if self.depot.gate == Some(w.id) {
             self.depot.gate = None;
             self.depot.door_open = false;
         }
     }
 
-    pub(super) fn advance_worker(&mut self, net: &Network, w: &mut Worker) -> bool {
+    pub(super) fn advance_worker(&mut self, net: &mut Network, w: &mut Worker) -> bool {
         if let Some(m) = &mut w.motion {
             // Gold decrements an unsigned remaining fraction each tick.
             // Reaching zero clears MOVING. Idle dispatch runs next tick.
@@ -62,7 +63,13 @@ impl Logistics {
             return true;
         }
         w.waiting = None;
+        if let Some(flag) = w.entering.take() {
+            self.receive(w.cargo.take().unwrap(), flag);
+            self.walk(net, w, Direction::SouthEast, true);
+            return true;
+        }
         match w.duty {
+            Duty::Workplace(f, task) => self.workplace(net, w, f, task),
             Duty::Porter => {
                 if w.node == self.depot.position {
                     if self.depot.gate.is_none() {
@@ -70,11 +77,14 @@ impl Logistics {
                     }
                     // A porter unable to drop its load walks it back inside.
                     if let Some(id) = w.cargo {
-                        self.depot.stock.wares[BOARD] += 1;
+                        let load = self.wares.get_mut(&id).unwrap();
+                        self.depot.stock.wares[load.material as usize] += 1;
+                        if let Some(tree) = load.tree.take() {
+                            self.works.stored_trees.push_front(tree)
+                        }
                         self.requests.push_back(id);
-                        let b = self.wares.get_mut(&id).unwrap();
-                        b.location = Location::Reserved;
-                        b.last_progress = self.tick;
+                        load.location = Location::Reserved;
+                        load.last_progress = self.tick;
                         self.counts.deposited += 1;
                     }
                     self.release(w);
@@ -111,6 +121,11 @@ impl Logistics {
                 // has no legal exit until construction reaches it again.
                 if let Some(f) = net.flag_at(w.node) {
                     if let Some(id) = w.cargo {
+                        if self.wares[&id].to_building && self.wares[&id].target == f {
+                            w.entering = Some(f);
+                            self.walk(net, w, Direction::NorthWest, true);
+                            return true;
+                        }
                         if !self.put(net, f, id) {
                             w.waiting = Some(Wait::FullFlag);
                             return true;
@@ -143,8 +158,10 @@ impl Logistics {
                     if self.depot.gate.is_none() {
                         self.depot.door_open = false;
                     }
-                    self.depot.stock.workers[HELPER] += 1;
-                    self.counts.returned += 1;
+                    self.depot.stock.workers[w.job as usize] += 1;
+                    if w.job == Job::Helper {
+                        self.counts.returned += 1;
+                    }
                     self.release(w);
                     return false;
                 }
@@ -163,7 +180,7 @@ impl Logistics {
         true
     }
 
-    fn travel_to(&mut self, net: &Network, w: &mut Worker, destination: FlagId) {
+    pub(super) fn travel_to(&mut self, net: &Network, w: &mut Worker, destination: FlagId) {
         if let Some(f) = net.flag_at(w.node) {
             // Enlist and the first physical step occur on separate idle passes.
             if w.walk
@@ -246,7 +263,14 @@ impl Logistics {
         if let Some(id) = w.cargo {
             let f = w.goal.unwrap();
             target = if f == road.from { 0 } else { len };
-            if self.full(f) && target.abs_diff(pos) <= 1 {
+            let inside = self.wares[&id].to_building && self.wares[&id].target == f;
+            if inside && pos == target {
+                w.entering = Some(f);
+                w.goal = None;
+                self.walk(net, w, Direction::NorthWest, true);
+                return;
+            }
+            if !inside && self.full(f) && target.abs_diff(pos) <= 1 {
                 self.counts.blocked += 1;
                 w.waiting = Some(Wait::FullFlag);
                 return;

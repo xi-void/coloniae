@@ -126,6 +126,9 @@ impl Draft {
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Topology {
+    pub(crate) objects: BTreeMap<Node, u16>,
+    pub(crate) grades: BTreeMap<Node, u8>,
+    entrances: BTreeSet<FlagId>,
     home: Option<FlagId>,
     flags: BTreeMap<FlagId, Junction>,
     positions: BTreeMap<Node, FlagId>,
@@ -146,9 +149,12 @@ impl Topology {
         self.cleared.contains(&n)
     }
     pub(crate) fn has_road(&self, n: Node) -> bool {
-        self.interiors.contains_key(&n)
+        self.objects.get(&n) == Some(&0x4000)
+            || self.interiors.contains_key(&n)
             || self.positions.get(&n).is_some_and(|id| {
-                self.home == Some(*id) || self.flags[id].exits.iter().any(Option::is_some)
+                self.home == Some(*id)
+                    || self.entrances.contains(id)
+                    || self.flags[id].exits.iter().any(Option::is_some)
             })
     }
 
@@ -217,6 +223,28 @@ pub struct Network<'a> {
 }
 
 impl<'a> Network<'a> {
+    pub(crate) fn attach(&mut self, site: Node, flag: FlagId) {
+        self.state.objects.insert(site, 0x4000);
+        self.state.entrances.insert(flag);
+        self.state.revision += 1;
+    }
+
+    pub(crate) fn survey(&mut self, n: Node, height: u8) {
+        if self.base.world.elevation(n) == height {
+            self.state.grades.remove(&n);
+        } else {
+            self.state.grades.insert(n, height);
+        }
+    }
+
+    pub(crate) fn grades(&self) -> &BTreeMap<Node, u8> {
+        &self.state.grades
+    }
+
+    pub(crate) fn set_object(&mut self, n: Node, value: u16) {
+        self.state.objects.insert(n, value);
+    }
+
     /// Validated during scenario creation, before the HQ occupies its footprint.
     pub(crate) fn depot_entrance(&mut self, n: Node, owner: u8) -> FlagId {
         let id = self.state.insert_flag(
@@ -291,6 +319,15 @@ impl<'a> Network<'a> {
     pub fn road_byte(&self, n: Node) -> u8 {
         let n = self.base.world.wrap(n);
         let mut byte = self.base.world.get(Layer::Roads, n);
+        if self.state.objects.get(&n) == Some(&0x4000) {
+            return 0x44;
+        }
+        if self
+            .flag_at(n)
+            .is_some_and(|id| self.state.entrances.contains(&id))
+        {
+            byte |= 1 << 6;
+        }
         if self
             .state
             .home
@@ -391,7 +428,8 @@ impl<'a> Network<'a> {
     /// The preview is private to the builder and excluded from routing. A
     /// failed operation never commits part of a path or consumes an ID.
     pub fn apply(&mut self, player: u8, edit: Edit) -> Result<Change, Error> {
-        if matches!(edit,Edit::RemoveFlag(id) if self.state.home==Some(id)) {
+        if matches!(edit,Edit::RemoveFlag(id) if self.state.home==Some(id) || self.state.entrances.contains(&id))
+        {
             return Err(Error::ProtectedFlag);
         }
         if player >= 7 {

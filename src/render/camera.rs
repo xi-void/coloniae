@@ -1,3 +1,4 @@
+use crate::roads::Network;
 use crate::world::{Node, World};
 
 pub(super) const STEP_X: i32 = 56;
@@ -15,6 +16,13 @@ impl Camera {
         let (x, y) = project(world, world.wrap(node));
         let mut c = Self { x, y };
         c.pan(world, 0, 0);
+        c
+    }
+
+    pub fn at_site(world: &World, net: &Network, node: Node) -> Self {
+        let mut c = Self::at(world, node);
+        let dy = i32::from(world.elevation(node)) - i32::from(net.queries().elevation(node));
+        c.pan(world, 0, dy * HEIGHT_SCALE);
         c
     }
     pub fn pan(&mut self, world: &World, dx: i32, dy: i32) {
@@ -35,6 +43,12 @@ impl Camera {
 
     /// The original MAPPOS::NearestNode scans 20 rows by three columns.
     pub fn center_node(self, world: &World) -> Node {
+        self.nearest(world, |n| world.elevation(n))
+    }
+    pub fn selected(self, world: &World, net: &Network) -> Node {
+        self.nearest(world, |n| net.queries().elevation(n))
+    }
+    pub(super) fn nearest(self, world: &World, height: impl Fn(Node) -> u8) -> Node {
         let col = (self.x - STEP_X / 2).div_euclid(STEP_X);
         let row = (self.y - STEP_Y / 2).div_euclid(STEP_Y);
         let mut best = Node::default();
@@ -42,7 +56,8 @@ impl Camera {
         for y in row..row + 20 {
             for x in col..col + 3 {
                 let n = Node { x, y };
-                let (px, py) = project(world, n);
+                let (px, _) = project(world, n);
+                let py = n.y * STEP_Y - i32::from(height(n)) * HEIGHT_SCALE;
                 let dx = wrapped_distance(self.x - px, world.width() * STEP_X);
                 let dy = wrapped_distance(self.y - py, world.height() * STEP_Y);
                 let d = dx * dx + dy * dy;

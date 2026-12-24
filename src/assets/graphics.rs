@@ -172,6 +172,7 @@ impl Graphics {
                 (200 + offset, 350 + offset)
             }
             0xc800 => (*self.tables.decor.get(id & 255)?)?,
+            0xd400 if id & 127 == 31 => (531, 631),
             0xcc00 => {
                 let offset = ((id >> 8) & 3) * 6 + (id & 7);
                 (515 + offset, 615 + offset)

@@ -2,7 +2,7 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
-## M004 boundaries
+## M005 boundaries
 
 | Owner | Responsibility | Boundary |
 |---|---|---|
@@ -10,12 +10,14 @@ The goal is the Settlers II experience without its engine limitations. The Germa
 | `src/sim/replay.rs` | Tick-stamped edits and probes, ordered outcomes and comparable checkpoints | Owns the optional settlement, advances it after commands and snapshots it on demand. |
 | `src/world/query.rs` | Local terrain, site capability and forward land or water steps | Immutable map and rule inputs. Read live network facts or isolated fixture facts. No topology writes. |
 | `src/world.rs` | Wrapped six-way topology, typed layers, elevation, object identity | Raw imported planes are a map snapshot. Flags and roads have separate stable IDs. |
-| `src/assets/` | Bounded read-only WLD, IFF, landscape, Roman HQ and flag, WALKER/ABOB and build-specific metadata adapters | Decode and validate once. Return owned Rust data. No DOS process, writable installation, transmuted structs or build-time asset generation. |
+| `src/assets/` | Bounded read-only WLD, IFF, landscape, Roman buildings, WALKER/ABOB, work scripts and build-specific metadata adapters | Decode and validate once. Return owned Rust data. No DOS process, writable installation, transmuted structs or build-time asset generation. |
 | `src/render/` | Projection, indexed terrain, sprites, palette presentation and debug overlay | Read immutable terrain and phase. Render effects can be skipped or repeated without changing gameplay. |
 | `src/roads/mod.rs` | Owned flags, six directional links, indexed physical paths and a construction draft | Validate and commit edits locally. No assumption of available carriers. |
-| `src/roads/routing.rs` | Bounded backward route search and statistics | Read immutable topology and optional loads. No global marks or cache. |
+| `src/roads/routing.rs` | Bounded backward route search, forward customer selection and statistics | Read immutable topology and optional loads. No global marks or cache. |
 | `src/logistics/depot.rs` | HQ placement and territory, inventory by Gold ID, store admission and replenishment | Only startup mutates the owned map. One uncontested player, one store. |
-| `src/logistics/mod.rs` and `travel.rs` | Staffing, worker motion, reservations, slots, actual freight and handoff | No presentation, external data reads, production, implicit demand or job completion on timeout. |
+| `src/logistics/mod.rs` and `travel.rs` | Staffing, worker motion, reservations, slots, actual freight and handoff | No presentation, external data reads or job completion on timeout. |
+| `src/logistics/industry.rs` | Construction, staff, inputs, demand, work pulses, output and accounting | One store and two workplace kinds. Calls transport for every external transfer. |
+| `src/logistics/forestry.rs` | Site preparation, off-road travel, tree claims, work steps and stump decay | Reads the loaded scripts. Changes only affected nodes. |
 | `src/main.rs` and `src/construction.rs` | CLI, window, camera, construction controls and host time | Resolve one queued key per tick. Only stamped commands change the network. |
 | `tests/` and `examples/` | Headless reproducibility and cost measurement | Default tests require no display or game files. Opt in to installed data. |
 
@@ -55,6 +57,27 @@ Gold groups the HQ with stores. `Depot` owns its position, entrance ID, owner, i
 
 The exact checkpoint includes the inventory, gate, jobs, worker motions, cargo, reservations, slot order, delivery ticks, load, movement phase, counters and next IDs. Persistence here means simulation state across ticks and in-memory checkpoints. No save format is implied. See [evidence](ARCHAEOLOGY.md#m004-headquarters-and-first-delivery) and [scope decisions](DEVIATIONS.md).
 
+### M005 construction and production
+
+`Command::Found` addresses a building center. Validate the site, ownership and southeast gate before committing. A new workplace uses its protected flag ID as the key. It may wait for a road. A separate position index serves local queries. The network overlays object and elevation changes on the imported map. Site checks, walking speeds, projection, picking and lighting see live heights. A change to the sparse height overrides invalidates the cached ground. Only terrain near changed elevations needs new illumination.
+
+The settlement retains its 8 Hz step. After stamped commands, run workers in ID order, then use the wrapped Gold frame for the following opportunities.
+
+| When | Action |
+|---|---|
+| Frame divisible by 240 | Request one stock log for each eligible mill without inbound logs. |
+| Frame divisible by 16 | Share the HQ exit between unstaffed roads, vacant workplaces and the porter. Dispatch at most one departure. |
+| Frame plus two divisible by 48 | Advance construction and production in gate ID order. A builder also attempts work on arrival. |
+| Every tick after building work | Process the due stump bucket. Run the existing HQ replenishment when frame plus one is divisible by 240. |
+
+A leveler, builder and permanent worker take successive assignments. A flat site or small hut skips leveling. Each job requires a trained worker or a helper and the correct tool. Staff travel on the network and temporary workers return to HQ. `Task` separates the commute, survey, building, harvesting, hauling and doorway steps. `Blocker` records missing inputs, tools or workers, failed access, tree availability, flag pressure and unavailable recipients. Agents waiting for a disconnected land approach retry after topology changes. Local congestion can resolve between edits.
+
+A reservation reduces availability without removing stock. The porter withdraws on departure. Carriers use physical slots and the last carrier enters the building before inventory credit. At receipt, retire the transport ID, decrement the incoming count and increment stored units. At work start, debit one input. A mill owns at most one current batch or pending board, then the carpenter takes the board to the gate. If there is no route or slot, the worker retains the actual ware. The original `DispatchBoard` fixture still ends in a destination slot.
+
+A producer searches **forward** for a customer using live freight costs. Admission uses an ordered index per material keyed by gate ID. Update it when staffing, demand, stock or reservations change. Cap construction by required quantities and mill inputs by six including inbound. A test rebuilds these sets from all buildings. Route selection still traverses the freight graph. The index avoids a separate all-building search per output. Every 48 frames the production pass visits existing buildings. The worker pass remains linear in active figures. Measure both before introducing additional scheduling machinery.
+
+The loader compiles bounded Roman work programs into immutable steps. Felling and leveling advance in simulation with the window closed. Only tree selection draws from the gameplay generator. Builder gestures, saw poses and rendering consume no gameplay draws. Checkpoints include the work state, claims, paths, cargo provenance, site edits, scheduled decay and all outstanding demand. The tree coordinate can cross storage and milling for validation. It has no effect on travel, recipes or priorities. See [the trace](M005_VERIFICATION.md), [Gold evidence](ARCHAEOLOGY.md#m005-construction-and-timber) and [D20–D24](DEVIATIONS.md).
+
 ### Two fidelity policies
 
 **Graphics.** The visual target is the installed German Gold Edition. Start with reconstructed Blue Byte C++ and assembly, then check actual data and behavior. RttR is useful for independent hypotheses. Validate them before adoption. The [shifted map experiment](M002_VERIFICATION.md) illustrates why. Preserve observable integer and indexing behavior, including peculiarities that affect pixels. Require evidence before replacing a rendering path.
@@ -65,7 +88,7 @@ The exact checkpoint includes the inventory, gate, jobs, worker motions, cargo, 
 | --- | --- |
 | Projection and triangle geometry | `game/mapview.cpp:285–343,405–455,505–629,1492–1514`. Check row parity, wrap, height multiplication, one-pixel edge expansion, clipping and integer rounding at negative coordinates. |
 | Texture selection, blending and shading | `game/groundtab.cpp`, `game/mapview.cpp:549–893`, `asm/s2asm_obj03.asm:686–752,847–881`. Preserve set-dependent indices, 8.8 UVs, winding, transparent edges, scan endpoints and lookup order. Compare indexed pixels before RGB expansion when possible. |
-| Height and light | `game/terrain.cpp:909–977`. Keep the stored light for rendering. Use the recovered cursor sequence to validate elevation independently. Confirm arithmetic and clamping before any dynamic relighting. |
+| Height and light | `game/terrain.cpp:909–977`. Use stored lighting outside the affected stencil. Apply the validated integer stencil locally after leveling. Test cached redraw against a fresh frame. |
 | Objects and environment | `game/mapview.cpp:1104–1170,1624–1650`, `game/objpics.cpp:21–135`, `game/bob.cpp:196–260`, `asm/s2asm_obj11.asm`. Verify hotspot signs, scale, clipping, overlap and shadow order, tree phase, vegetation and water at fixed times. |
 | Palette and time | `game/display.cpp:68–71,124–136`, `game/palette.cpp:198–220,626–694`. Check DAC precision, rotation direction, tick thresholds and cadence against original output. Keep cosmetic time separate from the gameplay clock. |
 
@@ -100,7 +123,7 @@ A checkpoint retains the full simulation value, including both generator words a
 
 ## Scaling to large economies
 
-Design scenarios for thousands of settlers, hundreds to thousands of buildings and extensive networks. M004 measures a single delivery. The following are design constraints and candidates for later profiling.
+Design scenarios for thousands of settlers, hundreds to thousands of buildings and extensive networks. M004 measures a single delivery. M005 adds ten linked workplaces with a simultaneous network cut and repair. The following are design constraints and candidates for later profiling.
 
 - **Roads and flags.** Retain the monotonic handles. If storage is ever recycled, add generations to reject stale references. Maintain endpoint incidence and a reverse index of jobs using each segment. Distinguish topology changes from mutable load costs. An edit invalidates affected reachability and cached paths. Every cached next hop must match ownership, travel mode, graph revision and relevant congestion costs. If dependency coverage is uncertain, recompute. Validate against a simple reference search including equal-cost paths before optimizing.
 - **Transport.** A ware occupies exactly one state, for example store, flag queue, carried or delivered. Track order, destination, next hop, carrier, reserved space and last progress tick. Make transfers atomic at legal handoff points. Preserve segment travel time, eight-slot flag capacity, owner priorities and land/water restrictions. Validate per-ware conservation against production and consumption events.
@@ -115,7 +138,7 @@ For each active order retain the last successful transition, next expected oppor
 
 ## Measurement plan
 
-Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. Current measurements cover clock bookkeeping, replay, CPU rendering, process RSS and uncached routing. The delivery example separately times individual ticks up to the first arrival. Sustained throughput needs a representative economy. Do not extrapolate bookkeeping cost to a settlement.
+Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. Current measurements cover clock bookkeeping, replay, CPU rendering, process RSS and uncached routing. The delivery and timber examples separately time individual ticks up to the first arrival and first newly harvested board in HQ. Sustained throughput needs a representative economy. Do not extrapolate bookkeeping cost to a settlement.
 
 | Scenario family | Checks and measurements as systems arrive |
 |---|---|
@@ -132,4 +155,4 @@ Collect representative results before choosing numerical targets. Compare identi
 
 - M002 checks replay with different redraw counts and records the ordering of instrumented gameplay draws. Keep binary input and any compatibility repair as distinct stages.
 - M003 measures frontier width, repeated edits, failed searches and equal-cost choices. An added shortcut may improve a path even if no previously cached segment changed. Use conservative invalidation until a tighter rule is verified.
-- M004 exercises lost reservations. Later compare indexed and exhaustive demand and measure event cancellation cost when many producers wake together. Validate queue and inventory contents in checkpoints alongside event counts.
+- M004 exercises lost reservations. M005 compares indexed demand with an exhaustive check and measures a tick with 22 simultaneous road removals. Check queue and inventory contents alongside event counts.

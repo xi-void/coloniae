@@ -1,7 +1,8 @@
-use super::{
-    blit, FlagSprites, Graphics, Node, Vertex, Workers, World, HEIGHT_SCALE, STEP_X, STEP_Y,
+use super::{blit, FlagSprites, Graphics, Vertex, Workers, HEIGHT_SCALE, STEP_X, STEP_Y};
+use crate::logistics::{
+    Building, BuildingKind, Duty, Job, Logistics, Material, Stage, Task, Worker,
 };
-use crate::logistics::Worker;
+use crate::roads::Network;
 
 pub(super) struct Painter<'a> {
     pub dst: &'a mut [u8],
@@ -58,7 +59,149 @@ impl Painter<'_> {
             );
         }
     }
-    pub fn board(&mut self, x: i32, y: i32, slot: usize) {
+    fn pair(&mut self, slot: usize, x: i32, y: i32, pct: usize) {
+        for i in [slot + 1, slot] {
+            if let Some(s) = self.flags.shape(i) {
+                super::blit_part(self.dst, s, x, y, &self.gfx.shadow, pct)
+            }
+        }
+    }
+
+    pub fn site(&mut self, l: &Logistics, b: &Building, art: &Workers, x: i32, y: i32) {
+        let number = if b.kind == BuildingKind::Woodcutter {
+            17
+        } else {
+            33
+        };
+        let base = 250 + 5 * number;
+        let anchors = &art.sites[b.kind as usize];
+        match b.stage {
+            Stage::Leveling => self.pair(450, x, y, 100),
+            Stage::Construction => {
+                self.pair(455, x, y, 100);
+                let progress = b.progress() as usize;
+                self.pair(base + 2, x, y, (progress * 2).min(100));
+                if progress > 50 {
+                    self.pair(base, x, y, (progress - 50) * 2);
+                }
+                for i in 0..2 {
+                    for j in 0..b.stock[i + 1] {
+                        blit(
+                            self.dst,
+                            self.gfx.shape(2223 + i).unwrap(),
+                            x + anchors.door.0 + i as i32 * 8,
+                            y + anchors.door.1 - 4 * i32::from(j),
+                            &self.gfx.shadow,
+                        );
+                    }
+                }
+                if b.builder_since != 0 {
+                    self.builder(l, b, art, x, y);
+                }
+            }
+            Stage::Ready => {
+                self.pair(base, x, y, 100);
+                if let Some(step) = l.mill_pose(b) {
+                    self.script(art, step, x, y)
+                }
+            }
+        }
+    }
+
+    // Traverse the installed builder anchors. This animation is cosmetic.
+    // Bounce at the ends without consuming the gameplay generator.
+    fn builder(&mut self, l: &Logistics, b: &Building, art: &Workers, x: i32, y: i32) {
+        let a = &art.sites[b.kind as usize];
+        let mut t = (l.tick() - b.builder_since) as i32;
+        let (mut px, mut py) = (28, 28);
+        let mut spot = a.start;
+        let mut left = true;
+        // The two six-point paths close after ten legs. Fast-forward cycles.
+        let mut period = 0;
+        for leg in 0..=21 {
+            let (tx, ty) = a.spots[spot];
+            let (dx, dy) = (tx - px, ty - py);
+            let steps = dx.abs().max(dy.abs()).max(1);
+            if t < steps {
+                let d = match (dx > 0, dy.signum()) {
+                    (true, 0) => 0,
+                    (true, 1) => 1,
+                    (false, 1) => 2,
+                    (false, 0) => 3,
+                    (false, _) => 4,
+                    _ => 5,
+                };
+                self.figure(
+                    art,
+                    Job::Builder,
+                    None,
+                    false,
+                    (d, self.phase as usize),
+                    (x + px + dx * t / steps, y + py + dy * t / steps),
+                );
+                return;
+            }
+            px = tx;
+            py = ty;
+            t -= steps;
+            let anim = &l.works.scripts.build[spot / 2];
+            let len = if b.step > 0 { 2 * anim.len() as i32 } else { 0 };
+            if t < len {
+                self.script(art, anim[t as usize / 2], x + px, y + py);
+                return;
+            }
+            t -= len;
+            if spot == 0 {
+                left = false
+            } else if spot == 5 {
+                left = true
+            }
+            spot = if left { spot - 1 } else { spot + 1 };
+            if leg > 0 {
+                period += steps + len;
+            }
+            if leg == 10 {
+                t %= period;
+            }
+        }
+    }
+    fn script(&mut self, art: &Workers, step: crate::assets::PoseStep, x: i32, y: i32) {
+        let at = (x + i32::from(step.dx), y + i32::from(step.dy));
+        if step.figure {
+            let dir = usize::from(step.picture >> 8);
+            if dir < 6 {
+                self.figure(
+                    art,
+                    Job::Woodcutter,
+                    None,
+                    false,
+                    (dir, usize::from(step.phase)),
+                    at,
+                )
+            }
+        } else if let Some(Some(s)) = art.work.get(usize::from(step.picture)) {
+            blit(self.dst, s, at.0, at.1, &self.gfx.shadow);
+        }
+    }
+    fn figure(
+        &mut self,
+        art: &Workers,
+        job: Job,
+        material: Option<Material>,
+        fat: bool,
+        (dir, frame): (usize, usize),
+        at: (i32, i32),
+    ) {
+        let pose = art.pose(job, material, fat, dir, frame);
+        for shape in [
+            self.gfx.shape(900 + dir * 8 + frame).unwrap(),
+            &pose.back,
+            &pose.body,
+        ] {
+            blit(self.dst, shape, at.0, at.1, &self.gfx.shadow)
+        }
+    }
+    pub fn ware(&mut self, x: i32, y: i32, slot: usize, material: Material) {
         let distance = 2 + 3 * (slot / 2) as i32;
         let dx = if slot.is_multiple_of(2) {
             distance
@@ -68,7 +211,7 @@ impl Painter<'_> {
         let dy = if slot >= 6 { 0 } else { 5 - (slot / 2) as i32 };
         blit(
             self.dst,
-            self.gfx.shape(2223).unwrap(),
+            self.gfx.shape(2222 + material as usize).unwrap(),
             x + dx,
             y + dy,
             &self.gfx.shadow,
@@ -77,13 +220,28 @@ impl Painter<'_> {
 
     pub fn worker(
         &mut self,
-        world: &World,
-        home: Node,
+        net: &Network,
+        l: &Logistics,
         w: &Worker,
         art: &Workers,
         mut x: i32,
         mut y: i32,
     ) {
+        if matches!(w.duty, Duty::Workplace(_, Task::Inside | Task::Builder)) {
+            return;
+        }
+        if let Some(pose) = l.work_pose(w) {
+            self.script(art, pose, x, y);
+            return;
+        }
+        let door = |n| {
+            if n == l.depot().position {
+                Some((3, 5))
+            } else {
+                l.building_at(n).map(|b| art.sites[b.kind as usize].door)
+            }
+        };
+        let world = net.queries();
         let dir = w.facing as usize;
         let frame = if let Some(m) = w.motion {
             // Interpolate backwards from the projected destination. Shift
@@ -91,15 +249,15 @@ impl Painter<'_> {
             let prev = w.node.adjacent(m.direction.opposite());
             let mut dx = (2 * (prev.x - w.node.x) + (prev.y & 1) - (w.node.y & 1)) * STEP_X / 2;
             let mut dy = (prev.y - w.node.y) * STEP_Y;
-            if m.from == home {
-                dx += 3;
-                dy += 5;
+            if let Some((u, v)) = door(m.from) {
+                dx += u;
+                dy += v;
             }
-            if w.node == home {
-                x += 3;
-                y += 5;
-                dx -= 3;
-                dy -= 5;
+            if let Some((u, v)) = door(w.node) {
+                x += u;
+                y += v;
+                dx -= u;
+                dy -= v;
             }
             let delta = i32::from(world.elevation(w.node)) - i32::from(world.elevation(m.from));
             let t = i32::from(m.remaining);
@@ -109,13 +267,13 @@ impl Painter<'_> {
         } else {
             6
         };
-        let pose = art.pose(w.cargo.is_some(), w.fat(), dir, frame);
-        for shape in [
-            self.gfx.shape(900 + dir * 8 + frame).unwrap(),
-            &pose.back,
-            &pose.body,
-        ] {
-            blit(self.dst, shape, x, y, &self.gfx.shadow);
-        }
+        self.figure(
+            art,
+            w.job,
+            w.cargo.and_then(|id| l.ware(id)).map(|ware| ware.material),
+            w.fat(),
+            (dir, frame),
+            (x, y),
+        );
     }
 }

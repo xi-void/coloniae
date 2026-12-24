@@ -6,10 +6,10 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
-**[M004 is complete](docs/M004_VERIFICATION.md).** Watch two helpers walk
-out of a Roman headquarters, take up their road assignments and relay a
-board from HQ stock to a destination flag. This is a single-settlement
-demonstration. Construction sites, production, missions and saves remain
+**[M005 is complete](docs/M005_VERIFICATION.md).** Build a woodcutter's hut
+and a sawmill on MISS200. Follow a tree from the forest through the mill to a
+new board in headquarters. The demo uses one Roman settlement, limited stock
+and real road transport. Other production chains, missions and saves remain
 future work.
 
 For graphics, the target is the original German Gold presentation, including its
@@ -27,6 +27,9 @@ semantics while improving determinism, reliability and performance.
 - HQ mode uses the map start, the German Gold stock records and a local
   territory claim. The entrance, store porter, road carriers and boards use
   original graphics. A flag holds at most eight wares.
+- Levelers prepare uneven mill sites. Builders use delivered boards and stone.
+  Woodcutters fell mature trees and carpenters saw one log into one board.
+  Workers and carriers wait when a route, tool, input or free slot is missing.
 - The camera crosses map edges. A diagnostic overlay shows FPS, tick count and
   the map node at the center of the window.
 - Local queries classify the six incident triangles, slopes, site capacity, flag
@@ -94,6 +97,28 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
 | Escape or window close | Exit |
 
+## Build the timber chain
+
+```sh
+./target/release/settlers2-rs --timber
+```
+
+Press **Enter** to start, **Tab** to toggle 16× playback, **Space** to pause
+or resume and **Escape** to exit. Leave the two roads intact for the reference
+run. The first board made from a newly felled tree reaches HQ at tick 3,360
+(seven simulated minutes, about 26 seconds at 16×). Look for **NEW BOARD IN HQ**
+and **41** boards. HQ starts with 44 and construction uses four. Production
+continues while materials are available. Playback speed changes how much host
+time is fed to the 8 Hz clock. It never skips work.
+
+To build by hand, start `./target/release/settlers2-rs --hq` on the default
+map. **C** places a woodcutter's hut and **M** places a sawmill at the
+crosshair. Both use a flag one node southeast. A successful placement centers
+that flag. From **Home**, tap **R 3 3 F 5 C**, then **R 1 1 1 F 5 M**.
+These keys lay two land roads and attach the workplaces just northwest of
+their endpoints. Manual timing can change the delivery tick. Use the road
+controls below to disconnect and restore the chain.
+
 ## Follow a board from the HQ
 
 ```sh
@@ -108,8 +133,8 @@ On MISS200 the HQ starts at (33, 38). Two helpers leave the 52 in stock.
 A separate porter takes one of 44 boards through the door. Watch the board
 move from the entrance at (33, 39) to (34, 41), then to (35, 43).
 At tick 253 (31.625 simulation seconds), look for **1 ARRIVED** and **43 BOARDS**.
-The board remains in a real slot on the last flag. This test ends there
-because there is no receiving building yet. Automatic recruitment at tick
+The board remains in a real slot on the last flag. This earlier demo deliberately
+ends at a flag without a receiving building. Automatic recruitment at tick
 238 accounts for the change from 50 to 45 helpers in stock.
 
 For manual construction, run `./target/release/settlers2-rs --hq` and tap
@@ -119,9 +144,10 @@ timing changes the arrival tick. Try removing a road at an interior node
 during transit. A stranded carrier keeps the board until a legal path is
 restored. The HQ gate and flags holding or expecting cargo are protected.
 
-Both modes use normal unlimited-game stock on the chosen landscape.
-They require the Roman lists and `DATA/BOBS/JOBS.BOB` and
-`DATA/BOBS/CARRIER.BOB`. Changes last only for this run.
+All HQ modes use normal unlimited-game stock on the chosen landscape.
+Keep the Roman lists, `DATA/BOBS/JOBS.BOB`, `DATA/BOBS/CARRIER.BOB`,
+`DATA/CBOB/ROM_BOBS.LST` and `DATA/ANIMDAT/ROM_ANIM.DAT` in the installation.
+Even headless settlement runs use the work scripts. Changes last only for this run.
 
 ## Try a road on MISS200
 
@@ -172,6 +198,8 @@ cargo test --release --locked -- --include-ignored --nocapture
 cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
 cargo run --release --locked --example delivery
+cargo run --release --locked --example timber
+cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocapture
 ```
 
 ## Roadmap
@@ -182,7 +210,8 @@ cargo run --release --locked --example delivery
 | M002 · complete | Terrain and placement queries across map seams, deterministic replay fixtures |
 | M003 · complete | Flags, physical land and water roads, edits and deterministic routing |
 | M004 · complete | Roman HQ, helper recruitment, first physical board relay and finite flag queues |
-| M005–M006 | Construction, production chains, a playable settlement economy and native saves |
+| M005 · complete | Site leveling, construction, woodcutting, milling and delivery of new boards to HQ |
+| M006 | Expanded production chains, a playable settlement economy and native saves |
 | M007 | Territory, military, ships, AI and campaign progression |
 
 See the [milestone plan](docs/MILESTONES.md), [engine architecture](docs/ARCHITECTURE.md)

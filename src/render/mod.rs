@@ -26,6 +26,7 @@ pub struct Renderer<'a> {
     pixels: Vec<u32>,
     visible: Vec<(Node, [Vertex; 4])>,
     max_lift: i32,
+    grades: std::collections::BTreeMap<Node, u8>,
 }
 
 impl<'a> Renderer<'a> {
@@ -37,6 +38,7 @@ impl<'a> Renderer<'a> {
             .max()
             .unwrap_or(0);
         Self {
+            grades: Default::default(),
             world,
             gfx,
             last_view: None,
@@ -88,6 +90,11 @@ impl<'a> Renderer<'a> {
         construction: Option<(&Network<'_>, &FlagSprites)>,
         economy: Option<(&Logistics, &Workers)>,
     ) -> &[u32] {
+        let grades = construction.map(|(net, _)| net.grades());
+        if grades.map_or(!self.grades.is_empty(), |new| new != &self.grades) {
+            self.grades = grades.cloned().unwrap_or_default();
+            self.last_view = None;
+        }
         if self.last_view != Some(camera) {
             self.paint_terrain(camera);
             self.last_view = Some(camera);
@@ -114,7 +121,7 @@ impl<'a> Renderer<'a> {
         for &(n, corners) in &self.visible {
             let Vertex { x, y, .. } = corners[0];
             let object = if let Some((net, sprites)) = construction {
-                if let Some((l, _)) = economy {
+                if let Some((l, workers)) = economy {
                     let mut paint = settlement::Painter {
                         dst: &mut self.indexed,
                         gfx: self.gfx,
@@ -124,6 +131,8 @@ impl<'a> Renderer<'a> {
                     paint.border(corners, self.world.get(Layer::Territory, n));
                     if n == l.depot().position {
                         paint.headquarters(x, y, l.depot().door_open());
+                    } else if let Some(site) = l.building_at(n) {
+                        paint.site(l, site, workers, x, y);
                     }
                 }
                 if let Some(id) = net.flag_at(n) {
@@ -139,8 +148,8 @@ impl<'a> Renderer<'a> {
                             phase,
                         };
                         for (slot, ware) in l.slots(id).iter().enumerate() {
-                            if ware.is_some() {
-                                paint.board(x, y, slot);
+                            if let Some(load) = ware.and_then(|id| l.ware(id)) {
+                                paint.ware(x, y, slot, load.material);
                             }
                         }
                     }
@@ -164,7 +173,7 @@ impl<'a> Renderer<'a> {
                     phase,
                 };
                 for worker in here {
-                    paint.worker(self.world, l.depot().position, worker, workers, x, y);
+                    paint.worker(construction.unwrap().0, l, worker, workers, x, y);
                 }
             }
         }
@@ -182,7 +191,12 @@ impl<'a> Renderer<'a> {
     }
 
     pub fn present_status(&mut self, camera: Camera, tick: u64, fps: u32, status: &str) -> &[u32] {
-        let node = camera.center_node(self.world);
+        let node = camera.nearest(self.world, |n| {
+            self.grades
+                .get(&self.world.wrap(n))
+                .copied()
+                .unwrap_or_else(|| self.world.elevation(n))
+        });
         overlay::draw(&mut self.pixels, node, tick, fps);
         overlay::status(&mut self.pixels, status);
         &self.pixels
@@ -202,12 +216,37 @@ impl<'a> Renderer<'a> {
         let top = origin_y.div_euclid(STEP_Y) - 3;
         let bottom = (origin_y + HEIGHT as i32 + self.max_lift + 128).div_euclid(STEP_Y);
         let world = self.world;
+        let grades = &self.grades;
+        let height = |n| {
+            i32::from(
+                grades
+                    .get(&world.wrap(n))
+                    .copied()
+                    .unwrap_or_else(|| world.elevation(n)),
+            )
+        };
         let vertex = |n| {
-            let (x, y) = project(world, n);
+            let (x, mut y) = project(world, n);
+            let mut light = i32::from(world.get(Layer::Light, n));
+            if !grades.is_empty() {
+                y += (i32::from(world.elevation(n)) - height(n)) * HEIGHT_SCALE;
+                let west = world.neighbour(n, West);
+                let ww = world.neighbour(west, West);
+                let sw = world.neighbour(west, SouthWest);
+                let ne = world.neighbour(n, NorthEast);
+                if [world.wrap(n), west, ww, sw, ne]
+                    .iter()
+                    .any(|p| grades.contains_key(p))
+                {
+                    let slope =
+                        2 * height(west) + height(ww) + 3 * (height(sw) - height(ne) - height(n));
+                    light = (64 - 3 * slope).clamp(0, 128);
+                }
+            }
             Vertex {
                 x: x - origin_x,
                 y: y - origin_y,
-                light: i32::from(world.get(Layer::Light, n)),
+                light,
             }
         };
         let lower = |n| world.get(Layer::Lower, n) & 63;
@@ -338,6 +377,10 @@ fn centroid(a: Vertex, b: Vertex, c: Vertex) -> Vertex {
 }
 
 fn blit(dst: &mut [u8], shape: &Shape, x: i32, y: i32, shadow: &[u8; 256]) {
+    blit_part(dst, shape, x, y, shadow, 100);
+}
+fn blit_part(dst: &mut [u8], shape: &Shape, x: i32, y: i32, shadow: &[u8; 256], percent: usize) {
+    let first = (shape.height - shape.height * percent / 100) as i32 - shape.hot_y;
     for Span {
         x: dx,
         y: dy,
@@ -345,6 +388,9 @@ fn blit(dst: &mut [u8], shape: &Shape, x: i32, y: i32, shadow: &[u8; 256]) {
         pixels,
     } in &shape.spans
     {
+        if percent != 100 && *dy < first {
+            continue;
+        }
         let row = y + dy;
         let left = x + dx;
         let start = 0.max(left);

@@ -544,3 +544,144 @@ fn hq_demo_handoffs_match_replay_and_original_art_fixtures() {
     );
     assert_eq!(l.board(goods.unwrap()).unwrap().delivered, Some(253));
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
+    use settlers2_rs::{
+        assets::Workers,
+        logistics::{schedule_timber, GoldStart, Job, Material, Stock},
+        sim::replay::Outcome,
+    };
+    let root = root();
+    let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let mut other = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&root, m.set).unwrap();
+    let flags = FlagSprites::load(&root, m.set).unwrap();
+    let art = Workers::load(&root, &gfx, &flags).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let mut run = Replay::with_hq(
+        &mut m.world,
+        gfx.rules(),
+        m.start.unwrap(),
+        stock.clone(),
+        1234,
+    )
+    .unwrap();
+    let mut twin = Replay::with_hq(
+        &mut other.world,
+        gfx.rules(),
+        other.start.unwrap(),
+        stock,
+        1234,
+    )
+    .unwrap();
+    schedule_timber(&mut run).unwrap();
+    schedule_timber(&mut twin).unwrap();
+    let world = run.world();
+    let camera = Camera::at(world, Node { x: 33, y: 39 });
+    let mut scene = Renderer::new(world, &gfx);
+    let tree = Node { x: 29, y: 41 };
+    let mut steps = Vec::new();
+    let mut progress = Vec::new();
+    let mut chain = Vec::new();
+    let mut board = None;
+    let frames = [
+        (21, 0x7815ca1755c5a60eu64),
+        (480, 0xb56d296251dba77fu64),
+        (810, 0x69cd4af9e3bf32d2u64),
+        (1149, 0x1baab640f7c66ba7u64),
+        (1430, 0xed3d5d8d05ce7029u64),
+        (1435, 0xda86a983a16ca439u64),
+        (1700, 0xca0bee7715cd19e3u64),
+        (2204, 0x1144d33a80186f57u64),
+        (2637, 0x2a3eb8785ca61deeu64),
+        (2900, 0x6d84a402806c7469u64),
+        (3117, 0x8ddff3007dfe3321u64),
+        (3213, 0x804a9bcf67bbfc2cu64),
+        (3360, 0x206df67c6d022403u64),
+    ];
+    for t in 1..=3360 {
+        let applied = run.step();
+        assert_eq!(applied, twin.step());
+        for c in applied {
+            assert!(
+                matches!(c.outcome, Outcome::Build(Ok(_)) | Outcome::Found(Ok(_))),
+                "{c:?}"
+            );
+        }
+        let l = run.logistics().unwrap();
+        let stats = l.economy();
+        let object = run.network().queries().object(tree);
+        if object & 0xfc00 == 0xc400 && object & 8 != 0 {
+            let stage = (object >> 4) & 3;
+            if steps.last() != Some(&stage) {
+                steps.push(stage);
+            }
+        }
+        let state = (
+            stats.leveled,
+            stats.built,
+            stats.felled.min(1),
+            stats.fresh_sawn,
+            stats.fresh_stored,
+        );
+        if progress.last().is_none_or(|&(_, s)| s != state) {
+            progress.push((t, state));
+        }
+        for worker in l.workers() {
+            if let Some(id) = worker.cargo {
+                let w = l.ware(id).unwrap();
+                if w.tree == Some(tree) {
+                    let hop = (worker.job, w.material);
+                    if chain.last() != Some(&hop) {
+                        chain.push(hop);
+                    }
+                    if w.material == Material::Board {
+                        assert_eq!(id, *board.get_or_insert(id));
+                    }
+                }
+            }
+        }
+        if let Some(&(_, expected)) = frames.iter().find(|&&(n, _)| n == t) {
+            let mut pan = camera;
+            pan.pan(world, 33, -17);
+            scene.draw_settlement(pan, 5, &run, &flags, &art);
+            let pixels = scene.draw_settlement(camera, 0, &run, &flags, &art);
+            let mut fresh = Renderer::new(world, &gfx);
+            assert!(
+                pixels == fresh.draw_settlement(camera, 0, &run, &flags, &art),
+                "stale redraw {t}"
+            );
+            let actual = pixels.iter().fold(0xcbf29ce484222325u64, |acc, &p| {
+                (acc ^ u64::from(p)).wrapping_mul(0x100000001b3)
+            });
+            assert_eq!(actual, expected, "frame {t}");
+            assert_eq!(run.checkpoint(), twin.checkpoint());
+        }
+    }
+    assert_eq!(steps, [0, 1, 2, 3]);
+    assert_eq!(
+        progress.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
+        [1, 658, 1149, 1435, 2637, 3117, 3360]
+    );
+    assert_eq!(
+        chain,
+        [
+            (Job::Woodcutter, Material::Log),
+            (Job::Helper, Material::Log),
+            (Job::Carpenter, Material::Board),
+            (Job::Helper, Material::Board)
+        ]
+    );
+    let l = run.logistics().unwrap();
+    let e = l.economy();
+    assert_eq!(e.first_return, Some((3360, tree, board.unwrap())));
+    assert_eq!(
+        (e.boards_used, e.stones_used, e.felled, e.logs_used),
+        (4, 2, 3, 2)
+    );
+    assert_eq!(&l.depot().stock.wares()[..3], &[23, 41, 66]);
+    assert_eq!(l.depot().stock.workers()[19..21], [10, 6]);
+    assert!(l.buildings().all(|b| b.staffed()));
+}

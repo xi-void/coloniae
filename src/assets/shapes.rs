@@ -10,6 +10,8 @@ pub(crate) struct Span {
 }
 
 pub(crate) struct Shape {
+    pub height: usize,
+    pub hot_y: i32,
     pub spans: Vec<Span>,
 }
 
@@ -47,6 +49,10 @@ impl FlagSprites {
     }
 }
 
+pub(super) fn work_art(data: &[u8]) -> Result<Vec<Option<Shape>>> {
+    parse(data, 2600, false)
+}
+
 fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>> {
     let mut r = Reader(data);
     r.tag(20000)?;
@@ -75,10 +81,18 @@ fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>
                         None
                     } else {
                         let data = r.memory()?;
-                        if flags {
+                        if expected == 2600 {
+                            if kind == 4 && matches!(slot,24..=39|253..=290|353..=356) {
+                                Some(decode_flag(data, w, h, hx, hy)?)
+                            } else {
+                                None
+                            }
+                        } else if flags {
                             match (slot, kind) {
                                 (0, 4) => Some(decode_flag(data, w, h, hx, hy)?),
-                                (250 | 254, 2) | (251, 7) => {
+                                (250 | 254, 2)
+                                | (251, 7)
+                                | (335..=339 | 415..=419 | 450..=451 | 455..=456, 2 | 7) => {
                                     Some(decode(data, w, h, hx, hy, kind == 7)?)
                                 }
                                 (100..=107 | 140..=147, 4) => {
@@ -93,7 +107,7 @@ fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>
                             Some(decode_flag(data, w, h, hx, hy)?)
                         } else if ((200..680).contains(&slot) && kind != 4)
                             || ((900..948).contains(&slot) && kind == 7)
-                            || (slot == 2223 && kind == 2)
+                            || ((2222..=2224).contains(&slot) && kind == 2)
                         {
                             Some(decode(data, w, h, hx, hy, kind == 7)?)
                         } else {
@@ -154,7 +168,11 @@ fn decode(data: &[u8], w: usize, h: usize, hx: i32, hy: i32, shadow: bool) -> Re
             return Err(invalid("incomplete sprite row"));
         }
     }
-    Ok(Shape { spans })
+    Ok(Shape {
+        spans,
+        height: h,
+        hot_y: hy,
+    })
 }
 
 // SHADEBOB rows terminate at the declared width. Only the player-color runs
@@ -172,7 +190,11 @@ fn decode_flag(data: &[u8], w: usize, h: usize, hx: i32, hy: i32) -> Result<Shap
         }
         shade_row(&mut r, w, -hx, y as i32 - hy, &mut spans)?;
     }
-    Ok(Shape { spans })
+    Ok(Shape {
+        spans,
+        height: h,
+        hot_y: hy,
+    })
 }
 
 pub(super) fn shade_row(

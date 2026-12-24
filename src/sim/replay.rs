@@ -1,6 +1,7 @@
 //! Tick-ordered headless fixtures. This is an in-memory comparison boundary,
 //! not a file format, an input device or a network protocol.
 use super::Simulation;
+use crate::logistics::{BuildingKind, SiteError};
 use crate::logistics::{DispatchError, GoldStart, Logistics, PlacementError, WareId};
 use crate::roads::{Change, Edit, Error as RoadError, FlagId, Mode, Network, Topology};
 use crate::world::{Direction, Layer, Node, Queries, Road, Site, World, WorldRules};
@@ -14,6 +15,11 @@ pub struct Stamp {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
+    Found {
+        player: u8,
+        at: Node,
+        kind: BuildingKind,
+    },
     BeginLand {
         player: u8,
         at: Node,
@@ -44,6 +50,7 @@ pub enum Command {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Outcome {
+    Found(Result<FlagId, SiteError>),
     Dispatch(Result<WareId, DispatchError>),
     Build(Result<Change, RoadError>),
     Route(Result<Option<Hop>, RoadError>),
@@ -152,6 +159,12 @@ impl<'a> Replay<'a> {
         {
             let (stamp, command) = self.pending.pop_first().unwrap();
             let outcome = match command {
+                Command::Found { player, at, kind } => Outcome::Found(
+                    self.logistics
+                        .as_mut()
+                        .ok_or(SiteError::NoDepot)
+                        .and_then(|l| l.found_site(&mut self.network, player, at, kind)),
+                ),
                 Command::Build { player, edit } => Outcome::Build(self.build(player, edit)),
                 Command::BeginLand { player, at } => Outcome::Build(
                     self.network
@@ -201,7 +214,12 @@ impl<'a> Replay<'a> {
             });
         }
         if let Some(logistics) = &mut self.logistics {
-            logistics.advance(&self.network, self.sim.ticks(), self.sim.frame());
+            logistics.advance(
+                &mut self.network,
+                self.sim.ticks(),
+                self.sim.frame(),
+                &mut self.sim.gameplay,
+            );
         }
         applied
     }
