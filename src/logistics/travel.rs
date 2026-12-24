@@ -1,0 +1,293 @@
+use super::*;
+use crate::roads::Segment;
+
+impl Logistics {
+    fn walk(&mut self, net: &Network, w: &mut Worker, dir: Direction, gate: bool) {
+        let world = net.base.world;
+        let from = w.node;
+        let to = world.neighbour(from, dir);
+        let speed = if gate {
+            14
+        } else {
+            let rise = i16::from(world.elevation(to)) - i16::from(world.elevation(from));
+            self.phase = (self.phase + 1) & 3;
+            self.speeds[if rise > 1 {
+                0
+            } else if rise < -1 {
+                2
+            } else {
+                1
+            }][self.phase]
+        };
+        w.node = to;
+        w.motion = Some(Motion {
+            from,
+            direction: dir,
+            speed,
+            remaining: 0u8.wrapping_sub(speed),
+        });
+        w.facing = dir;
+        w.last_progress = self.tick;
+        if let Some(id) = w.cargo {
+            self.wares.get_mut(&id).unwrap().last_progress = self.tick;
+        }
+    }
+
+    fn release(&mut self, w: &Worker) {
+        if self.depot.gate == Some(w.id) {
+            self.depot.gate = None;
+            self.depot.door_open = false;
+        }
+    }
+
+    pub(super) fn advance_worker(&mut self, net: &Network, w: &mut Worker) -> bool {
+        if let Some(m) = &mut w.motion {
+            // Gold decrements an unsigned remaining fraction each tick.
+            // Reaching zero clears MOVING. Idle dispatch runs next tick.
+            m.remaining = m.remaining.saturating_sub(m.speed);
+            if self.depot.gate == Some(w.id)
+                && self.tick.is_multiple_of(5)
+                && (15..240).contains(&m.remaining)
+            {
+                self.depot.door_open = m.direction == Direction::NorthWest;
+                if self.depot.door_open {
+                    // Incoming store porters free the shared dispatch gate
+                    // during the return animation (FIGURES::Step).
+                    self.depot.gate = None;
+                }
+            }
+            if m.remaining == 0 {
+                w.motion = None;
+            }
+            return true;
+        }
+        w.waiting = None;
+        match w.duty {
+            Duty::Porter => {
+                if w.node == self.depot.position {
+                    if self.depot.gate.is_none() {
+                        self.depot.door_open = false;
+                    }
+                    // A porter unable to drop its load walks it back inside.
+                    if let Some(id) = w.cargo {
+                        self.depot.stock.wares[BOARD] += 1;
+                        self.requests.push_back(id);
+                        let b = self.wares.get_mut(&id).unwrap();
+                        b.location = Location::Reserved;
+                        b.last_progress = self.tick;
+                        self.counts.deposited += 1;
+                    }
+                    self.release(w);
+                    return false;
+                }
+                let id = w.cargo.unwrap();
+                if self.put(net, self.depot.flag, id) {
+                    w.cargo = None;
+                }
+                self.walk(net, w, Direction::NorthWest, true);
+            }
+            Duty::Recruit(r) => {
+                self.release(w);
+                let road = net.road(r).unwrap();
+                // CS_H_STOCKMAN checks Dest, the requested end. Only a
+                // completed approach on a road can settle at the other end.
+                if let Some(f) = net.flag_at(w.node).filter(|&f| {
+                    f == road.from || (f == road.to && w.walk.is_some_and(|(_, end)| end == f))
+                }) {
+                    w.duty = Duty::Serve(r);
+                    w.walk = None;
+                    w.goal = None;
+                    w.last_progress = self.tick;
+                    self.load.busy(r, 0);
+                    debug_assert_eq!(net.flag(f).unwrap().position, w.node);
+                } else {
+                    self.travel_to(net, w, road.from);
+                }
+            }
+            Duty::Serve(r) => self.service(net, w, r),
+            Duty::Displaced => {
+                self.release(w);
+                // Complete an already started step only. A severed interior
+                // has no legal exit until construction reaches it again.
+                if let Some(f) = net.flag_at(w.node) {
+                    if let Some(id) = w.cargo {
+                        if !self.put(net, f, id) {
+                            w.waiting = Some(Wait::FullFlag);
+                            return true;
+                        }
+                        w.cargo = None;
+                    }
+                    w.duty = Duty::Returning;
+                    w.walk = None;
+                } else if let Some(r) = net.road_at(w.node).filter(|r| self.needed.contains(r)) {
+                    self.needed.remove(&r);
+                    self.staff.insert(r, Some(w.id));
+                    self.load.busy(r, 0);
+                    w.duty = Duty::Serve(r);
+                    w.walk = None;
+                    let road = net.road(r).unwrap();
+                    if w.cargo.is_some() && w.goal.and_then(|f| road.other(f)).is_none() {
+                        let i = net.offset(r, w.node).unwrap();
+                        w.goal = Some(if road.steps[i - 1] == w.facing {
+                            road.to
+                        } else {
+                            road.from
+                        });
+                    }
+                } else {
+                    w.waiting = Some(Wait::RemovedRoad);
+                }
+            }
+            Duty::Returning => {
+                if w.node == self.depot.position {
+                    if self.depot.gate.is_none() {
+                        self.depot.door_open = false;
+                    }
+                    self.depot.stock.workers[HELPER] += 1;
+                    self.counts.returned += 1;
+                    self.release(w);
+                    return false;
+                }
+                if net.flag_at(w.node) == Some(self.depot.flag) {
+                    if self.depot.gate.is_none() {
+                        self.depot.gate = Some(w.id);
+                        self.walk(net, w, Direction::NorthWest, true);
+                    } else {
+                        w.waiting = Some(Wait::DoorBusy);
+                    }
+                } else {
+                    self.travel_to(net, w, self.depot.flag);
+                }
+            }
+        }
+        true
+    }
+
+    fn travel_to(&mut self, net: &Network, w: &mut Worker, destination: FlagId) {
+        if let Some(f) = net.flag_at(w.node) {
+            // Enlist and the first physical step occur on separate idle passes.
+            if w.walk
+                .is_none_or(|(id, end)| end == f || net.road(id).is_none())
+            {
+                w.walk = net
+                    .route(f, destination, Mode::Walk)
+                    .ok()
+                    .and_then(|s| s.route)
+                    .and_then(|p| Some((*p.roads.first()?, *p.flags.get(1)?)));
+                if w.walk.is_none() {
+                    w.waiting = Some(Wait::Disconnected);
+                }
+                return;
+            }
+        } else if w.walk.is_none_or(|(r, _)| net.offset(r, w.node).is_none()) {
+            // A split may retire the road underneath a walking recruit.
+            // Choose the reachable end of the new physical segment.
+            w.walk = net.road_at(w.node).and_then(|r| {
+                let road = net.road(r)?;
+                if road.kind != Kind::Land {
+                    return None;
+                }
+                let i = net.offset(r, w.node)?;
+                [(road.from, i), (road.to, road.steps.len() - i)]
+                    .into_iter()
+                    .filter_map(|(f, n)| {
+                        Some((
+                            n + net.route(f, destination, Mode::Walk).ok()?.route?.cost as usize,
+                            f,
+                        ))
+                    })
+                    .min()
+                    .map(|(_, f)| (r, f))
+            });
+        }
+        if let Some((id, end)) = w.walk {
+            let road = net.road(id).unwrap();
+            let pos = net.offset(id, w.node).unwrap();
+            let dir = if end == road.to {
+                road.steps[pos]
+            } else {
+                road.steps[pos - 1].opposite()
+            };
+            self.walk(net, w, dir, false);
+        } else {
+            w.waiting = Some(Wait::Disconnected);
+        }
+    }
+
+    fn select(&self, road: &Segment, r: RoadId, pos: usize) -> Option<(FlagId, WareId)> {
+        let mut ends = [road.from, road.to];
+        if pos * 100 / road.steps.len() >= 30 {
+            ends.reverse();
+        }
+        for f in ends {
+            // One ware priority. Gold walks newest-first and accepts equal
+            // priority, giving the oldest entry precedence even after reuse.
+            if let Some(id) = self
+                .slots(f)
+                .into_iter()
+                .flatten()
+                .filter(|id| {
+                    let b = &self.wares[id];
+                    b.next == Some(r) && b.claimed_by.is_none()
+                })
+                .min_by_key(|id| self.wares[id].queued)
+            {
+                return Some((f, id));
+            }
+        }
+        None
+    }
+
+    fn service(&mut self, net: &Network, w: &mut Worker, r: RoadId) {
+        let road = net.road(r).unwrap();
+        let pos = net.offset(r, w.node).unwrap();
+        let len = road.steps.len();
+        let mut target = pos;
+        if let Some(id) = w.cargo {
+            let f = w.goal.unwrap();
+            target = if f == road.from { 0 } else { len };
+            if self.full(f) && target.abs_diff(pos) <= 1 {
+                self.counts.blocked += 1;
+                w.waiting = Some(Wait::FullFlag);
+                return;
+            }
+            if pos == target {
+                if self.put(net, f, id) {
+                    w.cargo = None;
+                    w.goal = None;
+                    w.last_progress = self.tick;
+                }
+                return;
+            }
+        } else if let Some(id) = w.pickup {
+            let flag = w.goal.unwrap();
+            target = if flag == road.from { 0 } else { len };
+            if pos == target {
+                self.take(w, id);
+                w.goal = road.other(flag);
+                w.last_progress = self.tick;
+                return;
+            }
+        } else if (self.tick + w.id.0).is_multiple_of(3) {
+            let usage = self.load.usage(r);
+            if let Some((f, id)) = self.select(road, r, pos) {
+                self.load.busy(r, usage.saturating_add(1));
+                self.wares.get_mut(&id).unwrap().claimed_by = Some(w.id);
+                w.pickup = Some(id);
+                w.goal = Some(f);
+                // RunCarrier claims now and starts approaching on next idle.
+            } else {
+                self.load.busy(r, usage.saturating_sub(10));
+                target = len / 2;
+            }
+        }
+        if pos != target {
+            let dir = if pos < target {
+                road.steps[pos]
+            } else {
+                road.steps[pos - 1].opposite()
+            };
+            self.walk(net, w, dir, false);
+        }
+    }
+}

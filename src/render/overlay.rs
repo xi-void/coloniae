@@ -26,6 +26,22 @@ fn glyph(c: char) -> [u8; 7] {
         'K' => [17, 18, 20, 24, 20, 18, 17],
         'X' => [17, 17, 10, 4, 10, 17, 17],
         'Y' => [17, 17, 10, 4, 4, 4, 4],
+        'A' => [14, 17, 17, 31, 17, 17, 17],
+        'B' => [30, 17, 17, 30, 17, 17, 30],
+        'D' => [30, 17, 17, 17, 17, 17, 30],
+        'E' => [31, 16, 16, 30, 16, 16, 31],
+        'G' => [14, 17, 16, 23, 17, 17, 14],
+        'H' => [17, 17, 17, 31, 17, 17, 17],
+        'J' => [7, 2, 2, 2, 2, 18, 12],
+        'L' => [16, 16, 16, 16, 16, 16, 31],
+        'M' => [17, 27, 21, 21, 17, 17, 17],
+        'N' => [17, 25, 25, 21, 19, 19, 17],
+        'O' => [14, 17, 17, 17, 17, 17, 14],
+        'Q' => [14, 17, 17, 17, 21, 18, 13],
+        'R' => [30, 17, 17, 30, 20, 18, 17],
+        'U' => [17, 17, 17, 17, 17, 17, 14],
+        'V' => [17, 17, 17, 17, 17, 10, 4],
+        'W' => [17, 17, 17, 21, 21, 21, 10],
         _ => [0; 7],
     }
 }
@@ -70,6 +86,40 @@ pub(super) fn draw(dst: &mut [u32], node: Node, tick: u64, fps: u32) {
         ] {
             dst[at + WIDTH + 1] = 0x112023;
             dst[at] = INK;
+        }
+    }
+}
+
+pub(super) fn status(dst: &mut [u32], line: &str) {
+    if line.is_empty() {
+        return;
+    }
+    let top = HEIGHT - 52;
+    let end = (36 + line.len() * 12).min(WIDTH - 14);
+    for row in top..top + 36 {
+        for x in 14..end {
+            let i = row * WIDTH + x;
+            dst[i] = if x < 17 {
+                GOLD
+            } else {
+                0x10191d + ((dst[i] & 0xf8f8f8) >> 3)
+            };
+        }
+    }
+    for (i, c) in line.chars().take((WIDTH - 50) / 12).enumerate() {
+        let color = if c.is_ascii_digit() || i >= 44 {
+            GOLD
+        } else {
+            INK
+        };
+        for (row, bits) in glyph(c).into_iter().enumerate() {
+            for bit in 0..5 {
+                if bits & (16 >> bit) != 0 {
+                    let p = (top + 11 + row * 2) * WIDTH + 27 + i * 12 + bit * 2;
+                    dst[p..p + 2].fill(color);
+                    dst[p + WIDTH..p + WIDTH + 2].fill(color);
+                }
+            }
         }
     }
 }

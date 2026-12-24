@@ -97,6 +97,9 @@ pub struct Graphics {
 }
 
 impl Graphics {
+    pub(crate) fn shape(&self, slot: usize) -> Option<&Shape> {
+        self.shapes.get(slot)?.as_ref()
+    }
     pub fn rules(&self) -> &WorldRules {
         &self.tables.rules
     }

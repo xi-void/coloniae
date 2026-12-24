@@ -4,6 +4,8 @@ mod camera;
 mod overlay;
 mod raster;
 mod roads;
+mod settlement;
+use crate::{assets::Workers, logistics::Logistics, sim::replay::Replay};
 
 use crate::assets::{Face, FlagSprites, Graphics, Shape, Span};
 use crate::roads::Network;
@@ -47,7 +49,7 @@ impl<'a> Renderer<'a> {
     }
 
     pub fn draw(&mut self, camera: Camera, phase: u8, palette_step: usize) -> &[u32] {
-        self.compose(camera, phase, palette_step, None)
+        self.compose(camera, phase, palette_step, None, None)
     }
 
     pub fn draw_roads(
@@ -58,7 +60,24 @@ impl<'a> Renderer<'a> {
         net: &Network<'_>,
         sprites: &FlagSprites,
     ) -> &[u32] {
-        self.compose(camera, phase, palette_step, Some((net, sprites)))
+        self.compose(camera, phase, palette_step, Some((net, sprites)), None)
+    }
+
+    pub fn draw_settlement(
+        &mut self,
+        camera: Camera,
+        palette_step: usize,
+        run: &Replay<'_>,
+        flags: &FlagSprites,
+        workers: &Workers,
+    ) -> &[u32] {
+        self.compose(
+            camera,
+            run.simulation().animation(),
+            palette_step,
+            Some((run.network(), flags)),
+            run.logistics().map(|l| (l, workers)),
+        )
     }
 
     fn compose(
@@ -67,6 +86,7 @@ impl<'a> Renderer<'a> {
         phase: u8,
         palette_step: usize,
         construction: Option<(&Network<'_>, &FlagSprites)>,
+        economy: Option<(&Logistics, &Workers)>,
     ) -> &[u32] {
         if self.last_view != Some(camera) {
             self.paint_terrain(camera);
@@ -82,14 +102,48 @@ impl<'a> Renderer<'a> {
                 }
             }
         }
-        for &(n, [Vertex { x, y, .. }, ..]) in &self.visible {
+        let mut actors = std::collections::BTreeMap::new();
+        if let Some((l, _)) = economy {
+            for worker in l.workers() {
+                actors
+                    .entry(worker.node)
+                    .or_insert_with(Vec::new)
+                    .push(worker);
+            }
+        }
+        for &(n, corners) in &self.visible {
+            let Vertex { x, y, .. } = corners[0];
             let object = if let Some((net, sprites)) = construction {
+                if let Some((l, _)) = economy {
+                    let mut paint = settlement::Painter {
+                        dst: &mut self.indexed,
+                        gfx: self.gfx,
+                        flags: sprites,
+                        phase,
+                    };
+                    paint.border(corners, self.world.get(Layer::Territory, n));
+                    if n == l.depot().position {
+                        paint.headquarters(x, y, l.depot().door_open());
+                    }
+                }
                 if let Some(id) = net.flag_at(n) {
                     let landing = net.flag(id).unwrap().flag.landing;
                     for shape in sprites.frames(landing, phase.wrapping_add(id.phase())) {
                         blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
                     }
-                    continue;
+                    if let Some((l, _)) = economy {
+                        let mut paint = settlement::Painter {
+                            dst: &mut self.indexed,
+                            gfx: self.gfx,
+                            flags: sprites,
+                            phase,
+                        };
+                        for (slot, ware) in l.slots(id).iter().enumerate() {
+                            if ware.is_some() {
+                                paint.board(x, y, slot);
+                            }
+                        }
+                    }
                 }
                 net.queries().object(n)
             } else {
@@ -98,6 +152,19 @@ impl<'a> Renderer<'a> {
             if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
                 for shape in [shadow, image].into_iter().flatten() {
                     blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
+                }
+            }
+            if let (Some((_, flags)), Some((l, workers)), Some(here)) =
+                (construction, economy, actors.get(&n))
+            {
+                let mut paint = settlement::Painter {
+                    dst: &mut self.indexed,
+                    gfx: self.gfx,
+                    flags,
+                    phase,
+                };
+                for worker in here {
+                    paint.worker(self.world, l.depot().position, worker, workers, x, y);
                 }
             }
         }
@@ -111,8 +178,13 @@ impl<'a> Renderer<'a> {
     }
 
     pub fn present(&mut self, camera: Camera, tick: u64, fps: u32) -> &[u32] {
+        self.present_status(camera, tick, fps, "")
+    }
+
+    pub fn present_status(&mut self, camera: Camera, tick: u64, fps: u32, status: &str) -> &[u32] {
         let node = camera.center_node(self.world);
         overlay::draw(&mut self.pixels, node, tick, fps);
+        overlay::status(&mut self.pixels, status);
         &self.pixels
     }
 

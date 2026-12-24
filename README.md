@@ -6,10 +6,11 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
-**[M003 is complete and verified](docs/M003_VERIFICATION.md).** Open an original
-map, inspect terrain and sites, build roads between flags in a temporary test
-scenario, and compare walking and ware routes. Settlers, deliveries, buildings,
-missions and saved games remain future work.
+**[M004 is complete](docs/M004_VERIFICATION.md).** Watch two helpers walk
+out of a Roman headquarters, take up their road assignments and relay a
+board from HQ stock to a destination flag. This is a single-settlement
+demonstration. Construction sites, production, missions and saves remain
+future work.
 
 For graphics, the target is the original German Gold presentation, including its
 integer arithmetic and animation timing. For simulation, we preserve gameplay
@@ -23,7 +24,9 @@ semantics while improving determinism, reliability and performance.
   textured terrain, shadows, rocks, animated trees and palette cycling.
 - The simulation advances at **8 Hz**. The accumulator retains fractional time and
   overdue ticks. Rendering and animation never draw from the seeded gameplay RNG.
-  There are no simulated settlers yet.
+- HQ mode uses the map start, the German Gold stock records and a local
+  territory claim. The entrance, store porter, road carriers and boards use
+  original graphics. A flag holds at most eight wares.
 - The camera crosses map edges. A diagnostic overlay shows FPS, tick count and
   the map node at the center of the window.
 - Local queries classify the six incident triangles, slopes, site capacity, flag
@@ -59,7 +62,7 @@ Clippy for your toolchain. With rustup, run `rustup component add rustfmt clippy
 
 Supply your own **German Gold Edition V1.51** installation. The loader checks the size
 and build markers of the verified `S2.EXE` dated `Aug 11 1997 15:21:40`. It reads
-terrain and decoration tables from that file without executing it. Other builds
+terrain, decoration, starting stock and travel data from that file without executing it. Other builds
 need separate verification. Keep the installation outside the repository, with
 `S2.EXE`, `DATA/` and `GFX/` together and the original filename case intact.
 The viewer opens these files read-only. No original files are included here.
@@ -91,6 +94,35 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
 | Escape or window close | Exit |
 
+## Follow a board from the HQ
+
+```sh
+./target/release/settlers2-rs --delivery
+```
+
+Press **Enter** to start. **Space** pauses or resumes. Leave the two
+roads intact for the reference run. **Home** centers the entrance flag.
+The status line and terminal report stock, working carriers and arrivals.
+
+On MISS200 the HQ starts at (33, 38). Two helpers leave the 52 in stock.
+A separate porter takes one of 44 boards through the door. Watch the board
+move from the entrance at (33, 39) to (34, 41), then to (35, 43).
+At tick 253 (31.625 simulation seconds), look for **1 ARRIVED** and **43 BOARDS**.
+The board remains in a real slot on the last flag. This test ends there
+because there is no receiving building yet. Automatic recruitment at tick
+238 accounts for the change from 50 to 45 helpers in stock.
+
+For manual construction, run `./target/release/settlers2-rs --hq` and tap
+**R 2 2 F R 2 2 F B** at the entrance. The road controls below also work here.
+**B** requests one board for the selected connected land flag. Manual input
+timing changes the arrival tick. Try removing a road at an interior node
+during transit. A stranded carrier keeps the board until a legal path is
+restored. The HQ gate and flags holding or expecting cargo are protected.
+
+Both modes use normal unlimited-game stock on the chosen landscape.
+They require the Roman lists and `DATA/BOBS/JOBS.BOB` and
+`DATA/BOBS/CARRIER.BOB`. Changes last only for this run.
+
 ## Try a road on MISS200
 
 ```sh
@@ -106,7 +138,7 @@ At the starting crosshair (33, 38), tap **F R 1 1 1 1 F** to build east.
 Then **4 4 F** splits the road at (35, 38). Press **Home T 1 1 1 1 T** to
 query the whole walk. The title and terminal should show cost 4 with the next
 hop at (35, 38). Repeat with G for a ware cost of 24. These are routing weights.
-No goods move yet.
+The isolated `--roads` fixture has no settlement.
 
 | Key | Action in `--roads` |
 | --- | --- |
@@ -139,6 +171,7 @@ export S2_DATA="$HOME/Games/siedler2"
 cargo test --release --locked -- --include-ignored --nocapture
 cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
+cargo run --release --locked --example delivery
 ```
 
 ## Roadmap
@@ -148,7 +181,7 @@ cargo run --release --locked --example viewport
 | M001 · complete | Native viewer, original terrain data and deterministic clock |
 | M002 · complete | Terrain and placement queries across map seams, deterministic replay fixtures |
 | M003 · complete | Flags, physical land and water roads, edits and deterministic routing |
-| M004 · planned | First carrier delivery with finite capacity |
+| M004 · complete | Roman HQ, helper recruitment, first physical board relay and finite flag queues |
 | M005–M006 | Construction, production chains, a playable settlement economy and native saves |
 | M007 | Territory, military, ships, AI and campaign progression |
 

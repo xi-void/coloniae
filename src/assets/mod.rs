@@ -3,6 +3,9 @@ mod graphics;
 mod iff;
 mod rules;
 mod shapes;
+mod stock;
+mod walkers;
+pub use walkers::Workers;
 mod terrain;
 
 use std::io::{self, Read};

@@ -1,0 +1,183 @@
+use crate::roads::FlagId;
+use crate::world::{Direction, Layer, Node, Queries, Size, World, WorldRules};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+pub(super) const BOARD: usize = 1;
+pub(super) const HELPER: usize = 0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stock {
+    Low,
+    Normal,
+    High,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Inventory {
+    pub(crate) wares: [u16; 31],
+    pub(crate) workers: [u16; 30],
+}
+
+impl Inventory {
+    pub fn helpers(&self) -> u16 {
+        self.workers[HELPER]
+    }
+    pub fn boards(&self) -> u16 {
+        self.wares[BOARD]
+    }
+    /// Gold WARE_* and JOB_* indexes, including zero-stock types.
+    pub fn wares(&self) -> &[u16; 31] {
+        &self.wares
+    }
+    pub fn workers(&self) -> &[u16; 30] {
+        &self.workers
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GoldStart {
+    pub(crate) inventory: Inventory,
+    pub(crate) speeds: [[u8; 4]; 3],
+}
+
+impl GoldStart {
+    pub fn inventory(&self) -> &Inventory {
+        &self.inventory
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Depot {
+    pub position: Node,
+    pub flag: FlagId,
+    pub owner: u8,
+    pub stock: Inventory,
+    pub(crate) gate: Option<super::WorkerId>,
+    pub(crate) door_open: bool,
+    pub(crate) land: u16,
+}
+impl Depot {
+    pub fn land(&self) -> u16 {
+        self.land
+    }
+    pub fn door_open(&self) -> bool {
+        self.door_open
+    }
+
+    // One store, default 100% recruit setting. Count arrivals independently
+    // of helper-to-private conversions, including above-cap starting stocks.
+    pub(super) fn replenish(&mut self) -> (u16, u16) {
+        let s = &mut self.stock;
+        let incoming = (self.land / 200)
+            .max(1)
+            .min(100u16.saturating_sub(s.helpers()));
+        let trained = [s.helpers(), s.wares[10], s.wares[28], s.wares[29]]
+            .into_iter()
+            .min()
+            .unwrap();
+        for index in [10, 28, 29] {
+            s.wares[index] -= trained;
+        }
+        s.workers[22] += trained;
+        s.workers[HELPER] = s.helpers() - trained + incoming;
+        (incoming, trained)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlacementError {
+    Occupied,
+    InvalidSite,
+    Contested,
+    InsufficientSpace,
+}
+
+/// Equivalent to the single, uncontested HQ spread. Gold's initial ring
+/// wraps, but Spread skips positions off the physical sheet (CURSOR::Walk).
+pub(super) fn occupy(
+    w: &mut World,
+    rules: &WorldRules,
+    at: Node,
+    owner: u8,
+) -> Result<u16, PlacementError> {
+    use Direction::*;
+    let gate = w.neighbour(at, SouthEast);
+    let mut ring = BTreeSet::new();
+    for center in [at, gate] {
+        ring.insert(center);
+        ring.extend(Direction::ALL.map(|d| w.neighbour(center, d)));
+    }
+    if ring.len() != 10 {
+        return Err(PlacementError::InsufficientSpace);
+    }
+    if ring.iter().any(|&p| w.owner(p).is_some()) {
+        return Err(PlacementError::Occupied);
+    }
+    let q = Queries::new(w, rules);
+    if !q.site(at).allows(Size::Small) || !q.site(gate).can_flag || q.has_road(gate) {
+        return Err(PlacementError::InvalidSite);
+    }
+    let mut region = BTreeMap::from([(at, 10u8)]);
+    let mut fringe = VecDeque::from([at]);
+    while let Some(p) = fringe.pop_front() {
+        let strength = region[&p];
+        if strength < 2 {
+            continue;
+        }
+        for dir in Direction::ALL {
+            let next = p.adjacent(dir);
+            if next != w.wrap(next) || region.contains_key(&next) {
+                continue;
+            }
+            if w.owner(next).is_some() {
+                return Err(PlacementError::Contested);
+            }
+            region.insert(next, strength - 1);
+            fringe.push_back(next);
+        }
+    }
+    for &p in &ring {
+        region.entry(p).or_insert(0);
+    }
+    let width = w.width();
+    let index = |p: Node| (p.y * width + p.x) as usize;
+    // The WLD player start records share their object class with live flags.
+    for i in 0..w.plane(Layer::ObjectHigh).len() {
+        if w.plane(Layer::ObjectHigh)[i] == 0x80 && w.plane(Layer::ObjectLow)[i] < 7 {
+            w.plane_mut(Layer::ObjectLow)[i] = 0;
+            w.plane_mut(Layer::ObjectHigh)[i] = 0;
+        }
+    }
+    for (&p, &strength) in &region {
+        let i = index(p);
+        w.plane_mut(Layer::Owner)[i] = (w.plane(Layer::Owner)[i] & !7) | owner;
+        w.plane_mut(Layer::Territory)[i] = strength | if ring.contains(&p) { 128 } else { 0 };
+        w.plane_mut(Layer::Right)[i] &= 0x7f;
+    }
+    // A border edge has two owned endpoints and an outside third vertex.
+    for &p in region.keys() {
+        for d in [East, SouthEast, SouthWest] {
+            let n = w.neighbour(p, d);
+            if !region.contains_key(&n) {
+                continue;
+            }
+            if [5, 1].iter().any(|offset| {
+                !region.contains_key(&w.neighbour(p, Direction::ALL[(d as usize + offset) % 6]))
+            }) {
+                w.plane_mut(Layer::Territory)[index(p)] |= 16 << (d as u8);
+                for end in [p, n] {
+                    w.plane_mut(Layer::Right)[index(end)] |= 0x80;
+                }
+            }
+        }
+    }
+    for d in [West, NorthWest, NorthEast] {
+        let i = index(w.neighbour(at, d));
+        w.plane_mut(Layer::Sites)[i] |= 0x80;
+    }
+    let i = index(at);
+    w.plane_mut(Layer::ObjectLow)[i] = 0;
+    w.plane_mut(Layer::ObjectHigh)[i] = 0x40;
+    w.plane_mut(Layer::Roads)[i] = 0x44;
+    Ok(region.len() as u16)
+}

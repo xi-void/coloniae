@@ -2,18 +2,20 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
-## M003 boundaries
+## M004 boundaries
 
 | Owner | Responsibility | Boundary |
 |---|---|---|
 | `src/sim.rs` | Integer tick, scheduler phase, seeded gameplay generator, duration accumulator | No window, assets, host clock or file paths. Pacer is driven by the host. A step takes exactly one logical unit. |
-| `src/sim/replay.rs` | Tick-stamped edits and probes, ordered outcomes and comparable checkpoints | No input device, saves, wall time or actor actions. |
+| `src/sim/replay.rs` | Tick-stamped edits and probes, ordered outcomes and comparable checkpoints | Owns the optional settlement, advances it after commands and snapshots it on demand. |
 | `src/world/query.rs` | Local terrain, site capability and forward land or water steps | Immutable map and rule inputs. Read live network facts or isolated fixture facts. No topology writes. |
 | `src/world.rs` | Wrapped six-way topology, typed layers, elevation, object identity | Raw imported planes are a map snapshot. Flags and roads have separate stable IDs. |
-| `src/assets/` | Bounded read-only WLD, IFF, landscape, Roman flag and build-specific metadata adapters | Decode and validate once. Return owned Rust data. No DOS process, writable installation, transmuted structs or build-time asset generation. |
+| `src/assets/` | Bounded read-only WLD, IFF, landscape, Roman HQ and flag, WALKER/ABOB and build-specific metadata adapters | Decode and validate once. Return owned Rust data. No DOS process, writable installation, transmuted structs or build-time asset generation. |
 | `src/render/` | Projection, indexed terrain, sprites, palette presentation and debug overlay | Read immutable terrain and phase. Render effects can be skipped or repeated without changing gameplay. |
 | `src/roads/mod.rs` | Owned flags, six directional links, indexed physical paths and a construction draft | Validate and commit edits locally. No assumption of available carriers. |
 | `src/roads/routing.rs` | Bounded backward route search and statistics | Read immutable topology and optional loads. No global marks or cache. |
+| `src/logistics/depot.rs` | HQ placement and territory, inventory by Gold ID, store admission and replenishment | Only startup mutates the owned map. One uncontested player, one store. |
+| `src/logistics/mod.rs` and `travel.rs` | Staffing, worker motion, reservations, slots, actual freight and handoff | No presentation, external data reads, production, implicit demand or job completion on timeout. |
 | `src/main.rs` and `src/construction.rs` | CLI, window, camera, construction controls and host time | Resolve one queued key per tick. Only stamped commands change the network. |
 | `tests/` and `examples/` | Headless reproducibility and cost measurement | Default tests require no display or game files. Opt in to installed data. |
 
@@ -21,9 +23,9 @@ Use the library directly from tests. Keep the executable a host of the library. 
 
 ### Query boundaries
 
-The executable can inspect a wrapped node without loading sprites or opening a display. `WorldRules::load` decodes ground kinds and decoration blocking and removal flags from the verified installation once. The graphics adapter shares this metadata. `World` keeps the imported planes intact. `Queries` evaluates terrain and site properties on demand from a fixed neighborhood. A site may depend on the southeast entrance, adjacent obstacles and a second ring. Derive entrance availability directly from local flag constraints to avoid recursive site queries and stale editor caches.
+The executable can inspect a wrapped node without loading sprites or opening a display. `WorldRules::load` decodes ground kinds and decoration blocking and removal flags from the verified installation once. The graphics adapter shares this metadata. The ordinary viewer keeps the imported planes intact. The optional HQ start initializes its own in-memory planes before any replay commands. `Queries` evaluates terrain and site properties on demand from a fixed neighborhood. A site may depend on the southeast entrance, adjacent obstacles and a second ring. Derive entrance availability directly from local flag constraints to avoid recursive site queries and stale editor caches.
 
-Keep potential size, permission to plant a flag, passage, growth, road blocking and player ownership separate. A site can support a house even when a neighboring flag prevents another flag there. `road_step` checks a single proposed forward step for a supplied player. The caller provides the number of preceding water steps. A flag input is a read-only fact indexed by wrapped position, with owner and landing status. The network handles origin checks, path validation and splitting. Military restrictions and territory updates are outside this milestone.
+Keep potential size, permission to plant a flag, passage, growth, road blocking and player ownership separate. A site can support a house even when a neighboring flag prevents another flag there. `road_step` checks a single proposed forward step for a supplied player. The caller provides the number of preceding water steps. A flag input is a read-only fact indexed by wrapped position, with owner and landing status. The network handles origin checks, path validation and splitting. Military restrictions and changes to established territory remain open.
 
 ### M003 construction and routing
 
@@ -38,6 +40,20 @@ Walking uses land step count. Ware routing also permits water and charges road a
 The search visits only the reached part of the network. Ordered collections give logarithmic lookup and a deterministic work order. The explicit path and statistics make this uncached implementation a reference for later profiling. No per-tick map scan, global mark reset, connectivity rebuild or eager rerouting is needed. The test oracle uses separate forward edge relaxation. Profile disconnected searches first. Any cache must consider added shortcuts, owner, water access, search bound and load changes.
 
 The renderer keeps projected corners for visible cells, then overlays road faces and node caps on the indexed terrain before drawing scenery, shadows and flags. The draft is visible only to this display path. It reads no simulation RNG. The optional Roman list is decoded once for the current landscape. No scene cache depends on a topology revision.
+
+### M004 headquarters and physical transport
+
+`Replay::with_hq` consumes a validated `GoldStart`. The loader reads stock and slope speeds once. Placement verifies the site, gate, neutral ring and unopposed spread before writing. It removes editor start markers, updates the owner, border and site layers, and installs the building and stub. The entrance is a protected network flag. Only the startup pass touches the whole map. The original viewer and `--roads` remain isolated.
+
+Gold groups the HQ with stores. `Depot` owns its position, entrance ID, owner, inventory, departure gate and door. HQ placement and starting goods are separate from transport. The current scheduler has exactly one source depot. Future stores will need an explicit source choice and identity on orders. Workers travel through the same links used for construction and pathfinding.
+
+1. Apply stamped edits and requests after the clock increment. Visit existing workers in stable ID order. A step sets the destination node and retains the origin, direction, speed and remaining fraction. Drawing interpolates from that state. Transfers require the worker to have finished the step.
+2. On frames divisible by 16, try to staff unfilled land roads from the depot. A successful departure removes one helper from inventory, holds the gate and keeps the assignment pending until settlement. A helper can walk across other roads to reach the job. The same gate admits a stock porter when a board can leave. Replenishment and training run after orders when the next frame is divisible by 240.
+3. `DispatchBoard` validates owner, target, available quantity and a land freight route. A reservation still counts in stock. Only a successful porter departure debits the board. A board ID subsequently points to one worker or one of eight numbered slots. Pickup claims reserve that slot's content without moving it. Completed deliveries remain in the destination slots. The demonstration does not credit a fictitious consumer.
+4. Use physical occupancy and active road usage for the weighted search. Recheck waiting boards on graph edits, preserving a claim if its next road survives unchanged. Recompute at handoff. The M003 ware probe remains able to inspect water routes. Transport excludes those until boatmen exist. Rechecking waiting boards and scanning active workers are baseline implementations to profile before scaling.
+5. On removal, retire the assignment and preserve a step already in progress. Walk a cancelled recruit home on a surviving approach. A disconnected carrier waits with its load or deposits at a legal flag. A rebuilt segment can reuse that carrier. Full flags block movement. The host can inspect waits and the age of a stalled board. Neither age nor a redraw repairs a route.
+
+The exact checkpoint includes the inventory, gate, jobs, worker motions, cargo, reservations, slot order, delivery ticks, load, movement phase, counters and next IDs. Persistence here means simulation state across ticks and in-memory checkpoints. No save format is implied. See [evidence](ARCHAEOLOGY.md#m004-headquarters-and-first-delivery) and [scope decisions](DEVIATIONS.md).
 
 ### Two fidelity policies
 
@@ -78,13 +94,13 @@ Keep indexed pixels through lighting, sprites, shadow remapping and palette cycl
 
 `Replay::schedule` accepts strictly future ticks, starting at 1. Sequence numbers are unsigned and unique per tick. The ordered map rejects duplicate keys without replacing accepted input. Treat any rejection as an invalid fixture. The simulation increments its clock and phase, then drains only the commands due at that tick, in increasing sequence. Each step returns stamped inputs and outcomes. Callers decide how much trace to retain. The host can render zero or more frames between steps.
 
-The M003 `Build` command applies an edit to the current network. `Route` reports the next flag and total cost, using the default load. Site and road probes observe earlier edits in sequence and are read-only. `DrawForTest` is explicit instrumentation to compare the exact order and value of seeded gameplay draws before actors exist. The viewer never issues it. The order of future gameplay actions relative to actor phases still needs evidence.
+`Build` applies an edit to the current network. `BeginLand` resolves its starting flag by node. `Route` reports the next flag and total cost using the live load in HQ mode and the default load otherwise. Site and road probes observe earlier edits in sequence and are read-only. `DrawForTest` is explicit instrumentation to compare the exact order and value of seeded gameplay draws. The viewer never issues it. The order of future gameplay actions relative to actor phases still needs evidence.
 
-A checkpoint retains the full simulation value, including both generator words and feedback, the ordered pending commands and immutable query inputs. Equality compares typed values directly, including world dimensions, input planes, site marks, owner IDs, rules and fixture flags. Shared world references avoid rescanning identical inputs. Separate worlds are compared only at requested checkpoints. Exclude stored lighting, sight, editor figure hints, recomputable site results, scratch, camera, host accumulator, metrics and history. Compare the returned trace separately. These checkpoints borrow the immutable snapshot for this milestone. They are unsuitable for saving to disk. Checkpoints also clone the complete topology, IDs and counters, revision, cleared nodes and any unfinished draft. That work runs only when a caller asks for a checkpoint. The camera, route selection and unsubmitted keyboard events belong to the host.
+A checkpoint retains the full simulation value, including both generator words and feedback, the ordered pending commands and immutable query inputs. Equality compares typed values directly, including world dimensions, input planes, site marks, owner IDs, rules and fixture flags. Shared world references avoid rescanning identical inputs. Separate worlds are compared only at requested checkpoints. Exclude stored lighting, sight, editor figure hints, recomputable site results, scratch, camera, host accumulator, host metrics and history. Compare the returned trace separately. These checkpoints borrow the immutable snapshot for this milestone. They are unsuitable for saving to disk. Checkpoints also clone the complete topology, IDs and counters, revision, cleared nodes and any unfinished draft. That work runs only when a caller asks for a checkpoint. The camera, route selection and unsubmitted keyboard events belong to the host.
 
 ## Scaling to large economies
 
-Design scenarios for thousands of settlers, hundreds to thousands of buildings and extensive networks. M003 contains no economy. The following are design constraints and candidates for later profiling.
+Design scenarios for thousands of settlers, hundreds to thousands of buildings and extensive networks. M004 measures a single delivery. The following are design constraints and candidates for later profiling.
 
 - **Roads and flags.** Retain the monotonic handles. If storage is ever recycled, add generations to reject stale references. Maintain endpoint incidence and a reverse index of jobs using each segment. Distinguish topology changes from mutable load costs. An edit invalidates affected reachability and cached paths. Every cached next hop must match ownership, travel mode, graph revision and relevant congestion costs. If dependency coverage is uncertain, recompute. Validate against a simple reference search including equal-cost paths before optimizing.
 - **Transport.** A ware occupies exactly one state, for example store, flag queue, carried or delivered. Track order, destination, next hop, carrier, reserved space and last progress tick. Make transfers atomic at legal handoff points. Preserve segment travel time, eight-slot flag capacity, owner priorities and land/water restrictions. Validate per-ware conservation against production and consumption events.
@@ -99,7 +115,7 @@ For each active order retain the last successful transition, next expected oppor
 
 ## Measurement plan
 
-Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. Current measurements cover clock bookkeeping, replay, CPU rendering, process RSS and uncached routing. Delivery throughput awaits physical actors. Do not extrapolate bookkeeping cost to a settlement.
+Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. Current measurements cover clock bookkeeping, replay, CPU rendering, process RSS and uncached routing. The delivery example separately times individual ticks up to the first arrival. Sustained throughput needs a representative economy. Do not extrapolate bookkeeping cost to a settlement.
 
 | Scenario family | Checks and measurements as systems arrive |
 |---|---|
@@ -116,4 +132,4 @@ Collect representative results before choosing numerical targets. Compare identi
 
 - M002 checks replay with different redraw counts and records the ordering of instrumented gameplay draws. Keep binary input and any compatibility repair as distinct stages.
 - M003 measures frontier width, repeated edits, failed searches and equal-cost choices. An added shortcut may improve a path even if no previously cached segment changed. Use conservative invalidation until a tighter rule is verified.
-- M004–M005 compare indexed and exhaustive demand, exercise lost reservations and measure event cancellation cost when many producers wake together. Validate queue and inventory contents in checkpoints alongside event counts.
+- M004 exercises lost reservations. Later compare indexed and exhaustive demand and measure event cancellation cost when many producers wake together. Validate queue and inventory contents in checkpoints alongside event counts.

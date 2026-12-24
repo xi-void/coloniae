@@ -32,7 +32,8 @@ fn installed_maps_and_terrain_pages() {
     let dir = root();
     let sets = [0, 1, 2].map(|n| Graphics::load(&dir, n).unwrap());
     for set in 0..=2 {
-        FlagSprites::load(&dir, set).unwrap();
+        let flags = FlagSprites::load(&dir, set).unwrap();
+        settlers2_rs::assets::Workers::load(&dir, &sets[usize::from(set)], &flags).unwrap();
     }
     let mut rendered = [0; 3];
     let mut mismatches = 0;
@@ -405,4 +406,141 @@ fn installed_coasts_four_step_waterways_across_all_three_sets() {
         signatures,
         [0x69440721d41237a2, 0x1bb6a8a7ca29a005, 0x06c3967fde0ffa0a]
     );
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn hq_inventory_matches_source_aggregates_and_scaling() {
+    use settlers2_rs::logistics::{GoldStart, Stock};
+    let all =
+        [Stock::Low, Stock::Normal, Stock::High].map(|s| GoldStart::load(&root(), s).unwrap());
+    let [low, normal, high] = all.each_ref().map(GoldStart::inventory);
+    assert_eq!((normal.helpers(), normal.boards()), (52, 44));
+    // Fold all counts by JOB_* / WARE_* ID, including zero-stock types.
+    // Expected values were computed independently from the reconstruction.
+    let fingerprint = |entries: &[u16]| {
+        entries.iter().fold(0xcbf29ce484222325u64, |acc, &x| {
+            (acc ^ u64::from(x)).wrapping_mul(0x100000001b3)
+        })
+    };
+    assert_eq!(fingerprint(normal.wares()), 0xf1d8e1d66ee2702d);
+    assert_eq!(fingerprint(normal.workers()), 0xe9f84ecd0f303ed5);
+    assert_eq!(normal.wares().iter().sum::<u16>(), 270);
+    assert_eq!(normal.workers().iter().sum::<u16>(), 168);
+    assert_eq!(low.wares().map(|n| 2 * n), *normal.wares());
+    assert_eq!(low.workers().map(|n| 2 * n), *normal.workers());
+    assert_eq!(normal.wares().map(|n| 2 * n), *high.wares());
+    assert_eq!(normal.workers().map(|n| 2 * n), *high.workers());
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn hq_demo_handoffs_match_replay_and_original_art_fixtures() {
+    use settlers2_rs::{
+        assets::Workers,
+        logistics::{schedule_delivery, Duty, GoldStart, Location, Stock},
+    };
+    let dir = root();
+    let mut m = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let mut second = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&dir, m.set).unwrap();
+    let flags = FlagSprites::load(&dir, m.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let stock = GoldStart::load(&dir, Stock::Normal).unwrap();
+    let hq = m.start.unwrap();
+    let mut run = Replay::with_hq(&mut m.world, gfx.rules(), hq, stock.clone(), 1234).unwrap();
+    let mut twin = Replay::with_hq(&mut second.world, gfx.rules(), hq, stock, 1234).unwrap();
+    let target = schedule_delivery(&mut run).unwrap();
+    assert_eq!(schedule_delivery(&mut twin).unwrap(), target);
+    assert_eq!(target, Node { x: 35, y: 43 });
+    let world = run.world();
+    let entrance = Node { x: 33, y: 39 };
+    let camera = Camera::at(world, entrance);
+    let mut scene = Renderer::new(world, &gfx);
+    let mut hands = Vec::new();
+    let mut stops = Vec::new();
+    let mut goods = None;
+    for t in 0..=253 {
+        if t != 0 {
+            assert_eq!(run.step(), twin.step());
+        }
+        let l = run.logistics().unwrap();
+        let c = l.counts();
+        assert_eq!(c.recruited, u64::from(t >= 15) + u64::from(t >= 47));
+        assert_eq!(l.depot().stock.boards(), if t >= 111 { 43 } else { 44 });
+        assert_eq!(
+            u64::from(l.depot().stock.helpers()) + c.trained + c.recruited,
+            52 + c.arrivals
+        );
+        assert_eq!(
+            l.workers()
+                .filter(|w| matches!(w.duty, Duty::Serve(_)))
+                .count(),
+            usize::from(t >= 34) + usize::from(t >= 101)
+        );
+        if let Some((id, b)) = l.boards().next() {
+            assert_eq!(id, *goods.get_or_insert(id));
+            assert_eq!(b.owner, 0);
+            match b.location {
+                Location::Reserved => assert!((96..111).contains(&t)),
+                Location::Carried(w) => {
+                    let worker = l.workers().find(|f| f.id == w).unwrap();
+                    assert_eq!(worker.cargo, Some(id));
+                    if hands.last() != Some(&w) {
+                        hands.push(w);
+                    }
+                }
+                Location::Flag { flag, slot } => {
+                    assert_eq!(l.slots(flag)[slot as usize], Some(id));
+                    let node = run.network().flag(flag).unwrap().position;
+                    if stops.last().is_none_or(|&(_, p)| p != node) {
+                        stops.push((t, node));
+                    }
+                }
+            }
+        }
+        let expected = match t {
+            0 => 0x8ff17f9f64895e32u64,
+            20 => 0x6d1aae33e605e045,
+            78 => 0x87ad2ff3240a8d94,
+            120 => 0x62527247c4b8d4f5,
+            130 => 0x3a5e60eadbcd3651,
+            161 => 0x3e03ea4bc129e329,
+            187 => 0xf737ca15faf611de,
+            218 => 0xda1736817f0b59d0,
+            253 => 0xe9267b1cd9975e26,
+            _ => continue,
+        };
+        let mut shifted = camera;
+        shifted.pan(world, 17, -43);
+        scene.draw_settlement(shifted, 1, &run, &flags, &workers);
+        let frame = scene.draw_settlement(camera, 0, &run, &flags, &workers);
+        let mut fresh = Renderer::new(world, &gfx);
+        assert!(
+            frame == fresh.draw_settlement(camera, 0, &run, &flags, &workers),
+            "fresh vs cached tick {t}"
+        );
+        let hash = frame.iter().fold(0xcbf29ce484222325u64, |acc, &x| {
+            (acc ^ u64::from(x)).wrapping_mul(0x100000001b3)
+        });
+        assert_eq!(hash, expected, "tick {t}");
+        assert_eq!(run.checkpoint(), twin.checkpoint());
+    }
+    assert_eq!(hands.len(), 3);
+    assert_ne!(hands[0], hands[2]);
+    assert_eq!(
+        stops,
+        [(130, entrance), (187, Node { x: 34, y: 41 }), (253, target)]
+    );
+    let l = run.logistics().unwrap();
+    let c = l.counts();
+    assert_eq!(
+        (c.dispatched, c.pickups, c.handoffs, c.delivered),
+        (1, 2, 1, 1)
+    );
+    assert_eq!(
+        (c.trained, c.arrivals, l.depot().stock.helpers()),
+        (6, 1, 45)
+    );
+    assert_eq!(l.board(goods.unwrap()).unwrap().delivered, Some(253));
 }

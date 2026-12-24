@@ -15,7 +15,8 @@ const DIRECTIONS: [Key; 6] = [
     Key::Key5,
     Key::Key6,
 ];
-const ACTIONS: [Key; 8] = [
+const ACTIONS: [Key; 9] = [
+    Key::B,
     Key::F,
     Key::R,
     Key::V,
@@ -58,6 +59,7 @@ impl Controls {
         let net = sim.network();
         let flag = net.flag_at(n);
         let edit = match key {
+            Key::B => return Action::Schedule(Command::DispatchBoard { player: 0, to: n }),
             Key::F if net.draft().is_some() => Edit::Finish,
             Key::F => Edit::Place(n),
             Key::R | Key::V => {
@@ -139,9 +141,19 @@ impl Controls {
             }
         }
         for applied in sim.step() {
+            if applied.stamp.sequence == 100
+                && matches!(
+                    applied.outcome,
+                    Outcome::Build(Ok(_)) | Outcome::Dispatch(Ok(_))
+                )
+            {
+                continue;
+            }
             let net = sim.network();
             let mut center = |id| *camera = Camera::at(world, net.flag(id).unwrap().position);
             status = Some(match applied.outcome {
+                Outcome::Dispatch(Ok(_)) => "Board requested".into(),
+                Outcome::Dispatch(Err(e)) => format!("Cannot dispatch  |  {e:?}"),
                 Outcome::Build(Ok(Change::Placed(id))) => {
                     center(id);
                     "Flag placed  |  R land or V water".into()
@@ -152,7 +164,7 @@ impl Controls {
                 }
                 Outcome::Build(Ok(Change::Preview(n))) => {
                     *camera = Camera::at(world, n);
-                    let d = net.draft().unwrap();
+                    let Some(d) = net.draft() else { continue };
                     format!(
                         "{:?}  |  {} step{}  |  1-6 extend, F finish, X cancel",
                         d.kind,
@@ -188,4 +200,65 @@ impl Controls {
         }
         status
     }
+}
+
+pub fn status(l: &settlers2_rs::logistics::Logistics, paused: bool, demo: bool) -> String {
+    use settlers2_rs::logistics::{Duty, Location, Wait};
+    let c = l.counts();
+    let d = l.depot();
+    let serving = l
+        .workers()
+        .filter(|w| matches!(w.duty, Duty::Serve(_)))
+        .count();
+    let phase = if paused {
+        if l.tick() == 0 && demo {
+            "ENTER TO START DELIVERY"
+        } else {
+            "PAUSED   SPACE TO RESUME"
+        }
+    } else if l.workers().any(|w| w.waiting == Some(Wait::RemovedRoad)) {
+        "ROAD REMOVED"
+    } else if l.workers().any(|w| w.waiting == Some(Wait::FullFlag))
+        || l.dispatch_wait == Some(Wait::FullFlag)
+    {
+        "FLAG FULL"
+    } else if l.recruitment_wait == Some(Wait::NoHelper) {
+        "NO HELPER"
+    } else if l.recruitment_wait == Some(Wait::Disconnected)
+        || l.dispatch_wait == Some(Wait::Disconnected)
+    {
+        "NO ROUTE"
+    } else if let Some((id, b)) = l.boards().find(|(_, b)| b.delivered.is_none()) {
+        if l.stalled(240).any(|s| s == id) {
+            "STALLED"
+        } else {
+            match b.location {
+                Location::Reserved => "BOARD RESERVED",
+                Location::Carried(w) if l.workers().any(|a| a.id == w && a.porter()) => {
+                    "PORTER LEAVING HQ"
+                }
+                Location::Carried(_) => "CARRIER IN TRANSIT",
+                Location::Flag { flag, .. } if flag == d.flag => "BOARD AT HQ FLAG",
+                Location::Flag { .. } => "BOARD AT JUNCTION",
+            }
+        }
+    } else if c.delivered > 0 {
+        "DELIVERED"
+    } else if l.workers().any(|w| matches!(w.duty, Duty::Recruit(_))) {
+        "HELPER WALKING TO WORK"
+    } else if l.unstaffed() > 0 {
+        "RECRUITING"
+    } else if demo {
+        "PREPARING ROUTE"
+    } else {
+        "B TO REQUEST A BOARD"
+    };
+    format!(
+        "HQ  {} HELPERS  {} BOARDS   {} CARRIERS   {} ARRIVED   {}",
+        d.stock.helpers(),
+        d.stock.boards(),
+        serving,
+        c.delivered,
+        phase
+    )
 }

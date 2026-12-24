@@ -44,6 +44,7 @@ pub enum Change {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Error {
+    ProtectedFlag,
     Capacity,
     WrongOwner,
     MissingFlag,
@@ -125,6 +126,7 @@ impl Draft {
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Topology {
+    home: Option<FlagId>,
     flags: BTreeMap<FlagId, Junction>,
     positions: BTreeMap<Node, FlagId>,
     roads: BTreeMap<RoadId, Segment>,
@@ -145,10 +147,9 @@ impl Topology {
     }
     pub(crate) fn has_road(&self, n: Node) -> bool {
         self.interiors.contains_key(&n)
-            || self
-                .positions
-                .get(&n)
-                .is_some_and(|id| self.flags[id].exits.iter().any(Option::is_some))
+            || self.positions.get(&n).is_some_and(|id| {
+                self.home == Some(*id) || self.flags[id].exits.iter().any(Option::is_some)
+            })
     }
 
     // Only called after validation. Link and unlink touch exactly one path.
@@ -216,6 +217,20 @@ pub struct Network<'a> {
 }
 
 impl<'a> Network<'a> {
+    /// Validated during scenario creation, before the HQ occupies its footprint.
+    pub(crate) fn depot_entrance(&mut self, n: Node, owner: u8) -> FlagId {
+        let id = self.state.insert_flag(
+            n,
+            Flag {
+                owner,
+                landing: false,
+            },
+        );
+        self.state.home = Some(id);
+        self.state.revision += 1;
+        id
+    }
+
     pub fn new(world: &'a World, rules: &'a WorldRules) -> Self {
         Self::from_queries(Queries::new(world, rules))
     }
@@ -252,6 +267,21 @@ impl<'a> Network<'a> {
             .get(&self.base.world.wrap(n))
             .map(|p| p.0)
     }
+
+    pub(crate) fn offset(&self, id: RoadId, n: Node) -> Option<usize> {
+        let r = self.road(id)?;
+        if n == r.nodes[0] {
+            Some(0)
+        } else if n == *r.nodes.last()? {
+            Some(r.steps.len())
+        } else {
+            self.state
+                .interiors
+                .get(&n)
+                .filter(|(rid, _)| *rid == id)
+                .map(|p| p.1)
+        }
+    }
     pub fn counts(&self) -> (usize, usize) {
         (self.state.flags.len(), self.state.roads.len())
     }
@@ -261,6 +291,13 @@ impl<'a> Network<'a> {
     pub fn road_byte(&self, n: Node) -> u8 {
         let n = self.base.world.wrap(n);
         let mut byte = self.base.world.get(Layer::Roads, n);
+        if self
+            .state
+            .home
+            .is_some_and(|id| self.state.flags[&id].position == n)
+        {
+            byte |= 1 << 6;
+        }
         let mut latest = None;
         let mut add = |d: Direction, id: RoadId| {
             let code = match self.state.roads[&id].kind {
@@ -354,6 +391,9 @@ impl<'a> Network<'a> {
     /// The preview is private to the builder and excluded from routing. A
     /// failed operation never commits part of a path or consumes an ID.
     pub fn apply(&mut self, player: u8, edit: Edit) -> Result<Change, Error> {
+        if matches!(edit,Edit::RemoveFlag(id) if self.state.home==Some(id)) {
+            return Err(Error::ProtectedFlag);
+        }
         if player >= 7 {
             return Err(Error::WrongOwner);
         }

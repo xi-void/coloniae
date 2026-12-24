@@ -37,6 +37,10 @@ impl FlagSprites {
         Ok(Self(slots))
     }
 
+    pub(crate) fn shape(&self, slot: usize) -> Option<&Shape> {
+        self.0.get(slot)?.as_ref()
+    }
+
     pub(crate) fn frames(&self, landing: bool, phase: u8) -> [&Shape; 2] {
         let i = (if landing { 140 } else { 100 }) + usize::from(phase & 7);
         [i + 10, i].map(|slot| self.0[slot].as_ref().unwrap())
@@ -73,6 +77,10 @@ fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>
                         let data = r.memory()?;
                         if flags {
                             match (slot, kind) {
+                                (0, 4) => Some(decode_flag(data, w, h, hx, hy)?),
+                                (250 | 254, 2) | (251, 7) => {
+                                    Some(decode(data, w, h, hx, hy, kind == 7)?)
+                                }
                                 (100..=107 | 140..=147, 4) => {
                                     Some(decode_flag(data, w, h, hx, hy)?)
                                 }
@@ -81,7 +89,12 @@ fn parse(data: &[u8], expected: usize, flags: bool) -> Result<Vec<Option<Shape>>
                                 }
                                 _ => None,
                             }
-                        } else if (200..680).contains(&slot) && kind != 4 {
+                        } else if (3162..3170).contains(&slot) && kind == 4 {
+                            Some(decode_flag(data, w, h, hx, hy)?)
+                        } else if ((200..680).contains(&slot) && kind != 4)
+                            || ((900..948).contains(&slot) && kind == 7)
+                            || (slot == 2223 && kind == 2)
+                        {
                             Some(decode(data, w, h, hx, hy, kind == 7)?)
                         } else {
                             None
@@ -147,7 +160,7 @@ fn decode(data: &[u8], w: usize, h: usize, hx: i32, hy: i32, shadow: bool) -> Re
 // SHADEBOB rows terminate at the declared width. Only the player-color runs
 // receive the palette base, here fixed to the fixture's player zero.
 fn decode_flag(data: &[u8], w: usize, h: usize, hx: i32, hy: i32) -> Result<Shape> {
-    if w > 256 || h > 256 {
+    if w > 320 || h > 256 {
         return Err(invalid("oversized flag sprite"));
     }
     let mut r = Reader(data);
@@ -157,30 +170,41 @@ fn decode_flag(data: &[u8], w: usize, h: usize, hx: i32, hy: i32) -> Result<Shap
         if usize::from(offsets.word()?) != data.len() - r.0.len() {
             return Err(invalid("inconsistent flag row offset"));
         }
-        let mut x = 0;
-        while x < w {
-            let cmd = r.byte()?;
-            let len = usize::from(cmd & 63);
-            if len == 0 || x + len > w {
-                return Err(invalid("invalid flag run"));
-            }
-            let start = x;
-            x += len;
-            let pixels = match cmd >> 6 {
-                0 => continue,
-                1 => r.take(len)?.to_vec(),
-                2 => vec![r.byte()?.wrapping_add(128); len],
-                _ => vec![r.byte()?; len],
-            };
-            spans.push(Span {
-                x: start as i32 - hx,
-                y: y as i32 - hy,
-                len,
-                pixels,
-            });
-        }
+        shade_row(&mut r, w, -hx, y as i32 - hy, &mut spans)?;
     }
     Ok(Shape { spans })
+}
+
+pub(super) fn shade_row(
+    r: &mut Reader,
+    w: usize,
+    left: i32,
+    top: i32,
+    spans: &mut Vec<Span>,
+) -> Result<()> {
+    let mut x = 0;
+    while x < w {
+        let cmd = r.byte()?;
+        let len = usize::from(cmd & 63);
+        if len == 0 || x + len > w {
+            return Err(invalid("invalid flag run"));
+        }
+        let start = x;
+        x += len;
+        let pixels = match cmd >> 6 {
+            0 => continue,
+            1 => r.take(len)?.to_vec(),
+            2 => vec![r.byte()?.wrapping_add(128); len],
+            _ => vec![r.byte()?; len],
+        };
+        spans.push(Span {
+            x: start as i32 + left,
+            y: top,
+            len,
+            pixels,
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

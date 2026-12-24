@@ -1,0 +1,51 @@
+//! Read the stock records and movement rates from the supplied edition.
+//! Keep the executable outside the build and never execute it.
+use super::{invalid, read, Reader, Result};
+use crate::logistics::{GoldStart, Inventory, Stock};
+use crate::world::WorldRules;
+use std::path::Path;
+
+impl GoldStart {
+    pub fn load(root: &Path, stock: Stock) -> Result<Self> {
+        let exe = read(&root.join("S2.EXE"))?;
+        WorldRules::parse(&exe)?;
+        let mut r = Reader(&exe[0x1caf6a..]);
+        let mut inventory = Inventory::default();
+        let mut used = std::collections::BTreeSet::new();
+        let scale = match stock {
+            Stock::Low => 1,
+            Stock::Normal => 2,
+            Stock::High => 4,
+        };
+        for _ in 0..39 {
+            let category = r.word()?;
+            let code = r.word()? as usize;
+            let number = r
+                .word()?
+                .checked_mul(scale)
+                .filter(|n| *n <= 255)
+                .ok_or_else(|| invalid("invalid HQ stock count"))?;
+            let entries: &mut [u16] = match category {
+                0 => &mut inventory.wares,
+                1 => &mut inventory.workers,
+                _ => return Err(invalid("unknown HQ stock category")),
+            };
+            if !used.insert((category, code)) {
+                return Err(invalid("duplicate HQ stock entry"));
+            }
+            *entries
+                .get_mut(code)
+                .ok_or_else(|| invalid("invalid HQ stock id"))? = number;
+        }
+        r.tag(u16::MAX)?;
+        let mut speeds = [[0; 4]; 3];
+        let mut table = Reader(&exe[0x1cb288..]);
+        for row in &mut speeds {
+            row.copy_from_slice(table.take(4)?);
+            if row.iter().any(|v| !(1..=31).contains(v)) {
+                return Err(invalid("invalid slope speed"));
+            }
+        }
+        Ok(Self { inventory, speeds })
+    }
+}

@@ -1,8 +1,9 @@
 //! Tick-ordered headless fixtures. This is an in-memory comparison boundary,
 //! not a file format, an input device or a network protocol.
 use super::Simulation;
+use crate::logistics::{DispatchError, GoldStart, Logistics, PlacementError, WareId};
 use crate::roads::{Change, Edit, Error as RoadError, FlagId, Mode, Network, Topology};
-use crate::world::{Direction, Layer, Node, Queries, Road, Site};
+use crate::world::{Direction, Layer, Node, Queries, Road, Site, World, WorldRules};
 use std::collections::{btree_map::Entry, BTreeMap};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -13,6 +14,14 @@ pub struct Stamp {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
+    BeginLand {
+        player: u8,
+        at: Node,
+    },
+    DispatchBoard {
+        player: u8,
+        to: Node,
+    },
     Build {
         player: u8,
         edit: Edit,
@@ -35,6 +44,7 @@ pub enum Command {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Outcome {
+    Dispatch(Result<WareId, DispatchError>),
     Build(Result<Change, RoadError>),
     Route(Result<Option<Hop>, RoadError>),
     Site(Site),
@@ -62,6 +72,7 @@ pub enum ScheduleError {
 }
 
 pub struct Replay<'a> {
+    logistics: Option<Logistics>,
     network: Network<'a>,
     sim: Simulation,
     pending: BTreeMap<Stamp, Command>,
@@ -70,6 +81,7 @@ pub struct Replay<'a> {
 impl<'a> Replay<'a> {
     pub fn new(queries: Queries<'a>, seed: u32) -> Self {
         Self {
+            logistics: None,
             network: Network::from_queries(queries),
             sim: Simulation::with_seed(seed),
             pending: BTreeMap::new(),
@@ -78,6 +90,36 @@ impl<'a> Replay<'a> {
 
     pub fn network(&self) -> &Network<'a> {
         &self.network
+    }
+
+    pub fn with_hq(
+        world: &'a mut World,
+        rules: &'a WorldRules,
+        node: Node,
+        start: GoldStart,
+        seed: u32,
+    ) -> Result<Self, PlacementError> {
+        let (network, depot) = Logistics::found(world, rules, node, start)?;
+        Ok(Self {
+            network,
+            logistics: Some(depot),
+            sim: Simulation::with_seed(seed),
+            pending: BTreeMap::new(),
+        })
+    }
+
+    pub fn world(&self) -> &'a World {
+        self.network.base.world
+    }
+    pub fn logistics(&self) -> Option<&Logistics> {
+        self.logistics.as_ref()
+    }
+
+    fn build(&mut self, player: u8, edit: Edit) -> Result<Change, RoadError> {
+        match self.logistics.as_mut() {
+            Some(system) => system.edit(&mut self.network, player, edit),
+            None => self.network.apply(player, edit),
+        }
     }
 
     pub fn simulation(&self) -> &Simulation {
@@ -110,9 +152,29 @@ impl<'a> Replay<'a> {
         {
             let (stamp, command) = self.pending.pop_first().unwrap();
             let outcome = match command {
-                Command::Build { player, edit } => Outcome::Build(self.network.apply(player, edit)),
+                Command::Build { player, edit } => Outcome::Build(self.build(player, edit)),
+                Command::BeginLand { player, at } => Outcome::Build(
+                    self.network
+                        .flag_at(at)
+                        .ok_or(RoadError::MissingFlag)
+                        .and_then(|id| {
+                            self.build(player, Edit::Begin(id, crate::roads::Kind::Land))
+                        }),
+                ),
+                Command::DispatchBoard { player, to } => Outcome::Dispatch(
+                    self.logistics
+                        .as_mut()
+                        .ok_or(DispatchError::NoDepot)
+                        .and_then(|l| l.request(&self.network, player, to, stamp.tick)),
+                ),
                 Command::Route { from, to, mode } => {
-                    Outcome::Route(self.network.route(from, to, mode).map(|s| {
+                    let result = if let Some(l) = self.logistics() {
+                        self.network
+                            .search(from, to, mode, crate::roads::FIND_LIMIT, l.load())
+                    } else {
+                        self.network.route(from, to, mode)
+                    };
+                    Outcome::Route(result.map(|s| {
                         s.route.map(|path| Hop {
                             next: path.flags.get(1).copied(),
                             cost: path.cost,
@@ -138,6 +200,9 @@ impl<'a> Replay<'a> {
                 outcome,
             });
         }
+        if let Some(logistics) = &mut self.logistics {
+            logistics.advance(&self.network, self.sim.ticks(), self.sim.frame());
+        }
         applied
     }
 
@@ -145,6 +210,7 @@ impl<'a> Replay<'a> {
     /// is copied only at explicit checkpoints. No dependence on host hashes.
     pub fn checkpoint(&self) -> Checkpoint<'a> {
         Checkpoint {
+            logistics: self.logistics.clone(),
             queries: self.network.base,
             topology: self.network.state.clone(),
             sim: self.sim,
@@ -154,6 +220,7 @@ impl<'a> Replay<'a> {
 }
 
 pub struct Checkpoint<'a> {
+    logistics: Option<Logistics>,
     topology: Topology,
     queries: Queries<'a>,
     sim: Simulation,
@@ -163,6 +230,7 @@ pub struct Checkpoint<'a> {
 impl PartialEq for Checkpoint<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.sim == other.sim
+            && self.logistics == other.logistics
             && self.pending == other.pending
             && self.topology == other.topology
             && self.queries.rules == other.queries.rules
@@ -204,6 +272,7 @@ impl std::fmt::Debug for Checkpoint<'_> {
             .field("simulation", &self.sim)
             .field("pending", &self.pending)
             .field("topology", &self.topology)
+            .field("logistics", &self.logistics)
             .field("width", &self.queries.world.width())
             .field("height", &self.queries.world.height())
             .finish_non_exhaustive()

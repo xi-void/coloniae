@@ -1,0 +1,552 @@
+//! One depot, physical workers and flag-to-flag transport. No production.
+mod depot;
+mod travel;
+use crate::roads::{Change, Edit, Error, FlagId, Kind, Load, Mode, Network, RoadId};
+use crate::world::{Direction, Node, World, WorldRules};
+pub use depot::{Depot, GoldStart, Inventory, PlacementError, Stock};
+use depot::{BOARD, HELPER};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WorkerId(u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WareId(u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DispatchError {
+    NoDepot,
+    WrongOwner,
+    InvalidTarget,
+    NoStock,
+    Unreachable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Location {
+    /// In the depot's stock, reserved against subsequent requests.
+    Reserved,
+    Carried(WorkerId),
+    Flag {
+        flag: FlagId,
+        slot: u8,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Board {
+    pub owner: u8,
+    pub target: FlagId,
+    pub location: Location,
+    pub delivered: Option<u64>,
+    pub last_progress: u64,
+    pub claimed_by: Option<WorkerId>,
+    next: Option<RoadId>,
+    queued: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Motion {
+    pub from: Node,
+    pub direction: Direction,
+    pub remaining: u8,
+    pub speed: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Duty {
+    Recruit(RoadId),
+    Serve(RoadId),
+    Porter,
+    Returning,
+    Displaced,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wait {
+    Disconnected,
+    FullFlag,
+    RemovedRoad,
+    NoHelper,
+    DoorBusy,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Worker {
+    pub id: WorkerId,
+    pub owner: u8,
+    /// As in Gold, node is the destination during interpolation.
+    pub node: Node,
+    pub motion: Option<Motion>,
+    pub facing: Direction,
+    pub duty: Duty,
+    pub cargo: Option<WareId>,
+    pub pickup: Option<WareId>,
+    pub waiting: Option<Wait>,
+    pub last_progress: u64,
+    goal: Option<FlagId>,
+    walk: Option<(RoadId, FlagId)>,
+}
+impl Worker {
+    pub fn fat(&self) -> bool {
+        self.id.0 & 3 == 3
+    }
+    pub fn porter(&self) -> bool {
+        self.duty == Duty::Porter
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Counts {
+    pub recruited: u64,
+    pub arrivals: u64,
+    pub trained: u64,
+    pub dispatched: u64,
+    pub handoffs: u64,
+    pub pickups: u64,
+    pub delivered: u64,
+    pub returned: u64,
+    pub deposited: u64,
+    pub blocked: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Logistics {
+    depot: Depot,
+    speeds: [[u8; 4]; 3],
+    phase: usize,
+    tick: u64,
+    staff: BTreeMap<RoadId, Option<WorkerId>>,
+    needed: BTreeSet<RoadId>,
+    requests: VecDeque<WareId>,
+    slots: BTreeMap<FlagId, [Option<WareId>; 8]>,
+    workers: BTreeMap<WorkerId, Worker>,
+    wares: BTreeMap<WareId, Board>,
+    load: Load,
+    next_worker: u64,
+    next_ware: u64,
+    queue_order: u64,
+    counts: Counts,
+    pub recruitment_wait: Option<Wait>,
+    pub dispatch_wait: Option<Wait>,
+}
+
+impl Logistics {
+    pub(crate) fn found<'a>(
+        world: &'a mut World,
+        rules: &'a WorldRules,
+        node: Node,
+        start: GoldStart,
+    ) -> Result<(Network<'a>, Self), PlacementError> {
+        let position = world.wrap(node);
+        let owner = 0;
+        let land = depot::occupy(world, rules, position, owner)?;
+        let mut network = Network::new(world, rules);
+        let flag = network.depot_entrance(world.neighbour(position, Direction::SouthEast), owner);
+        let depot = Depot {
+            position,
+            flag,
+            owner,
+            stock: start.inventory,
+            gate: None,
+            door_open: false,
+            land,
+        };
+        Ok((
+            network,
+            Self {
+                depot,
+                speeds: start.speeds,
+                phase: 0,
+                tick: 0,
+                staff: BTreeMap::new(),
+                needed: BTreeSet::new(),
+                requests: VecDeque::new(),
+                slots: BTreeMap::new(),
+                workers: BTreeMap::new(),
+                wares: BTreeMap::new(),
+                load: Load::default(),
+                next_worker: 0,
+                next_ware: 0,
+                queue_order: 0,
+                counts: Counts::default(),
+                recruitment_wait: None,
+                dispatch_wait: None,
+            },
+        ))
+    }
+    pub fn depot(&self) -> &Depot {
+        &self.depot
+    }
+    pub fn workers(&self) -> impl Iterator<Item = &Worker> {
+        self.workers.values()
+    }
+    pub fn boards(&self) -> impl Iterator<Item = (WareId, &Board)> {
+        self.wares.iter().map(|(&id, b)| (id, b))
+    }
+    pub fn board(&self, id: WareId) -> Option<&Board> {
+        self.wares.get(&id)
+    }
+    pub fn slots(&self, flag: FlagId) -> [Option<WareId>; 8] {
+        self.slots.get(&flag).copied().unwrap_or([None; 8])
+    }
+    pub fn counts(&self) -> Counts {
+        self.counts
+    }
+    pub fn unstaffed(&self) -> usize {
+        self.needed.len()
+    }
+    pub fn load(&self) -> &Load {
+        &self.load
+    }
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+    pub fn stalled(&self, age: u64) -> impl Iterator<Item = WareId> + '_ {
+        self.boards()
+            .filter(move |(_, b)| {
+                b.delivered.is_none() && self.tick.saturating_sub(b.last_progress) >= age
+            })
+            .map(|p| p.0)
+    }
+
+    pub(crate) fn request(
+        &mut self,
+        net: &Network,
+        player: u8,
+        destination: Node,
+        tick: u64,
+    ) -> Result<WareId, DispatchError> {
+        let target = net
+            .flag_at(destination)
+            .filter(|&f| f != self.depot.flag)
+            .ok_or(DispatchError::InvalidTarget)?;
+        if player != self.depot.owner || net.flag(target).unwrap().flag.owner != player {
+            return Err(DispatchError::WrongOwner);
+        }
+        if self.requests.len() >= usize::from(self.depot.stock.boards()) {
+            return Err(DispatchError::NoStock);
+        }
+        if net.freight(self.depot.flag, target, &self.load).is_none() {
+            return Err(DispatchError::Unreachable);
+        }
+        let id = WareId(self.next_ware);
+        self.next_ware += 1;
+        self.wares.insert(
+            id,
+            Board {
+                owner: player,
+                target,
+                location: Location::Reserved,
+                delivered: None,
+                last_progress: tick,
+                claimed_by: None,
+                next: None,
+                queued: 0,
+            },
+        );
+        self.requests.push_back(id);
+        Ok(id)
+    }
+
+    pub(crate) fn edit(
+        &mut self,
+        net: &mut Network,
+        player: u8,
+        edit: Edit,
+    ) -> Result<Change, Error> {
+        if let Edit::RemoveFlag(id) = edit {
+            if self.slots.contains_key(&id) || self.wares.values().any(|b| b.target == id) {
+                return Err(Error::ProtectedFlag);
+            }
+        }
+        let rev = net.revision();
+        let change = net.apply(player, edit)?;
+        if net.revision() == rev {
+            return Ok(change);
+        }
+        // Any shortcut can change an outstanding next hop. Never invalidate
+        // physical cargo. Drop obsolete reservations and wake waiting jobs.
+        let retired: Vec<_> = self
+            .staff
+            .keys()
+            .copied()
+            .filter(|&r| net.road(r).is_none())
+            .collect();
+        for r in retired {
+            self.needed.remove(&r);
+            self.load.retire(r);
+            if let Some(Some(id)) = self.staff.remove(&r) {
+                let w = self.workers.get_mut(&id).unwrap();
+                w.duty = if matches!(w.duty, Duty::Recruit(_)) && net.road_at(w.node).is_some() {
+                    // Its assignment vanished, but it can walk home on
+                    // the still intact approach road.
+                    w.walk = None;
+                    Duty::Returning
+                } else {
+                    Duty::Displaced
+                };
+                w.waiting = Some(Wait::RemovedRoad);
+            }
+        }
+        if let Change::Placed(id) | Change::Built { to: id, .. } = change {
+            for road in net.flag(id).unwrap().exits.into_iter().flatten() {
+                if net.road(road).unwrap().kind == Kind::Land && !self.staff.contains_key(&road) {
+                    self.staff.insert(road, None);
+                    self.needed.insert(road);
+                }
+            }
+        }
+        for board in self.wares.values_mut() {
+            if let Location::Flag { flag, .. } = board.location {
+                if board.delivered.is_none() {
+                    let next = net
+                        .freight(flag, board.target, &self.load)
+                        .and_then(|p| p.roads.first().copied());
+                    if next != board.next {
+                        if let Some(id) = board.claimed_by.take() {
+                            let w = self.workers.get_mut(&id).unwrap();
+                            w.pickup = None;
+                            w.goal = None;
+                        }
+                        board.next = next;
+                    }
+                }
+            }
+        }
+        Ok(change)
+    }
+
+    pub(crate) fn advance(&mut self, net: &Network, tick: u64, frame: u16) {
+        self.tick = tick;
+        // Process by persistent figure ID. Spawns from this tick's later
+        // order phase first move on the following tick.
+        let mut active = std::mem::take(&mut self.workers);
+        active.retain(|_, w| self.advance_worker(net, w));
+        self.workers = active;
+        if frame.is_multiple_of(16) {
+            self.orders(net);
+        }
+        if (frame + 1).is_multiple_of(240) {
+            let (arrivals, trained) = self.depot.replenish();
+            self.counts.arrivals += u64::from(arrivals);
+            self.counts.trained += u64::from(trained);
+        }
+    }
+
+    fn send(&mut self, net: &Network, duty: Duty, cargo: Option<WareId>) -> WorkerId {
+        let id = WorkerId(self.next_worker);
+        self.next_worker += 1;
+        let from = self.depot.position;
+        let node = net.flag(self.depot.flag).unwrap().position;
+        let facing = Direction::SouthEast;
+        let motion = Some(Motion {
+            from,
+            direction: facing,
+            remaining: 242,
+            speed: 14,
+        });
+        self.workers.insert(
+            id,
+            Worker {
+                id,
+                node,
+                owner: self.depot.owner,
+                motion,
+                facing,
+                duty,
+                cargo,
+                pickup: None,
+                waiting: None,
+                last_progress: self.tick,
+                goal: None,
+                walk: None,
+            },
+        );
+        self.depot.gate = Some(id);
+        self.depot.door_open = true;
+        id
+    }
+
+    fn orders(&mut self, net: &Network) {
+        self.recruitment_wait = None;
+        self.dispatch_wait = None;
+        if self.depot.gate.is_some() {
+            if !self.needed.is_empty() {
+                self.recruitment_wait = Some(Wait::DoorBusy);
+            }
+            if !self.requests.is_empty() {
+                self.dispatch_wait = Some(Wait::DoorBusy);
+            }
+            return;
+        }
+        // One ready depot, one shared departure gate. Skip unreachable
+        // requests so they cannot permanently block a reachable segment.
+        let mut hire = None;
+        // A rebuild can finish before the displaced carrier has finished
+        // its last step. Give it first refusal at rest.
+        let mut returning = BTreeSet::new();
+        if !self.needed.is_empty() {
+            returning.extend(
+                self.workers
+                    .values()
+                    .filter(|w| w.duty == Duty::Displaced)
+                    .filter_map(|w| net.road_at(w.node)),
+            );
+        }
+        for &road in &self.needed {
+            if returning.contains(&road) {
+                continue;
+            }
+            if self.depot.stock.helpers() == 0 {
+                self.recruitment_wait = Some(Wait::NoHelper);
+                break;
+            }
+            let origin = net.road(road).unwrap().from;
+            if net
+                .route(self.depot.flag, origin, Mode::Walk)
+                .unwrap()
+                .route
+                .is_some()
+            {
+                hire = Some(road);
+                break;
+            }
+            self.recruitment_wait = Some(Wait::Disconnected);
+        }
+        if let Some(r) = hire {
+            self.depot.stock.workers[HELPER] -= 1;
+            let id = self.send(net, Duty::Recruit(r), None);
+            self.staff.insert(r, Some(id));
+            self.needed.remove(&r);
+            self.counts.recruited += 1;
+            return;
+        }
+        if self.requests.is_empty() {
+            return;
+        }
+        if self.full(self.depot.flag) {
+            self.dispatch_wait = Some(Wait::FullFlag);
+            return;
+        }
+        let Some(i) = self.requests.iter().position(|id| {
+            net.freight(self.depot.flag, self.wares[id].target, &self.load)
+                .is_some()
+        }) else {
+            self.dispatch_wait = Some(Wait::Disconnected);
+            return;
+        };
+        let id = self.requests.remove(i).unwrap();
+        let porter = self.send(net, Duty::Porter, Some(id));
+        self.depot.stock.wares[BOARD] -= 1;
+        let board = self.wares.get_mut(&id).unwrap();
+        board.location = Location::Carried(porter);
+        board.last_progress = self.tick;
+        self.counts.dispatched += 1;
+    }
+
+    fn full(&self, f: FlagId) -> bool {
+        self.slots
+            .get(&f)
+            .is_some_and(|s| s.iter().all(Option::is_some))
+    }
+    fn put(&mut self, net: &Network, flag: FlagId, id: WareId) -> bool {
+        let slots = self.slots.entry(flag).or_default();
+        let Some(slot) = slots.iter().position(Option::is_none) else {
+            return false;
+        };
+        slots[slot] = Some(id);
+        self.load
+            .waiting(flag, slots.iter().flatten().count() as u8)
+            .unwrap();
+        let board = self.wares.get_mut(&id).unwrap();
+        board.location = Location::Flag {
+            flag,
+            slot: slot as u8,
+        };
+        board.last_progress = self.tick;
+        board.queued = self.queue_order;
+        self.queue_order += 1;
+        board.claimed_by = None;
+        if board.target == flag {
+            board.next = None;
+            board.delivered = Some(self.tick);
+            self.counts.delivered += 1;
+        } else {
+            board.next = net
+                .freight(flag, board.target, &self.load)
+                .and_then(|path| path.roads.first().copied());
+            if flag != self.depot.flag {
+                self.counts.handoffs += 1;
+            }
+        }
+        true
+    }
+
+    fn take(&mut self, w: &mut Worker, id: WareId) {
+        let b = self.wares.get_mut(&id).unwrap();
+        let Location::Flag { flag, slot } = b.location else {
+            unreachable!()
+        };
+        assert_eq!(b.claimed_by, Some(w.id));
+        let slots = self.slots.get_mut(&flag).unwrap();
+        assert_eq!(slots[slot as usize].take(), Some(id));
+        let count = slots.iter().flatten().count() as u8;
+        self.load.waiting(flag, count).unwrap();
+        if count == 0 {
+            self.slots.remove(&flag);
+        }
+        b.location = Location::Carried(w.id);
+        b.claimed_by = None;
+        b.next = None;
+        b.last_progress = self.tick;
+        w.pickup = None;
+        w.cargo = Some(id);
+        self.counts.pickups += 1;
+    }
+}
+
+/// M004 scripted input. No direct construction or worker/ware injection.
+/// This path is checked on MISS200 (normal unlimited stock).
+pub fn schedule_delivery(run: &mut crate::sim::replay::Replay<'_>) -> Result<Node, &'static str> {
+    use crate::sim::replay::{Command, Stamp};
+    let hq = run.logistics().ok_or("requires an HQ")?.depot();
+    let mut at = run.network().flag(hq.flag).unwrap().position;
+    let step = Direction::SouthEast;
+    let player = hq.owner;
+    let mut commands = Vec::new();
+    for tick in [1, 9] {
+        commands.push((tick, Command::BeginLand { player, at }));
+        for delta in [2, 4] {
+            commands.push((
+                tick + delta,
+                Command::Build {
+                    player,
+                    edit: Edit::Step(step),
+                },
+            ));
+            at = run.world().neighbour(at, step);
+        }
+        commands.push((
+            tick + 6,
+            Command::Build {
+                player,
+                edit: Edit::Finish,
+            },
+        ));
+    }
+    commands.push((96, Command::DispatchBoard { player, to: at }));
+    for (tick, command) in commands {
+        run.schedule(
+            Stamp {
+                tick,
+                sequence: 100,
+            },
+            command,
+        )
+        .map_err(|_| "delivery requires a fresh replay")?;
+    }
+    Ok(at)
+}
+
+#[cfg(test)]
+mod tests;

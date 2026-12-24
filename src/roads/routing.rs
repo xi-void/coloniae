@@ -12,13 +12,19 @@ pub enum Mode {
 }
 
 /// Optional observed loads for a single search. No ware or worker is created.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Load {
     busy: BTreeMap<RoadId, u8>,
     waiting: BTreeMap<FlagId, u8>,
 }
 
 impl Load {
+    pub(crate) fn retire(&mut self, road: RoadId) {
+        self.busy.remove(&road);
+    }
+    pub(crate) fn usage(&self, road: RoadId) -> u8 {
+        self.busy.get(&road).copied().unwrap_or_default()
+    }
     pub fn busy(&mut self, road: RoadId, usage: u8) {
         self.busy.insert(road, usage);
     }
@@ -26,7 +32,11 @@ impl Load {
         if count > 8 {
             return Err(Error::Capacity);
         }
-        self.waiting.insert(flag, count);
+        if count == 0 {
+            self.waiting.remove(&flag);
+        } else {
+            self.waiting.insert(flag, count);
+        }
         Ok(())
     }
     fn penalty(&self, road: RoadId, entered: FlagId) -> u32 {
@@ -79,6 +89,25 @@ impl Network<'_> {
         limit: u32,
         load: &Load,
     ) -> Result<Search, Error> {
+        self.traverse(from, to, mode, limit, load, mode == Mode::Ware)
+    }
+
+    /// M004 has helpers but no boat service. Keep ware weights on land.
+    pub(crate) fn freight(&self, from: FlagId, to: FlagId, load: &Load) -> Option<Route> {
+        self.traverse(from, to, Mode::Ware, FIND_LIMIT, load, false)
+            .ok()?
+            .route
+    }
+
+    fn traverse(
+        &self,
+        from: FlagId,
+        to: FlagId,
+        mode: Mode,
+        limit: u32,
+        load: &Load,
+        water: bool,
+    ) -> Result<Search, Error> {
         let owner = self.flag(from).ok_or(Error::MissingFlag)?.flag.owner;
         self.owned(owner, to)?;
         let mut result = Search {
@@ -121,7 +150,7 @@ impl Network<'_> {
             result.stats.expanded += 1;
             for &id in self.state.flags[&here].exits.iter().flatten() {
                 let segment = &self.state.roads[&id];
-                if mode == Mode::Walk && segment.kind == Kind::Water {
+                if !water && segment.kind == Kind::Water {
                     continue;
                 }
                 let next = segment.other(here).unwrap();
