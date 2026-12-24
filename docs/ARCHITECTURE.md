@@ -238,12 +238,12 @@ A checkpoint retains the full simulation value, including both generator words a
 
 ### Native persistence and playback
 
-The [v1 format and validation contract](NATIVE_SAVES.md) distinguish the
+The [native formats and validation contract](NATIVE_SAVES.md) distinguish the
 immutable installed world, serialized simulation and transient desktop. At
 a tick boundary capture logical state, including unfinished drafts and future
 stamped orders. Never serialize host gestures. Defer a new player input if
 an existing order owns sequence zero on that tick. The file window owns input.
-Only pause stops the clock. After each completed tick the host checks the
+An explicit pause, campaign diary or defeat stops the clock. After each completed tick the host checks the
 autosave counter. When due it takes the same validated snapshot as a
 manual save. It never submits an order, changes a draft or consumes gameplay
 randomness. The ten manual slots and separate autosave have optional
@@ -252,6 +252,33 @@ See [Gold file windows](GOLD_SAVE_INTERFACE.md).
 Successful loading discards old input and time debt, resets rendering
 caches and preserves the current speed and pause preference. Every other outcome retains the live
 settlement. A fresh process starts at 1×.
+
+### M009 campaign sessions
+
+`Replay::mission` loads a bounded, typed mission graph and prepares all HQs
+before creating network views. The player's original logistics API remains
+the desktop entry point. Each opponent owns a topology, inventories, workers,
+production queues and a planner. Keep road and worker IDs local to a player.
+`Campaign` holds the shared political and exploration state, combatants,
+expedition manifests, diary, event subscriptions and completion result.
+The immutable mission definition is rebound on load. The campaign extension
+to the [save format](NATIVE_SAVES.md) leaves ordinary settlement bytes at v1.
+
+Advance player commands, player economy, rival economies in player order,
+field journeys, military, maritime work, border publication and finally events.
+The simulation supplies the single gameplay RNG. Never let the camera,
+audio process, unlock profile or choice of speed determine those rolls.
+Strength propagation runs on origin changes. Keep the two concepts of land
+ownership and explored nodes separate. Surveyors, ships and soldiers have
+physical positions and ordered steps. The first resident of a garrison
+remains a logistics worker, additional ranks are stored in the campaign.
+
+At a diary boundary the host returns outstanding ticks to the accumulator
+and stops adding elapsed time. Continue is a command on the next tick.
+The host records victory outside the installation and selects installed
+audio only on input or signal transitions. `--silent` and headless simulation
+need no audio device. See [the source map](M009_CAMPAIGN.md) for known
+limits, particularly independent resource overlays, orders and capture.
 
 ## Future extensions
 

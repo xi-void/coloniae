@@ -98,3 +98,6 @@ target/
 *.[Mm][Ii][Dd]
 *.[Xx][Mm][Ii]
 *.[Ss][Mm][Kk]
+
+# Local campaign records
+*.progress

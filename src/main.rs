@@ -1,9 +1,14 @@
 #![forbid(unsafe_code)]
 mod construction;
 mod files;
+mod missions;
 use files::{Files, ResultAction};
 use settlers2_rs::render::{FileAction, FileMode, AUTO_SLOT};
 use settlers2_rs::sim::replay::save::Scenario;
+use settlers2_rs::{
+    assets::Mission,
+    logistics::campaign::{Order, ResultState},
+};
 mod pointer;
 use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
@@ -155,11 +160,22 @@ impl Speed {
 
 // Limit time between input polls, never the number of earned simulation
 // ticks. Each batch is bounded independently of the presentation rate.
+#[cfg(test)]
 fn pump(clock: &mut Pacer, mut step: impl FnMut()) {
+    pump_until(clock, || {
+        step();
+        false
+    })
+}
+fn pump_until(clock: &mut Pacer, mut step: impl FnMut() -> bool) {
     let started = Instant::now();
     while clock.due() > 0 {
-        for _ in 0..clock.advance(Duration::ZERO) {
-            step();
+        let count = clock.advance(Duration::ZERO);
+        for i in 0..count {
+            if step() {
+                clock.accrue(settlers2_rs::sim::TICK * u32::from(count - i - 1));
+                return;
+            }
         }
         if started.elapsed() >= Duration::from_millis(6) {
             break;
@@ -221,6 +237,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut root = env::var_os("S2_DATA").map(PathBuf::from);
     let mut inspect = None;
     let mut load_path: Option<PathBuf> = None;
+    let mut chapter = None;
+    let mut silent = false;
     let mut roads = false;
     let mut hq = false;
     let mut demo = false;
@@ -236,6 +254,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .ok_or("--load requires a native save file")?
                         .into(),
                 )
+            }
+            Some("--silent") => silent = true,
+            Some(opt @ ("--campaign" | "--world-campaign")) => {
+                if chapter.is_some() {
+                    return Err("select one campaign".into());
+                }
+                let world = opt == "--world-campaign";
+                let value = args.next().ok_or("supply a chapter number or continue")?;
+                let id = if value == "continue" {
+                    missions::latest(world)?
+                } else {
+                    value.to_str().ok_or("invalid chapter")?.parse()?
+                };
+                chapter = Some((world, id));
             }
             Some("--roads") => roads = true,
             Some("--delivery") => demo = true,
@@ -265,6 +297,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Some("--help" | "-h") => {
                 println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
+                --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables effects.\n\
+                Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for F8 ships, harbor for F9 expedition, destination for F10 sail, F11 found after landfall.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
                 --timber opens the MISS200 timber chain. Enter starts, Space pauses, Tab toggles 16x playback.\n\
@@ -299,6 +333,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         economy,
         inspect.is_some(),
         load_path.is_some(),
+        chapter.is_some(),
     ]
     .into_iter()
     .filter(|x| *x)
@@ -306,19 +341,36 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         > 1
     {
         return Err(
-            "select one of --load, --inspect, --roads, --play/--hq, --economy, --timber or --delivery"
+            "select one of --campaign, --world-campaign, --load, --inspect, --roads, --play/--hq, --economy, --timber or --delivery"
                 .into(),
         );
+    }
+    if chapter.is_some() && map_file.is_some() {
+        return Err("campaign chooses its own map".into());
     }
     let loaded = if let Some(source) = load_path.as_deref() {
         let (save, map) = files::startup(source, &root, map_file)?;
         map_file = Some(map);
         hq = true;
+        chapter = save.mission();
         economy = save.scenario() == Scenario::Economy;
         Some(save)
     } else {
         None
     };
+    let spec = chapter
+        .map(|(world, n)| {
+            if world {
+                Mission::world(&root, n)
+            } else {
+                Mission::load(&root, n)
+            }
+        })
+        .transpose()?;
+    if let Some(s) = &spec {
+        hq = true;
+        map_file.get_or_insert_with(|| s.path().into());
+    }
     let map_file = map_file.unwrap_or_else(|| {
         PathBuf::from(if economy {
             ECONOMY_MAP
@@ -361,14 +413,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     });
     let mut replay = if hq {
         let stock = GoldStart::load(&root, Stock::Normal)?;
-        Replay::with_hq(
-            &mut map.world,
-            gfx.rules(),
-            map.start.ok_or("map has no valid player start")?,
-            stock,
-            1234,
-        )
-        .map_err(|e| format!("HQ placement failed at {start:?} ({e:?})"))?
+        if let Some(spec) = spec {
+            Replay::mission(&mut map.world, gfx.rules(), spec, stock, 1234)?
+        } else {
+            Replay::with_hq(
+                &mut map.world,
+                gfx.rules(),
+                map.start.ok_or("map has no valid player start")?,
+                stock,
+                1234,
+            )
+            .map_err(|e| format!("HQ placement failed at {start:?} ({e:?})"))?
+        }
     } else {
         Replay::new(Queries::new(&map.world, gfx.rules()), 1234)
     };
@@ -456,12 +512,26 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut last = started;
     let mut fps_start = started;
     let (mut frames, mut fps) = (0u32, 0u32);
+    let mut dismiss_pending = false;
+    let mut recorded = false;
+    let mut effects = if chapter.is_some() && !silent {
+        missions::Effects::load(&root).unwrap_or_else(|e| {
+            eprintln!("Sound disabled: {e}");
+            Default::default()
+        })
+    } else {
+        Default::default()
+    };
     'display: while window.is_open() {
+        let diary = replay.campaign().is_some_and(|c| c.diary().is_some());
+        let lost = replay
+            .campaign()
+            .is_some_and(|c| c.result() == ResultState::Defeat);
         let now = Instant::now();
         let elapsed = now - last;
         last = now;
         // Gold SAVEWIN takes input without stopping TRANS. Only P freezes time.
-        if !paused {
+        if !paused && !lost && (!diary || dismiss_pending) {
             pacer.accrue(elapsed.saturating_mul(speed.factor()));
         }
         let mut file_action = None;
@@ -496,6 +566,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
             match key {
+                Key::Enter | Key::NumPadEnter | Key::Escape if diary => dismiss_pending = true,
+                _ if diary && key != Key::P => {}
+                Key::F5 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11
+                    if chapter.is_some() && !paused && !lost =>
+                {
+                    if let Some((x, y)) = window.get_mouse_pos(MouseMode::Discard) {
+                        let n = camera.pick(world, replay.network(), (x as i32, y as i32));
+                        let order = match key {
+                            Key::F5 => Order::Survey(n),
+                            Key::F7 => Order::Attack(n),
+                            Key::F8 => Order::Ships(n),
+                            Key::F9 => Order::Expedition(n),
+                            Key::F11 => Order::Found,
+                            _ => Order::Sail(n),
+                        };
+                        controls.mouse(Command::Campaign(order), &replay);
+                    }
+                }
                 Key::Escape if desktop.as_mut().is_some_and(Interface::dismiss) => {}
                 _ if interactive
                     && play_key(
@@ -537,8 +625,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let modal = desktop.as_ref().is_some_and(|ui| ui.files.is_some());
         // Accrue at the previous rate before reading input. A pause keeps
         // all debt, including steps already due at this input boundary.
-        if !paused {
-            pump(&mut pacer, || {
+        if !paused && !lost && (!diary || dismiss_pending) {
+            pump_until(&mut pacer, || {
+                if dismiss_pending {
+                    let stamp = settlers2_rs::sim::replay::Stamp {
+                        tick: replay.simulation().ticks() + 1,
+                        sequence: u32::MAX,
+                    };
+                    if !replay.scheduled(stamp) {
+                        replay
+                            .schedule(stamp, Command::Campaign(Order::Continue))
+                            .expect("vacant diary slot");
+                        dismiss_pending = false;
+                    }
+                }
                 if let Some(message) = controls.tick(&mut replay, world, &mut camera) {
                     let (flags, segments) = replay.network().counts();
                     let status = format!("Flags {flags}  |  Roads {segments}  |  {message}");
@@ -557,19 +657,45 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         notice = Some((now, "AUTOSAVE FAILED"));
                     }
                 }
+                replay
+                    .campaign()
+                    .is_some_and(|c| c.diary().is_some() || c.result() == ResultState::Defeat)
             });
+        }
+        let diary = replay.campaign().is_some_and(|c| c.diary().is_some());
+        if let Some(c) = replay
+            .campaign()
+            .filter(|c| !recorded && c.result() == ResultState::Victory)
+        {
+            match missions::record(c, &root) {
+                Ok(()) => println!(
+                    "Victory! Unlocked mask {:x}. Use {} continue.",
+                    c.unlocked(),
+                    if c.world_mode() {
+                        "--world-campaign"
+                    } else {
+                        "--campaign"
+                    }
+                ),
+                Err(e) => {
+                    eprintln!("Campaign progress: {e}");
+                    notice = Some((now, "PROGRESS WRITE FAILED"))
+                }
+            }
+            recorded = true;
         }
         throughput.observe(
             now,
             replay.simulation().ticks(),
             speed,
-            paused,
+            paused || diary || lost,
             pacer.due(),
             fps,
         );
         let pressed = |a, b| {
             i32::from(
                 !modal
+                    && !diary
                     && !window.is_key_down(Key::LeftCtrl)
                     && !window.is_key_down(Key::RightCtrl)
                     && (window.is_key_down(a) || window.is_key_down(b)),
@@ -590,6 +716,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .map(|(x, y)| (x as i32, y as i32));
         let left = window.get_mouse_down(MouseButton::Left);
         let right = window.get_mouse_down(MouseButton::Right);
+        effects.update(left, replay.campaign().map_or(0, |c| c.signals()));
         if modal {
             let ui = desktop.as_mut().unwrap();
             if let Some(p) = &mut pointer {
@@ -636,6 +763,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         ui.files = None;
                         block_pointer = true;
                         if let ResultAction::Loaded(scenario) = outcome {
+                            dismiss_pending = false;
+                            recorded = false;
                             economy = scenario == Scenario::Economy;
                             controls = construction::Controls::default();
                             pacer = Pacer::default();
@@ -652,6 +781,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
+        } else if diary {
+            if let Some(p) = &mut pointer {
+                p.right_events(|_, _| {});
+            }
+            let ui = desktop.as_mut().unwrap();
+            let won = replay.campaign().unwrap().result() == ResultState::Victory;
+            match ui.diary_input(mouse, left, right, won) {
+                Some(true) => break 'display,
+                Some(false) => dismiss_pending = true,
+                None => {}
+            }
+            block_pointer = true;
         } else if block_pointer {
             if let Some(p) = &mut pointer {
                 p.right_events(|_, _| {});
@@ -706,6 +847,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .unwrap_or_default();
                 let pause = if paused { "PAUSED  " } else { "" };
                 format!("{pause}{:?}  |  {slot}{}", d.mode, d.message)
+            } else if diary {
+                if paused {
+                    "TAGEBUCH   PAUSED   P TO RESUME"
+                } else {
+                    "TAGEBUCH   ENTER"
+                }
+                .to_owned()
             } else if interactive && paused && controls.cancel_pending() {
                 "PAUSED   DRAFT CANCELLATION QUEUED   P TO RESUME".to_owned()
             } else if interactive && paused {
@@ -728,8 +876,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let flash = notice
                 .filter(|(t, _)| now.duration_since(*t) < Duration::from_secs(2))
                 .map_or("", |(_, msg)| msg);
+            let campaign = replay.campaign().map_or(String::new(), |c| {
+                format!(
+                    "{} {} {:?}  ",
+                    if c.world_mode() { "WORLD" } else { "ROM" },
+                    c.chapter(),
+                    c.result()
+                )
+            });
             let status = format!(
-                "{}X  {status} {flash}{}",
+                "{}X  {campaign}{status} {flash}{}",
                 speed.factor(),
                 throughput.warning
             );
@@ -997,4 +1153,20 @@ fn all_playback_rates_and_reload_pairs_match_the_same_tick() {
         }
     }
     assert_eq!(live.simulation().ticks(), 12288);
+}
+
+#[test]
+fn diary_pause_returns_unrun_steps_and_fraction_to_the_host() {
+    use settlers2_rs::sim::TICK;
+    let mut clock = Pacer::default();
+    clock.accrue(TICK * 9 + TICK / 2);
+    let mut done = 0;
+    pump_until(&mut clock, || {
+        done += 1;
+        done == 3
+    });
+    assert_eq!(done, 3);
+    assert_eq!(clock.due(), 6);
+    clock.accrue(TICK / 2);
+    assert_eq!(clock.due(), 7);
 }

@@ -220,7 +220,7 @@ impl Painter<'_> {
             blit(self.dst, s, at.0, at.1, &self.gfx.shadow);
         }
     }
-    fn figure(
+    pub(super) fn figure(
         &mut self,
         art: &Workers,
         job: Job,

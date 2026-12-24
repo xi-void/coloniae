@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiteError {
+    Locked,
     NoDepot,
     WrongOwner,
     InvalidSite,
@@ -321,6 +322,19 @@ impl Logistics {
         at: Node,
         kind: BuildingKind,
     ) -> Result<(Node, Node, bool), SiteError> {
+        self.check_site_rules(net, player, at, kind, false)
+    }
+    fn check_site_rules(
+        &self,
+        net: &Network,
+        player: u8,
+        at: Node,
+        kind: BuildingKind,
+        scripted: bool,
+    ) -> Result<(Node, Node, bool), SiteError> {
+        if self.disabled & (1 << kind as usize) != 0 {
+            return Err(SiteError::Locked);
+        }
         let world = net.base.world;
         let n = world.wrap(at);
         let gate = world.neighbour(n, Direction::SouthEast);
@@ -343,7 +357,7 @@ impl Logistics {
         let q = net.queries();
         let size = kind.size();
         if (kind == BuildingKind::Harbor && !world.harbor(n))
-            || (kind.garrison() > 0 && self.military_near(net, n))
+            || (!scripted && kind.garrison() > 0 && self.military_near(net, n))
             || !q.site(n).allows(size)
             || q.border(gate)
             || q.terrain(gate).any_swim()
@@ -376,7 +390,27 @@ impl Logistics {
         at: Node,
         kind: BuildingKind,
     ) -> Result<FlagId, SiteError> {
-        let (n, gate, level) = self.plan_site(net, player, at, kind)?;
+        let plan = self.plan_site(net, player, at, kind)?;
+        self.place_site(net, player, kind, plan)
+    }
+    // SET_HOUSE calls TRANS::NewBuilding directly, outside the activity menu.
+    pub(super) fn place_mission_site(
+        &mut self,
+        net: &mut Network,
+        player: u8,
+        n: Node,
+        k: BuildingKind,
+    ) -> Result<FlagId, SiteError> {
+        let plan = self.check_site_rules(net, player, n, k, true)?;
+        self.place_site(net, player, k, plan)
+    }
+    fn place_site(
+        &mut self,
+        net: &mut Network,
+        player: u8,
+        kind: BuildingKind,
+        (n, gate, level): (Node, Node, bool),
+    ) -> Result<FlagId, SiteError> {
         let f = if let Some(id) = net.flag_at(gate) {
             id
         } else {
@@ -437,6 +471,11 @@ impl Logistics {
     }
     pub(super) fn staff_building(&mut self, net: &Network) -> bool {
         for &f in &self.works.vacant {
+            if self.contest
+                && net.queries().owner(self.works.buildings[&f].position) != Some(self.depot.owner)
+            {
+                continue;
+            }
             let job = self.works.buildings[&f].job();
             let source = match self.hiring(net, f, job) {
                 Ok(f) => f,
@@ -771,6 +810,13 @@ impl Logistics {
                 continue;
             }
             if b.kind == Lookout {
+                continue;
+            }
+            if b.kind == Shipyard
+                && self.shipyards.contains(&b.position)
+                && b.started.is_none()
+                && b.output.is_none()
+            {
                 continue;
             }
             if b.kind == Catapult {

@@ -31,7 +31,8 @@ impl Logistics {
     }
 
     pub(crate) fn rebind(&mut self, source: &Self, world: &World) -> Check {
-        if self.depot.position != source.depot.position
+        if self.depot.owner != source.depot.owner
+            || self.depot.position != source.depot.position
             || self.depot.flag != source.depot.flag
             || !self
                 .works
@@ -95,7 +96,7 @@ impl Logistics {
             }
         }
         for d in self.depots() {
-            if d.owner != 0
+            if d.owner != self.depot.owner
                 || !inside(&d.position)
                 || net.flag_at(w.neighbour(d.position, SouthEast)) != Some(d.flag)
                 || d.gate
@@ -172,7 +173,7 @@ impl Logistics {
         for (&id, a) in &self.workers {
             if a.id != id
                 || id.0 >= self.next_worker
-                || a.owner != 0
+                || a.owner != self.depot.owner
                 || !self.depot_id(a.home)
                 || a.last_progress > self.tick
                 || !valid(a.node)
@@ -299,7 +300,7 @@ impl Logistics {
         }
         for (&id, v) in &self.wares {
             if id.0 >= self.next_ware
-                || v.owner != 0
+                || v.owner != self.depot.owner
                 || v.last_progress > self.tick
                 || net.flag(v.target).is_none()
                 || !self.depot_id(v.source) && self.building(v.source).is_none()

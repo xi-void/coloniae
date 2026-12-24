@@ -2,7 +2,7 @@
 use super::*;
 
 impl Network<'_> {
-    pub(crate) fn validate(&self) -> Result<(), &'static str> {
+    pub(crate) fn validate_for(&self, owner: u8, players: u8) -> Result<(), &'static str> {
         let t = &self.state;
         let w = self.base.world;
         let inside = |&n: &Node| w.wrap(n) == n;
@@ -17,7 +17,9 @@ impl Network<'_> {
             .chain(t.grades.keys())
             .chain(t.cleared.iter())
             .all(inside)
-            || t.claims.values().any(|&v| v != 0)
+            || t.claims
+                .values()
+                .any(|&v| v >= players && !(players > 1 && v == 7))
             || t.edges.values().any(|v| v & !0x70 != 0)
             || t.revision > i64::MAX as u64
         {
@@ -29,7 +31,7 @@ impl Network<'_> {
         }
         for (&f, j) in &t.flags {
             if f.0 >= t.next_flag
-                || j.flag.owner != 0
+                || j.flag.owner != owner
                 || !inside(&j.position)
                 || t.positions.get(&j.position) != Some(&f)
             {

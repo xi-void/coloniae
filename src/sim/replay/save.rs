@@ -30,6 +30,8 @@ pub struct Save {
     pending: BTreeMap<Stamp, Command>,
     topology: Topology,
     logistics: Logistics,
+    #[serde(skip)]
+    campaign: Option<Box<Campaign>>,
 }
 
 fn invalid(message: impl std::fmt::Display) -> io::Error {
@@ -96,7 +98,12 @@ impl Save {
             .ok_or_else(|| invalid("native saves require a settlement"))?;
         let mut logistics = l.clone();
         logistics.animal_delta(run.world());
+        let mut campaign = run.campaign.clone();
+        if let Some(session) = &mut campaign {
+            session.detach(run.world());
+        }
         Ok(Self {
+            campaign,
             map: map.into(),
             scenario,
             landscape: landscape(run.world()),
@@ -108,6 +115,11 @@ impl Save {
         })
     }
 
+    pub fn mission(&self) -> Option<(bool, u8)> {
+        self.campaign
+            .as_ref()
+            .map(|c| (c.world_mode(), c.chapter()))
+    }
     pub fn map(&self) -> &str {
         &self.map
     }
@@ -119,10 +131,16 @@ impl Save {
     }
 
     pub fn encode(&self) -> io::Result<Vec<u8>> {
-        let payload = codec().serialize(self).map_err(invalid)?;
+        // Plain settlements retain their byte-identical v1 representation.
+        let (version, payload) = if let Some(c) = &self.campaign {
+            (2, codec().serialize(&(self, c)).map_err(invalid)?)
+        } else {
+            (VERSION, codec().serialize(self).map_err(invalid)?)
+        };
+
         let mut bytes = Vec::with_capacity(HEADER + payload.len());
         bytes.extend(MAGIC);
-        bytes.extend(VERSION.to_le_bytes());
+        bytes.extend(version.to_le_bytes());
         bytes.extend((payload.len() as u32).to_le_bytes());
         bytes.extend(crc32fast::hash(&payload).to_le_bytes());
         bytes.extend(payload);
@@ -134,9 +152,9 @@ impl Save {
             return Err(invalid("missing S2RS save header"));
         }
         let version = u16::from_le_bytes([bytes[8], bytes[9]]);
-        if version != VERSION {
+        if version != VERSION && version != 2 {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected {VERSION}"
+                "unsupported native save version {version}, expected 1 or 2"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -147,10 +165,17 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
-        let snapshot: Self = codec().deserialize(payload).map_err(invalid)?;
+        let snapshot: Self = if version == 2 {
+            let (mut base, session): (Self, Box<Campaign>) =
+                codec().deserialize(payload).map_err(invalid)?;
+            base.campaign = Some(session);
+            base
+        } else {
+            codec().deserialize(payload).map_err(invalid)?
+        };
         check_map(&snapshot.map)?;
         // Ordered maps must not hide duplicate keys or noncanonical entries.
-        if codec().serialize(&snapshot).map_err(invalid)? != payload {
+        if snapshot.encode()? != bytes {
             return Err(invalid("noncanonical save records"));
         }
         Ok(snapshot)
@@ -197,12 +222,23 @@ impl Save {
             base: base.network.base,
             state: self.topology,
         };
-        network.validate().map_err(invalid)?;
+        let players = base
+            .campaign()
+            .map_or(1, |s| s.opponents().count() as u8 + 1);
+        network.validate_for(0, players).map_err(invalid)?;
         self.logistics
             .rebind(original, base.world())
             .map_err(invalid)?;
         self.logistics.validate(&network, tick).map_err(invalid)?;
+        match (&mut self.campaign, base.campaign()) {
+            (Some(c), Some(initial)) => c
+                .rebind(initial, &network, &mut self.logistics, tick)
+                .map_err(invalid)?,
+            (None, None) => {}
+            _ => return Err(invalid("campaign mismatch, use --load")),
+        }
         Ok(Replay {
+            campaign: self.campaign,
             sim: self.sim,
             pending: self.pending,
             network,
@@ -220,23 +256,9 @@ impl Save {
     }
 }
 
-fn replace(
-    path: &Path,
-    installation: &Path,
-    write: impl FnOnce(&mut File) -> io::Result<()>,
-) -> io::Result<()> {
-    static SERIAL: AtomicU64 = AtomicU64::new(0);
+/// Keep both native progress and save slots outside the installation.
+pub fn state_directory(parent: &Path, installation: &Path) -> io::Result<std::path::PathBuf> {
     let root = installation.canonicalize()?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| invalid("missing save filename"))?;
-    if path.extension() != Some("s2rs".as_ref()) {
-        return Err(invalid("expected .s2rs filename"));
-    }
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
     if parent
         .components()
         .any(|c| matches!(c, Component::ParentDir))
@@ -258,6 +280,26 @@ fn replace(
     if dir.starts_with(root) {
         return Err(invalid("refusing a save inside the game installation"));
     }
+    Ok(dir)
+}
+
+fn replace(
+    path: &Path,
+    installation: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("missing save filename"))?;
+    if path.extension() != Some("s2rs".as_ref()) {
+        return Err(invalid("expected .s2rs filename"));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let dir = state_directory(parent, installation)?;
     let target = dir.join(name);
     let (tmp, mut file) = loop {
         let tmp = dir.join(format!(

@@ -278,7 +278,7 @@ impl Logistics {
                 b.manned = true;
                 b.blocked = None;
                 let sight = usize::from(b.kind.sight());
-                if b.kind.garrison() > 0 {
+                if b.kind.garrison() > 0 && !self.contest {
                     let gained = super::depot::extend(net, site, self.depot.owner, b.kind.radius());
                     self.depot.land = self.depot.land.saturating_add(gained);
                 }

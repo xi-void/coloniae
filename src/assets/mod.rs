@@ -1,5 +1,7 @@
 //! Read-only adapters. No asset paths or game data are compiled into the binary.
 mod graphics;
+pub(crate) mod mission;
+pub use mission::Mission;
 mod interface;
 pub use interface::InterfaceArt;
 mod iff;

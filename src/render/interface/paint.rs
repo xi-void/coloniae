@@ -20,10 +20,11 @@ impl Interface {
         dst: &mut [u8],
         gfx: &Graphics,
         camera: Camera,
-        net: &Network,
-        l: &Logistics,
+        run: &Replay,
         flags: &FlagSprites,
     ) {
+        let net = run.network();
+        let l = run.logistics().expect("game desktop");
         let mut desk = Desk { dst, gfx, ui: self };
         desk.markers(camera, net);
         for (name, x, y) in [
@@ -62,6 +63,9 @@ impl Interface {
         }
         if self.help_on_top() {
             desk.settings(l);
+        }
+        if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {
+            desk.diary(c)
         }
         if let Some(dialog) = &self.files {
             desk.files(dialog);
@@ -238,6 +242,51 @@ impl Desk<'_> {
             self.dst[start..start + w as usize].fill(252);
         }
     }
+    fn diary(&mut self, c: &crate::logistics::campaign::Campaign) {
+        let Some((story, hint)) = c.briefing() else {
+            return;
+        };
+        let art = &self.ui.art;
+        let (x, y) = (W / 2 - 300, H / 2 - 220);
+        self.frame(Rect(x, y, 600, 440), "back_05");
+        self.label(&art.labels[&180], Rect(x + 36, y + 1, 529, 20), false);
+        let cast = &art.sprites["cast_01"];
+        let width = art.cast_width;
+        let height = cast.height as i32;
+        // SHAPEPANEL draws the bitmap at the center of the reserved area.
+        self.sprite(
+            cast,
+            (x + 570 - width + width / 2, y + 410 - height + height / 2),
+        );
+        let columns = ((560 - width) / 8 - 4) as usize;
+        let lines = diary_lines(story, hint, columns);
+        for (i, line) in lines.iter().enumerate().take(390 / 14 - 1) {
+            for (j, &ch) in line.iter().enumerate() {
+                if let Some((advance, _)) = ch
+                    .checked_sub(32)
+                    .and_then(|id| art.font.get(id as usize))
+                    .and_then(Option::as_ref)
+                {
+                    let left = x + 20 + 8 * j as i32 + (8 - advance) / 2;
+                    self.caption(
+                        &[ch],
+                        Rect(x, y, 600, 440),
+                        false,
+                        Some((left + advance, y + 30 + 14 * i as i32, 1)),
+                    );
+                }
+            }
+        }
+        let won = c.result() == crate::logistics::campaign::ResultState::Victory;
+        for (r, gate) in Interface::diary_controls(won) {
+            if gate && !won {
+                continue;
+            }
+            let down = self.ui.diary_down == Some(gate) && self.mouse_down_on(r);
+            self.button(r, usize::from(gate), down, true);
+            self.button_label(&art.labels[&if gate { 145 } else { 144 }], r, down);
+        }
+    }
     fn frame(&mut self, area: Rect, pattern: &str) {
         let Rect(x, y, w, h) = area;
         self.black(area);
@@ -278,4 +327,48 @@ impl Desk<'_> {
             Rect(x + 2, y + 2, w - 4, h - 4),
         );
     }
+}
+
+// TEXTLIST treats each pair of @ bytes like CRLF and wraps on byte cells.
+fn diary_lines<'a>(story: &'a [u8], hint: &'a [u8], columns: usize) -> Vec<&'a [u8]> {
+    let mut lines = Vec::new();
+    for mut text in [story, hint].into_iter().filter(|s| !s.is_empty()) {
+        if !lines.is_empty() {
+            lines.push(&[][..])
+        }
+        loop {
+            let end = text
+                .windows(2)
+                .position(|p| p == b"@@" || p == b"\r\n")
+                .unwrap_or(text.len());
+            let mut line = &text[..end];
+            while line.len() > columns {
+                let split = line[..=columns]
+                    .iter()
+                    .rposition(|&b| b == b' ')
+                    .filter(|&n| n > 0)
+                    .unwrap_or(columns);
+                lines.push(&line[..split]);
+                line = &line[split..];
+                while line.first() == Some(&b' ') {
+                    line = &line[1..]
+                }
+            }
+            lines.push(line);
+            if end == text.len() {
+                break;
+            }
+            text = &text[end + 2..];
+        }
+    }
+    lines
+}
+
+#[test]
+fn diary_cell_wrap_preserves_each_gold_line_break() {
+    let lines = diary_lines(b"aa bbb c@@@@@@d", b"end", 5);
+    assert_eq!(
+        lines,
+        ["aa", "bbb c", "", "", "d", "", "end"].map(str::as_bytes)
+    );
 }

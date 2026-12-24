@@ -152,6 +152,49 @@ pub(crate) struct Topology {
 }
 
 impl Topology {
+    pub(crate) fn road_byte_inner(&self, n: Node, mut byte: u8) -> u8 {
+        if self.objects.get(&n) == Some(&0x4000) {
+            return 0x44;
+        }
+        if self
+            .positions
+            .get(&n)
+            .copied()
+            .is_some_and(|id| self.entrances.contains(&id))
+        {
+            byte |= 1 << 6;
+        }
+        if self.home.is_some_and(|id| self.flags[&id].position == n) {
+            byte |= 1 << 6;
+        }
+        let mut latest = None;
+        let mut add = |d: Direction, id: RoadId| {
+            let code = match self.roads[&id].kind {
+                Kind::Land => 1,
+                Kind::Water => 3,
+            };
+            if latest.is_none_or(|old| id > old) {
+                latest = Some(id);
+                byte = (byte & 63) | (code << 6);
+            }
+            if (d as u8) < 3 {
+                byte |= code << (2 * d as u8);
+            }
+        };
+        if let Some(id) = self.positions.get(&n).copied() {
+            for (d, exit) in Direction::ALL.into_iter().zip(self.flags[&id].exits) {
+                if let Some(r) = exit {
+                    add(d, r);
+                }
+            }
+        } else if let Some(&(id, i)) = self.interiors.get(&n) {
+            let r = &self.roads[&id];
+            add(r.steps[i - 1].opposite(), id);
+            add(r.steps[i], id);
+        }
+        byte
+    }
+
     pub(crate) fn flag(&self, n: Node) -> Option<Flag> {
         Some(self.flags[self.positions.get(&n)?].flag)
     }
@@ -305,6 +348,9 @@ impl<'a> Network<'a> {
     pub fn draft(&self) -> Option<&Draft> {
         self.state.draft.as_ref()
     }
+    pub(crate) fn junctions(&self) -> impl Iterator<Item = (FlagId, Node)> + '_ {
+        self.state.flags.iter().map(|(&id, j)| (id, j.position))
+    }
     pub fn flag_at(&self, n: Node) -> Option<FlagId> {
         self.state.positions.get(&self.base.world.wrap(n)).copied()
     }
@@ -343,49 +389,8 @@ impl<'a> Network<'a> {
     /// Use the newest surviving segment for a shared node's surface.
     pub fn road_byte(&self, n: Node) -> u8 {
         let n = self.base.world.wrap(n);
-        let mut byte = self.base.world.get(Layer::Roads, n);
-        if self.state.objects.get(&n) == Some(&0x4000) {
-            return 0x44;
-        }
-        if self
-            .flag_at(n)
-            .is_some_and(|id| self.state.entrances.contains(&id))
-        {
-            byte |= 1 << 6;
-        }
-        if self
-            .state
-            .home
-            .is_some_and(|id| self.state.flags[&id].position == n)
-        {
-            byte |= 1 << 6;
-        }
-        let mut latest = None;
-        let mut add = |d: Direction, id: RoadId| {
-            let code = match self.state.roads[&id].kind {
-                Kind::Land => 1,
-                Kind::Water => 3,
-            };
-            if latest.is_none_or(|old| id > old) {
-                latest = Some(id);
-                byte = (byte & 63) | (code << 6);
-            }
-            if (d as u8) < 3 {
-                byte |= code << (2 * d as u8);
-            }
-        };
-        if let Some(id) = self.flag_at(n) {
-            for (d, exit) in Direction::ALL.into_iter().zip(self.state.flags[&id].exits) {
-                if let Some(r) = exit {
-                    add(d, r);
-                }
-            }
-        } else if let Some(&(id, i)) = self.state.interiors.get(&n) {
-            let r = &self.state.roads[&id];
-            add(r.steps[i - 1].opposite(), id);
-            add(r.steps[i], id);
-        }
-        byte
+        let byte = self.base.world.get(Layer::Roads, n);
+        self.state.road_byte_inner(n, byte)
     }
 
     /// Committed surface with a construction preview, for display only.

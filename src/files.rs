@@ -9,6 +9,7 @@ use settlers2_rs::sim::replay::{
     save::{Save, Scenario},
     Replay,
 };
+#[cfg(test)]
 use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -116,11 +117,7 @@ impl Files {
         if !interactive {
             return Self::in_dir(root, map, None);
         }
-        let state = env::var_os("XDG_STATE_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")));
-        let dir = state.map(|p| p.join("settlers2-rs/saves"));
+        let dir = crate::missions::state_dir().map(|p| p.join("saves"));
         Self::in_dir(root, map, dir)
     }
 

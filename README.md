@@ -16,9 +16,12 @@ Grow timber, cut stone, hunt, distribute supplies through several stores and
 turn beer and weapons into recruits. The German installation supplies the
 artwork, labels, fonts and work animations.
 
-This is a single-settlement sandbox. Construction, staffing and local work
-are available. Garrisons have one resident, catapults have no enemy targets,
-shipyards make boats and harbors serve land traffic. Combat and sea voyages remain unavailable. See the [building guide and evidence](docs/M008_BUILDINGS.md)
+**M009 adds [campaign play](#campaign-play).** The ten Roman missions use
+the German scripts and diary. Nine World Campaign maps use the installed
+chapter records. Players can survey, contest borders and launch expeditions.
+Campaign AI, combat and naval orders are still partial. The existing
+`--play` sandbox retains a single settlement, one resident per garrison
+and land-based harbor trade. See the [building guide and evidence](docs/M008_BUILDINGS.md)
 for individual limits. [Open M008 reports](docs/KNOWN_ISSUES.md) cover mill
 sails, production smoke and a worker seen standing after road demolition.
 
@@ -109,6 +112,45 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
 | Escape or window close | Exit. In interactive HQ mode Escape first closes a menu or cancels an active draft. |
 
+## Campaign play
+
+Use the German Gold installation described above. No mission files, diary
+text, sprites or sound samples are included in this repository.
+
+```sh
+./target/release/settlers2-rs --campaign 1
+./target/release/settlers2-rs --campaign continue
+./target/release/settlers2-rs --world-campaign 1
+```
+
+A number opens a chapter directly for testing. Roman chapters range from
+1 through 10 and World chapters from 1 through 9. `continue` starts the
+highest unlocked chapter in that campaign. To resume an ongoing game use
+`--load FILE`. Starting a chapter and winning it are separate operations.
+
+In chapter 1 the HQ is a tent. Read the diary, press Enter, then build
+a woodcutter, quarry and sawmill and connect them by road. As you complete
+objectives, more buildings become available. Reach the gate by extending
+your borders with staffed military buildings. The gate button ends the
+session. Progress lives in the same native state directory as the save
+folder, separately for the two campaigns.
+
+| Campaign control | Action |
+|---|---|
+| Enter, Esc, right click or the diary's Continue button | Acknowledge the diary. A separate player pause still requires P. |
+| F5 over a connected flag | Request a geologist |
+| F7 over a visible hostile post or HQ | Order one eligible soldier to attack |
+| F8 over a staffed shipyard | Switch between boats and ships when idle |
+| F9 over a completed harbor | Call a reachable ship and load an expedition |
+| F10 over a destination area | Send the first idle expedition toward the nearest reachable unowned harbor site |
+| F11 after arrival | Found the port with the ship's builder, four boards and six stones |
+
+The F-key orders are provisional native controls. Use the window title and
+terminal for results. Campaign effects use the installed sound archive and
+optional `aplay` from Debian's `alsa-utils`. Pass `--silent` to disable them.
+See [evidence and outstanding differences](docs/M009_CAMPAIGN.md) and
+[verification](docs/M009_VERIFICATION.md) for what has been tested.
+
 ## Save and load
 
 In `--play`, `--hq`, `--economy` or a loaded settlement, **F2** opens
@@ -153,7 +195,7 @@ game data and a compatible engine version.
 In-game loading requires the same starting map. Use `--load` to change maps.
 A successful load replaces the current settlement, so save unsaved progress first.
 A rejected load leaves play intact. Check the terminal for details, verify the
-installation and try an intact backup. See [native format v1](docs/NATIVE_SAVES.md).
+installation and try an intact backup. See [native formats v1 and v2](docs/NATIVE_SAVES.md).
 DOS saves use a different format and remain untouched.
 
 ### Simulation speed
@@ -396,6 +438,8 @@ cargo run --release --locked --example timber
 cargo run --release --locked --example economy
 cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocapture
 S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
+cargo run --release --locked --example campaign
+S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
 ```
 
 ## Roadmap
@@ -411,7 +455,7 @@ S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --
 | M007 · complete | Playable economy with distribution priorities, food, mines and tools |
 | M008 · complete | Remaining 16 buildings, local depots and single-settlement garrisons |
 | [Native saves · complete](docs/GOLD_SAVE_INTERFACE.md) | Ten manual slots, timed autosave, deterministic continuation and five playback speeds |
-| M009 · deferred | Territory, military, ships, AI and campaign progression |
+| [M009 · campaign build](docs/M009_VERIFICATION.md) | Contested territory, garrisons, combat, ships, AI and mission events with fixture-based progression |
 
 See the [milestone plan](docs/MILESTONES.md), [engine architecture](docs/ARCHITECTURE.md)
 and [project conventions](AGENTS.md). Future logistics must preserve travel, capacity

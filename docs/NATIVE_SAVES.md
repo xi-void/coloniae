@@ -60,9 +60,28 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The current reader accepts only v1.
+Otherwise reject the older version. The reader accepts v1 and the campaign extension below.
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
+
+## Campaign extension v2
+
+A campaign slot has version 2 in the same envelope. Its payload is the
+original settlement record followed by campaign state. The original command
+tags keep their indices. The campaign order variant comes last. Settlement
+writes continue to use v1. The campaign record includes the mode, chapter,
+source fingerprint, rivals and their economies, active events, counts,
+permissions, sight, contacts, casualties, journeys, ships, result and unlocks.
+The script and diary are rebound from the local installation. No reference
+text, art, executable tables or sound samples belong in the slot.
+
+Startup selects the corresponding chapter before restoring, including
+`--load`. Inside a game, use a matching chapter and map. Loading the same
+map in sandbox mode cannot supply campaign inputs. Validate side counts,
+depot identity, graph indexes, common ownership, actor routes and the
+mission fingerprint before replacing the current replay. Host unlock files
+are independent of replay. A victory adds the current and successor bits.
+See [M009](M009_CAMPAIGN.md) for validation limits and unresolved behavior.
 
 ## Validation and file replacement
 
@@ -101,7 +120,7 @@ cross-version migration or hostile-file sandbox is claimed.
 ## Slot identity and autosaving
 
 The ten manual paths and one automatic path each contain a self-contained
-v1 file. `src/files.rs` validates an existing manual slot with the v1 reader
+v1 or v2 file. `src/files.rs` validates an existing manual slot with the native reader
 and writes a `.previous.s2rs` recovery copy through the atomic writer before
 replacing it. Move an unreadable or damaged file aside explicitly. Automatic
 replacement requires a readable save and its matching companion record.

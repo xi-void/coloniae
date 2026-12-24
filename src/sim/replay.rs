@@ -1,6 +1,7 @@
 //! Tick-ordered replay and in-memory comparison. The save module owns the disk format.
 use super::Simulation;
 pub mod save;
+use crate::logistics::campaign::{Campaign, Order};
 use crate::logistics::{BuildingKind, SiteError};
 use crate::logistics::{DispatchError, GoldStart, Logistics, PlacementError, WareId};
 use crate::roads::{Change, Edit, Error as RoadError, FlagId, Mode, Network, Topology};
@@ -57,6 +58,7 @@ pub enum Command {
     },
     /// Instrumentation for seeded fixture runs only. Never sent by the viewer.
     DrawForTest,
+    Campaign(Order),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -70,6 +72,7 @@ pub enum Outcome {
     Site(Site),
     RoadStep(bool),
     Draw(u16),
+    Campaign(Result<(), &'static str>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,6 +95,7 @@ pub enum ScheduleError {
 }
 
 pub struct Replay<'a> {
+    campaign: Option<Box<Campaign>>,
     logistics: Option<Logistics>,
     network: Network<'a>,
     sim: Simulation,
@@ -101,6 +105,7 @@ pub struct Replay<'a> {
 impl<'a> Replay<'a> {
     pub fn new(queries: Queries<'a>, seed: u32) -> Self {
         Self {
+            campaign: None,
             logistics: None,
             network: Network::from_queries(queries),
             sim: Simulation::with_seed(seed),
@@ -112,12 +117,32 @@ impl<'a> Replay<'a> {
     pub(crate) fn prepared(network: Network<'a>, logistics: Logistics, seed: u32) -> Self {
         Self {
             network,
+            campaign: None,
             logistics: Some(logistics),
             sim: Simulation::with_seed(seed),
             pending: BTreeMap::new(),
         }
     }
 
+    pub fn campaign(&self) -> Option<&Campaign> {
+        self.campaign.as_deref()
+    }
+    pub fn mission(
+        world: &'a mut World,
+        rules: &'a WorldRules,
+        spec: crate::assets::Mission,
+        stock: GoldStart,
+        seed: u32,
+    ) -> Result<Self, String> {
+        let (network, logistics, session) = Campaign::start(world, rules, spec, stock)?;
+        Ok(Self {
+            campaign: Some(Box::new(session)),
+            logistics: Some(logistics),
+            network,
+            sim: Simulation::with_seed(seed),
+            pending: BTreeMap::new(),
+        })
+    }
     pub fn network(&self) -> &Network<'a> {
         &self.network
     }
@@ -132,6 +157,7 @@ impl<'a> Replay<'a> {
         let (network, depot) = Logistics::found(world, rules, node, start)?;
         Ok(Self {
             network,
+            campaign: None,
             logistics: Some(depot),
             sim: Simulation::with_seed(seed),
             pending: BTreeMap::new(),
@@ -242,6 +268,12 @@ impl<'a> Replay<'a> {
                         .queries()
                         .road_step(from, direction, road, player),
                 ),
+                Command::Campaign(order) => {
+                    Outcome::Campaign(match (&mut self.campaign, &mut self.logistics) {
+                        (Some(session), Some(l)) => session.command(order, &mut self.network, l),
+                        _ => Err("No campaign"),
+                    })
+                }
                 Command::DrawForTest => Outcome::Draw(self.sim.gameplay.draw()),
             };
             applied.push(Applied {
@@ -257,6 +289,15 @@ impl<'a> Replay<'a> {
                 self.sim.frame(),
                 &mut self.sim.gameplay,
             );
+            if let Some(session) = &mut self.campaign {
+                session.advance(
+                    &mut self.network,
+                    logistics,
+                    self.sim.ticks(),
+                    self.sim.frame(),
+                    &mut self.sim.gameplay,
+                );
+            }
         }
         applied
     }
@@ -265,6 +306,7 @@ impl<'a> Replay<'a> {
     /// is copied only at explicit checkpoints. No dependence on host hashes.
     pub fn checkpoint(&self) -> Checkpoint<'a> {
         Checkpoint {
+            campaign: self.campaign.clone(),
             logistics: self.logistics.clone(),
             queries: self.network.base,
             topology: self.network.state.clone(),
@@ -275,6 +317,7 @@ impl<'a> Replay<'a> {
 }
 
 pub struct Checkpoint<'a> {
+    campaign: Option<Box<Campaign>>,
     logistics: Option<Logistics>,
     topology: Topology,
     queries: Queries<'a>,
@@ -284,7 +327,8 @@ pub struct Checkpoint<'a> {
 
 impl PartialEq for Checkpoint<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.sim == other.sim
+        self.campaign == other.campaign
+            && self.sim == other.sim
             && self.logistics == other.logistics
             && self.pending == other.pending
             && self.topology == other.topology

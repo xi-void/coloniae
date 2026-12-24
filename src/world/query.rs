@@ -244,6 +244,7 @@ impl<'a> Queries<'a> {
             .and_then(|t| t.claims.get(&self.world.wrap(n)))
             .copied()
             .or_else(|| self.world.owner(n))
+            .filter(|&p| p != 7)
     }
     pub fn border(self, n: Node) -> bool {
         self.topology

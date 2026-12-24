@@ -1,0 +1,456 @@
+//! Gold campaign scheduling. Static scenario inputs are rebound on load.
+mod army;
+mod computer;
+mod field;
+mod ships;
+mod territory;
+use super::*;
+use crate::{
+    assets::{mission::Trigger, Mission},
+    roads::Topology,
+    sim::GameplayRng,
+    world::Layer,
+};
+pub use army::Battle;
+use field::Party;
+use serde::{Deserialize, Serialize};
+pub use ships::Vessel;
+use std::sync::Arc;
+use territory::Domain;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Order {
+    Continue,
+    Survey(Node),
+    Attack(Node),
+    Ships(Node),
+    Expedition(Node),
+    Sail(Node),
+    Found,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResultState {
+    #[default]
+    Playing,
+    Victory,
+    Defeat,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Rival {
+    topology: Topology,
+    economy: Logistics,
+    mind: computer::Planner,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Campaign {
+    #[serde(skip)]
+    spec: Arc<Mission>,
+    chapter: u8,
+    world_mode: bool,
+    fingerprint: u32,
+    rivals: Vec<Rival>,
+    initial_failures: u8,
+    enabled: u32,
+    active: Vec<Option<u8>>,
+    counts: BTreeMap<u8, u16>,
+    contacts: u8,
+    found: BTreeSet<u8>,
+    diary: Option<u8>,
+    last_text: Option<u8>,
+    outcome: ResultState,
+    unlock: u16,
+    defeated: u8,
+    domain: Domain,
+    military: army::Military,
+    maritime: ships::Fleet,
+    parties: Vec<Party>,
+    signals: u64,
+}
+
+impl Campaign {
+    pub fn chapter(&self) -> u8 {
+        self.chapter
+    }
+    pub fn world_mode(&self) -> bool {
+        self.world_mode
+    }
+    pub fn result(&self) -> ResultState {
+        self.outcome
+    }
+    pub fn unlocked(&self) -> u16 {
+        self.unlock
+    }
+    pub fn diary(&self) -> Option<u8> {
+        self.diary
+    }
+    pub fn signals(&self) -> u64 {
+        self.signals
+    }
+    pub fn briefing(&self) -> Option<(&[u8], &[u8])> {
+        let i = self.last_text? as usize;
+        Some((self.spec.diary.get(i)?, self.spec.diary.get(i + 1)?))
+    }
+    pub fn bobs(&self) -> usize {
+        self.spec.bobs.into()
+    }
+    pub fn tent(&self) -> Option<[usize; 3]> {
+        self.spec.tent
+    }
+    pub fn permits(&self, k: BuildingKind) -> bool {
+        self.enabled & (1 << k as usize) != 0
+    }
+    pub fn opponents(&self) -> impl Iterator<Item = &Logistics> {
+        self.rivals.iter().map(|r| &r.economy)
+    }
+    pub fn rejected_sites(&self) -> u8 {
+        self.initial_failures
+    }
+    pub(crate) fn explored_count(&self) -> usize {
+        self.domain.seen.len()
+    }
+    pub fn seen(&self, n: Node) -> bool {
+        self.domain.seen.contains(&n)
+    }
+    pub fn encountered(&self, player: u8) -> bool {
+        player < 7 && self.contacts & (1 << player) != 0
+    }
+    pub fn armies(&self) -> &[Battle] {
+        &self.military.battles
+    }
+    pub fn ships(&self) -> &[Vessel] {
+        &self.maritime.vessels
+    }
+    pub fn signals_at(&self, n: Node) -> Option<u8> {
+        self.domain.signs.get(&n).copied()
+    }
+    pub(crate) fn rival_views(&self) -> impl Iterator<Item = (&Topology, &Logistics)> {
+        self.rivals
+            .iter()
+            .filter(|r| self.defeated & (1 << r.economy.depot.owner) == 0)
+            .map(|r| (&r.topology, &r.economy))
+    }
+    pub(crate) fn start<'a>(
+        world: &'a mut World,
+        rules: &'a WorldRules,
+        spec: Mission,
+        stock: GoldStart,
+    ) -> Result<(Network<'a>, Logistics, Self), String> {
+        if spec.actors.is_empty() || spec.actors.len() > 7 {
+            return Err("bad campaign roster".into());
+        }
+        let mut lands = Vec::new();
+        for (i, p) in spec.actors.iter().enumerate() {
+            let at = p.hq.ok_or("no campaign HQ")?;
+            if world.wrap(at) != at {
+                return Err("off-map HQ".into());
+            }
+            lands.push(
+                depot::occupy(world, rules, at, i as u8)
+                    .map_err(|why| format!("HQ {i} {at:?}: {why:?}"))?,
+            );
+        }
+        for &(at, kind) in &spec.animals {
+            if world.wrap(at) != at {
+                return Err(format!("invalid animal position {at:?}"));
+            }
+            if kind != 0 {
+                world.animals.push((at, kind));
+            }
+        }
+        let mut teams = Vec::new();
+        let mut failures = 0;
+        for (i, p) in spec.actors.iter().enumerate() {
+            let mut start = stock.clone();
+            if !spec.is_world() {
+                start.inventory = p.stock.clone()
+            }
+            let (mut net, mut l) =
+                Logistics::at_headquarters(world, rules, p.hq.unwrap(), i as u8, lands[i], start);
+            for &(n, k) in &p.sites {
+                if let Err(error) = l.place_mission_site(&mut net, i as u8, n, k) {
+                    eprintln!("Scripted {k:?} at {n:?} for {i}: {error:?}");
+                    failures += 1
+                }
+            }
+            l.disabled = !spec.enabled;
+            l.contest = true;
+            teams.push((net, l));
+        }
+        let (mut net, mut l) = teams.remove(0);
+        let mut active = vec![None; 40];
+        for (slot, &id) in active.iter_mut().zip(&spec.active) {
+            *slot = Some(id)
+        }
+        let rivals = teams
+            .into_iter()
+            .map(|(n, economy)| Rival {
+                topology: n.state,
+                economy,
+                mind: Default::default(),
+            })
+            .collect();
+        let mut session = Self {
+            chapter: spec.chapter,
+            world_mode: spec.is_world(),
+            fingerprint: spec.fingerprint,
+            enabled: spec.enabled,
+            active,
+            counts: Default::default(),
+            diary: None,
+            last_text: None,
+            contacts: 0,
+            found: Default::default(),
+            rivals,
+            initial_failures: failures,
+            outcome: Default::default(),
+            unlock: 0,
+            defeated: 0,
+            domain: Default::default(),
+            military: Default::default(),
+            maritime: Default::default(),
+            parties: vec![],
+            signals: 0,
+            spec: Arc::new(spec),
+        };
+        session.borders(&mut net, &mut l);
+        Ok((net, l, session))
+    }
+
+    pub(crate) fn detach(&mut self, world: &World) {
+        for side in &mut self.rivals {
+            side.economy.animal_delta(world)
+        }
+    }
+    pub(crate) fn rebind(
+        &mut self,
+        base: &Self,
+        net: &Network,
+        l: &mut Logistics,
+        tick: u64,
+    ) -> Result<(), &'static str> {
+        if (
+            self.chapter,
+            self.world_mode,
+            self.fingerprint,
+            self.rivals.len(),
+        ) != (
+            base.chapter,
+            base.world_mode,
+            base.fingerprint,
+            base.rivals.len(),
+        ) {
+            return Err("campaign mission mismatch");
+        }
+        self.spec = base.spec.clone();
+        let w = net.base.world;
+        if self.active.len() != 40
+            || self
+                .active
+                .iter()
+                .flatten()
+                .chain(self.counts.keys())
+                .any(|i| !self.spec.events.contains_key(i))
+            || self
+                .diary
+                .into_iter()
+                .chain(self.last_text)
+                .any(|i| i as usize + 1 >= self.spec.diary.len())
+            || self.enabled & self.spec.enabled != self.spec.enabled
+            || self.unlock > 1023
+            || !self.domain.valid(w, self.spec.players())
+            || self.signals > i64::MAX as u64
+            || self.counts.values().any(|&v| v > 256)
+            || self.defeated >= 1 << self.spec.players()
+            || self.unlock
+                & !if self.world_mode {
+                    self.spec.successors
+                } else {
+                    self.spec
+                        .events
+                        .values()
+                        .filter_map(|e| e.unlock)
+                        .fold(0, |mask, bits| mask | bits)
+                }
+                != 0
+            || self.parties.iter().any(|p| !p.valid(w, l))
+            || !self.military.valid(w, self.spec.players())
+            || !self.maritime.valid(w, l)
+        {
+            return Err("invalid mission state");
+        }
+        l.disabled = !self.enabled;
+        l.contest = true;
+        l.shipyards = self.maritime.yards.keys().copied().collect();
+        for (side, fresh) in self.rivals.iter_mut().zip(&base.rivals) {
+            let view = Network {
+                base: net.base,
+                state: std::mem::take(&mut side.topology),
+            };
+            let owner = fresh.economy.depot.owner;
+            view.validate_for(owner, self.spec.players() as u8)?;
+            side.economy.rebind(&fresh.economy, w)?;
+            side.economy.disabled = !self.spec.enabled;
+            side.economy.contest = true;
+            side.economy.validate(&view, tick)?;
+            if view.state.claims != net.state.claims {
+                return Err("inconsistent campaign ownership");
+            }
+            side.topology = view.state;
+        }
+        Ok(())
+    }
+    pub(crate) fn command(
+        &mut self,
+        cmd: Order,
+        net: &mut Network,
+        l: &mut Logistics,
+    ) -> Result<(), &'static str> {
+        if cmd == Order::Continue {
+            self.diary = None;
+            return Ok(());
+        }
+        if self.outcome == ResultState::Defeat {
+            return Err("Defeated");
+        }
+        match cmd {
+            Order::Survey(at) => self.survey(net, l, at),
+            Order::Attack(at) => self.launch(net, l, 0, at),
+            _ => self.maritime.command(cmd, net, l),
+        }
+    }
+
+    pub(crate) fn advance(
+        &mut self,
+        net: &mut Network,
+        l: &mut Logistics,
+        tick: u64,
+        frame: u16,
+        rng: &mut GameplayRng,
+    ) {
+        for r in &mut self.rivals {
+            let mut view = Network {
+                base: net.base,
+                state: std::mem::take(&mut r.topology),
+            };
+            let player = r.economy.depot.owner;
+            r.economy.advance(&mut view, tick, frame, rng);
+            if self.defeated & (1 << player) == 0 && tick % 40 == u64::from(player) {
+                r.mind.think(&mut view, &mut r.economy, &self.spec);
+            }
+            r.topology = view.state;
+        }
+        self.move_parties(net, l);
+        self.war(net, l, frame, rng);
+        self.signals += self.maritime.advance(net, l, frame) as u64;
+        for v in self.maritime.vessels.iter_mut() {
+            if let Some((at, r)) = v.reveal() {
+                self.domain.seen.insert(at);
+                self.domain
+                    .seen
+                    .extend(fields::nearby(net.base.world, at, r));
+                self.domain.changed = true;
+            }
+        }
+        self.borders(net, l);
+        if self.outcome != ResultState::Playing {
+            if frame % 20 == 14 && !self.world_mode && self.outcome == ResultState::Victory {
+                self.events(net, l)
+            }
+            return;
+        }
+        if self.defeated & 1 != 0 {
+            self.outcome = ResultState::Defeat;
+            return;
+        }
+        if self.world_mode {
+            if frame % 160 == 159 && (1..self.spec.players()).all(|i| self.defeated & (1 << i) != 0)
+            {
+                self.outcome = ResultState::Victory;
+                self.unlock = self.spec.successors;
+            }
+        } else if frame % 20 == 14 {
+            self.events(net, l)
+        }
+    }
+    // German chapter IX writes outside MISS208. The other nine objectives
+    // all replace the closed gate at the ownership target. See M009_CAMPAIGN.
+    fn place_event(&self, net: &mut Network, n: Node, kind: u8) {
+        if net.base.world.wrap(n) == n {
+            net.set_object(n, 0xc800 | u16::from(kind));
+            return;
+        }
+        if self.chapter == 9 && n == (Node { x: 19, y: 127 }) && kind == 48 {
+            let target = Node { x: 127, y: 48 };
+            if net.queries().object(target) == 0xc816 {
+                net.set_object(target, 0xc817)
+            }
+        }
+    }
+    fn events(&mut self, net: &mut Network, l: &mut Logistics) {
+        use Trigger::*;
+        for k in 0..self.active.len() {
+            let Some(id) = self.active[k] else { continue };
+            let e = &self.spec.events[&id];
+            let fire = match e.trigger {
+                Now => true,
+                Count(n) => self.counts.get(&id).copied().unwrap_or(0) >= n,
+                Land(n) => l.depot.land >= n,
+                Owned(n) => net.queries().owner(n) == Some(0),
+                Seen(n) => self.seen(n),
+                Contact(p) => self.encountered(p),
+                Found(v) => self.found.contains(&v),
+                Ware(i, n) => {
+                    let stores: u32 = l.depots().map(|d| u32::from(d.stock.wares[i])).sum();
+                    let held: u32 = l.buildings().map(|b| u32::from(b.stock[i])).sum();
+                    let travel = l
+                        .wares
+                        .values()
+                        .filter(|w| w.material as usize == i && w.location != Location::Reserved)
+                        .count();
+                    stores + held + travel as u32 >= u32::from(n)
+                }
+                Houses(kind, n) => {
+                    l.buildings()
+                        .filter(|b| b.kind as usize == kind && b.stage == Stage::Ready)
+                        .count()
+                        >= n as usize
+                }
+                Object(at, kind) => {
+                    self.place_event(net, at, kind);
+                    self.active[k] = None;
+                    continue;
+                }
+            };
+            if !fire {
+                continue;
+            }
+            if e.text.is_some() {
+                if self.diary.is_some() {
+                    continue;
+                }
+                self.diary = e.text;
+                self.last_text = e.text;
+            }
+            self.enabled |= e.enable;
+            l.disabled = !self.enabled;
+            if e.counter != 255 {
+                let count = self.counts.entry(e.counter).or_default();
+                *count = count.saturating_add(1);
+            }
+            for &next in &e.start {
+                if let Some(slot) = self.active.iter_mut().find(|s| s.is_none()) {
+                    *slot = Some(next)
+                }
+            }
+            if let Some(unlock) = e.unlock {
+                self.outcome = ResultState::Victory;
+                self.unlock = unlock
+            }
+            self.active[k] = None;
+        }
+    }
+}
+#[cfg(test)]
+mod tests;

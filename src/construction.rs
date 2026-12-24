@@ -303,6 +303,7 @@ impl Controls {
                         format!("{mode:?}  |  no route within limit")
                     }
                 }
+                Outcome::Campaign(result) => result.map_or_else(str::to_string, |_| "OK".into()),
                 Outcome::Draw(_) | Outcome::Site(_) | Outcome::RoadStep(_) => continue,
             });
         }

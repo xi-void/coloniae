@@ -557,3 +557,12 @@ the descriptions, pictures and work sequences. Keep them outside the project.
   separately from live input and economic traces. Native tests exercise the
   full menu-to-work path. Multi-store dispatch order, hunting, animation phase
   and uncontested borders still need matched DOS observations.
+
+## M009 campaign evidence
+
+See [campaign source map and uncertainties](M009_CAMPAIGN.md) for the German
+RTX command graph, HQ grants, territorial influence, military, vessels,
+computer scheduling, mission diary, audio and progression. It includes a
+cross-check of the out-of-range placement in Roman IX against all ten WLD
+object layers. The [verification record](M009_VERIFICATION.md) separates
+script fixtures, synthetic tests and native runs.

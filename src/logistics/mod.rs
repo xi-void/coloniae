@@ -1,4 +1,5 @@
 //! Physical workers, local inventories and flag-to-flag transport.
+pub mod campaign;
 mod economy;
 mod fields;
 mod scenario;
@@ -144,6 +145,12 @@ pub struct Counts {
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Logistics {
     pub(crate) works: Works,
+    #[serde(skip)]
+    disabled: u32,
+    #[serde(skip)]
+    contest: bool,
+    #[serde(skip)]
+    shipyards: BTreeSet<Node>,
     depot: Depot,
     stores: BTreeMap<FlagId, Depot>,
     #[serde(skip)]
@@ -175,6 +182,19 @@ impl Logistics {
         let position = world.wrap(node);
         let owner = 0;
         let land = depot::occupy(world, rules, position, owner)?;
+        Ok(Self::at_headquarters(
+            world, rules, position, owner, land, start,
+        ))
+    }
+
+    fn at_headquarters<'a>(
+        world: &'a World,
+        rules: &'a WorldRules,
+        position: Node,
+        owner: u8,
+        land: u16,
+        start: GoldStart,
+    ) -> (Network<'a>, Self) {
         let mut network = Network::new(world, rules);
         let flag = network.depot_entrance(world.neighbour(position, Direction::SouthEast), owner);
         let depot = Depot {
@@ -189,9 +209,12 @@ impl Logistics {
         };
         let mut works = Works::new(start.scripts, start.priorities);
         works.initial_fields(world);
-        Ok((
+        (
             network,
             Self {
+                disabled: 0,
+                contest: false,
+                shipyards: Default::default(),
                 works,
                 depot,
                 stores: Default::default(),
@@ -212,7 +235,7 @@ impl Logistics {
                 recruitment_wait: None,
                 dispatch_wait: None,
             },
-        ))
+        )
     }
     pub fn depot(&self) -> &Depot {
         &self.depot

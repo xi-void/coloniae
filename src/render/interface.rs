@@ -130,6 +130,7 @@ pub struct Interface {
     warp: Option<Point>,
     accelerated: bool,
     rate: Option<u32>,
+    diary_down: Option<bool>,
     pub files: Option<FileDialog>,
     menu: Option<Menu>,
     settings: Settings,
@@ -147,10 +148,48 @@ impl Interface {
             warp: None,
             accelerated: false,
             rate: None,
+            diary_down: None,
             files: None,
             menu: None,
             settings: Settings::default(),
         }
+    }
+    fn diary_controls(won: bool) -> [(Rect, bool); 2] {
+        [
+            (
+                Rect(W / 2 - if won { 150 } else { 50 }, H / 2 + 170, 100, 20),
+                false,
+            ),
+            (Rect(W / 2 + 50, H / 2 + 170, 100, 20), true),
+        ]
+    }
+    pub fn diary_input(
+        &mut self,
+        point: Option<Point>,
+        left: bool,
+        right: bool,
+        won: bool,
+    ) -> Option<bool> {
+        self.mouse = point;
+        self.scroll = None;
+        self.warp = None;
+        let over = Self::diary_controls(won)
+            .into_iter()
+            .find(|&(r, g)| (!g || won) && point.is_some_and(|p| r.contains(p)))
+            .map(|(_, gate)| gate);
+        let action = if left && !self.left {
+            self.diary_down = over;
+            None
+        } else if !left && self.left {
+            self.diary_down.take().filter(|g| Some(*g) == over)
+        } else if right && !self.right {
+            Some(false)
+        } else {
+            None
+        };
+        self.left = left;
+        self.right = right;
+        action
     }
     pub fn set_accelerated(&mut self, enabled: bool) {
         self.accelerated = enabled;

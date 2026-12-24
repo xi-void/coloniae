@@ -115,6 +115,7 @@ pub struct Graphics {
     shapes: Vec<Option<Shape>>,
     pub(crate) carry: [usize; 31],
     missions: Vec<Vec<Option<Shape>>>,
+    pub(crate) boats: Vec<Option<Shape>>,
 }
 
 impl Graphics {
@@ -185,6 +186,7 @@ impl Graphics {
         }
         Ok(Self {
             missions,
+            boats: shapes::ships(&read(&root.join("DATA/BOOT_Z.LST"))?)?,
             carry,
             tables,
             page,
@@ -223,6 +225,9 @@ impl Graphics {
         self.tables.decor.get(usize::from(object & 255)).copied()
     }
 
+    pub(crate) fn mission_shape(&self, file: usize, index: usize) -> Option<&Shape> {
+        self.missions.get(file)?.get(index)?.as_ref()
+    }
     pub(crate) fn scenery(
         &self,
         object: u16,

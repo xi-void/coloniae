@@ -114,6 +114,7 @@ pub enum Job {
     Scout,
     Shipwright,
     Donkey,
+    Geologist = 21,
 }
 impl Job {
     pub const RANKS: [Job; 5] = [
@@ -125,7 +126,7 @@ impl Job {
     ];
     pub(crate) fn tool(self) -> Option<Material> {
         Some(match self {
-            Self::Builder | Self::Armorer | Self::Shipwright => Hammer,
+            Self::Builder | Self::Armorer | Self::Shipwright | Self::Geologist => Hammer,
             Self::Leveler | Self::Forester => Shovel,
             Self::Carpenter => Saw,
             Self::Woodcutter => Axe,

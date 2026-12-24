@@ -21,6 +21,7 @@ pub(crate) struct CatalogueEntry {
 }
 
 pub struct InterfaceArt {
+    pub(crate) cast_width: i32,
     pub(crate) catalogue: Vec<CatalogueEntry>,
     pub(crate) sprites: BTreeMap<&'static str, Shape>,
     pub(crate) tiles: BTreeMap<&'static str, Tile>,
@@ -167,6 +168,11 @@ impl InterfaceArt {
         ] {
             tiles.insert(name, io.tile(name)?);
         }
+        let (cast_width, cast) = bitmap(&mut io.record("cast_01", 2)?, false)?;
+        if cast_width > 440 {
+            return Err(invalid("oversized diary portrait"));
+        }
+        sprites.insert("cast_01", cast);
         sprites.insert("iocon_301", io.sprite("iocon_301")?);
         let mut icons = BTreeMap::new();
         for id in [
@@ -197,7 +203,9 @@ impl InterfaceArt {
             Ok(id)
         };
         // SAVEWIN title, cancellation, empty entry, autosave heading and choices.
-        for id in [194, 195, 217, 316, 555, 556, 557, 558, 559, 560] {
+        for id in [
+            144, 145, 180, 194, 195, 217, 316, 555, 556, 557, 558, 559, 560,
+        ] {
             label(id)?;
         }
         for id in [
@@ -315,6 +323,7 @@ impl InterfaceArt {
         Ok(Self {
             catalogue,
             sprites,
+            cast_width,
             tiles,
             icons,
             buildings,
@@ -332,7 +341,7 @@ impl InterfaceArt {
 
 // Gold TEXTARRAY offsets refer to the start of the nested memory block.
 // Keep the original DOS bytes. They index the supplied fonts directly.
-fn texts_from(bytes: &[u8], count: usize) -> Result<Vec<&[u8]>> {
+pub(super) fn texts_from(bytes: &[u8], count: usize) -> Result<Vec<&[u8]>> {
     let mut r = Reader(bytes);
     r.tag(64999)?;
     r.tag(count as u16)?;

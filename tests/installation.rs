@@ -1477,3 +1477,57 @@ fn gold_save_and_load_frames_match_german_dos_at_native_pixel_scale() {
     assert_eq!(ui.files_input(slot, false, true), Some(FileAction::Cancel));
     assert_eq!(unchanged, run.checkpoint());
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Mission, Workers},
+        logistics::{GoldStart, Stock},
+        render::Interface,
+    };
+    let root = root();
+    let spec = Mission::load(&root, 1).unwrap();
+    let mut map = Map::load(&root.join(spec.path())).unwrap();
+    let gfx = Graphics::load(&root, map.set).unwrap();
+    let flags = FlagSprites::load(&root, map.set).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+    let mut run = Replay::mission(
+        &mut map.world,
+        gfx.rules(),
+        spec,
+        GoldStart::load(&root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut scene = Renderer::new(run.world(), &gfx);
+    let at = Camera::at(run.world(), Node { x: 33, y: 39 });
+    let mut hashes = vec![];
+    for t in [0, 13] {
+        while run.simulation().ticks() < t {
+            run.step();
+        }
+        let before = run.checkpoint();
+        let image = scene.draw_play(at, 3, &run, &flags, &workers, &ui);
+        hashes.push(pixel_hash(image));
+        assert!(
+            image == Renderer::new(run.world(), &gfx).draw_play(at, 3, &run, &flags, &workers, &ui)
+        );
+        assert!(before == run.checkpoint());
+    }
+    assert_eq!(ui.diary_input(Some((512, 560)), true, false, false), None);
+    assert_eq!(ui.diary_input(Some((410, 560)), false, false, false), None);
+    assert_eq!(ui.diary_input(Some((512, 560)), true, false, false), None);
+    assert_eq!(
+        ui.diary_input(Some((512, 560)), false, false, false),
+        Some(false)
+    );
+    assert_eq!(ui.diary_input(Some((615, 560)), true, false, true), None);
+    assert_eq!(
+        ui.diary_input(Some((615, 560)), false, false, true),
+        Some(true)
+    );
+    println!("campaign pixel hashes {hashes:?}");
+    assert_eq!(hashes, [10017236381745298477, 10810484702246270776]);
+}
