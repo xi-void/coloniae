@@ -198,6 +198,14 @@ fn store_evacuation_includes_actual_stock_and_every_resident() {
     );
     assert_eq!(l.depot.stock.workers[Job::Builder as usize], 0);
     continue_identically(&mut run, 2_500);
+    // The HQ still exports boards. The demolished depot's outstanding
+    // delivery may enter the HQ only once we reopen it to that item.
+    let l = run.logistics().unwrap();
+    assert!(l
+        .wares()
+        .any(|(_, v)| v.material == Board && v.target == FlagId::UNASSIGNED));
+    assert_eq!(send(&mut run, change), Outcome::Campaign(Ok(())));
+    continue_identically(&mut run, 1_000);
     balanced(&run);
     let l = run.logistics().unwrap();
     let active = l

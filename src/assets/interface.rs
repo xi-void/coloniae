@@ -34,6 +34,7 @@ pub struct InterfaceArt {
     pub(crate) documents: [Vec<Vec<u8>>; 2],
     pub(crate) help: Vec<Vec<Vec<u8>>>,
     pub(crate) numbers: Glyphs,
+    pub(crate) garrisons: [Vec<u8>; 10],
     pub(crate) buildings: Vec<Option<Shape>>,
     pub(crate) wares: [usize; 31],
     pub(crate) jobs: [(usize, usize); 30],
@@ -261,12 +262,13 @@ impl InterfaceArt {
         }
         for id in [
             273, 156, 158, 219, 230, 231, 234, 235, 239, 240, 241, 242, 243, 245, 246, 248, 252,
-            254, 255, 257, 258, 259, 502, 503, 505, 544, 545, 547, 548, 553, 139, 140, 142, 143,
-            147, 148, 174, 175, 183, 184, 185, 187, 205, 260, 504, 543,
+            254, 255, 257, 258, 259, 502, 503, 505, 553, 139, 140, 142, 143, 147, 148, 174, 175,
+            183, 184, 185, 187, 205, 260, 504, 543,
         ] {
             label(id)?;
         }
         for id in (261..=272)
+            .chain(544..=551)
             .chain(510..=519)
             .chain(528..=542)
             .chain([176, 189, 197, 236, 500, 501])
@@ -382,7 +384,27 @@ impl InterfaceArt {
                 return Err(invalid(format!("missing marker {slot}")));
             }
         }
+        // The original four garrisons hold up to nine soldiers. Expand
+        // the DOS format once, keeping the installed byte encoding.
+        let plural = &labels[&551];
+        let digit = plural
+            .windows(2)
+            .position(|w| w == b"%d")
+            .ok_or_else(|| invalid("invalid Gold garrison label"))?;
+        let garrisons = std::array::from_fn(|count| {
+            if count == 1 {
+                labels[&550].clone()
+            } else {
+                [
+                    &plural[..digit],
+                    &[b'0' + count as u8],
+                    &plural[digit + 2..],
+                ]
+                .concat()
+            }
+        });
         Ok(Self {
+            garrisons,
             catalogue,
             sprites,
             cast_width,

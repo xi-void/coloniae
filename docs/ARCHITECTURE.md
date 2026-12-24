@@ -593,6 +593,34 @@ One busy exit cannot prevent withdrawals elsewhere. For evidence and
 differences from Gold's order cycle see [D69 and D70](DEVIATIONS.md)
 and the [M013 measurements](M013_VERIFICATION.md#military-occupation-and-selection).
 
+### Building information and depot commands
+
+The local interface holds separate name and status bits, the map return
+position and a per-inspection stock mode and select-all switch. No bit
+travels in a replay. The visible-node pass calls
+`src/render/interface/paint/labels.rs` with the same projected position,
+ownership and exploration data as the building. It uses the installed
+font and indexed surface before scaling. The sampler runs even with no
+renderer. Each settlement maintains its own history for newly staffed
+workplaces. See [the v7 extension](NATIVE_SAVES.md#management-and-productivity-v7).
+
+Stock cells submit a single `Manage::Storage` on press. The captured
+release cannot issue a second order. The page button records an explicit
+boolean on release. This prevents a different page, mode or intervening
+order from changing its interpretation. The original `StoragePage`
+variant remains readable for already scheduled commands. The simulation
+owns both policy masks and validates the store again on execution.
+
+The 48-frame warehouse pass considers eligible stock in transport or
+profession order. Goods go through ordinary reservations, gate and flag
+capacity. A walking transfer uses the existing return and admission
+rules. The reserve is separate. Refused output can occupy one of the
+eight flag slots. An ordered set of its ware IDs allows the 80-frame
+transport pass to retry physical, unaddressed loads without scanning
+every flag. Failed flag/material searches are shared within that pass.
+A successful assignment updates inbound demand before considering the
+next load. Rebuild the ID set from the authoritative records on load.
+
 ### M014 · Pathfinding, Worker Movement and Logistics Optimization
 
 **Proposed.** Take M013's verified simulation, movement and campaigns as

@@ -60,7 +60,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 and the four extensions below.
+Otherwise reject the older version. The reader accepts v1 and the six extensions below.
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -185,6 +185,30 @@ roster for compatibility with the earlier native placement. Locations are
 always derived from the installation. Apply the same landscape, mission,
 player, flag and depot checks in either case. An in-game load between
 different starting landscapes still requires reopening via `--load`.
+
+## Management and productivity v7
+
+Write v7 if any settlement has nonzero sampled productivity history,
+if a stamped `Manage::SetStoragePage` command is pending, or if physical
+freight is awaiting a recipient. Otherwise retain the earliest applicable
+format. These last two cases also need v7 because earlier readers do not
+understand the new command or destination value. The new command is
+appended to the enum. Existing command numbers and policy bits are stable.
+
+Append a vector of 32 one-byte percentages per settlement to the v6
+payload, in the same human and rival order as activity. Reject missing
+or extra records, rates above 100 and nonzero rates in unsampled rows,
+including the HQ. For v1–6 preserve each workplace's counters and start
+the unavailable history at zero until the next sample. No simulation
+step runs during import. Screen toggles and window switches stay local.
+
+An unaddressed physical ware uses the unallocatable flag ID `u64::MAX`.
+It must have physical custody at a real flag or with an eligible carrier,
+no completed delivery, no next road and no pickup claim. A reservation
+cannot use this marker. Reconstruct the retry index on resume. Retain
+the existing checksum, canonical encoding, input limits and atomic write
+path. Keep a backup for older builds. Policy and recovery changes can
+alter later decisions even when the initial snapshot is identical.
 
 ## Validation and file replacement
 

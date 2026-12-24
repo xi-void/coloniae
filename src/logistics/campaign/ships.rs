@@ -292,6 +292,11 @@ impl Fleet {
             let Some(b) = l.building_at(n) else { continue };
             let f = b.flag;
             if let Some(trip) = &mut y.worker {
+                // A shipwright's work runs here, outside the boat batch
+                // logic. Count ongoing trips even when new work is stopped.
+                if frame % 48 == 46 {
+                    l.works.buildings.get_mut(&f).unwrap().shipwright_work();
+                }
                 if trip.walk(net.base.world, 16) {
                     if y.returning {
                         y.worker = None;
@@ -329,7 +334,9 @@ impl Fleet {
                 let Some(route) = path(net, n, y.shore, 16, false) else {
                     continue;
                 };
-                l.works.buildings.get_mut(&f).unwrap().stock[1] -= 1;
+                let b = l.works.buildings.get_mut(&f).unwrap();
+                b.stock[1] -= 1;
+                b.shipwright_work();
                 l.works.production.used[1] += 1;
                 l.works.index(f);
                 y.worker = Some(Journey::new(n, route));

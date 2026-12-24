@@ -145,6 +145,44 @@ the red coin stop sign visible. Open a terrain action and a road draft
 separately to check their indicators. The grouping direction is deliberate
 ([D69](DEVIATIONS.md)). The window never sorts the saved troops.
 
+### U03 Building information and warehouse controls
+
+**Corrected in M013 for the tested cases.** In a running settlement
+press C, S, C and S. Check names, both lines, status only and neither.
+The keys previously conflicted with building placement and camera movement.
+Check construction aid separately and verify that a store has no percentage.
+Open two stores, change mode in one, then press and drag across cells.
+Only the pressed item changes. Combining refusal and export should show
+both marks. On the running desktop the page-wide button sets the active
+policy, then clears it on the next press. Paused attempts have no effect.
+
+The DOS comparison caught a selected mode drawn as permanently depressed.
+The corrected button backgrounds and log marks now have installed pixel
+tests. Exact percentages during ship construction, after extended output
+blocking and immediately after importing an older save can differ. The
+first point of divergence in a matched long production run is unknown.
+The S key provides status on the map. Separate statistics windows remain
+outside this correction.
+
+### L05 Blocked first choice and refused output
+
+**Reproduced and corrected in M013.** Stock a connected rear depot with
+privates and generals, set both to export and refuse just privates at the
+only receiver. The previous native preflight tried the same blocked rank
+each turn. A high-priority refused ware could likewise prevent other goods
+from leaving. Expect the eligible general or the highest-priority eligible
+ware to depart physically. A disconnected warehouse or a store refusing
+everything remains a valid reason to wait.
+
+Interrupt a shipment with demolition while every remaining warehouse
+refuses it. Check custody at the next flag, then reopen an eligible
+receiver. The previous fallback could force the HQ to accept the load.
+Newly produced goods now occupy real flag space when refused. After
+eight such products the next delivery has to wait for capacity.
+See [training, persistence and recovery tests](M013_VERIFICATION.md#building-information-and-warehouse-management).
+Exact DOS competition, shipment timing and overseas redistribution have
+no matched interactive trace yet.
+
 ## G01 · Stationary mill sails
 
 **Implemented, DOS comparison pending · Graphics · M008.** The player reported a mill with

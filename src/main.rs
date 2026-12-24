@@ -43,6 +43,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Press {
     Game(Key),
+    Diagnostic(Key),
     Campaign(Key),
     Files(FileMode),
     ReloadAudio,
@@ -79,6 +80,7 @@ impl InputCallback for KeyEvents {
             let shift = self.held.contains(&Key::LeftShift) || self.held.contains(&Key::RightShift);
             let event = match (key, ctrl) {
                 (Key::F12, _) if shift => Press::ReloadAudio,
+                (Key::C | Key::M | Key::B, false) if shift && !alt => Press::Diagnostic(key),
                 (Key::F8 | Key::F9 | Key::F10 | Key::F11, _) if shift => Press::Campaign(key),
                 (Key::Enter | Key::NumPadEnter, _) if alt => Press::Fullscreen,
                 (Key::Q, _) if alt => Press::ConfirmQuit,
@@ -139,6 +141,38 @@ fn paused_specialist_clicks_cannot_recruit_or_accumulate_on_resume() {
         },
         true
     ));
+}
+
+fn pan_axes(held: impl Fn(Key) -> bool) -> (i32, i32) {
+    (
+        i32::from(held(Key::Right)) - i32::from(held(Key::Left)),
+        i32::from(held(Key::Down)) - i32::from(held(Key::Up)),
+    )
+}
+
+#[test]
+fn arrows_pan_while_letters_keep_their_desktop_bindings() {
+    let mut keys = KeyEvents::default();
+    for key in [Key::W, Key::A, Key::S, Key::D, Key::C, Key::B, Key::M] {
+        assert_eq!(pan_axes(|k| k == key), (0, 0));
+        keys.set_key_state(key, true);
+        keys.set_key_state(key, true);
+        keys.set_key_state(key, false);
+        assert_eq!(
+            keys.presses.borrow_mut().drain(..).collect::<Vec<_>>(),
+            [Press::Game(key)]
+        );
+    }
+    assert_eq!(pan_axes(|k| matches!(k, Key::Up | Key::Right)), (1, -1));
+    assert_eq!(pan_axes(|k| matches!(k, Key::Down | Key::Left)), (-1, 1));
+    keys.set_key_state(Key::LeftShift, true);
+    for key in [Key::C, Key::B, Key::M] {
+        keys.set_key_state(key, true);
+        assert_eq!(
+            keys.presses.borrow_mut().pop(),
+            Some(Press::Diagnostic(key))
+        );
+    }
 }
 
 fn play_key(
@@ -378,17 +412,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
                 --timber opens the MISS200 timber chain. Enter starts, Space pauses, Tab toggles 16x playback.\n\
-                With F3 diagnostics, C starts a woodcutter and M a sawmill on the selected site.\n\
+                In --timber, C starts a woodcutter and M a sawmill on the selected site.\n\
                 --delivery opens the MISS200 demo. Enter starts, Space pauses or resumes.\n\
                 --economy starts AKARTE07 with a planned road network and twelve workplaces. Tab toggles 16x.\n\
-                Use M (diagnostics off) or the second panel button for the main menu. Distribution (F4) is at top left and tools at top right.\n\
+                Use M or the second panel button for the main menu. Distribution (F4) is at top left and tools at top right.\n\
                 --play or --hq starts a Roman HQ. Left-click terrain, buildings, flags and roads.\n\
                 Right-click closes windows. Right drag pans. Space toggles Bauhilfe. P pauses. V cycles 1x/2x/4x/8x/16x. F2 saves and F1 loads while running. Ctrl+S and Ctrl+O also work while paused.\n\
                 Click a row to save or load immediately, or select 1-9 or 0 and press Enter. Load row 11 is for autosaves. Escape closes a menu or cancels a draft before exit.\n\
-                Cancelling while paused queues the cancellation until you resume. B requests a board.\n\
+                Cancelling while paused queues the cancellation until you resume. In play with F3 enabled, Shift+C/M start a woodcutter/sawmill and Shift+B requests a board.\n\
                 F place/finish, R land, F6 water, 1..6 move/extend E SE SW W NW NE.\n\
                 Backspace undo, X cancel, Delete remove, T walk or G ware between two flags.\n\
-                Pan with arrow keys or WASD (left drag outside --play/--hq). Home returns to the start. F3 toggles diagnostics. Escape exits.");
+                Pan with arrow keys (left drag outside --play/--hq). Home returns to the start. In play, C toggles names, S toggles building status, H goes to HQ, B goes back. F3 toggles diagnostics. Escape exits.");
                 return Ok(());
             }
             _ => {
@@ -714,7 +748,18 @@ fn session(
                     }
                     continue;
                 }
-                Press::Game(key) | Press::Campaign(key) => key,
+                Press::Diagnostic(key)
+                    if interactive
+                        && overlay
+                        && !diary
+                        && !paused
+                        && !lost
+                        && desktop.as_ref().is_some_and(|ui| ui.files.is_none()) =>
+                {
+                    controls.input(key);
+                    continue;
+                }
+                Press::Game(key) | Press::Campaign(key) | Press::Diagnostic(key) => key,
             };
             if let Some(dialog) = desktop.as_mut().and_then(|ui| ui.files.as_mut()) {
                 if file_action.is_none() {
@@ -730,6 +775,9 @@ fn session(
                 Key::Enter | Key::NumPadEnter | Key::Escape if diary => dismiss_pending = true,
                 _ if diary && key != Key::P => {}
                 _ if !campaign_key && desktop.as_mut().is_some_and(|ui| ui.option_key(key)) => {}
+                _ if desktop
+                    .as_mut()
+                    .is_some_and(|ui| ui.map_key(key, paused, &replay, &mut camera)) => {}
                 Key::F5 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11
                     if chapter.is_some() && !paused && !lost =>
                 {
@@ -771,7 +819,7 @@ fn session(
                 Key::Home => camera = home,
                 Key::F3 => overlay = !overlay,
                 Key::F4 if interactive => desktop.as_mut().unwrap().toggle_priorities(),
-                Key::M if interactive && !overlay => desktop.as_mut().unwrap().toggle_main(),
+                Key::M if interactive => desktop.as_mut().unwrap().toggle_main(),
                 _ if roads
                     || (hq
                         && !paused
@@ -856,20 +904,14 @@ fn session(
             pacer.due(),
             fps,
         );
-        let pressed = |a, b| {
-            i32::from(
-                !modal
-                    && !desktop
-                        .as_ref()
-                        .is_some_and(|ui| ui.document_open() || ui.confirmation_open())
-                    && !diary
-                    && !screen.window.is_key_down(Key::LeftCtrl)
-                    && !screen.window.is_key_down(Key::RightCtrl)
-                    && (screen.window.is_key_down(a) || screen.window.is_key_down(b)),
-            )
-        };
-        let horizontal = pressed(Key::Right, Key::D) - pressed(Key::Left, Key::A);
-        let vertical = pressed(Key::Down, Key::S) - pressed(Key::Up, Key::W);
+        let can_pan = !modal
+            && !desktop
+                .as_ref()
+                .is_some_and(|ui| ui.document_open() || ui.confirmation_open())
+            && !diary
+            && !screen.window.is_key_down(Key::LeftCtrl)
+            && !screen.window.is_key_down(Key::RightCtrl);
+        let (horizontal, vertical) = pan_axes(|key| can_pan && screen.window.is_key_down(key));
         // Only camera input is limited after a long window stall.
         pan_fraction += elapsed.min(Duration::from_millis(100)).as_nanos() * 420;
         let distance = (pan_fraction / 1_000_000_000) as i32;
@@ -877,6 +919,7 @@ fn session(
         camera.pan(world, horizontal * distance, vertical * distance);
         if let Some(ui) = &mut desktop {
             ui.set_rate(speed.factor());
+            ui.set_paused(paused);
             if modal || diary || block_pointer {
                 ui.refresh_windows(&replay);
             }

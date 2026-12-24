@@ -146,13 +146,21 @@ impl Logistics {
                     net.flag_at(actor.node).or(actor.goal).unwrap_or(removed)
                 }
             };
-            let target = self
-                .nearest(net, flag, |d| {
-                    self.accepts(d.flag, StockItem::Ware(v.material))
-                })
-                .unwrap_or(self.depot.flag);
+            if let Some(target) = self.nearest(net, flag, |d| {
+                self.accepts(d.flag, StockItem::Ware(v.material))
+            }) {
+                self.wares.get_mut(&id).unwrap().target = target;
+            } else {
+                // A porter blocked by a full flag must keep this load in
+                // hand instead of recreating the cancelled reservation.
+                if let Location::Carried(by) = v.location {
+                    if let Some(w) = self.workers.get_mut(&by).filter(|w| w.duty == Duty::Porter) {
+                        w.duty = Duty::EvacuatingPorter;
+                    }
+                }
+                self.mark_unassigned(id);
+            }
             let ware = self.wares.get_mut(&id).unwrap();
-            ware.target = target;
             if let Some(by) = ware.claimed_by.take() {
                 let w = self.workers.get_mut(&by).unwrap();
                 w.pickup = None;
@@ -171,6 +179,71 @@ impl Logistics {
             self.dismiss(net, id);
         }
         self.reroute(net);
+    }
+
+    pub(super) fn mark_unassigned(&mut self, id: WareId) {
+        let ware = self.wares.get_mut(&id).unwrap();
+        ware.target = FlagId::UNASSIGNED;
+        ware.next = None;
+        self.unassigned.insert(id);
+    }
+
+    /// CancelRequests, Put and Dispatch keep a refused load at a real
+    /// flag until a new order exists. A load still in hand must finish
+    /// its physical leg first. Retry only loads without a destination.
+    pub(super) fn redispatch(&mut self, net: &Network) {
+        if self.unassigned.is_empty() {
+            return;
+        }
+        let mut pending = std::mem::take(&mut self.unassigned);
+        // A full flag can hold eight identical loads. Only positive
+        // matches need a new search as we reserve customer capacity.
+        let mut blocked = BTreeSet::new();
+        pending.retain(|id| {
+            let ware = &self.wares[id];
+            let Location::Flag { flag, .. } = ware.location else {
+                return true;
+            };
+            let m = ware.material;
+            if blocked.contains(&(flag, m)) {
+                return true;
+            }
+            if self.works.consumers[m as usize].is_empty()
+                && !self
+                    .depots()
+                    .any(|d| self.accepts(d.flag, StockItem::Ware(m)))
+            {
+                blocked.insert((flag, m));
+                return true;
+            }
+            // A porter can reclaim a load at its own entrance. Ordinary
+            // output routing excludes that flag to avoid self-delivery.
+            let (to, next) = if (flag == self.depot.flag || self.stores.contains_key(&flag))
+                && self.accepts(flag, StockItem::Ware(m))
+            {
+                (flag, None)
+            } else {
+                let Some(to) = self.destination(net, flag, m) else {
+                    blocked.insert((flag, m));
+                    return true;
+                };
+                let Some(next) = net
+                    .freight(flag, to, &self.load)
+                    .and_then(|route| route.roads.first().copied())
+                else {
+                    blocked.insert((flag, m));
+                    return true;
+                };
+                (to, Some(next))
+            };
+            self.record_inbound(to, m);
+            let ware = self.wares.get_mut(id).unwrap();
+            ware.target = to;
+            ware.next = next;
+            ware.last_progress = self.tick;
+            false
+        });
+        self.unassigned = pending;
     }
 
     /// Reclaim a redirected load already at its destination's entrance.

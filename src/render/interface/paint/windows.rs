@@ -1,6 +1,6 @@
 use super::super::context::{stock_pos, NAMES};
 use super::*;
-use crate::logistics::{Job, Manage, Policy};
+use crate::logistics::{Job, Material, Policy, StockItem};
 
 impl Desk<'_> {
     pub(super) fn tint(&mut self, Rect(x, y, w, h): Rect, map: &[u8; 256]) {
@@ -188,6 +188,19 @@ impl Desk<'_> {
                     self.slot(2298, (cx, cy));
                     self.slot(slot, (cx, cy));
                     self.slot(2299, (cx, cy + 18));
+                    let item = if workers {
+                        StockItem::Worker(Job::ALL[key])
+                    } else {
+                        StockItem::Ware(Material::ALL[key])
+                    };
+                    for (mode, icon, dy) in [(Policy::Stop, 204, -7), (Policy::Export, 203, 7)] {
+                        if l.management().policy(depot.flag, item, mode) {
+                            // Clip at BLDPIC's top edge. The first Stop
+                            // mark otherwise intrudes into the title bar.
+                            let picture = m.area.offset(11, 22, w - 22, h - 34);
+                            self.clipped_sprite(&art.icons[&icon], picture, (cx + 8, cy + dy), 128);
+                        }
+                    }
                     let value = values[key];
                     self.caption(
                         value.to_string().as_bytes(),
@@ -237,14 +250,10 @@ impl Desk<'_> {
             let r = m.absolute(b.rect);
             let over = cursor.is_some_and(|p| r.contains(p)) && m.hover;
             let disabled = b.action == Action::Disabled;
-            let selected = match b.action {
-                Action::Mode(mode) => m.mode == mode,
-                Action::Strong(strong) => m.strong == strong,
-                _ => false,
-            };
+            let selected = matches!(b.action, Action::Strong(strong) if m.strong == strong);
             let down = selected || (over && !disabled && m.pressed == Some(b.action));
             let hover = over && !disabled && m.pressed.is_none() && !self.ui.left;
-            if over {
+            if over && !matches!(b.icon, Icon::Cell) {
                 tip = Some(b.tip);
             }
             match b.icon {
@@ -253,19 +262,7 @@ impl Desk<'_> {
                     self.sprite(&art.icons[&id], r.center());
                     self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
                 }
-                Icon::Cell => {
-                    if let Action::Stay(Command::Manage(Manage::Storage(f, item, _))) = b.action {
-                        for (mode, icon, dy) in [(Policy::Stop, 204, -7), (Policy::Export, 203, 7)]
-                        {
-                            if l.management().policy(f, item, mode) {
-                                self.sprite(&art.icons[&icon], (r.0 + 19, r.1 + 14 + dy));
-                            }
-                        }
-                    }
-                    if down {
-                        self.tint(r, &self.gfx.shadow)
-                    }
-                }
+                Icon::Cell => {}
                 Icon::Sign(up) => {
                     self.bevel(r, 0, down, hover);
                     self.button_label(if up { b"+" } else { b"-" }, r, down);
@@ -287,6 +284,11 @@ impl Desk<'_> {
                         down,
                         hover,
                     );
+                    if (id == 193 && m.mode == Policy::Export)
+                        || (id == 194 && m.mode == Policy::Stop)
+                    {
+                        self.selected_button(r);
+                    }
                     self.sprite(&art.icons[&id], r.center());
                 }
                 Icon::House(id) => {

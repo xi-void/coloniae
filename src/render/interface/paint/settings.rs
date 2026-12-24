@@ -196,7 +196,7 @@ impl Desk<'_> {
                             continue;
                         };
                         let x = list.0 + 8 * i as i32 + (8 - w) / 2;
-                        self.glyph(glyph, list, (x, list.1 + 11 * row as i32 + 1), 1);
+                        self.clipped_sprite(glyph, list, (x, list.1 + 11 * row as i32 + 1), 1);
                     }
                 }
             }
@@ -344,12 +344,7 @@ impl Desk<'_> {
         let glyphs = text
             .iter()
             .filter_map(|&c| font.get(c.checked_sub(32)? as usize)?.as_ref());
-        let width = text
-            .iter()
-            .filter(|&&c| (32..=191).contains(&c))
-            .filter_map(|&c| font[(c - 32) as usize].as_ref())
-            .map(|g| g.0)
-            .sum::<i32>();
+        let width = text_width(font, text);
         if print.is_none()
             && fixed.is_none()
             && heading.is_none()
@@ -378,12 +373,13 @@ impl Desk<'_> {
             )
         };
         for (advance, glyph) in glyphs {
-            self.glyph(glyph, r, (x, y), color);
+            self.clipped_sprite(glyph, r, (x, y), color);
             x += advance;
         }
     }
-    pub(super) fn glyph(&mut self, glyph: &Shape, r: Rect, (x, y): Point, color: u8) {
-        for span in &glyph.spans {
+    // A ramp base of 128 preserves the sprite's original palette.
+    pub(super) fn clipped_sprite(&mut self, shape: &Shape, r: Rect, (x, y): Point, color: u8) {
+        for span in &shape.spans {
             let row = y + span.y;
             for (i, &pixel) in span.pixels.iter().enumerate() {
                 let col = x + span.x + i as i32;
@@ -400,12 +396,24 @@ impl Desk<'_> {
     }
 }
 
-fn bar_fill(width: i32, value: u8) -> (usize, u8) {
-    let color = match value {
+pub(super) fn text_width(font: &crate::assets::Glyphs, text: &[u8]) -> i32 {
+    text.iter()
+        .filter(|&&c| (32..=191).contains(&c))
+        .filter_map(|&c| font[(c - 32) as usize].as_ref())
+        .map(|g| g.0)
+        .sum()
+}
+
+pub(super) fn productivity_color(value: u8) -> u8 {
+    match value {
         0..=14 => 137,
         15..=49 => 5,
         _ => 45,
-    };
+    }
+}
+
+fn bar_fill(width: i32, value: u8) -> (usize, u8) {
+    let color = productivity_color(value);
     (((width - 6) * i32::from(value) / 100) as usize, color)
 }
 

@@ -1,6 +1,7 @@
 //! Draw into the same indexed surface as the world, before the DAC conversion.
 use super::settings::Part;
 use super::*;
+mod labels;
 mod settings;
 pub(super) mod startup;
 mod windows;
@@ -126,10 +127,7 @@ impl Desk<'_> {
             let (down, hover) = state(part);
             self.bevel(r, 0, down, hover);
             if selected {
-                let inside = r.offset(2, 2, r.2 - 4, r.3 - 4);
-                for _ in 0..4 {
-                    self.tint(inside, &self.gfx.highlight);
-                }
+                self.selected_button(r);
             }
             self.button_label(text, r, down);
         };
@@ -228,6 +226,15 @@ impl Desk<'_> {
     }
 
     // Only layout rectangles wholly inside the fixed desktop reach these helpers.
+    // CONTROL::SetState is independent of the momentary pressed bevel.
+    // DrawButton remaps the background before the icon or text is drawn.
+    fn selected_button(&mut self, r: Rect) {
+        let inside = r.offset(2, 2, r.2 - 4, r.3 - 4);
+        for _ in 0..4 {
+            self.tint(inside, &self.gfx.highlight);
+        }
+    }
+
     fn tile(&mut self, name: &str, r: Rect) {
         self.tile_from(name, r, (0, 0));
     }
@@ -281,7 +288,7 @@ impl Desk<'_> {
                     let left = x + 20 + 8 * j as i32 + (8 - advance) / 2;
                     // TEXTOUT::Put centers the glyph in an eight-pixel cell.
                     // Proportional Width omits codes above BF, including ß.
-                    self.glyph(
+                    self.clipped_sprite(
                         glyph,
                         Rect(x, y, 600, 440),
                         (left, y + 30 + 14 * i as i32),

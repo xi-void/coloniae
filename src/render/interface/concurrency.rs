@@ -300,3 +300,267 @@ fn fortress_updates_under_military_settings_and_drops_invalid_capture() {
     assert!(mouse.ui.desktop.stack.is_empty());
     assert!(restored.checkpoint() == run.checkpoint());
 }
+
+fn fingerprint(pixels: impl Iterator<Item = u32>) -> u64 {
+    pixels.fold(0xcbf29ce484222325, |h, v| {
+        (h ^ u64::from(v)).wrapping_mul(0x100000001b3)
+    })
+}
+
+impl Mouse<'_> {
+    fn choose(&mut self, run: &Replay, action: Action) -> Option<Command> {
+        let m = self.ui.menu().unwrap();
+        let b = m
+            .buttons
+            .iter()
+            .find(|b| b.action == action)
+            .expect("missing action");
+        self.click(run, m.absolute(b.rect).center())
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn independent_gold_labels_are_presentation_only_at_every_size() {
+    use minifb::Key;
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let g = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &g, &flags).unwrap();
+    let hq = map.start.unwrap();
+    let mut run = Replay::with_hq(
+        &mut map.world,
+        g.rules(),
+        hq,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    schedule_timber(&mut run).unwrap();
+    for _ in 0..21 {
+        run.step();
+    }
+    let site = run
+        .logistics()
+        .unwrap()
+        .buildings()
+        .next()
+        .unwrap()
+        .position;
+    let before = run.checkpoint();
+    for size in Resolution::ALL {
+        let mut mouse = Mouse {
+            ui: Interface::with_resolution(InterfaceArt::load(&dir, &g).unwrap(), size),
+            camera: Camera::at_site(run.world(), run.network(), site).with_resolution(size),
+            flags: &flags,
+        };
+        let mut renderer = Renderer::with_resolution(run.world(), &g, size);
+        let mut draw = |mouse: &Mouse| {
+            renderer
+                .draw_play(mouse.camera, 0, &run, &flags, &workers, &mouse.ui)
+                .to_vec()
+        };
+        let key = |m: &mut Mouse, k, paused| assert!(m.ui.map_key(k, paused, &run, &mut m.camera));
+        let base = draw(&mouse);
+        key(&mut mouse, Key::C, false);
+        let names = draw(&mouse);
+        key(&mut mouse, Key::S, false);
+        let both = draw(&mouse);
+        key(&mut mouse, Key::C, false);
+        let stats = draw(&mouse);
+        let (x, y) = size.center();
+        let line = |pixels: &[u32], dy| {
+            (y + dy..y + dy + 8)
+                .flat_map(|row| {
+                    let at = (row * size.w + x) as usize;
+                    pixels[at - 25..at + 25].iter().copied()
+                })
+                .collect::<Vec<_>>()
+        };
+        for (dy, enabled, disabled) in [(-24, &names, &stats), (-16, &stats, &names)] {
+            assert_ne!(line(&base, dy), line(enabled, dy));
+            assert_eq!(line(&base, dy), line(disabled, dy));
+            assert_eq!(line(&both, dy), line(enabled, dy));
+        }
+        mouse.ui.toggle_aid();
+        for k in [Key::C, Key::S, Key::H] {
+            key(&mut mouse, k, true);
+        }
+        assert!(mouse.ui.aid_visible() && mouse.ui.house_status && !mouse.ui.house_names);
+        mouse.ui.toggle_aid();
+        key(&mut mouse, Key::H, false);
+        let home_x = x + (1 + (hq.y & 1)) * 28;
+        assert_eq!(
+            mouse.camera.screen(run.world(), run.network(), hq),
+            (home_x, y)
+        );
+        mouse.camera = Camera::at_site(run.world(), run.network(), hq).with_resolution(size);
+        // The DOS HQ foreground at (330,216), 92 × 8 on a 640 × 480
+        // desktop. Mask just the yellow pixels to ignore the terrain.
+        key(&mut mouse, Key::C, false);
+        let labeled = draw(&mouse);
+        let yellow = (y - 24..y - 16)
+            .flat_map(|row| {
+                let at = (row * size.w + x) as usize;
+                labeled[at - 46..at + 46].iter()
+            })
+            .map(|&px| px == 0xffff00);
+        assert_eq!(fingerprint(yellow.map(u32::from)), 0xd004382262b94f44);
+        key(&mut mouse, Key::C, false);
+        let status_at_hq = draw(&mouse);
+        key(&mut mouse, Key::S, false);
+        assert_eq!(line(&status_at_hq, -16), line(&draw(&mouse), -16));
+        key(&mut mouse, Key::B, false);
+        let shift = (1 + (site.y & 1)) * 28;
+        assert_eq!(
+            mouse.camera.screen(run.world(), run.network(), site),
+            (x + shift, y)
+        );
+        mouse.camera.pan(run.world(), shift, 0);
+        assert!(base == draw(&mouse));
+        // The magnifier has a combined switch. From either single-line
+        // mode the first click turns both off, the second enables both.
+        key(&mut mouse, Key::C, false);
+        for on in [false, true] {
+            mouse.at(
+                &run,
+                run.network()
+                    .flag(run.logistics().unwrap().depot().flag)
+                    .unwrap()
+                    .position,
+            );
+            assert_eq!(mouse.choose(&run, Action::Page(Page::Display)), None);
+            assert_eq!(mouse.choose(&run, Action::HouseLabels), None);
+            assert!(mouse.ui.menu().is_none());
+            assert_eq!((mouse.ui.house_names, mouse.ui.house_status), (on, on));
+        }
+        mouse.camera = Camera::at_site(run.world(), run.network(), site).with_resolution(size);
+        mouse.ui.mouse = None;
+        let positioned = draw(&mouse);
+        mouse.camera.pan(
+            run.world(),
+            run.world().width() * 56,
+            run.world().height() * 28,
+        );
+        assert!(positioned == draw(&mouse));
+        mouse.at(&run, hq);
+        mouse.drag(
+            &run,
+            (mouse.area().0 + 50, mouse.area().1 + 10),
+            (x - 25, y - 160),
+        );
+        let window = draw(&mouse);
+        key(&mut mouse, Key::C, false);
+        assert_eq!(line(&window, -24), line(&draw(&mouse), -24));
+        assert!(run.checkpoint() == before);
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn stock_press_captures_once_and_all_switch_is_local_to_the_window() {
+    use crate::logistics::{Material, Policy, StockItem};
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let g = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let hq = map.start.unwrap();
+    let run = Replay::with_hq(
+        &mut map.world,
+        g.rules(),
+        hq,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let flag = run.logistics().unwrap().depot().flag;
+    let before = run.checkpoint();
+    let mut mouse = Mouse {
+        ui: Interface::new(InterfaceArt::load(&dir, &g).unwrap()),
+        camera: Camera::at(run.world(), hq),
+        flags: &flags,
+    };
+    mouse.at(&run, hq);
+    let r = mouse.area();
+    // Gold routes the leftmost four columns of a cell to the item
+    // even outside its visible tip area. Dragging to another cell
+    // while still down must not generate a second order.
+    let log = (r.0 + 25, r.1 + 22);
+    mouse.ui.set_paused(true);
+    mouse.select(&run, log);
+    assert_eq!(mouse.choose(&run, Action::SelectAll(flag, false)), None);
+    mouse.ui.set_paused(false);
+    for mode in [Policy::Export, Policy::Stop] {
+        assert_eq!(mouse.choose(&run, Action::Mode(mode)), None);
+        for _ in 0..3 {
+            assert_eq!(
+                mouse.press(&run, log, true, false),
+                Some(Command::Manage(Manage::Storage(
+                    flag,
+                    StockItem::Ware(Material::Log),
+                    mode
+                )))
+            );
+            for held in [true, true, false] {
+                assert_eq!(mouse.press(&run, (log.0 + 28, log.1), held, false), None);
+            }
+        }
+        let on = mode == Policy::Export;
+        assert_eq!(
+            mouse.choose(&run, Action::SelectAll(flag, false)),
+            Some(Command::Manage(Manage::SetStoragePage(
+                flag, false, mode, on
+            )))
+        );
+    }
+    assert_eq!(mouse.choose(&run, Action::Page(Page::Stock(true))), None);
+    assert_eq!(
+        mouse.choose(&run, Action::SelectAll(flag, true)),
+        Some(Command::Manage(Manage::SetStoragePage(
+            flag,
+            true,
+            Policy::Stop,
+            true
+        )))
+    );
+    mouse.close(&run, r.center());
+    mouse.at(&run, hq);
+    assert_eq!(
+        mouse.choose(&run, Action::SelectAll(flag, false)),
+        Some(Command::Manage(Manage::SetStoragePage(
+            flag,
+            false,
+            Policy::Export,
+            true
+        )))
+    );
+    assert!(run.checkpoint() == before);
+
+    let mut run = run;
+    for mode in [Policy::Export, Policy::Stop] {
+        assert_eq!(mouse.choose(&run, Action::Mode(mode)), None);
+        let cmd = mouse.press(&run, log, true, false).unwrap();
+        assert_eq!(mouse.press(&run, log, false, false), None);
+        run.schedule(
+            Stamp {
+                tick: run.simulation().ticks() + 1,
+                sequence: 0,
+            },
+            cmd,
+        )
+        .unwrap();
+        run.step();
+    }
+    mouse.press(&run, (20, 20), false, false);
+    let workers = Workers::load(&dir, &g, &flags).unwrap();
+    let mut scene = Renderer::new(run.world(), &g);
+    let pixels = scene.draw_play(mouse.camera, 0, &run, &flags, &workers, &mouse.ui);
+    // Both marks on the log, before the stock-dependent number.
+    // DOS at (420,38), captured in a 640 × 480 Roman settlement.
+    let log_pixels = (r.1 + 19..r.1 + 49).flat_map(|y| {
+        let start = (y * W + r.0 + 27) as usize;
+        pixels[start..start + 33].iter().copied()
+    });
+    assert_eq!(fingerprint(log_pixels), 0x21c12f7fc1ddb9d9);
+}

@@ -912,7 +912,7 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
             .input(&run, &mut c, &flags, Some(p), false, false)
             .is_none());
     }
-    assert_eq!(draw(&mut scene, c, &ui), 0xd79e8c03ef83d6bb);
+    assert_eq!(draw(&mut scene, c, &ui), 0xf905d4701f6dd839);
     assert_ne!(hashes[2], hashes[3]);
     assert!(ui.dismiss());
     for (p, left, right) in [
@@ -938,8 +938,9 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
         [
             0x887bab68b6639391,
             0xa69c6f7bd61d995f,
-            0x1ee963b3ee4c1c7e,
-            0x5250c5a1e5b773a4,
+            // Both stock pages default to Gold’s illuminated Auslagern control.
+            0x0132104c1fe42f8c,
+            0x49c888b55c63d406,
             0xfdb9351f0a6104ca
         ]
     );
@@ -1321,6 +1322,12 @@ fn gold_dos_window_crops_match_native_rgb() {
     // Inventory values differ between the campaign and the sandbox.
     click!((467, 310));
     assert_eq!(crop(frame!(), 507, 92, 167, 48), 0xd215e808f3824a51);
+    // DOS 640×480 stock controls at (409,354). Selection changes
+    // the interior shade independently of hover and press.
+    assert_eq!(crop(frame!(), 523, 427, 137, 32), 0xe7cb1096a05f53bd);
+    click!((590, 443));
+    ui.input(&run, &mut c, &flags, Some((440, 310)), false, false);
+    assert_eq!(crop(frame!(), 523, 427, 137, 32), 0x036b71d715d98274);
     click!((590, 477));
     assert_eq!(crop(frame!(), 507, 92, 167, 48), 0x4b7d4344482f6e1e);
     assert!(ui.dismiss());

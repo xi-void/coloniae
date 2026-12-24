@@ -235,8 +235,7 @@ impl Logistics {
         if candidates.is_empty() {
             match work {
                 Fish(_) | Quarry => {
-                    b.blocked = Some(Blocker::Exhausted);
-                    b.exhausted = true;
+                    b.mark_exhausted();
                     return;
                 }
                 Shoot(_) => {

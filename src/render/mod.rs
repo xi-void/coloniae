@@ -381,6 +381,11 @@ impl<'a> Renderer<'a> {
                     blit(&mut self.indexed, marker, x, y, &self.gfx.shadow);
                 }
             }
+            // MAPPOS::DrawObjects draws at the projected node after the
+            // building helper and before its figures, including wrapped copies.
+            if let (Some(ui), Some((run, _))) = (ui, session) {
+                ui.building_labels(&mut self.indexed, self.gfx, run, n, (x, y));
+            }
             if let (Some(c), Some((net, flags)), Some((l, art))) =
                 (campaign.filter(|_| live), construction, economy)
             {

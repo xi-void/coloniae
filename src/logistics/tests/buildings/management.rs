@@ -2,6 +2,8 @@ use super::*;
 use Policy::{Export, Stop};
 use StockItem::{Ware as Goods, Worker as Person};
 
+mod redistribution;
+
 fn order(run: &mut Replay, cmd: Manage) {
     assert_eq!(
         send(run, Command::Manage(cmd)),

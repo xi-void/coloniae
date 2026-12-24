@@ -19,6 +19,10 @@ pub struct FlagId(u64);
 pub struct RoadId(u64);
 
 impl FlagId {
+    /// Network::apply rejects allocation at this value. The native ware
+    /// record uses it for a cancelled order still awaiting a destination.
+    pub(crate) const UNASSIGNED: Self = Self(u64::MAX);
+
     pub fn phase(self) -> u8 {
         (self.0 & 7) as u8
     }

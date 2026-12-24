@@ -43,6 +43,11 @@ impl Logistics {
         }
         self.speeds = source.speeds;
         self.works.scripts = source.works.scripts.clone();
+        self.unassigned = self
+            .wares
+            .iter()
+            .filter_map(|(&id, v)| (v.target == FlagId::UNASSIGNED).then_some(id))
+            .collect();
         let mut groups = animals(world);
         for (n, v) in std::mem::take(&mut self.works.animals) {
             if v.is_empty() {
@@ -358,7 +363,7 @@ impl Logistics {
             if id.0 >= self.next_ware
                 || v.owner != self.depot.owner
                 || v.last_progress > self.tick
-                || net.flag(v.target).is_none()
+                || (v.target != FlagId::UNASSIGNED && net.flag(v.target).is_none())
                 || !net.allocated_flag(v.source)
                 || v.next.is_some_and(|r| net.road(r).is_none())
                 || v.claimed_by
@@ -372,6 +377,31 @@ impl Logistics {
                 }
             } else if !seen.contains(&id) {
                 return Err("untracked ware");
+            }
+            if v.target == FlagId::UNASSIGNED {
+                let physical = match v.location {
+                    Location::Reserved => false,
+                    Location::Flag { .. } => true,
+                    Location::Carried(by) => matches!(
+                        self.workers.get(&by).map(|w| w.duty),
+                        Some(
+                            Duty::Serve(_)
+                                | Duty::Displaced
+                                | Duty::Returning
+                                | Duty::EvacuatingPorter
+                        )
+                    ),
+                };
+                if !v.to_building
+                    || !physical
+                    || v.delivered.is_some()
+                    || v.claimed_by.is_some()
+                    || v.next.is_some()
+                    || !self.unassigned.contains(&id)
+                {
+                    return Err("invalid interrupted delivery");
+                }
+                continue;
             }
             if v.to_building && !self.depot_id(v.target) {
                 if self.building(v.target).is_none() {

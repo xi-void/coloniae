@@ -5,7 +5,7 @@ use crate::logistics::{campaign::Order, Job, Manage, Material, Policy, Stage, St
 
 pub(super) const NAMES: usize = 65536;
 pub(super) const HOUSE: usize = NAMES + 50;
-const HQ: usize = 24;
+pub(super) const HQ: usize = 24;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Page {
@@ -30,6 +30,8 @@ pub(super) enum Action {
     Issue(Command),
     Stay(Command),
     Mode(Policy),
+    SelectAll(FlagId, bool),
+    HouseLabels,
     Count(u8),
     Strong(bool),
     Confirm(Node, bool),
@@ -93,6 +95,7 @@ pub(super) struct Menu {
     pub restore: Option<Point>,
     pub focus: Option<Point>,
     pub mode: Policy,
+    pub all_on: bool,
     pub strong: bool,
     pub strength: u8,
     pub available: u8,
@@ -160,6 +163,7 @@ impl Menu {
             height: 78,
             focus: None,
             mode: Policy::Export,
+            all_on: false,
             strong: true,
             strength: 1,
             available: 0,
@@ -433,11 +437,7 @@ impl Menu {
             for (i, (icon, tip, action)) in [
                 (193, 547, Action::Mode(Policy::Export)),
                 (194, 548, Action::Mode(Policy::Stop)),
-                (
-                    205,
-                    553,
-                    stay(Manage::StoragePage(flag, workers, self.mode)),
-                ),
+                (205, 553, Action::SelectAll(flag, workers)),
             ]
             .into_iter()
             .enumerate()
@@ -496,7 +496,9 @@ impl Menu {
                 for (i, (item, tip)) in jobs.chain(wares).enumerate() {
                     let (dx, dy) = stock_pos(i);
                     self.button(
-                        Rect(15 + dx, 21 + dy, 28, 40),
+                        // BLDWIN::Event uses BLDPIC's origin. FillWares
+                        // offsets the separate hover region by (+4, -1).
+                        Rect(11 + dx, 22 + dy, 28, 40),
                         Icon::Cell,
                         tip,
                         stay(Manage::Storage(flag, item, self.mode)),
@@ -647,7 +649,7 @@ impl Menu {
             }
             Page::Display => actions.extend([
                 (90, 158, Action::Disabled),
-                (161, 257, Action::Disabled),
+                (161, 257, Action::HouseLabels),
                 (
                     162,
                     258,
@@ -756,6 +758,14 @@ impl Menu {
             if let Some((x, y)) = mouse {
                 self.grip = (x - self.area.0, y - self.area.1);
             }
+            // Stock cells act on EV_LDOWN. Capture through release to
+            // avoid firing twice or handing a drag to a lower window.
+            if matches!(
+                hit,
+                Some(Action::Stay(Command::Manage(Manage::Storage(..))))
+            ) {
+                return hit;
+            }
         }
         if matches!(self.pressed, Some(Action::Move)) {
             if let Some((x, y)) = mouse {
@@ -765,6 +775,9 @@ impl Menu {
         }
         if release {
             let pressed = self.pressed.take()?;
+            if matches!(pressed, Action::Stay(Command::Manage(Manage::Storage(..)))) {
+                return None;
+            }
             if hit == Some(pressed) {
                 // CONTROL::Event clears the tip on a captured release, even
                 // when a disabled control suppresses its command.
@@ -1572,9 +1585,10 @@ mod installed_buildings {
                 0xe1ad3573da9330f2,
                 0x4dbe10661994ac19,
                 0x3cad1cadc43c9bad,
-                // Reopened storehouses use the 416 px inventory placement.
-                0x48efa5e599a2c7cb,
-                0x2df781731bfe381d,
+                // Storehouse and harbor keep the raised, highlighted
+                // export mode (DOS button crops in installation.rs).
+                0xf15a283d109e5ebd,
+                0x22ae61a56889b4b9,
                 0x0346472cf95e3dca,
                 0xc5df162a972d1374,
                 0x55bc14b84faf7562,

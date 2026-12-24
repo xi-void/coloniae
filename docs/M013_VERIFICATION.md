@@ -1,8 +1,9 @@
 # M013 · Vanilla fidelity, stability and refinement
 
 **24 December 2026 · Native release candidate, campaign acceptance open.**
-See [military occupation and selection](#military-occupation-and-selection)
-for the latest build and [concurrent windows](#concurrent-windows) for the desktop checks.
+See [building information and warehouse management](#building-information-and-warehouse-management)
+for the latest checks, [military occupation](#military-occupation-and-selection)
+and [concurrent windows](#concurrent-windows) for the earlier passes.
 The automatic upgrade and donkey cycle is playable. The [roadmap](MILESTONES.md#m013--vanilla-fidelity-stability-and-refinement)
 also requires end-to-end interactive campaign runs. Opening every map,
 exercising its triggers and continuing a saved simulation cover different
@@ -753,6 +754,191 @@ output and local metadata. It found no embedded assets, saves, reference
 files or matching normalized four-line source excerpts. The long literal
 sequences were existing icon and text selectors and a parser test.
 Keep all captures, personal configuration and saves outside the repository.
+
+## Building information and warehouse management
+
+**M013 follow-up · 24 December 2026.** See [Gold source and executable
+evidence](ARCHAEOLOGY.md#building-names-status-and-depot-policies), the
+[save format](NATIVE_SAVES.md#management-and-productivity-v7) and
+[deviations D71–73](DEVIATIONS.md). M013 remains open.
+
+### Controls and observations
+
+The German help file calls S house status. On the running 1.51 desktop
+C and S are independent. In DOSBox and a 640 × 480 native window the
+same sequence produced the following states.
+
+| Input from the default | Names | Status |
+| --- | --- | --- |
+| None | Off | Off |
+| C | On | Off |
+| C S | On | On |
+| C S C | Off | On |
+| C S C S | Off | Off |
+
+The magnifier page uses a combined switch. Neither mode changes Space
+or F3. P blocks C/S, H/B and stock changes. File and diary input keep
+priority. Ctrl+S is still Save. W, A, S and D no longer move the map.
+The arrow keys and anchored right drag retain the existing scrolling
+and pointer recentering at the edge. The starting implementation had
+no separate idle-edge pan. No new scrolling gesture was added.
+
+The keyboard audit found C and B could build a hut or request a board.
+M could build a sawmill when diagnostics were on. Interactive play now
+reserves H/B for HQ and return and M for Hauptauswahl. With F3 on, the
+three test actions use Shift+C, Shift+B and Shift+M. The standalone
+delivery and timber demos keep their diagnostic bindings. The Gold
+options and file keys remain available. Unimplemented N, L, I and Z
+features were outside this pass. F6 and accelerated playback remain
+native choices. No new production-window counters were added.
+
+**Pixel comparisons.** Use Roman II at 640 × 480, H then C and S, with
+the camera unchanged. Open the HQ at (353,237), toggle the first goods
+cell in both modes and move off the window. Captures used an isolated
+German DOSBox copy and a private native Roman II checkpoint. The two
+settlements have different buildings, activity, terrain changes and
+inventory totals. Compare like regions in unscaled RGB. Coordinates
+are zero-based logical pixels, with width and height in the last columns.
+
+| Area | Origin | Size | Result |
+| --- | --- | --- | --- |
+| Sägewerk | 404,165 | 56 × 8 | 448 identical pixels |
+| Its green 100% | 411,173 | 42 × 8 | 336 identical pixels |
+| HQ name | 330,216 | 92 × 8 | 167 yellow and 296 black pixels at identical positions |
+| Fischerhütte | 165,287 | 86 × 8 | 150 yellow and 267 black pixels at identical positions |
+| HQ controls | 404,349 | 145 × 75 | 10,875 identical pixels |
+| Log with both marks, including title boundary | 420,38 | 33 × 30 | 990 identical pixels |
+
+The first comparison found a permanently depressed mode button. Applying
+Gold's four interior shade passes fixed it. The next comparison exposed
+the top three rows of io204 extending above BLDPIC. Clip the icon to the
+picture before drawing the number. The installed tests retain only
+numeric fingerprints of the name, item and mode crops. Updated the
+native HQ, storehouse and harbor frame expectations for the independently
+verified control change. The construction-order checks remain unchanged.
+
+On the far left of the Roman scene a mine name shows through a different
+part of the existing decorative frame near x=12–15. The border differs
+there even with labels off. Whole-frame identity, live fog transitions
+and every national sprite remain unverified. Ships' own names are outside
+the building display. Keep the captures outside the source tree.
+
+### Reproduce the training route
+
+The installation test `akarte07_train_with_mined_gold_then_move_two_generals_to_front`
+uses ordinary commands on AKARTE07, seed 1234, normal stock, no starting
+coins, gold or generals. The clicked controls correspond to these orders.
+
+1. From HQ (12,51) reduce the rank preference from 50 to 0 and raise
+   inland occupation from 10% to 60%. Connect a store at (15,51). Wait
+   5,000 ticks. Export privates from HQ for 1,950 ticks and turn that
+   export off.
+2. Connect a fortress at (12,46) to the rear store. After 10,000 ticks
+   add a front store at (10,56) and mint at (9,51) connected to HQ.
+   Connect a gold mine at (5,43) to the fortress. After another 14,000
+   ticks eight coins have funded 20 promotions. All five soldiers are
+   generals.
+3. Lower the inland row to 50%. After 400 ticks one general is at the
+   rear store. On the personnel pages of the HQ and rear store set
+   **Einlagerung stoppen** and **Auslagern** for General. Leave both
+   off at the front. Lower occupation to 40%.
+4. At +100 ticks two generals are walking to the front, one released
+   from the fortress and one exported from storage. Neither has been
+   credited. Save, resume and return the setting to 50%. After 400
+   more ticks the front holds two generals, the rear has used one
+   private and the fortress contains three generals and one private.
+   The HQ private reserve remains one of one. Restored and uninterrupted
+   checkpoints agree. The controlled companion test compares identities
+   and per-rank totals at the door and on the road.
+
+**Interactive check.** With isolated configuration and save directories,
+open the private checkpoint from step 3 before applying policies. Use
+854 × 480 sharp fullscreen at 1920 × 1080 on X11. Open both stock
+windows, switch to personnel and set the two marks independently by
+mouse. Change the inland row with Militär open. Watch the fortress line
+go from four to three, restore the setting, close Militär with the right
+button and inspect the front store. The three live stock panels showed
+two generals at the front, none in the other stores and 14 remaining
+privates at the rear instead of 15. The fortress returned to four.
+This manual run uses a different click cadence from the stamped test.
+
+### Verification of labels and redistribution
+
+* `src/render/interface/concurrency.rs` checks independent lines at
+  y−24 and y−16, the combined action, paused input, occupied pixels,
+  the absence of an HQ status, H/B, wrapped panning, foreground window
+  coverage and unchanged checkpoints at all six sizes. The keyboard
+  tests cover press edges, letter conflicts, arrows and file modifiers.
+  Press and drag across stock cells emits just one command. A rejected
+  all-on press during pause cannot invert the first press after resume.
+* `src/logistics/industry/productivity/tests.rs` checks rate arithmetic,
+  first staffing, transport, interrupted work, missing inputs, exhaustion,
+  the distinct sample clocks, campaign history and invalid save records.
+  The deterministic measurements run with the renderer absent.
+* `src/logistics/tests/buildings/management/redistribution.rs` exercises
+  every ware, profession and rank. A refused private no longer blocks
+  the general. Competing goods retain transport priority among reachable
+  choices. Stopping exports leaves existing reservations intact. When
+  all stores refuse new output, eight beers fill the flag and the ninth
+  remains with the brewer. Reopening admission after restoration delivers
+  all nine. Tests include road cuts, demolition, simultaneous settings,
+  waiting returnees, reserve isolation and reconnection.
+* Existing saves keep their per-site progress. Importing an old slot
+  cannot recover missing historical averages. Deliberate preflight,
+  readdressing and native worker safety can change future outcomes
+  compared with earlier versions. Toggling presentation alone never
+  issues an order, changes a counter or advances gameplay RNG.
+
+### Native verification for this follow-up
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | Passed |
+| `cargo test --locked` | 231 passed |
+| `cargo test --locked -- --ignored` with private inputs | 76 passed |
+| `cargo test --release --locked -- --include-ignored --nocapture` | All 307 passed, including 26 installation integration tests |
+| `cargo build --release --locked` | Built `target/release/settlers2-rs` for Linux x86_64 |
+| X11 controls | Roman II at 640 × 480 and the three-store exercise at 854 × 480 fullscreen passed |
+| Display smoke tests | Six sizes, both windowed and fullscreen, 12 clean exits |
+
+Release SHA-256
+`1b281347f9801f472d1c0af80a615dd79c8875259228af25d9ce55fed64769ee`.
+
+The X11 runs used Xvfb at 1920 × 1080 with isolated native settings,
+private checkpoint copies, sound disabled and sharp scaling. At 640 × 480,
+800 × 600, 1024 × 768, 854 × 480, 960 × 540 and 1280 × 720, send H, C,
+S, held Right, W/A/D, P and a right drag. Verify the window geometry
+and a clean exit. These checks cover native event handling and rendered
+frames. Physical panel quality and perceived motion remain unmeasured.
+
+**Headless checks.** Ran the release examples for delivery, timber,
+economy, viewport, replay and campaign. The MISS200 replay handled
+3,490,560 commands in 1,163,520 ticks. All 19 campaign starts ran.
+With `S2_SESSION=2 S2_SESSION_TICKS=100000` the campaign example
+reached 28 ready AI buildings and 51 workers with no rejected orders.
+This is a startup and continuation check. Campaign completion is open.
+
+Before the final warehouse shading and icon clipping adjustments, the
+same logistics code passed both extended 100,000-tick runs. Repeat with
+local inputs as in the README.
+
+```sh
+S2_LARGE_SOAK=1 cargo test --release --locked --lib congestion_soak -- --nocapture
+S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
+```
+
+The first drained freight and recovered specialists. Linked mills, seed
+1234, peaked at 1,212 workers with 1,104 staffed roads, 104 exchanges,
+1,170 deliveries and 20 snapshots. No load met the 2,400-tick stall
+criterion. Median, p95 and p99 were 0.436, 1.640 and 3.094 ms per tick
+and 0.643, 1.217 and 1.906 ms per search over 128 routing probes.
+Peak resident memory was 13,592 KiB. These are local X270 observations under shared
+load. They do not set performance targets.
+
+The local review covered 155 project files outside build output and local
+metadata. It found no embedded assets, save files, credentials, matching
+reference files or matching four-line source excerpts after whitespace
+normalization. Keep the comparison images and private sessions external.
 
 ## Remaining M013 acceptance work
 

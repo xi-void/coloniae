@@ -1015,3 +1015,102 @@ fortress inspection with the pointer away left the entrance clear.
 mixed-rank presentation, ties between soldiers of equal rank or exact
 dispatch latency. See the [native comparison](M013_VERIFICATION.md#military-occupation-and-selection)
 and [D69–D70](DEVIATIONS.md) for what the release actually does.
+
+### Building names, status and depot policies
+
+**Verified original behavior · German Gold 1.51.** In `game/desktop.cpp:532–652`
+the focused control gets first refusal. The installed `DATA/TXT2/KEYS.GER` lists C for house names and S for house status. In play C toggles house names
+(0x0400) and S toggles house status (0x0800). H finds the player's HQ
+and B returns to a saved center node. See `desktop.cpp:2138–2151,2179–2206`,
+`playerst.cpp:331`, `gamewin.cpp:351–362` and `mapview.cpp:1884`.
+Goto uses the unshifted grid x coordinate. The drawing pass adds 28 pixels
+on even rows and 56 on odd rows. The display page's io161 control
+(`actwin.cpp:636–644,1089–1101,1150`) clears both flags if either is set,
+otherwise sets both. It closes the action window.
+
+**Observed in DOSBox.** C → S → C → S visits names, both, status and
+neither on the same German map. S alone leaves the status line where it
+was. Pause suppressed the key changes. The stock window could stay open
+over the labels. Two left pans, H and B showed the HQ and previous area
+in turn. On this odd row H put the HQ at x=376 in a 640-pixel window.
+
+**Verified drawing order.** `game/mapview.cpp:73–77,1069–1116,1174–1241`
+requires explored terrain and the local owner outside cheats. Draw after
+Bauhilfe and before figures. Center each line independently on the projected
+node, including terrain elevation. `game/mapdraw.cpp:1203–1210`,
+`fontset.cpp:14` and `textout.cpp:68,166,181` select the small bitmap
+font and subtract half the integer width. Use the installed font09
+glyphs and DOS bytes. Uppercase appearance, umlauts and black edges come
+from the artwork. Use `NAMES.GER` entry 50 plus the building kind for
+the name at y−24, color 132. Status uses y−16 even without names.
+
+| Condition in precedence order | Second line from ONGAME.GER or generated value | Palette base |
+| --- | --- | --- |
+| Site or construction | 549, im Bau | 132 |
+| Completed HQ, store or harbor | None | — |
+| Unstaffed work or military building | 544, Haus nicht besetzt | 137 |
+| Staffed garrison | 550 for one, 551 formatted with the present count otherwise | 132 |
+| Stopped workplace | 546, gestoppt | 137 |
+| Active workplace with a first product | Integer percentage in parentheses | 137 below 15, 5 through 49, 45 from 50 |
+| Other operating workplaces | None | — |
+
+**Verified productivity.** The installed executable's 27-byte building
+rows at file offset 0x1cb60c distinguish the first product (offset 4)
+from statistics participation (offset 25). The former allows percentages
+at 22 kinds, including farms, quarries, mines, donkey breeders and
+shipyards. The forester, lookout and catapult have no operating percentage.
+A first staffing can inherit a rate from the player's last per-kind
+sample (`game/houseaimer.cpp:153–154`). Compare the statistics list at
+0x1cb480 with `buildings.cpp:2481–2517` and `trans.cpp:1135–1136`. On
+(frame + 1) divisible by 400, fold ready buildings in order. Take the
+first value, then halve each subsequent sum with integer truncation.
+This gives later entries greater weight. Only 19 kinds contribute. Smelter
+and donkey breeder read zero because they lack a statistics row. The
+shipyard does not request the inherited value.
+
+`BUILDINGS::Work`, `SendOutput` and `Tick` in
+`game/buildings.cpp:791–811,902–923,1264–1280` give two points to
+starting or continuing work and one to handling output. Missing inputs
+earn nothing. A stop prevents a new start. Paid work and deliveries can
+finish. Before work on each twentieth 48-frame pass, the staffed shop
+takes the integer part of (3 × points + 2 × previous percentage) / 3,
+rounds results of 97 or more to 100 and clears the points. Idle samples
+decay. Exhaustion paths at lines 1873, 1979, 2181 and 2228 explicitly
+clear both counters. Lack of a worker takes visual priority over a
+retained value. No label read triggers a sample.
+
+**Verified warehouse interaction.** `game/bldwin.cpp:330–345,372–401,
+475–522,549–579,668–699,715–746,912–956` and `statswin.cpp:122`
+use one per-window mode and a single all-on bit initialized false.
+The book changes the active page. Reserve disables all three policy
+buttons. A cell acts on left press at (11,22) plus the staggered icon
+position, width 28, height 40. Its tip starts at (15,21) plus that
+position. The profession page maps display order to actual jobs.
+Draw io204 at (+8,−7) and io203 at (+8,+7) relative to each item center,
+then its count. The two marks coexist.
+`game/controls.cpp:157–169,331–336,577–596,2357–2477` separates
+persistent state from hover and press. Apply shade 2 four times to
+the selected button interior, then paint the icon. Only a physical
+press reverses the bevel. In DOSBox the log showed both
+marks and the personnel page showed the export mark on the general.
+The terms for io193, io194 and io205 are entries 547, 548 and 553.
+
+**Verified routing rules.** See `game/inventory.cpp:488–536`,
+`range.cpp:394–501`, `buildings.cpp:489–519,722–767,1048–1080,2322–2381`,
+`transport.cpp:175–215,362–396` and `trans.cpp:1135–1140`. The alternating
+warehouse turn selects before final destination discovery. Stop and Out
+both exclude a store as a new ware destination. Returning figures check
+Stop. A committed ware is credited on delivery without reconsidering the
+bits. A new product without a customer may occupy a real flag slot.
+Cancelled requests release demand. A physical load can await a new
+destination. Transport dispatch follows garrisons when (frame + 3) is
+divisible by 80. For the military case also see `trans.cpp:1190–1250`,
+`gametabs.cpp:235–237`, `garrison.cpp:348–373,424–435,498–520` and
+`buildings.cpp:2967–2983`. Releasing a promoted soldier and exporting
+one already in stock follow different paths.
+
+**Limit of evidence.** The screen captures establish appearance and
+controls. The numerical clocks, masks and selection order come from
+source and executable data. Exact workplace histories, rival dispatch
+order, the blocked-first sequence and the training route have no matched
+DOS event trace. See [D54, D56, D61 and D71–73](DEVIATIONS.md).

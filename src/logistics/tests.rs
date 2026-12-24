@@ -723,7 +723,7 @@ mod timber {
     }
 
     #[test]
-    fn disconnected_mill_holds_output_then_returns_the_same_board() {
+    fn disconnected_mill_holds_output_at_flag_then_returns_the_same_board() {
         let (mut w, r) = flat();
         plant(&mut w, TREE, 0xc430);
         let mut run = chain(&mut w, &r, stock());
@@ -742,8 +742,15 @@ mod timber {
         }
         let l = run.logistics().unwrap();
         let b = l.building_at(MILL).unwrap();
-        assert_eq!(b.blocked, Some(Blocker::NoDestination));
-        let id = l.workers[&b.assigned.unwrap()].cargo.unwrap();
+        let id = l
+            .wares()
+            .find_map(|(id, v)| {
+                (v.material == Material::Board
+                    && v.target == FlagId::UNASSIGNED
+                    && matches!(v.location, Location::Flag { flag, .. } if flag == b.flag))
+                .then_some(id)
+            })
+            .expect("disconnected output waits at the mill flag");
         assert_eq!(l.ware(id).unwrap().tree, Some(TREE));
         assert_eq!(l.depot.stock.boards(), 0);
         edit(&mut run, Edit::Begin(f, Kind::Land));

@@ -26,10 +26,13 @@ pub enum Manage {
     Transport(u8, u8),
     ResetTransport,
     Storage(FlagId, StockItem, Policy),
-    /// Select all on the worker (true) or goods (false) page.
+    /// Old recordings derived the next value from the current page bits.
     StoragePage(FlagId, bool, Policy),
     /// Rank zero is the private. This setting is local to the HQ.
     Reserve(u8, bool),
+    /// Gold's per-window "all" button sends an explicit value on each press.
+    /// Append to retain the discriminants of previously saved commands.
+    SetStoragePage(FlagId, bool, Policy, bool),
 }
 
 impl Manage {
@@ -38,7 +41,8 @@ impl Manage {
             Self::Production(f, _)
             | Self::Coins(f, _)
             | Self::Storage(f, ..)
-            | Self::StoragePage(f, ..) => Some(f),
+            | Self::StoragePage(f, ..)
+            | Self::SetStoragePage(f, ..) => Some(f),
             _ => None,
         }
     }
@@ -65,19 +69,22 @@ struct Storage {
 }
 
 impl Storage {
-    fn apply(&mut self, policy: Policy, mask: u64) {
+    fn apply(&mut self, policy: Policy, mask: u64, value: Option<bool>) -> u64 {
         let flags = match policy {
             Policy::Stop => &mut self.stop,
             Policy::Export => &mut self.export,
         };
-        if *flags & mask == mask {
-            *flags &= !mask;
-        } else {
+        let before = *flags;
+        if value.unwrap_or(before & mask != mask) {
             *flags |= mask;
+        } else {
+            *flags &= !mask;
         }
+        let changed = before ^ *flags;
         if self.export == 0 {
             self.next_worker = false;
         }
+        changed
     }
 }
 
@@ -140,10 +147,13 @@ impl Management {
             flags & item.bit() != 0
         })
     }
-    pub(super) fn accepts(&self, f: FlagId, item: StockItem) -> bool {
+    fn receiving(&self, f: FlagId, offered: u64) -> u64 {
         self.storage
             .get(&f)
-            .is_none_or(|s| (s.stop | s.export) & item.bit() == 0)
+            .map_or(offered, |s| offered & !(s.stop | s.export))
+    }
+    pub(super) fn accepts(&self, f: FlagId, item: StockItem) -> bool {
+        self.receiving(f, item.bit()) != 0
     }
 }
 
@@ -250,26 +260,30 @@ impl Logistics {
                     set.insert(f);
                 }
             }
-            Manage::Storage(f, _, policy) | Manage::StoragePage(f, _, policy) => {
+            Manage::Storage(f, _, policy)
+            | Manage::StoragePage(f, _, policy)
+            | Manage::SetStoragePage(f, _, policy, _) => {
                 if !self.controls_store(f) {
                     return false;
                 }
-                let mask = match order {
-                    Manage::Storage(_, item, _) => item.bit(),
-                    Manage::StoragePage(_, true, _) => WORKERS,
-                    _ => WARES,
+                let page = |people| if people { WORKERS } else { WARES };
+                let (mask, value) = match order {
+                    Manage::Storage(_, item, _) => (item.bit(), None),
+                    Manage::StoragePage(_, people, _) => (page(people), None),
+                    Manage::SetStoragePage(_, people, _, on) => (page(people), Some(on)),
+                    _ => unreachable!(),
                 };
                 let storage = &mut self.works.management.storage;
                 let entry = storage.entry(f).or_default();
-                entry.apply(policy, mask);
+                let changed = entry.apply(policy, mask, value);
                 if entry.stop | entry.export == 0 {
                     storage.remove(&f);
                 }
                 // Reopening a door can unblock a returning worker even
                 // though no road changed, so retry on the next step.
-                if policy == Policy::Stop && mask & WORKERS != 0 {
+                if policy == Policy::Stop && changed & WORKERS != 0 {
                     for w in self.workers.values_mut().filter(|w| {
-                        w.duty == Duty::Returning && mask & StockItem::Worker(w.job).bit() != 0
+                        w.duty == Duty::Returning && changed & StockItem::Worker(w.job).bit() != 0
                     }) {
                         w.retry_revision = None;
                     }
@@ -421,6 +435,66 @@ impl Logistics {
         self.management().accepts(f, item)
     }
 
+    // Gold sends before looking for a destination. Native transfers check
+    // first so a refused worker stays in stock. Preserve job order among
+    // eligible workers, checking each receiving depot's route at most once.
+    fn worker_transfer(&self, net: &Network, from: FlagId, mask: u64) -> Option<(Job, FlagId)> {
+        let stock = &self.store(from).stock;
+        let mut offered = mask & WORKERS;
+        for j in Job::ALL {
+            if stock.workers[j as usize] == 0 {
+                offered &= !StockItem::Worker(j).bit();
+            }
+        }
+        if offered == 0 {
+            return None;
+        }
+        self.depots()
+            .filter(|d| d.flag != from)
+            .filter_map(|d| {
+                let accepted = self.management().receiving(d.flag, offered) >> Material::ALL.len();
+                if accepted == 0 {
+                    return None;
+                }
+                let cost = net.route(d.flag, from, Mode::Walk).ok()?.route?.cost;
+                Some((accepted.trailing_zeros() as usize, cost, d.flag))
+            })
+            .min()
+            .map(|(index, _, to)| (Job::ALL[index], to))
+    }
+
+    fn export_ware(&mut self, net: &Network, from: FlagId, mask: u64) {
+        // A pending reservation already owns this goods turn. No stock at
+        // this source is reserved once this guard passes.
+        let offered = mask & WARES;
+        if offered == 0
+            || self.full(from)
+            || self.requests.iter().any(|id| self.wares[id].source == from)
+        {
+            return;
+        }
+        let receiving = self.depots().filter(|d| d.flag != from).fold(0, |bits, d| {
+            bits | self.management().receiving(d.flag, offered)
+        });
+        let stock = &self.store(from).stock;
+        let mut candidates: Vec<_> = Material::ALL
+            .into_iter()
+            .filter(|&m| {
+                let bit = StockItem::Ware(m).bit();
+                offered & bit != 0
+                    && stock.wares[m as usize] != 0
+                    && (receiving & bit != 0 || !self.works.consumers[m as usize].is_empty())
+            })
+            .collect();
+        candidates.sort_unstable_by_key(|&m| (self.transport_rank(m), m as usize));
+        for m in candidates {
+            if let Some(to) = self.destination(net, from, m) {
+                self.reserve_delivery(from, to, m);
+                break;
+            }
+        }
+    }
+
     /// INVENTORIES::SendOut alternates goods and workers while the door
     /// is free. Reuse normal reservations, porters and return walks.
     pub(super) fn process_transfers(&mut self, net: &Network) {
@@ -444,40 +518,14 @@ impl Logistics {
                 .unwrap()
                 .next_worker = !worker;
             if worker {
-                let Some(job) = Job::ALL.into_iter().find(|&j| {
-                    mask & StockItem::Worker(j).bit() != 0
-                        && self.store(from).stock.workers[j as usize] > 0
-                }) else {
-                    continue;
-                };
-                let Some(to) = self.nearest(net, from, |d| {
-                    d.flag != from && self.accepts(d.flag, StockItem::Worker(job))
-                }) else {
+                let Some((job, to)) = self.worker_transfer(net, from, mask) else {
                     continue;
                 };
                 let id = self.send_from(net, from, Duty::Transfer(to), None);
                 self.workers.get_mut(&id).unwrap().job = job;
                 self.store_mut(from).stock.workers[job as usize] -= 1;
             } else {
-                // Capacity and uncollected reservations apply to wares.
-                // Keep alternating even when this goods turn is blocked.
-                if self.full(from) || self.requests.iter().any(|id| self.wares[id].source == from) {
-                    continue;
-                }
-                let Some(m) = Material::ALL
-                    .into_iter()
-                    .filter(|&m| {
-                        mask & StockItem::Ware(m).bit() != 0
-                            && self.stock_left(self.store(from), m) > 0
-                    })
-                    .min_by_key(|&m| self.transport_rank(m))
-                else {
-                    continue;
-                };
-                let Some(to) = self.destination(net, from, m) else {
-                    continue;
-                };
-                self.reserve_delivery(from, to, m);
+                self.export_ware(net, from, mask);
             }
         }
     }

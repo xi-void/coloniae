@@ -6,6 +6,8 @@ use crate::{
 };
 use std::sync::Arc;
 
+mod productivity;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiteError {
     Locked,
@@ -124,23 +126,6 @@ pub struct Building {
     pub(super) manned: bool,
     pub(super) cutting: Option<Node>,
 }
-// BUILDINGS::Tick averages a 20-sample work interval with two parts
-// history. Output counts once, starting or continuing work counts twice.
-fn productivity(previous: u8, work: u8) -> u8 {
-    let v = (u16::from(work) * 3 + 2 * u16::from(previous)) / 3;
-    if v >= 97 {
-        100
-    } else {
-        v as u8
-    }
-}
-#[test]
-fn gold_work_average_uses_integer_truncation_and_saturation() {
-    assert_eq!(productivity(0, 40), 40);
-    assert_eq!(productivity(40, 0), 26);
-    assert_eq!(productivity(84, 40), 96);
-    assert_eq!(productivity(86, 40), 100);
-}
 
 impl Building {
     /// BUILDINGS::Remove discards buffered stock and finished goods. Inputs
@@ -213,6 +198,9 @@ pub(crate) struct Works {
     /// Bound separately by the native save extension, preserving old snapshots.
     #[serde(skip)]
     pub(super) management: Management,
+    /// Last per-kind sample used when a new worker arrives. Saved in v7.
+    #[serde(skip)]
+    pub(crate) starting_rates: [u8; 32],
     pub(super) buildings: BTreeMap<FlagId, Building>,
     pub(super) at: BTreeMap<Node, FlagId>,
     #[serde(skip)]
@@ -238,6 +226,7 @@ impl Works {
     pub(super) fn new(scripts: Arc<Scripts>, priorities: Priorities) -> Self {
         Self {
             management: Management::default(),
+            starting_rates: [0; 32],
             buildings: BTreeMap::new(),
             at: BTreeMap::new(),
             scripts,
@@ -539,7 +528,7 @@ impl Logistics {
 
     // Both direct and reserved deliveries occupy one unit of the same
     // capacity. A store has ordinary construction inputs until it opens.
-    fn record_inbound(&mut self, target: FlagId, m: Material) {
+    pub(super) fn record_inbound(&mut self, target: FlagId, m: Material) {
         if target != self.depot.flag && !self.stores.contains_key(&target) {
             self.works.buildings.get_mut(&target).unwrap().inbound[m as usize] += 1;
             self.works.index(target);
@@ -713,28 +702,25 @@ impl Logistics {
         w.cargo = Some(id);
     }
     pub(super) fn deposit_output(&mut self, net: &Network, w: &mut Worker, f: FlagId) -> bool {
-        let id = w.cargo.unwrap();
+        if self.full(f) {
+            self.works.buildings.get_mut(&f).unwrap().blocked = Some(Blocker::FullFlag);
+            w.waiting = Some(Wait::FullFlag);
+            return false;
+        }
+        let id = w.cargo.take().unwrap();
         let material = self.wares[&id].material;
-        let reason = if self.full(f) {
-            Some(Blocker::FullFlag)
-        } else if let Some(to) = self.destination(net, f, material) {
+        if let Some(to) = self.destination(net, f, material) {
             self.wares.get_mut(&id).unwrap().target = to;
             self.record_inbound(to, material);
-            assert!(self.put(net, f, id));
-            w.cargo = None;
-            None
         } else {
-            Some(Blocker::NoDestination)
-        };
-        self.works.buildings.get_mut(&f).unwrap().blocked = reason;
-        w.waiting = reason.map(|r| {
-            if r == Blocker::FullFlag {
-                Wait::FullFlag
-            } else {
-                Wait::Disconnected
-            }
-        });
-        reason.is_none()
+            // BUILDINGS::PutAtFlag still deposits a finished product if
+            // no customer accepts it. It occupies a real slot until routed.
+            self.mark_unassigned(id);
+        }
+        assert!(self.put(net, f, id));
+        self.works.buildings.get_mut(&f).unwrap().blocked = None;
+        w.waiting = None;
+        true
     }
     pub(super) fn build_step(&mut self, f: FlagId) -> bool {
         let b = self.works.buildings.get_mut(&f).unwrap();
@@ -807,17 +793,23 @@ impl Logistics {
                 continue;
             }
             if update && b.staffed() && b.stage == Stage::Ready {
-                b.productivity = productivity(b.productivity, std::mem::take(&mut b.work_done));
+                b.finish_interval();
             }
             if b.stage != Stage::Ready || b.exhausted {
                 continue;
+            }
+            // An indoor worker away with the output (including a wait at
+            // a full flag) still gets one SendOutput pass. Outdoor work
+            // keeps its started batch until the worker has returned.
+            if b.staffed() && !b.home && b.started.is_none() {
+                b.work_done += 1;
             }
             // Gold checks stop only at StartWork. A finished lot can still
             // leave and a batch that consumed its inputs must complete.
             if !self.works.management.producing(f) && b.started.is_none() && b.output.is_none() {
                 continue;
             }
-            if b.started.is_some() {
+            if b.staffed() && b.started.is_some() {
                 b.work_done += 2;
             }
             if matches!(
@@ -964,8 +956,7 @@ impl Logistics {
         }
         if kind.size() == Size::Mine || kind == BuildingKind::Well {
             if !super::fields::extract(net, b.position, kind, rng) {
-                b.exhausted = true;
-                b.blocked = Some(Blocker::Exhausted);
+                b.mark_exhausted();
                 self.works.index(f);
                 return;
             }

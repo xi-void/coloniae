@@ -159,6 +159,9 @@ pub struct Interface {
     mask: crate::assets::Shape,
     art: InterfaceArt,
     aid: bool,
+    house_names: bool,
+    house_status: bool,
+    back: Option<Node>,
     mouse: Option<Point>,
     left: bool,
     right: bool,
@@ -167,6 +170,7 @@ pub struct Interface {
     origin_click: OriginClick,
     cancel_pending: bool,
     accelerated: bool,
+    paused: bool,
     rate: Option<u32>,
     diary_down: Option<bool>,
     pub files: Option<FileDialog>,
@@ -186,6 +190,9 @@ impl Interface {
             desktop,
             art,
             aid: false,
+            house_names: false,
+            house_status: false,
+            back: None,
             mouse: None,
             left: false,
             right: false,
@@ -194,6 +201,7 @@ impl Interface {
             origin_click: OriginClick::default(),
             cancel_pending: false,
             accelerated: false,
+            paused: false,
             rate: None,
             diary_down: None,
             files: None,
@@ -245,6 +253,9 @@ impl Interface {
     pub fn set_accelerated(&mut self, enabled: bool) {
         self.accelerated = enabled;
     }
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+    }
     pub fn set_rate(&mut self, rate: u32) {
         self.rate = Some(rate);
         self.set_accelerated(rate > 1);
@@ -258,6 +269,7 @@ impl Interface {
         net.draft().filter(|_| !self.cancel_pending)
     }
     pub fn after_load(&mut self) {
+        self.back = None;
         self.origin_click = OriginClick::default();
         self.cancel_pending = false;
         let audio = self.desktop.audio;
@@ -303,6 +315,50 @@ impl Interface {
     }
     pub fn aid_visible(&self) -> bool {
         self.aid
+    }
+
+    fn goto(&mut self, run: &Replay, camera: &mut Camera, node: Node) {
+        let current = camera.selected(run.world(), run.network());
+        if current != node {
+            self.back = Some(current);
+        }
+        *camera = Camera::at_site(run.world(), run.network(), node).with_resolution(self.size);
+        // GAMEWIN::ID_GOTO targets the grid origin. DrawObjects adds a
+        // half cell, plus the odd-row offset, when painting the object.
+        let shift = (1 + (node.y & 1)) * (super::camera::STEP_X / 2);
+        camera.pan(run.world(), -shift, 0);
+    }
+
+    /// DESKTOP::Key reserves these keys even when pause inhibits the action.
+    pub fn map_key(
+        &mut self,
+        key: minifb::Key,
+        paused: bool,
+        run: &Replay,
+        camera: &mut Camera,
+    ) -> bool {
+        use minifb::Key;
+        if !matches!(key, Key::C | Key::S | Key::H | Key::B) {
+            return false;
+        }
+        if !paused {
+            match key {
+                Key::C => self.house_names = !self.house_names,
+                Key::S => self.house_status = !self.house_status,
+                Key::H => {
+                    if let Some(l) = run.logistics() {
+                        self.goto(run, camera, l.depot().position);
+                    }
+                }
+                Key::B => {
+                    if let Some(node) = self.back {
+                        self.goto(run, camera, node);
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+        true
     }
     fn menu(&self) -> Option<&Menu> {
         self.desktop.stack.iter().rev().find_map(Pane::context)
@@ -516,7 +572,24 @@ impl Interface {
             m.hover |= moved || click;
             match m.sample(mouse, click, release)? {
                 Action::Disabled | Action::Move => {}
+                // Keep the per-window switch in phase with commands
+                // accepted by the host, including across pause and resume.
+                Action::SelectAll(..)
+                | Action::Stay(Command::Manage(crate::logistics::Manage::Storage(..)))
+                    if self.paused => {}
                 Action::Stay(cmd) => return Some(cmd),
+                Action::SelectAll(flag, workers) => {
+                    m.all_on = !m.all_on;
+                    return Some(Command::Manage(crate::logistics::Manage::SetStoragePage(
+                        flag, workers, m.mode, m.all_on,
+                    )));
+                }
+                Action::HouseLabels => {
+                    let show = !(self.house_names || self.house_status);
+                    self.house_names = show;
+                    self.house_status = show;
+                    self.dismiss();
+                }
                 Action::Mode(mode) => {
                     m.mode = mode;
                     m.change(run, &self.art, m.page);
@@ -548,9 +621,9 @@ impl Interface {
                     self.dismiss();
                 }
                 Action::Goto(n) => {
-                    *camera =
-                        Camera::at_site(run.world(), run.network(), n).with_resolution(self.size);
-                    if m.page == Page::Display {
+                    let close = m.page == Page::Display;
+                    self.goto(run, camera, n);
+                    if close {
                         self.dismiss();
                     }
                 }

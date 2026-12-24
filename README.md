@@ -147,12 +147,48 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 
 | Control | Action |
 | --- | --- |
-| Arrow keys or WASD | Pan across the landscape |
+| Arrow keys | Pan across the landscape. WASD movement is disabled. |
+| C / S | Toggle building names / status independently in a running settlement |
+| H / B | Go to the HQ / go back to the previous map location |
 | Left mouse drag | Move the landscape in the viewer, road fixture, delivery and timber demos |
 | Home | Return to the first start position, or the map center if unavailable |
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
 | Escape | Dismiss a panel or cancel a draft first. From active play, return to the launcher or exit a direct CLI session. |
 | Close window | Quit without saving. |
+
+## Building names and stock management
+
+In a running settlement press **C** for yellow German building names and
+**S** for status. Press either again to hide just that line. Try **C, S,
+C, S** in sequence to see names, both, status alone and neither. The
+magnifying glass in the action window has a combined **Häusernamen**
+button. It hides both lines if either is visible and shows both otherwise.
+**Space** toggles the construction aid independently. **P** freezes play
+and inhibits the two keyboard toggles. **Ctrl+S** still opens Save.
+
+Look for the order at a construction site, staffing or stopped work,
+a percentage at eligible workshops and the soldiers currently inside
+military buildings. Operating stores show just their name. Percentages
+reflect recent work, so a newly supplied shop can take time to recover.
+Red means below 15%, amber 15–49% and green 50% or above.
+
+Open **Hauptquartier**, **Lagerhaus** or a working **Hafen**. The book
+changes pages. In the HQ a third page manages reserves. While running,
+select **Auslagern** to send stock away or **Einlagerung stoppen** to
+refuse new arrivals. Press the item to toggle that policy. Check the
+lower export mark and upper refusal mark separately. Both can be active.
+Repeat the same press to clear its mark. Each window remembers its own
+**Alle selektieren** switch. Successive clicks set then clear the chosen
+policy on the current page, even across a mode or page change.
+
+For a training route, leave recruits available near a fortress. Refuse
+generals at the HQ and rear stores and mark their free generals for
+export. Keep both marks off at the connected front store. Lower the
+appropriate occupation row with weak troops preferred, then raise it
+again. Watch both stock windows and the garrison as generals travel
+and a replacement arrives. Pause blocks fresh policy orders. Turning
+export off leaves committed shipments in transit. See the [reproducible
+training run](docs/M013_VERIFICATION.md#building-information-and-warehouse-management).
 
 ## Display
 
@@ -305,7 +341,9 @@ before saving. Viewers and diagnostic demos have no file dialog.
 New settlement settings, signs and expeditions use the [v4 save extension](docs/NATIVE_SAVES.md#player-interaction-extension-v4).
 Waiting scout and geologist orders use [v5](docs/NATIVE_SAVES.md#pending-specialist-requests-v5).
 Traffic or wildlife uses [v6](docs/NATIVE_SAVES.md#traffic-and-wildlife-v6).
-This build reads v1–v6. Keep an older backup to play again on an earlier build.
+Historical productivity samples, a pending page-wide command or cargo
+awaiting a destination use [v7](docs/NATIVE_SAVES.md#management-and-productivity-v7).
+This build reads v1–v7. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -433,7 +471,7 @@ starts with a fresh desktop. See [the M013 checks](docs/M013_VERIFICATION.md#con
 
 ### Distribution and tools
 
-Press **M** with diagnostics off or click the second bottom button. Choose the
+Press **M** or click the second bottom button. Choose the
 top-left **Verteilung** icon or top-right **Werkzeuge** icon. **F4** also
 toggles distribution. Click the six category pictures to view food, grain,
 iron, coal, boards or water. Use **−** and **+** to adjust one setting by ten
@@ -480,7 +518,7 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
   wares and workers, then HQ reserves. Select export or admission stop and
   click a stock cell to change that policy.
   Click a building for the construction order or its workplace panel. **i**
-  opens installed help. The arrow centers the entrance. Help describes the
+  opens installed help. The arrow goes to the entrance. Help describes the
   full DOS game. The construction order shows the finished design. Watch
   the site on the map for material stacks and construction progress.
   The production switch stops new work. The burning house asks
@@ -506,7 +544,7 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
 - Select the road-removal page, then click its action. At a removable flag
   use the removal icon in the road actions. The release submits the removal
   directly. Occupied flags, cargo destinations and entrances remain protected.
-- **B** requests a board from HQ at the diagnostic crosshair. This requires
+- With **F3** on, **Shift+B** requests a board from HQ at the crosshair. This requires
   stock and a connected land route. **F6** is the diagnostic waterway shortcut.
 
 On the default MISS200 view, start at the HQ flag (33, 39). Build two steps
@@ -534,9 +572,9 @@ continues while materials are available. Playback speed changes how much host
 time is fed to the 8 Hz clock. It never skips work.
 
 To build by hand, start `./target/release/settlers2-rs --hq` on the default
-map. Enable diagnostics with **F3**. **C** places a woodcutter's hut and **M** places a sawmill at the
+map. Enable diagnostics with **F3**. **Shift+C** places a woodcutter's hut and **Shift+M** places a sawmill at the
 crosshair. Both use a flag one node southeast. A successful placement centers
-that flag. From **Home**, tap **R 3 3 F 5 C**, then **R 1 1 1 F 5 M**.
+that flag. From **Home**, tap **R 3 3 F 5 Shift+C**, then **R 1 1 1 F 5 Shift+M**.
 These keys lay two land roads and attach the workplaces just northwest of
 their endpoints. Manual timing can change the delivery tick. Use the road
 controls below to disconnect and restore the chain.
@@ -560,8 +598,8 @@ ends at a flag without a receiving building. Automatic recruitment at tick
 238 accounts for the change from 50 to 45 helpers in stock.
 
 For manual construction, run `./target/release/settlers2-rs --hq` and tap
-**R 2 2 F R 2 2 F B** at the entrance. The road controls below also work here.
-**B** requests one board for the selected connected land flag. Manual input
+**F3 R 2 2 F R 2 2 F Shift+B** at the entrance. The road controls below also work here.
+**Shift+B** with diagnostics enabled requests one board for the selected connected land flag. Manual input
 timing changes the arrival tick. Try removing a road at an interior node
 during transit. A stranded carrier keeps the board until a legal path is
 restored. The HQ gate and flags holding or expecting cargo are protected.

@@ -76,6 +76,8 @@ pub struct Ware {
     pub tree: Option<Node>,
     pub to_building: bool,
     pub owner: u8,
+    /// A cancelled order or a fresh product can temporarily have no recipient.
+    /// Keep the native FlagId wire layout even in this state.
     pub target: FlagId,
     pub location: Location,
     pub delivered: Option<u64>,
@@ -196,6 +198,9 @@ pub struct Logistics {
     slots: BTreeMap<FlagId, [Option<WareId>; 8]>,
     workers: BTreeMap<WorkerId, Worker>,
     wares: BTreeMap<WareId, Ware>,
+    /// Derived index of cargo with no destination. Rebuilt on save restore.
+    #[serde(skip)]
+    unassigned: BTreeSet<WareId>,
     load: Load,
     next_worker: u64,
     next_ware: u64,
@@ -266,6 +271,7 @@ impl Logistics {
                 slots: BTreeMap::new(),
                 workers: BTreeMap::new(),
                 wares: BTreeMap::new(),
+                unassigned: BTreeSet::new(),
                 load: Load::default(),
                 next_worker: 0,
                 next_ware: 0,
@@ -494,8 +500,15 @@ impl Logistics {
         if (frame + 2).is_multiple_of(48) {
             self.production(net, rng, (frame + 2).is_multiple_of(960));
         }
+        if (frame + 1).is_multiple_of(400) {
+            self.works.sample_productivity();
+        }
         if (frame + 4).is_multiple_of(32) {
             self.promote();
+        }
+        // TRANS::Tick retries unassigned freight after garrison processing.
+        if (frame + 3).is_multiple_of(80) {
+            self.redispatch(net);
         }
         self.grow_fields(net);
         self.decay(net);

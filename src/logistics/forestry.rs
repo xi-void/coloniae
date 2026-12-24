@@ -310,6 +310,11 @@ impl Logistics {
             Task::Enter => {
                 w.duty = next(Task::Inside);
                 let b = self.works.buildings.get_mut(&f).unwrap();
+                // Only an ordered worker takes the last per-kind sample.
+                // Returning after a job or delivery preserves the site's rate.
+                if !b.manned && b.kind.in_statistics() {
+                    b.productivity = self.works.starting_rates[b.kind as usize];
+                }
                 b.home = true;
                 b.manned = true;
                 b.blocked = None;

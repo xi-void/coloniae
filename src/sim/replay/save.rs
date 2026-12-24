@@ -17,6 +17,7 @@ const PENDING_ROAD: u16 = 3;
 const INTERACTION: u16 = 4;
 const DISPATCH: u16 = 5;
 const TRAFFIC: u16 = 6;
+const MANAGEMENT: u16 = 7;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -230,23 +231,40 @@ impl Save {
                 .map(|c| c.alarms.clone())
                 .unwrap_or_default(),
         };
-        let activity: Vec<_> = std::iter::once((&self.topology, &self.logistics))
-            .chain(self.campaign.iter().flat_map(|c| c.rival_states()))
-            .map(|(t, l)| Activity::capture(t, l))
-            .collect();
-        let (version, payload) = if activity.iter().any(|a| a != &Activity::default()) {
+        let (activity, rates): (Vec<_>, Vec<_>) =
+            std::iter::once((&self.topology, &self.logistics))
+                .chain(self.campaign.iter().flat_map(|c| c.rival_states()))
+                .map(|(t, l)| (Activity::capture(t, l), l.works.starting_rates))
+                .unzip();
+        let traffic = (
+            self,
+            &self.campaign,
+            &extension,
+            &self.logistics.field_orders,
+            &activity,
+        );
+        // Old readers cannot interpret an explicit page command or a
+        // physical load awaiting a destination. Inspect the records, since
+        // the transient retry index is rebuilt only on resume.
+        let needs_management = rates.iter().any(|r| *r != [0; 32])
+            || self
+                .pending
+                .values()
+                .any(|cmd| matches!(cmd, Command::Manage(Manage::SetStoragePage(..))))
+            || std::iter::once(&self.logistics)
+                .chain(
+                    self.campaign
+                        .iter()
+                        .flat_map(|c| c.rival_states().map(|(_, l)| l)),
+                )
+                .any(|l| l.wares().any(|(_, w)| w.target == FlagId::UNASSIGNED));
+        let (version, payload) = if needs_management {
             (
-                TRAFFIC,
-                codec()
-                    .serialize(&(
-                        self,
-                        &self.campaign,
-                        extension,
-                        &self.logistics.field_orders,
-                        activity,
-                    ))
-                    .map_err(invalid)?,
+                MANAGEMENT,
+                codec().serialize(&(traffic, rates)).map_err(invalid)?,
             )
+        } else if activity.iter().any(|a| a != &Activity::default()) {
+            (TRAFFIC, codec().serialize(&traffic).map_err(invalid)?)
         } else if !self.logistics.field_orders.is_empty() {
             (
                 DISPATCH,
@@ -307,10 +325,10 @@ impl Save {
         let version = u16::from_le_bytes([bytes[8], bytes[9]]);
         if !matches!(
             version,
-            VERSION | CAMPAIGN | PENDING_ROAD | INTERACTION | DISPATCH | TRAFFIC
+            VERSION | CAMPAIGN | PENDING_ROAD | INTERACTION | DISPATCH | TRAFFIC | MANAGEMENT
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 6"
+                "unsupported native save version {version}, expected 1 through 7"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -323,14 +341,27 @@ impl Save {
         }
         let snapshot: Self = if version >= INTERACTION {
             let (mut base, session, extension): (Self, Option<Box<Campaign>>, Interaction) =
-                if version == TRAFFIC {
+                if version >= TRAFFIC {
+                    // v1–v6 stored the live building counters but had no
+                    // previous per-kind sample. Keep zero until the next scan.
+                    let mut rates = Vec::<[u8; 32]>::new();
                     let (mut base, mut campaign, interaction, queue, activity): (
                         Self,
                         Option<Box<Campaign>>,
                         _,
                         _,
                         Vec<Activity>,
-                    ) = codec().deserialize(payload).map_err(invalid)?;
+                    ) = if version == MANAGEMENT {
+                        let (traffic, samples) = codec().deserialize(payload).map_err(invalid)?;
+                        rates = samples;
+                        traffic
+                    } else {
+                        codec().deserialize(payload).map_err(invalid)?
+                    };
+                    if version == MANAGEMENT && rates.len() != activity.len() {
+                        return Err(invalid("wrong number of productivity records"));
+                    }
+                    let mut rates = rates.into_iter();
                     let mut records = activity.into_iter();
                     for (t, l) in std::iter::once((&mut base.topology, &mut base.logistics))
                         .chain(campaign.iter_mut().flat_map(|c| c.rival_states_mut()))
@@ -339,6 +370,12 @@ impl Save {
                             .next()
                             .ok_or_else(|| invalid("missing road and wildlife records"))?
                             .apply(t, l);
+                        if let Some(sample) = rates.next() {
+                            l.works.starting_rates = sample;
+                            if !l.works.valid_rates() {
+                                return Err(invalid("invalid productivity rates"));
+                            }
+                        }
                     }
                     if records.next().is_some() {
                         return Err(invalid("unexpected player activity"));
@@ -559,14 +596,55 @@ mod tests {
         world::Ground,
     };
 
-    fn base<'a>(w: &'a mut World, r: &'a WorldRules) -> Replay<'a> {
-        let stock = GoldStart {
+    fn stock() -> GoldStart {
+        GoldStart {
             inventory: Inventory::default(),
             speeds: [[10; 4]; 3],
             scripts: Scripts::fixture().into(),
             priorities: Priorities::new([10; 12], [80; 32], [0; 31]),
+        }
+    }
+
+    fn base<'a>(w: &'a mut World, r: &'a WorldRules) -> Replay<'a> {
+        Replay::with_hq(w, r, Node { x: 16, y: 16 }, stock(), 1234).unwrap()
+    }
+
+    #[test]
+    fn productivity_history_is_kept_separately_for_each_settlement() {
+        use crate::{
+            assets::{mission::Start, Mission},
+            logistics::BuildingKind,
         };
-        Replay::with_hq(w, r, Node { x: 16, y: 16 }, stock, 1234).unwrap()
+        let mut world = World::new(64, 48).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let spec = Mission {
+            chapter: 1,
+            world_map: "synthetic".into(),
+            enabled: u32::MAX,
+            actors: [12, 34]
+                .map(|x| Start {
+                    hq: Some(Node { x, y: 14 }),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        let mut run = Replay::mission(&mut world, &rules, spec, stock(), 1234).unwrap();
+        let (_, opponent) = run
+            .campaign
+            .as_mut()
+            .unwrap()
+            .rival_states_mut()
+            .next()
+            .unwrap();
+        opponent.works.starting_rates[BuildingKind::Mill as usize] = 88;
+        let bytes = Save::capture(&run, "test.wld", Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        assert_eq!(&bytes[8..10], &MANAGEMENT.to_le_bytes());
+        let restored = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+        assert_eq!(restored.checkpoint(), run.checkpoint());
     }
 
     #[test]
