@@ -1,0 +1,342 @@
+//! Pre-game host. A launch owns a new window, event stream, pacer and replay.
+//! No simulation exists during menu navigation or loading.
+use super::*;
+
+use settlers2_rs::render::{StartAction, Startup};
+use std::path::Path;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+#[derive(Default)]
+pub struct Session {
+    pub inspect: Option<Node>,
+    pub load_path: Option<PathBuf>,
+    pub chapter: Option<(bool, u8)>,
+    pub silent: bool,
+    pub roads: bool,
+    pub hq: bool,
+    pub demo: bool,
+    pub timber: bool,
+    pub economy: bool,
+    pub map_file: Option<PathBuf>,
+    pub stock: Option<Stock>,
+}
+
+pub enum Exit {
+    Back,
+    Won(bool, u8),
+    Quit,
+}
+
+pub struct Launcher {
+    window: Option<Window>,
+    menu: Startup,
+    phase: usize,
+    presses: Rc<RefCell<Vec<Press>>>,
+}
+
+impl Launcher {
+    fn window(&mut self) -> Result<&mut Window> {
+        if self.window.is_none() {
+            let mut w = Window::new("Settlers2-RS  |  Gold", 640, 480, WindowOptions::default())?;
+            w.set_target_fps(60);
+            w.set_cursor_visibility(false);
+            let events = KeyEvents::default();
+            self.presses = Rc::clone(&events.presses);
+            w.set_input_callback(Box::new(events));
+            self.window = Some(w);
+        }
+        Ok(self.window.as_mut().unwrap())
+    }
+
+    pub fn loading(
+        &mut self,
+        root: &Path,
+        path: &Path,
+        set: u8,
+        chapter: Option<(bool, u8)>,
+    ) -> Result<()> {
+        let title = Map::read_title(path).unwrap_or_default();
+        let window = self.window.as_mut().ok_or("missing launcher window")?;
+        match self.menu.loading(root, set, chapter, self.phase, &title) {
+            Ok(picture) => window.update_with_buffer(picture, 640, 480)?,
+            Err(e) => eprintln!("Loading picture unavailable: {e}"),
+        }
+        self.phase = self.phase.wrapping_add(1);
+        Ok(())
+    }
+
+    pub fn leave(&mut self) -> Result<(usize, usize)> {
+        // Drain queued launch clicks before handing input to a fresh session.
+        let w = self.window()?;
+        loop {
+            w.update();
+            if !w.is_open() {
+                return Err("menu closed".into());
+            }
+            if !w.get_mouse_down(MouseButton::Left)
+                && !w.get_mouse_down(MouseButton::Right)
+                && w.get_keys().is_empty()
+            {
+                break;
+            }
+        }
+        self.window = None;
+        Ok(self.menu.size())
+    }
+
+    fn next(&mut self) -> Result<StartAction> {
+        self.window()?;
+        let w = self.window.as_mut().unwrap();
+        while w.is_open() {
+            w.update_with_buffer(self.menu.draw(), 640, 480)?;
+            if !w.is_open() {
+                break;
+            }
+            let presses = std::mem::take(&mut *self.presses.borrow_mut());
+            let mut used = false;
+            for press in presses {
+                used = true;
+                let key = match press {
+                    Press::Game(key) => key,
+                    Press::CloseFiles => Key::Escape,
+                    _ => continue,
+                };
+                let action = if let Some(dialog) = self.menu.dialog() {
+                    files::key_action(key, dialog).and_then(|a| self.menu.file(a))
+                } else {
+                    self.menu.key(key)
+                };
+                if let Some(request) = action {
+                    return Ok(request);
+                }
+            }
+            if used {
+                continue;
+            }
+            let point = w
+                .get_mouse_pos(MouseMode::Discard)
+                .map(|(x, y)| (x as i32, y as i32));
+            if let Some(a) = self.menu.input(
+                point,
+                w.get_mouse_down(MouseButton::Left),
+                w.get_mouse_down(MouseButton::Right),
+            ) {
+                return Ok(a);
+            }
+        }
+        Ok(StartAction::Quit)
+    }
+
+    fn progress(&mut self) {
+        let read = |r: std::io::Result<u16>, fallback| {
+            r.unwrap_or_else(|e| {
+                eprintln!("Cannot read campaign profile: {e}");
+                fallback
+            })
+        };
+        self.menu.progress(
+            read(missions::progress(false), 1),
+            read(missions::progress(true), 1),
+            read(missions::world_completed(), 0),
+        );
+    }
+}
+
+pub fn mission(root: &Path, chapter: Option<(bool, u8)>) -> Result<Option<Mission>> {
+    Ok(match chapter {
+        Some((true, n)) => Some(Mission::world(root, n)?),
+        Some((false, n)) => Some(Mission::load(root, n)?),
+        None => None,
+    })
+}
+
+pub fn settlement<'a>(
+    root: &Path,
+    map: &'a mut Map,
+    rules: &'a WorldRules,
+    spec: Option<Mission>,
+    stock: Option<Stock>,
+) -> Result<Replay<'a>> {
+    let stock = GoldStart::load(root, stock.unwrap_or(Stock::Normal))?;
+    if let Some(spec) = spec {
+        Ok(Replay::mission(&mut map.world, rules, spec, stock, 1234)?)
+    } else {
+        let start = map.start.ok_or("map has no valid player start")?;
+        Replay::with_hq(&mut map.world, rules, start, stock, 1234)
+            .map_err(|e| format!("HQ placement failed at {start:?} ({e:?})").into())
+    }
+}
+
+fn selection(action: StartAction, files: &Files, silent: bool) -> Result<Session> {
+    let mut launch = Session {
+        silent,
+        ..Session::default()
+    };
+    match action {
+        StartAction::Campaign(world, n) => launch.chapter = Some((world, n)),
+        StartAction::Play(path, stock) => {
+            launch.hq = true;
+            launch.map_file = Some(path);
+            launch.stock = Some(stock);
+        }
+        StartAction::Slot(i) => launch.load_path = Some(files.path(i)?),
+        StartAction::Resume => {
+            launch.load_path = Some(files.path(files.newest().ok_or("no saved game")?)?)
+        }
+        _ => return Err("expected session selection".into()),
+    }
+    Ok(launch)
+}
+
+pub fn run(root: PathBuf, silent: bool) -> Result<()> {
+    let mut host = Launcher {
+        window: None,
+        menu: Startup::load(&root)?,
+        phase: 0,
+        presses: Default::default(),
+    };
+    host.progress();
+    loop {
+        let action = host.next()?;
+        if action == StartAction::Quit {
+            break;
+        }
+        let files = Files::new(
+            &root,
+            Path::new(""),
+            matches!(
+                action,
+                StartAction::Load | StartAction::Slot(_) | StartAction::Resume
+            ),
+        );
+        if action == StartAction::Load {
+            host.menu.open_load(files.open(FileMode::Load));
+            continue;
+        }
+        match selection(action, &files, silent)
+            .and_then(|opts| session(&root, opts, Some(&mut host)))
+        {
+            Ok(Exit::Quit) => break,
+            Ok(end) => {
+                host.progress();
+                host.menu.returned(if let Exit::Won(world, n) = end {
+                    Some((world, n))
+                } else {
+                    None
+                });
+            }
+            Err(e) => {
+                eprintln!("Cannot launch game: {e}");
+                host.menu.failed();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn no_valid_snapshot_cannot_create_a_new_session_by_resume() {
+    let files = Files::new(Path::new(""), Path::new(""), false);
+    assert!(selection(StartAction::Resume, &files, true).is_err());
+    assert!(selection(StartAction::Slot(12), &files, true).is_err());
+    assert!(selection(StartAction::Load, &files, true).is_err());
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation() {
+    use settlers2_rs::sim::replay::save::Save;
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let rules = WorldRules::load(&root).unwrap();
+    let files = Files::new(&root, Path::new(""), false);
+    let mut menu = Startup::load(&root).unwrap();
+    menu.key(Key::Space);
+    let compare = |choice: Session, chapter: Option<(bool, u8)>, path: &str| {
+        assert_eq!(choice.chapter, chapter);
+        assert!(choice.hq || chapter.is_some());
+        assert!(choice.load_path.is_none() && !choice.economy && !choice.demo && !choice.timber);
+        let spec = mission(&root, choice.chapter).unwrap();
+        let selected = choice
+            .map_file
+            .or_else(|| spec.as_ref().map(|m| PathBuf::from(m.path())))
+            .unwrap();
+        assert_eq!(selected, Path::new(path));
+        let mut a = Map::load(&root.join(selected)).unwrap();
+        let mut b = Map::load(&root.join(path)).unwrap();
+        let mut native = settlement(&root, &mut a, &rules, spec, choice.stock).unwrap();
+        let mut direct = settlement(
+            &root,
+            &mut b,
+            &rules,
+            mission(&root, chapter).unwrap(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(native.simulation().ticks(), 0);
+        assert_eq!(native.checkpoint(), direct.checkpoint());
+        for tick in 1..=64 {
+            assert_eq!(native.step(), direct.step());
+            if chapter == Some((false, 2)) && tick == 13 {
+                let campaign = native.campaign().unwrap();
+                assert_eq!(campaign.diary(), Some(0));
+                let (entry, task) = campaign.briefing().unwrap();
+                // Both records from the installed German MISS_002.GER.
+                assert_eq!(crc32fast::hash(entry), 0xc6330c41);
+                assert_eq!(crc32fast::hash(task), 0xd7592221);
+            }
+            if tick == 1 {
+                assert_eq!(native.checkpoint(), direct.checkpoint());
+            }
+        }
+        assert_eq!(native.checkpoint(), direct.checkpoint());
+        let snap = Save::capture(&native, path, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        assert_eq!(
+            Save::decode(&snap)
+                .unwrap()
+                .resume(&direct)
+                .unwrap()
+                .checkpoint(),
+            native.checkpoint()
+        );
+    };
+    let click = |m: &mut Startup, x, y| {
+        m.input(Some((x, y)), true, false);
+        m.input(Some((x, y)), false, false)
+    };
+    for (enter, play, chapter, path) in [
+        (270, (120, 423), None, "DATA/MAPS4/KARTE01.WLD"),
+        (150, (315, 270), Some((false, 1)), "DATA/MAPS/MISS200.WLD"),
+        (180, (315, 390), Some((true, 1)), "DATA/MAPS2/EUROPE.WLD"),
+    ] {
+        click(&mut menu, 120, enter);
+        for _ in 0..4 {
+            menu.draw();
+        }
+        let request = click(&mut menu, play.0, play.1).unwrap();
+        compare(selection(request, &files, true).unwrap(), chapter, path);
+        menu.returned(None);
+    }
+    for _ in 0..3 {
+        assert_eq!(menu.key(Key::Down), None);
+        assert_eq!(menu.key(Key::Enter), None);
+    }
+    let request = menu.key(Key::Enter).unwrap();
+    compare(
+        selection(request, &files, true).unwrap(),
+        Some((false, 2)),
+        "DATA/MAPS/MISS201.WLD",
+    );
+
+    for stock in [Stock::Low, Stock::High] {
+        let mut a = Map::load(&root.join("DATA/MAPS4/KARTE01.WLD")).unwrap();
+        let mut b = Map::load(&root.join("DATA/MAPS4/KARTE01.WLD")).unwrap();
+        let run = settlement(&root, &mut a, &rules, None, Some(stock)).unwrap();
+        let base = settlement(&root, &mut b, &rules, None, None).unwrap();
+        assert_ne!(run.checkpoint(), base.checkpoint());
+        let save = Save::capture(&run, "WORLDS/test.SWD", Scenario::Settlement).unwrap();
+        assert_eq!(save.resume(&base).unwrap().checkpoint(), run.checkpoint());
+    }
+}

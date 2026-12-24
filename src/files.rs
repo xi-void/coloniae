@@ -173,7 +173,11 @@ impl Files {
         }
     }
 
-    fn path(&self, i: usize) -> io::Result<PathBuf> {
+    pub fn newest(&self) -> Option<usize> {
+        self.numbers.iter().position(|&n| n > 0 && n == self.count)
+    }
+
+    pub fn path(&self, i: usize) -> io::Result<PathBuf> {
         let dir = self
             .dir
             .as_ref()
@@ -513,6 +517,10 @@ mod tests {
             first
         );
         assert_eq!(f.numbers[9], 4);
+        assert_eq!(f.newest(), Some(9));
+        let menu = Files::in_dir(&root, Path::new(""), f.dir.clone());
+        assert_eq!(menu.newest(), Some(9));
+        assert_eq!(menu.path(menu.newest().unwrap()).unwrap(), manual);
         assert_eq!(run.step(), live.step());
         assert_eq!(run.checkpoint(), live.checkpoint());
         let good = Save::read(&manual).unwrap();

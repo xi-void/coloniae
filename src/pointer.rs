@@ -13,6 +13,12 @@ use x11rb::{
 type Point = (i32, i32);
 const CENTER: Point = (WIDTH as i32 / 2, HEIGHT as i32 / 2);
 
+// Gold menu resolutions change only the physical game window. Both
+// minifb samples and raw X events must pick the same logical pixel.
+pub fn logical((w, h): (usize, usize), (x, y): Point) -> Point {
+    (x * WIDTH as i32 / w as i32, y * HEIGHT as i32 / h as i32)
+}
+
 struct Track {
     physical: Point,
     logical: Point,
@@ -40,6 +46,7 @@ impl Track {
 pub struct Pointer {
     connection: RustConnection,
     window: u32,
+    size: (usize, usize),
     grab: bool,
     track: Option<Track>,
 }
@@ -47,7 +54,7 @@ pub struct Pointer {
 impl Pointer {
     pub fn connect(window: &Window) -> Option<Self> {
         // minifb 0.28 with only the X11 backend returns the XID as a pointer.
-        // Never dereference it. The fixed window has one pixel per game pixel.
+        // Never dereference it.
         let id = u32::try_from(window.get_window_handle() as usize).ok()?;
         if id == 0 {
             return None;
@@ -75,6 +82,7 @@ impl Pointer {
                 Some(Self {
                     connection,
                     window: id,
+                    size: window.get_size(),
                     grab,
                     track: None,
                 })
@@ -105,7 +113,7 @@ impl Pointer {
             };
             match event {
                 Event::ButtonPress(e) if e.detail == 3 => {
-                    let p = (i32::from(e.event_x), i32::from(e.event_y));
+                    let p = logical(self.size, (i32::from(e.event_x), i32::from(e.event_y)));
                     self.track = Some(Track {
                         physical: p,
                         logical: p,
@@ -116,13 +124,19 @@ impl Pointer {
                 }
                 Event::MotionNotify(e) => {
                     if let Some(t) = &mut self.track {
-                        t.motion((i32::from(e.event_x), i32::from(e.event_y)), seq);
+                        t.motion(
+                            logical(self.size, (i32::from(e.event_x), i32::from(e.event_y))),
+                            seq,
+                        );
                         sample(t.logical, true);
                     }
                 }
                 Event::ButtonRelease(e) if e.detail == 3 => {
                     if let Some(mut t) = self.track.take() {
-                        t.motion((i32::from(e.event_x), i32::from(e.event_y)), seq);
+                        t.motion(
+                            logical(self.size, (i32::from(e.event_x), i32::from(e.event_y))),
+                            seq,
+                        );
                         sample(t.logical, true);
                         sample(t.logical, false);
                     }
@@ -133,10 +147,16 @@ impl Pointer {
         if let Some(t) = &mut self.track {
             if t.near_edge() && t.recentre.is_none() {
                 let w = self.window;
-                if let Ok(cookie) =
-                    self.connection
-                        .warp_pointer(w, w, 0, 0, 0, 0, CENTER.0 as i16, CENTER.1 as i16)
-                {
+                if let Ok(cookie) = self.connection.warp_pointer(
+                    w,
+                    w,
+                    0,
+                    0,
+                    0,
+                    0,
+                    (self.size.0 / 2) as i16,
+                    (self.size.1 / 2) as i16,
+                ) {
                     let seq = cookie.sequence_number();
                     if cookie.check().is_ok() {
                         t.recentre = Some(seq);
@@ -148,6 +168,8 @@ impl Pointer {
     }
 
     pub fn move_to(&self, (x, y): (i32, i32)) -> bool {
+        let x = (i64::from(x) * self.size.0 as i64 + WIDTH as i64 / 2) / WIDTH as i64;
+        let y = (i64::from(y) * self.size.1 as i64 + HEIGHT as i64 / 2) / HEIGHT as i64;
         let (Ok(x), Ok(y)) = (i16::try_from(x), i16::try_from(y)) else {
             return false;
         };
@@ -191,4 +213,14 @@ fn x11_recentre_excludes_feedback_but_keeps_queued_motion() {
     t.recentre = Some(103);
     t.motion((CENTER.0 - 8, CENTER.1 + 3), 104);
     assert_eq!(t.logical, (1003, 12));
+}
+
+#[test]
+fn game_window_sizes_preserve_logical_center_and_panel_positions() {
+    for size in [(640, 480), (800, 600), (WIDTH, HEIGHT)] {
+        let (w, h) = (size.0 as i32, size.1 as i32);
+        assert_eq!(logical(size, (w / 2, h / 2)), CENTER);
+        assert_eq!(logical(size, (w / 4, 3 * h / 4)), (256, 576));
+        assert_eq!(logical(size, (0, 0)), (0, 0));
+    }
 }

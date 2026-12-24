@@ -1,6 +1,28 @@
 # Milestone roadmap
 
-Each completed milestone must leave a tested native release executable and a concise, dated verification report. Include commands, results, data provenance, known gaps and a headless baseline for available systems. Apply the checks in [AGENTS.md](../AGENTS.md). Compare performance on reproducible workloads before choosing targets.
+**[M010 startup](M010_VERIFICATION.md) has a verified native build.**
+[In-game options and audio](#m011--in-game-options-sound-and-music),
+[player controls](#m012--complete-player-interaction) and
+[vanilla verification](#m013--vanilla-fidelity-stability-and-refinement)
+precede [optional extensions](#future-extension-work). M011–M017 remain plans.
+
+| Priority | What counts as complete |
+|---|---|
+| Presentation | Match Blue Byte graphics, sound and interaction. A player can find and operate each mechanic through its intended original interface without diagnostic commands. |
+| Simulation | Preserve gameplay rules, timing, travel, capacity and conservation. Use deterministic, scalable algorithms with measurable costs and reliable recovery. |
+| Extensibility | Keep German Gold the default. Require explicit profiles for other content and independent tests for vanilla behavior. |
+
+Use the [milestone checklist](../AGENTS.md#milestone-verification-and-git)
+for each implementation. Leave a tested native release executable and a
+dated report with commands, results, provenance, open questions and a
+reproducible headless baseline. Distinguish source evidence, automated
+fixtures, interactive runs and direct DOS comparisons. Compare performance
+on representative workloads before choosing targets.
+
+## Delivered scope and evidence
+
+The reports below describe what each build verified. A completed milestone
+can still leave gaps in the full game.
 
 | Stage | Scope and exit evidence |
 |---|---|
@@ -14,15 +36,38 @@ Each completed milestone must leave a tested native release executable and a con
 | [M008 · complete](M008_VERIFICATION.md) | [All remaining Roman buildings](M008_BUILDINGS.md). Verify selection, sites, staffing and live panels for 16 additions. Test growth, hunting, quarry depletion, production and recruitment, local store deliveries under isolation, promotion, sight and uncontested occupation. Limit ports to land service, shipyards to boats and artillery to waiting for a target. |
 | [Native saves · complete](NATIVE_SAVES_VERIFICATION.md) | Ten manual slots, a dedicated autosave, atomic v1 saves, deterministic resume, command order, RNG, interrupted jobs and [five playback speeds](#playback-during-normal-play-and-resume). |
 | [M009 · campaign build](M009_VERIFICATION.md) | [Territorial rules, military, ships, AI and mission events](M009_CAMPAIGN.md). Check installed campaign fixtures, victory, defeat, unlocks, extended sessions, original graphics and local effects. Full interactive campaign playthroughs and DOS comparisons remain open. |
-| [M009 follow-up · automatic roads](M009_VERIFICATION.md#automatic-road-construction) | Click a friendly flag to complete a terrain route, extend through waypoints or split at a legal junction. [Click the starting flag to cancel](M009_VERIFICATION.md#starting-flag-cancellation). Verify grade markers, backtracking, rejection, duplicate clicks, pause, recruitment and restored replay. |
-| Optional compatibility track | Investigate read-only original save translation after the native state model is stable. Preserve originals, report uncertain fields and decline unsupported versions. Public releases require independent provenance and license review. |
+| [M009 follow-up · verified](M009_VERIFICATION.md#automatic-road-construction) | Automatic flag connections, manual steps, waypoints, legal junction splits and [starting-flag cancellation](M009_VERIFICATION.md#starting-flag-cancellation). Checks covered grade markers, backtracking, rejection, duplicate clicks, pause, recruitment and restored replay. |
+| [M010 · verified](M010_VERIFICATION.md) | [German startup and main menu](M010_STARTUP.md), free-play map and stock selection, unlocked campaigns, load and resume, game size and session return. The CLI retains explicit starts and the viewer. |
+
+The two verified M009 recovery points on `main` are `e40989a` for the campaign
+build and `10e60d6` for automatic roads and starting-flag cancellation.
+They were reviewed and committed separately before M010.
+
+### Current limits
+
+- **Partial integration.** The menu starts a single settlement in free play.
+  Intro and Credits are disabled. Geologists, attacks and naval orders
+  have [provisional controls](../README.md#campaign-play). The working
+  save windows and two campaign cues cover part of the options and audio
+  experience.
+- **Unverified in full play.** [Campaign fixtures](M009_VERIFICATION.md#verification-scope)
+  exercise scripted events, unlocks and selected encounters. Progression
+  through all 19 chapters by ordinary play remains open. See the
+  [campaign source map](M009_CAMPAIGN.md) for combat, AI and shipping limits.
+- **Reported issues.** [G01, G02, L01 and W01](KNOWN_ISSUES.md) are open.
+  Preserve each report's evidence and uncertainty until verified. A passing
+  isolated test alone cannot close a player report.
 
 ## Native saves and reproducible debugging
 
-This unnumbered milestone sits between M008 and M009. See the [player
-guide](../README.md#save-and-load), [v1 format and limitations](NATIVE_SAVES.md),
+The original unnumbered save milestone sits between M008 and M009. See
+the [player guide](../README.md#save-and-load), [format and validation](NATIVE_SAVES.md),
 [initial verification](NATIVE_SAVES_VERIFICATION.md) and [Gold interface verification](GOLD_SAVE_INTERFACE.md).
 
+- Preserve v1 settlement saves and v2 campaign saves. Only snapshots
+  containing a future stamped `RoadTo` use [v3](NATIVE_SAVES.md#pending-road-command-extension-v3).
+  Retain ordinary v1/v2 output once those orders run. Menu and settings
+  work must preserve compatibility and the boundary between host and replay.
 - Save at a tick boundary. Retain the complete mutable settlement, future
   orders, identifiers, timers, scheduler and gameplay RNG. Rebind the
   installed map, scripts and rules after checking their fingerprints.
@@ -36,8 +81,12 @@ guide](../README.md#save-and-load), [v1 format and limitations](NATIVE_SAVES.md)
   construction, production, carrying, full flags, demolition, disconnected
   networks, additional stores and sustained large-settlement work.
 - Preserve a pre-failure save privately. Follow the [report workflow](KNOWN_ISSUES.md#collecting-a-reproducible-report).
-  The mill observation has a repeatable checkpoint. All three M008 reports
-  remain open. No M009 work is included.
+  The mill observation has a repeatable checkpoint.
+
+Read-only DOS save translation remains an optional compatibility track once
+the native state model is stable. Preserve originals, report uncertain
+fields and decline unsupported versions. Public releases require independent
+provenance and license review.
 
 ### Playback during normal play and resume
 
@@ -51,20 +100,108 @@ throughput on the installed economy and the headless linked-mill workload.
 The [measurements](NATIVE_SAVES_VERIFICATION.md) distinguish physical X11
 from virtual-display checks.
 
-Future stages are proposals. See [architecture](ARCHITECTURE.md) for scenario design and [decisions](DEVIATIONS.md) for planned differences.
+## Vanilla Gold Edition
+
+Use the [two fidelity policies](ARCHITECTURE.md#two-fidelity-policies).
+Trace reconstructed Blue Byte functions and verify against the read-only
+German installation. Keep comparisons and original resources outside the
+repository. Record deliberate differences in [DEVIATIONS.md](DEVIATIONS.md).
+
+### M010 · Original main menu and game startup
+
+The [startup source map](M010_STARTUP.md) follows the first launch,
+session return and victory paths. The original German installation supplies
+the indexed pictures, World mask, controls, type and labels. The launcher
+uses the same session initialization as CLI starts. `--viewer` preserves
+direct access to the default map.
+
+**Exit check passed.** The [release verification](M010_VERIFICATION.md)
+covers the no-argument title, selected free game, Roman and World play,
+native saves, cancelled and failed loads, resume, return and quit.
+The [Roman selection correction](M010_ROMAN_VERIFICATION.md) verifies
+that I and II open immediately, that wins are recorded separately and
+that II starts the correct mission and diary by mouse or keyboard.
+Compare menu and CLI checkpoints at ticks 0, 1 and 64. Captured victory
+presentation in a full DOS playthrough, multiplayer setup, intro playback
+and the credits sequence remain outside this result.
+
+### M011 · In-game options, sound and music
+
+- Trace the options window in `game/gamemenu.cpp` and the sound paths
+  from startup to playback. Reproduce the installed art, typography,
+  navigation and right-click dismissal. Connect the existing
+  [save and load windows](GOLD_SAVE_INTERFACE.md), README, documentation
+  and help. Persist configuration outside the installation.
+- Investigate the installed MIDI/XMIDI sequences, original timing,
+  transitions and loop points. Use a suitable native software synthesizer
+  to play the user's sequences directly. Preserve sequencing and avoid
+  substituting pre-rendered recordings. Verify separate music and effects
+  enablement and volume controls.
+- Build on the [existing click and message effects](M009_CAMPAIGN.md#presentation).
+  Verify interface, construction, production and military cues against
+  German DOS gameplay. Keep audio device state and timing outside replay.
+
+**Exit check.** Operate options during a normal session, save and reload,
+restart to verify settings, and compare cue timing, loops and controls
+with DOS. Verify actual device playback and identical simulation checkpoints
+with sound enabled, muted, disabled and unavailable.
+
+### M012 · Complete player interaction
+
+- Complete original contextual building and warehouse controls, construction
+  cancellation, demolition, worker dismissal, recovery and return to an
+  appropriate reachable store. Preserve worker identity, goods and claims
+  through interruption. Exercise both connected and isolated cases.
+- Expose military occupation, recruitment, attacks, shipyard and expedition
+  orders, and remaining economic settings through their Gold controls.
+  Route gameplay actions through existing tick-stamped commands.
+- Connect the flag action to the [M009 geologist expedition](M009_CAMPAIGN.md#field-work-and-shipping).
+  Verify departure, survey results, discovery signs, associated sounds,
+  interactions and return. Keep one expedition implementation.
+- Audit road controls and context actions for fidelity. Preserve existing
+  automatic flag connections, waypoints, manual steps, backtracking and
+  starting-flag cancellation. Fix demonstrated defects only. Retain the
+  [documented short-draft behavior](M009_VERIFICATION.md#starting-flag-cancellation).
+
+**Exit check.** Manage a settlement and issue campaign orders through the
+mouse interface without diagnostic shortcuts. Verify disabled and cancelled
+actions, pause, repeated clicks and save/resume. Compare the resulting
+ordered commands and checkpoints with equivalent headless runs.
+
+### M013 · Vanilla fidelity, stability and refinement
+
+Start from [open reports](KNOWN_ISSUES.md) and compare the affected states
+with Blue Byte handlers and German DOS behavior before changing them.
+Keep this milestone focused on the original game.
+
+| Priority | Evidence required |
+|---|---|
+| G01 and G02 | Compare working and idle mill sails, bakery smoke and armory smoke (`Waffenschmiede`) at matched production phases. Check the original offsets, cadence and shadows. |
+| W01 | Animals spawn. Native roaming remains unverified. Follow an individual animal between nodes, distinguish motion from new spawns and verify hunting interactions. |
+| L01 | Reproduce the worker report after road removal. Distinguish legitimate isolation from failed recovery despite a usable route. Account for the worker and any carried ware. |
+| Other presentation gaps | Compare matched DOS frames, including diary text, fog, national artwork, combat and ship movement. Preserve the existing terrain, HQ, worker and road fixtures. |
+| Campaign behavior | Check combat timing, reinforcement and retreat, AI priorities, contested resources, transfer of captured economies, naval routes and interrupted journeys against the [M009 limitations](M009_VERIFICATION.md#open-verification). |
+
+**Exit check.** Complete interactive Roman campaign playthroughs across
+all ten chapters and verify progression through the nine World Campaign
+maps, including unlocks, victory, defeat and restored sessions. Run extended
+large-economy stress and stability tests. Compare uninterrupted and restored
+commands, RNG and checkpoints, check worker and resource conservation, and
+profile tick time, route cost, throughput, memory and stalls. Report any
+remaining discrepancies and their player impact. Establish a stable, visually
+faithful and substantially complete vanilla release before extension work.
 
 ## Future extension work
 
-These stages follow M009. They leave the M006–M009 requirements and numbering intact. The [modding architecture](MODDING_ARCHITECTURE.md) describes the proposal. Each stage must preserve the default Gold profile and its independent regression suite.
+M014–M017 follow the M013 vanilla review. The [modding architecture](MODDING_ARCHITECTURE.md)
+remains a proposal. Each stage preserves the default Gold profile, original
+asset adapters, native save compatibility and independent vanilla regressions.
 
 | Stage | Scope and exit evidence |
 |---|---|
-| M010 · Content definitions and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaces, dependency resolution, explicit patches and immutable catalogs. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
-| M011 · Economy and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the future native save foundation. |
-| M012 · Maps and scenarios | Test larger native worlds, condition-driven events, objectives and scenario state across save and resume. Verify seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
-| M013 · Optional scripting evaluation | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, reproducible execution, state restoration and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
+| M014 · Content definitions and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaced IDs, explicit profiles, dependency resolution, stable load order, explicit patches and configurable content catalogs frozen per session. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
+| M015 · Economy and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the existing native save foundation. |
+| M016 · Maps and scenarios | Test larger native worlds, campaign extensions, new scenario definitions, objectives and custom declarative events across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
+| M017 · Optional scripting | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, deterministic execution, resource limits, save compatibility, replay and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
 
 Use the [RttR comparison](RTTR_COMPARISON.md) for experiments and bottleneck hypotheses. Keep upstream balance and optional extensions out of the default rule set.
-
-
-For all future graphics work, follow the [two fidelity policies](ARCHITECTURE.md#two-fidelity-policies). Check reconstructed Blue Byte behavior against the German Gold installation. Preserve the terrain, network, HQ and worker regression fixtures, investigate differences and add matched DOS comparisons when practical.

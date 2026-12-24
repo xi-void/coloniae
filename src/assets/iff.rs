@@ -37,14 +37,25 @@ pub(super) fn palette(data: &[u8]) -> Result<[[u8; 3]; 256]> {
 }
 
 pub(super) fn texture(data: &[u8]) -> Result<Vec<u8>> {
+    page(data, 256, 256)
+}
+
+/// Dimensions are chosen by the caller for each known Gold page. Never
+/// allocate an image from untrusted header dimensions.
+pub(super) fn page(data: &[u8], width: u16, height: u16) -> Result<Vec<u8>> {
     let header = chunk(data, b"BMHD")?;
-    if header.len() < 20 || header[..4] != [1, 0, 1, 0] || header[8..10] != [8, 0] {
-        return Err(invalid("expected a 256 by 256 indexed page"));
+    if header.len() < 20
+        || header[..2] != width.to_be_bytes()
+        || header[2..4] != height.to_be_bytes()
+        || header[8..10] != [8, 0]
+    {
+        return Err(invalid("unexpected indexed page dimensions or depth"));
     }
     let body = chunk(data, b"BODY")?;
+    let (w, h) = (usize::from(width), usize::from(height));
     match header[10] {
-        0 if body.len() == 65536 => Ok(body.to_vec()),
-        1 => unpack(body, 256, 256),
+        0 if body.len() == w * h => Ok(body.to_vec()),
+        1 => unpack(body, w, h),
         _ => Err(invalid("unsupported bitmap encoding or length")),
     }
 }
@@ -71,6 +82,26 @@ fn unpack(body: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn setup_reader_requires_exact_dimensions_and_depth_before_unpacking() {
+        let mut bytes = b"FORM".to_vec();
+        bytes.extend(44u32.to_be_bytes());
+        bytes.extend(b"PBM BMHD");
+        bytes.extend(20u32.to_be_bytes());
+        let mut header = [0; 20];
+        header[1] = 2;
+        header[3] = 2;
+        header[8] = 8;
+        bytes.extend(header);
+        bytes.extend(b"BODY");
+        bytes.extend(4u32.to_be_bytes());
+        bytes.extend([1, 2, 3, 4]);
+        assert_eq!(page(&bytes, 2, 2).unwrap(), [1, 2, 3, 4]);
+        assert!(page(&bytes, 640, 480).is_err());
+        bytes[28] = 4;
+        assert!(page(&bytes, 2, 2).is_err());
+    }
+
     #[test]
     fn byte_runs_literals_and_noop() {
         assert_eq!(

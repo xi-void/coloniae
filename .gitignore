@@ -101,3 +101,5 @@ target/
 
 # Local campaign records
 *.progress
+roman.completed
+world.completed

@@ -4,6 +4,7 @@ pub use files::{
     FileAction, FileDialog, FileEntry, FileMode, Interval, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
 };
 mod paint;
+pub use paint::startup::{StartAction, StartScreen, Startup};
 mod settings;
 use super::{Camera, FlagSprites, HEIGHT, WIDTH};
 use crate::assets::InterfaceArt;

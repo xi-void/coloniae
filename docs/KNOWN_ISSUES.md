@@ -137,3 +137,23 @@ from animation in place or another animal spawning nearby.
 - Keep saves, private logs, captures and proprietary-derived fixtures outside
   the repository. Share a synthetic regression case when practical. Review
   redistribution before including any derived fixture.
+
+## Resolved in M010
+
+A new native profile previously disabled Roman II. [Verification](M010_ROMAN_VERIFICATION.md)
+now covers both opening choices, the full ten-row DOS image, keyboard
+selection, legacy unlocks and save restoration.
+
+## Startup limitations observed during M010
+
+These are separate from the four playtest reports above.
+
+- **AKARTE08** appears under **Freies Spiel → Szenario → Alte** because
+  its display header is readable. Its shifted map layers still fail
+  validation on start. Choose another scenario. The menu remains usable.
+  Preserve the [alignment evidence](M002_VERIFICATION.md) before changing
+  the loader.
+- The [M010 screen guide](M010_STARTUP.md) lists disabled player setup,
+  Intro and Credits, smaller game windows that scale the existing scene,
+  incomplete DOS comparisons and the limits of older campaign profiles.
+  The four original playtest issues remain open.

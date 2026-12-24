@@ -8,7 +8,7 @@ pub(crate) struct Tile {
     pub pixels: Vec<u8>,
 }
 
-type Glyphs = Vec<Option<(i32, Shape)>>;
+pub(crate) type Glyphs = Vec<Option<(i32, Shape)>>;
 
 /// Presentation metadata, indexed by Gold building type (not picture number).
 pub(crate) struct CatalogueEntry {
@@ -144,6 +144,41 @@ fn bitmap(r: &mut Reader<'_>, glyph: bool) -> Result<(i32, Shape)> {
 }
 
 impl InterfaceArt {
+    pub(crate) fn load_startup(&mut self, root: &Path) -> Result<Glyphs> {
+        let desk = Archive::load(root, "DATA/RESOURCE")?;
+        let io = Archive::load(root, "DATA/IO/IO")?;
+        for name in ["rahm_03", "back_06", "back_07"] {
+            self.tiles.insert(name, io.tile(name)?);
+        }
+        for id in ["iobob_03", "iobob_04", "cast_30"] {
+            self.sprites.insert(id, io.sprite(id)?);
+        }
+        for id in [14, 22] {
+            self.icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
+        }
+        let bytes = read(&root.join("DATA/TXT/ONGAME.GER"))?;
+        let game = texts_from(&bytes, 600)?;
+        let names = read(&root.join("DATA/TXT/NAMES.GER"))?;
+        let people = texts_from(&names, 300)?;
+        for id in (341..=357)
+            .chain([359, 382, 383, 384, 385, 389, 390, 391, 393])
+            .chain(394..=409)
+            .chain([419, 420, 422, 423, 424, 425, 426, 427, 428, 429, 430])
+            .chain(573..=583)
+            .chain(212..=214)
+        {
+            let text = game[id];
+            if text.is_empty() || text.len() > 256 {
+                return Err(invalid(format!("bad setup label {id}")));
+            }
+            self.labels.insert(id, text.to_vec());
+        }
+        for id in [170, 250] {
+            self.labels.insert(65536 + id, people[id].to_vec());
+        }
+        desk.font("font14")
+    }
+
     pub fn load(root: &Path, gfx: &Graphics) -> Result<Self> {
         let desk = Archive::load(root, "DATA/RESOURCE")?;
         let io = Archive::load(root, "DATA/IO/IO")?;

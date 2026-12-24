@@ -3,8 +3,8 @@
 mod camera;
 mod interface;
 pub use interface::{
-    Aid, FileAction, FileDialog, FileEntry, FileMode, Interface, Interval, AUTO_SLOT, ENTRY_COUNT,
-    SLOT_COUNT,
+    Aid, FileAction, FileDialog, FileEntry, FileMode, Interface, Interval, StartAction,
+    StartScreen, Startup, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
 };
 mod overlay;
 mod raster;

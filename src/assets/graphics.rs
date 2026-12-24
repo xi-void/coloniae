@@ -153,13 +153,7 @@ impl Graphics {
             return Err(invalid("expected 65536 shade entries"));
         }
         let rgb = iff::palette(&read(&root.join(format!("GFX/PALETTE/PAL{file}.BBM")))?)?;
-        // Simulate the six-bit VGA DAC and expand it to full-range RGB.
-        let palette = rgb.map(|color| {
-            color.into_iter().fold(0u32, |acc, v| {
-                let six = u32::from(v >> 2);
-                (acc << 8) | ((six << 2) | (six >> 4))
-            })
-        });
+        let palette = dac(rgb);
         let shadow = remap(&rgb, |src| src.map(|channel| i32::from(channel) * 3 / 4));
         let grey = remap(&rgb, |src| {
             let mean = src.into_iter().map(i32::from).sum::<i32>() / 3;
@@ -271,7 +265,17 @@ impl Graphics {
     }
 }
 
-fn remap(colors: &[[u8; 3]; 256], filter: impl Fn([u8; 3]) -> [i32; 3]) -> [u8; 256] {
+pub(super) fn dac(rgb: [[u8; 3]; 256]) -> [u32; 256] {
+    // Simulate the six-bit VGA DAC and expand it to full-range RGB.
+    rgb.map(|color| {
+        color.into_iter().fold(0u32, |acc, v| {
+            let six = u32::from(v >> 2);
+            (acc << 8) | ((six << 2) | (six >> 4))
+        })
+    })
+}
+
+pub(super) fn remap(colors: &[[u8; 3]; 256], filter: impl Fn([u8; 3]) -> [i32; 3]) -> [u8; 256] {
     colors.map(|src| {
         let target = filter(src);
         (0..256)

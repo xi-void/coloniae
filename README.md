@@ -6,6 +6,11 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
+**M010 adds the [German startup menu](#starting-a-game).** Run the release
+without arguments to choose a campaign, start free play, load a native save
+or resume the latest game. [Verification](docs/M010_VERIFICATION.md) covers
+the menu paths and comparisons with the DOS interface.
+
 **[Gold save and load windows](docs/GOLD_SAVE_INTERFACE.md) now support autosaving at all five playback speeds.**
 Resume a settlement at its exact simulation tick, including workers in transit
 and unfinished jobs. See [save and load](#save-and-load) for controls and backups.
@@ -84,11 +89,14 @@ and build markers of the verified `S2.EXE` dated `Aug 11 1997 15:21:40`. It read
 terrain, decoration, starting stock and travel data from that file without executing it. Other builds
 need separate verification. Keep the installation outside the repository, with
 `S2.EXE`, `DATA/` and `GFX/` together and the original filename case intact.
-The viewer opens these files read-only. No original files are included here.
+The engine opens these files read-only. No original files are included here.
 
 ```sh
-# Open DATA/MAPS/MISS200.WLD from the default installation
+# Open the German title and main menu
 ./target/release/settlers2-rs
+
+# Inspect DATA/MAPS/MISS200.WLD in the original terrain viewer
+./target/release/settlers2-rs --viewer
 
 # Select an installation and a winter map
 ./target/release/settlers2-rs --data "$HOME/Games/siedler2" --map DATA/MAPS4/KARTE02.WLD
@@ -101,7 +109,7 @@ The viewer opens these files read-only. No original files are included here.
 kinds, stored and computed site values, and all six movement edges. Site capacity
 is independent of ownership. A fresh map has no claimed territory.
 
-The viewer looks for the installation in this order — `--data DIR`, the `S2_DATA`
+The engine looks for the installation in this order — `--data DIR`, the `S2_DATA`
 environment variable, then `$HOME/Games/siedler2`. A relative `--map` path starts
 at the installation root. Absolute paths also work. Use `--help` for a summary.
 
@@ -111,7 +119,36 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | Left mouse drag | Move the landscape in the viewer, road fixture, delivery and timber demos |
 | Home | Return to the first start position, or the map center if unavailable |
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
-| Escape or window close | Exit. In interactive HQ mode Escape first closes a menu or cancels an active draft. |
+| Escape | Dismiss a panel or cancel a draft first. From active play, return to the launcher or exit a direct CLI session. |
+| Close window | Quit without saving. |
+
+## Starting a game
+
+Click the title or press a key. On the main screen, choose one of the
+following. **Escape** goes back a page. From the main screen, **Escape**
+or **Programm verlassen** exits. Save before leaving a session.
+
+| German control | What to do |
+|---|---|
+| Römische Kampagne | Choose an unlocked chapter with **Kapitel auswählen**, then **Kapitel spielen**. |
+| Welt-Kampagne | Click an available continent, then **Start**. The cross shows the selected region. |
+| Freies Spiel | Click the scenario name, choose **Alte**, **Neue** or **Eigene**, select a map and click **Ok**. Cycle the supply level under **Waren im Lager** and click **Spiel starten**. |
+| Spiel laden | Click a saved game or select it with the keyboard and press Enter. Right-click the window or press Escape to cancel. |
+| Letztes Spiel fortsetzen | Open the newest valid numbered native slot, including autosaves. No automatic save occurs on exit. |
+| Optionen | Select the game window size for this run. The menu stays at 640 × 480. |
+
+A fresh Roman campaign offers **I · Es geht los** and **II · Erster Kontakt**.
+Chapter I is initially selected. To play II, choose **Kapitel auswählen**,
+click II and choose **Kapitel spielen**. You can also use **↑** and **↓**
+to focus an available entry and **Enter** to confirm. On the chapter list,
+**Esc** cancels the choice. Winning II opens III, then each victory
+through IX opens the next chapter.
+
+Free play starts one Roman settlement. Additional player slots, teams,
+victory conditions, fog and random starts are unavailable. **Intro** and
+**Credits** are disabled. The original viewer remains available through
+`--viewer` or `--map FILE` alone. See [the screen guide](docs/M010_STARTUP.md)
+for reference details, limits and map validation.
 
 ## Campaign play
 
@@ -126,15 +163,18 @@ text, sprites or sound samples are included in this repository.
 
 A number opens a chapter directly for testing. Roman chapters range from
 1 through 10 and World chapters from 1 through 9. `continue` starts the
-highest unlocked chapter in that campaign. To resume an ongoing game use
-`--load FILE`. Starting a chapter and winning it are separate operations.
+highest chapter in the recorded progression for that campaign. On a
+fresh profile this starts I, even though II is selectable. To resume an
+ongoing game use `--load FILE`. Starting a chapter grants no victory.
 
 In chapter 1 the HQ is a tent. Read the diary, press Enter, then build
 a woodcutter, quarry and sawmill and connect them by road. As you complete
 objectives, more buildings become available. Reach the gate by extending
 your borders with staffed military buildings. The gate button ends the
 session. Progress lives in the same native state directory as the save
-folder, separately for the two campaigns.
+folder, separately for the two campaigns. Existing `roman.progress`
+unlocks remain available. The separate `roman.completed` file records
+wins from this version onward. Old unlocks alone cannot prove a win.
 
 | Campaign control | Action |
 |---|---|
@@ -193,7 +233,7 @@ game data and a compatible engine version.
 ./target/release/settlers2-rs --load /path/to/backup.s2rs --map /path/to/map.WLD
 ```
 
-In-game loading requires the same starting map. Use `--load` to change maps.
+In-game loading requires the same starting map. Return to **Spiel laden** or use `--load` to change maps.
 A successful load replaces the current settlement, so save unsaved progress first.
 A rejected load leaves play intact. Check the terminal for details, verify the
 installation and try an intact backup. See [native save formats](docs/NATIVE_SAVES.md).
@@ -467,6 +507,13 @@ S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example camp
 | M008 · complete | Remaining 16 buildings, local depots and single-settlement garrisons |
 | [Native saves · complete](docs/GOLD_SAVE_INTERFACE.md) | Ten manual slots, timed autosave, deterministic continuation and five playback speeds |
 | [M009 · campaign build](docs/M009_VERIFICATION.md) | Contested territory, garrisons, combat, ships, AI and mission events with fixture-based progression |
+| [M009 follow-up · verified](docs/M009_VERIFICATION.md#automatic-road-construction) | Automatic roads, manual directions, waypoints and starting-flag cancellation |
+| [M010 · verified](docs/M010_VERIFICATION.md) | German title, main menu, free play, both campaigns, native load and resume, display size and return to menu |
+| [M011–M013 · planned](docs/MILESTONES.md#vanilla-gold-edition) | In-game options and audio, complete player controls, then vanilla fidelity and stability |
+| [M014–M017 · proposed](docs/MILESTONES.md#future-extension-work) | Explicit content profiles, economy and presentation extensions, maps and scenarios, then optional scripting evaluation |
+
+**M011 is planned.** In-game options and audio remain separate work.
+German Gold remains the default when optional extensions arrive.
 
 See the [milestone plan](docs/MILESTONES.md), [engine architecture](docs/ARCHITECTURE.md)
 and [project conventions](AGENTS.md). Future logistics must preserve travel, capacity

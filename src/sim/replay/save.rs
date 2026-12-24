@@ -76,7 +76,7 @@ fn installation(run: &Replay<'_>, l: &Logistics) -> io::Result<u32> {
     Ok(crc32fast::hash(&data))
 }
 
-// Restrict automatic map discovery to a relative WLD name. The host
+// Restrict automatic map discovery to relative Gold map names. The host
 // separately checks canonical paths against the installation root.
 fn check_map(name: &str) -> io::Result<()> {
     let path = Path::new(name);
@@ -85,9 +85,9 @@ fn check_map(name: &str) -> io::Result<()> {
         || !path.components().all(|c| matches!(c, Component::Normal(_)))
         || !path
             .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("wld"))
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wld") || ext.eq_ignore_ascii_case("swd"))
     {
-        return Err(invalid("invalid relative WLD map identifier"));
+        return Err(invalid("invalid relative Gold map identifier"));
     }
     Ok(())
 }
@@ -364,6 +364,21 @@ mod tests {
             priorities: Priorities::new([10; 12], [80; 32], [0; 31]),
         };
         Replay::with_hq(w, r, Node { x: 16, y: 16 }, stock, 1234).unwrap()
+    }
+
+    #[test]
+    fn menu_maps_retain_component_and_extension_checks() {
+        for name in ["WORLDS/demo.SWD", "DATA/MAPS4/test.wld"] {
+            assert!(check_map(name).is_ok())
+        }
+        for name in [
+            "../demo.swd",
+            "/tmp/demo.SWD",
+            "WORLDS/../demo.swd",
+            "WORLDS/demo.swd.exe",
+        ] {
+            assert!(check_map(name).is_err())
+        }
     }
 
     #[test]

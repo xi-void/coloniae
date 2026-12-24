@@ -1,9 +1,22 @@
 # Modding architecture
 
-**Design proposal · no loader or scripting runtime exists.** M006 stays unchanged.
-The proposed [future milestones](MILESTONES.md#future-extension-work) build on the
-[engine architecture](ARCHITECTURE.md) and its separate policies for simulation
-and graphical fidelity.
+**Proposal only.** No mod loader or scripting runtime exists. Complete and
+verify the [vanilla milestones M010–M013](MILESTONES.md#vanilla-gold-edition)
+first. Startup, options, original controls and fidelity fixes have no
+dependency on package discovery, external catalogs or scripting.
+
+## Extension milestones
+
+The [roadmap](MILESTONES.md#future-extension-work) sets the exit checks.
+The [engine architecture](ARCHITECTURE.md) continues to govern gameplay,
+presentation and persistence in every profile.
+
+| Planned stage | Design to exercise |
+|---|---|
+| M014 · Content definitions and profiles | Compare TOML and RON. Resolve [versioned manifests, namespaces, load order and conflicts](#package-identity-order-and-conflicts) into immutable catalogs for an explicit profile. |
+| M015 · Economy and presentation extensions | Use the [content contracts](#content-contracts) for custom resources, professions, buildings, recipes and policies. Bind graphics, animation, terrain sets and interface assets separately. |
+| M016 · Maps and scenarios | Extend [maps and scenarios](#graphics-maps-and-scenarios) with larger native worlds, objectives, ordered custom events and campaign progression. Resume from a save without repeating an event or losing an unlock. |
+| M017 · Optional scripting | Only for a demonstrated gap in declarative events, [evaluate bounded Lua and WebAssembly](#formats-and-optional-scripting). A decision to defer both remains valid. |
 
 ## What a player can rely on
 
@@ -149,6 +162,13 @@ scenario setup from in-progress logistics. Record which one-shot events fired.
 
 ## Saves, replay and determinism
 
+Preserve the [native save contract](NATIVE_SAVES.md). Ordinary settlements
+use v1 and campaigns use v2. A future stamped `RoadTo` requires v3 while
+pending. Keep all three readable and preserve their existing vanilla write
+rules. Profile metadata is a future, independently versioned extension.
+Never infer a mod selection from an existing vanilla file. Test earlier
+vanilla saves alongside modded fixtures from M014 onward.
+
 A future save or replay header should distinguish a vanilla run from a modded
 run and include the following information.
 
@@ -200,7 +220,7 @@ wall time cannot drive script decisions.
 | [Sandboxed Lua](https://www.lua.org/manual/5.4/manual.html) | Short event handlers may be easy for scenario authors to write. | Evaluate restricted libraries, integer semantics, allocation limits, instruction hooks and state serialization. [Table traversal order](https://www.lua.org/manual/5.4/manual.html#pdf-next) cannot define game order. |
 | [WebAssembly](https://webassembly.org/docs/security/) | Isolated modules with declared imports allow multiple authoring languages. | Measure runtime size, startup, ABI overhead, memory limits and metering. Examine [determinism constraints](https://docs.wasmtime.dev/examples-deterministic-wasm-execution.html) including host imports, floating point, relaxed SIMD and memory growth. |
 
-Try TOML first in a future schema experiment. Compare the same nested recipe
+Try TOML first in the M014 schema experiment. Compare the same nested recipe
 and event in RON before deciding whether another syntax earns its maintenance
 cost. Use one validated internal model. **No scripting runtime is selected.**
 Require a concrete behavior that declarative events cannot express before
@@ -223,16 +243,18 @@ Never continue with a silently disabled handler.
 
 ## Where today's implementation constrains extensions
 
-These are review findings and possible tests for later work. Keep the current
-code until a specific fixture demonstrates the need for a change.
+The original M006 review found two building choices, three materials
+and three-entry workplace arrays. The catalog has grown since then.
+The fixed sizes below describe the M009 baseline. Keep the current code
+until a specific fixture demonstrates the need for a change.
 
 | Current boundary | First evidence needed before changing it |
 |---|---|
-| `src/logistics/industry.rs` fixes two building kinds, three materials, profession mappings and three-entry stock and consumer arrays. `src/logistics/depot.rs` stores 31 wares and 30 worker types. | Add a synthetic fourth transported good and new profession in an isolated fixture. Check capacity, staffing, delivery and replay before generalizing storage. |
+| `src/logistics/economy.rs` defines 31 construction kinds. `src/logistics/industry.rs` indexes stock, inbound quantities and consumers by 31 ware slots. `src/logistics/depot.rs` stores 31 wares and 30 worker types. | Add a synthetic transported good and profession beyond the existing capacities in an isolated fixture. Check capacity, staffing, delivery and replay before generalizing storage. |
 | `Command` and `Checkpoint` in `src/sim/replay.rs` carry a Rust building enum, a board-specific dispatch and borrowed world inputs. | Round-trip a namespaced building and an interrupted shipment with different internal handle assignments. Keep existing typed checkpoint comparisons as the oracle. |
 | `src/assets/scripts.rs` combines poses and effects. `src/logistics/forestry.rs` reads the leveling sequence length and tree stages. | Change only artwork and show identical felling ticks, RNG, output and checkpoint digests. Then change one work event and require a gameplay mismatch. |
 | `src/assets/terrain.rs`, `src/world.rs` and `src/world/query.rs` use three terrain sets, dimensions through 256 and fixed ground and decoration tables. | Test a larger synthetic world across both seams, including a new terrain material with independently specified movement and site rules. Keep WLD rejection tests. |
-| `src/assets/interface.rs`, `src/render/interface.rs` and `src/render/interface/paint.rs` bind Roman slots, German labels, fixed page sizes and two house choices. | Select an additional workplace and display a larger inventory without unbounded layout or changing vanilla frames. |
+| `src/assets/interface.rs`, `src/render/interface.rs` and its `context.rs` and `paint.rs` modules bind Roman slots, German labels and fixed page sizes. The building menu resolves installed choices against `BuildingKind::ALL`. | Select an additional workplace and display a larger inventory without unbounded layout or changing vanilla frames. |
 | `src/roads/routing.rs` uses a cost cutoff of 250 and load-dependent ordering. | Compare route outcomes on a larger map before proposing any opt-in policy. Preserve the vanilla cutoff, queue limits and ties. |
 
 ## Regression policy

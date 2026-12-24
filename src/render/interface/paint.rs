@@ -2,6 +2,7 @@
 use super::settings::Part;
 use super::*;
 mod settings;
+pub(super) mod startup;
 mod windows;
 use crate::assets::{Graphics, Shape};
 use crate::logistics::{Logistics, Stage};

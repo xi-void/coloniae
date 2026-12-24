@@ -22,19 +22,29 @@ fn profile(world: bool) -> io::Result<PathBuf> {
             "roman.progress"
         }))
 }
-fn progress(world: bool) -> io::Result<u16> {
+// Keep the existing S2P1 unlock history. The menu adds the starting
+// choices, so a fresh profile can still suggest I and continue from I.
+pub fn progress(world: bool) -> io::Result<u16> {
     read_progress(&profile(world)?, world)
 }
 fn read_progress(file: &Path, world: bool) -> io::Result<u16> {
+    read_bits(file, world, 1)
+}
+
+pub fn world_completed() -> io::Result<u16> {
+    read_bits(&profile(true)?.with_extension("completed"), true, 0)
+}
+
+fn read_bits(file: &Path, world: bool, default: u16) -> io::Result<u16> {
     match fs::symlink_metadata(file) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(1),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(default),
         Ok(m) if m.is_file() && m.len() == 6 => {
             let b = fs::read(file)?;
             if b.len() == 6
                 && b[..4] == *b"S2P1"
                 && u16::from_le_bytes([b[4], b[5]]) < if world { 512 } else { 1024 }
             {
-                Ok(u16::from_le_bytes([b[4], b[5]]) | 1)
+                Ok(u16::from_le_bytes([b[4], b[5]]) | default)
             } else {
                 Err(io::Error::other("invalid campaign progress"))
             }
@@ -50,10 +60,32 @@ pub fn record(c: &Campaign, root: &Path) -> io::Result<()> {
     if c.result() != ResultState::Victory {
         return Ok(());
     }
-    let path = profile(c.world_mode())?;
-    let bits = progress(c.world_mode())? | c.unlocked() | 1 << (c.chapter() - 1);
-    write_progress(&path, root, bits)
+    record_victory(
+        &profile(c.world_mode())?,
+        root,
+        c.world_mode(),
+        c.chapter(),
+        c.unlocked(),
+    )
 }
+
+// A chapter can be selectable without ever having been won. Older
+// profiles have no Roman victory history, so never infer one from unlocks.
+fn record_victory(
+    path: &Path,
+    root: &Path,
+    world: bool,
+    chapter: u8,
+    successors: u16,
+) -> io::Result<()> {
+    let won = 1u16 << (chapter - 1);
+    let unlocked = read_progress(path, world)? | successors | won;
+    let wins = path.with_extension("completed");
+    let completed = read_bits(&wins, world, 0)? | won;
+    write_progress(path, root, unlocked)?;
+    write_progress(&wins, root, completed)
+}
+
 fn write_progress(path: &Path, root: &Path, bits: u16) -> io::Result<()> {
     let dir = settlers2_rs::sim::replay::save::state_directory(path.parent().unwrap(), root)?;
     let tmp = dir.join(format!(".campaign-{}.tmp", std::process::id()));
@@ -179,12 +211,59 @@ impl Drop for Effects {
 mod tests {
     use super::*;
     #[test]
+    fn roman_victories_persist_separately_and_preserve_legacy_unlocks() {
+        let dir = env::temp_dir().join(format!("settlers2-roman-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let data = dir.join("original");
+        fs::create_dir(&data).unwrap();
+        let file = dir.join("state/roman.progress");
+        let wins = file.with_extension("completed");
+        let read = || {
+            (
+                read_progress(&file, false).unwrap(),
+                read_bits(&wins, false, 0).unwrap(),
+            )
+        };
+        assert_eq!(read(), (1, 0));
+        assert!(!file.exists() && !wins.exists());
+
+        // Start at II without playing I. Only chapter II is a victory.
+        record_victory(&file, &data, false, 2, 4).unwrap();
+        assert_eq!(read(), (7, 2));
+        record_victory(&file, &data, false, 2, 4).unwrap();
+        assert_eq!(read(), (7, 2));
+        record_victory(&file, &data, false, 1, 2).unwrap();
+        assert_eq!(read(), (7, 3));
+
+        // A pre-fix profile can have gaps and no completion record.
+        fs::remove_file(&wins).unwrap();
+        write_progress(&file, &data, 0b11001).unwrap();
+        assert_eq!(read(), (0b11001, 0));
+        record_victory(&file, &data, false, 1, 2).unwrap();
+        assert_eq!(read(), (0b11011, 1));
+        record_victory(&file, &data, false, 10, 0).unwrap();
+        assert_eq!(read(), (0b11011 | 512, 1 | 512));
+
+        let prior = fs::read(&file).unwrap();
+        fs::write(&wins, b"broken").unwrap();
+        assert!(record_victory(&file, &data, false, 2, 4).is_err());
+        assert_eq!(fs::read(&file).unwrap(), prior);
+        assert_eq!(fs::read(&wins).unwrap(), b"broken");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn native_progress_is_bounded_and_never_uses_installation() {
         let dir = env::temp_dir().join(format!("settlers2-progress-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let data = dir.join("original");
         fs::create_dir(&data).unwrap();
         let file = dir.join("state/world.progress");
+        assert_eq!(read_progress(&file, true).unwrap(), 1);
+        let wins = file.with_extension("completed");
+        assert_eq!(read_bits(&wins, true, 0).unwrap(), 0);
+        write_progress(&wins, &data, 8).unwrap();
+        assert_eq!(read_bits(&wins, true, 0).unwrap(), 8);
         assert_eq!(read_progress(&file, true).unwrap(), 1);
         write_progress(&file, &data, 5).unwrap();
         assert_eq!(read_progress(&file, true).unwrap(), 5);

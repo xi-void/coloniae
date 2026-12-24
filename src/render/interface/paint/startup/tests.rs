@@ -1,0 +1,274 @@
+use super::*;
+use crate::render::ENTRY_COUNT;
+use minifb::Key;
+use std::env;
+
+fn click(menu: &mut Startup, x: i32, y: i32) -> Option<StartAction> {
+    assert_eq!(menu.input(Some((x, y)), true, false), None);
+    menu.input(Some((x, y)), false, false)
+}
+
+#[test]
+fn scroll_track_has_a_bounded_last_page_even_with_empty_categories() {
+    assert_eq!(scroll_top(270, 0), 0);
+    for range in [1, 6, 9, 83, 4084] {
+        assert_eq!(scroll_top(120, range), 0);
+        assert_eq!(scroll_top(310, range), range);
+        assert!((120..310).map(|y| scroll_top(y, range)).is_sorted());
+    }
+}
+
+#[test]
+fn browse_headers_are_sorted_and_not_treated_as_complete_worlds() {
+    use std::fs;
+    let base = env::temp_dir().join(format!("s2rs-picker-{}", std::process::id()));
+    fs::create_dir(&base).unwrap();
+    let dir = base.join("WORLDS");
+    fs::create_dir(&dir).unwrap();
+    let mut h = [0; 56];
+    h[..10].copy_from_slice(b"WORLD_V1.0");
+    h[10..13].copy_from_slice(b"ABC");
+    h[30] = 64;
+    h[32] = 48;
+    h[35] = 2;
+    for name in ["Z.swd", "b.SWD", "x.sav"] {
+        fs::write(dir.join(name), h).unwrap();
+    }
+    h[35] = 8;
+    fs::write(dir.join("a.swd"), h).unwrap();
+    fs::write(dir.join("broken.swd"), [0]).unwrap();
+    let maps = maps::catalogue(&base, "WORLDS", "swd");
+    assert_eq!(maps.len(), 2);
+    assert_eq!(&maps[0].name, b"b");
+    assert_eq!(&maps[1].title, b"ABC");
+    assert_eq!(
+        (maps[1].width, maps[1].height, maps[1].players),
+        (64, 48, 2)
+    );
+    assert!(crate::assets::Map::load(&base.join(&maps[0].path)).is_err());
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_menu_pages_unlocks_selection_modal_errors_and_return() {
+    use StartAction::*;
+    use StartScreen::*;
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut m = Startup::load(&root).unwrap();
+    assert_eq!(m.screen(), Title);
+    let title = m.draw().to_vec();
+    assert_eq!(title.len(), 640 * 480);
+    // Title click and drag-off must not activate a control on the next page.
+    assert_eq!(click(&mut m, 128, 150), None);
+    assert_eq!(m.screen(), Main);
+    m.input(Some((120, 150)), true, false);
+    assert_eq!(m.input(Some((120, 390)), false, false), None);
+    assert_eq!(m.screen(), Main);
+    let main = m.draw().to_vec();
+    assert_ne!(title, main);
+    assert_eq!(m.draw(), main);
+    assert_eq!(click(&mut m, 129, 210), Some(Resume));
+    assert_eq!(click(&mut m, 129, 240), Some(Load));
+    let mut entries = std::array::from_fn::<_, ENTRY_COUNT, _>(|_| FileEntry::Empty);
+    entries[3] = FileEntry::Saved(b"test".to_vec());
+    m.open_load(FileDialog::new(FileMode::Load, entries, Interval::Off));
+    assert_ne!(m.draw(), main);
+    assert_eq!(click(&mut m, 300, 110), None);
+    assert_eq!(click(&mut m, 300, 177), Some(Slot(3)));
+    m.failed();
+    assert!(m.dialog().is_some());
+    m.input(Some((255, 193)), false, true);
+    assert!(m.dialog().is_none());
+    m.input(None, false, false);
+    click(&mut m, 130, 150);
+    assert_eq!(m.screen(), Roman);
+    m.draw();
+    click(&mut m, 315, 159);
+    assert_eq!(m.screen(), Chapters);
+    for chapter in 1..=10 {
+        let p = (315, 135 + 25 * (i32::from(chapter) - 1));
+        assert_eq!(m.hit(p), (chapter <= 2).then_some(Action::Chapter(chapter)));
+        if chapter > 2 {
+            assert_eq!(click(&mut m, p.0, p.1), None);
+            assert_eq!(m.screen(), Chapters);
+        }
+    }
+    click(&mut m, 315, 157);
+    assert_eq!(m.screen(), Roman);
+    assert_eq!(click(&mut m, 315, 270), Some(Campaign(false, 2)));
+    m.returned(Some((false, 2)));
+    assert_eq!(
+        m.screen(),
+        Victory {
+            world: false,
+            chapter: 2
+        }
+    );
+    m.draw();
+    m.key(Key::Space);
+    click(&mut m, 120, 180);
+    assert_eq!(m.screen(), World);
+    let atlas = m.draw().to_vec();
+    // The sea outside the silhouettes must leave SETUP990 visible.
+    let background = &m.pages[&990];
+    assert_eq!(
+        atlas[30 * 640 + 64],
+        background.palette[background.pixels[30 * 640 + 64] as usize]
+    );
+    for n in 1..=9 {
+        let (x, y) = (30..370)
+            .flat_map(|y| (64..576).map(move |x| (x, y)))
+            .find(|&p| m.atlas.hit(p, 511) == Some(n))
+            .unwrap();
+        m.progress(1, 1, 0);
+        click(&mut m, x, y);
+        assert_eq!(click(&mut m, 300, 390), Some(Campaign(true, 1)));
+        m.progress(1, 511, 0);
+        click(&mut m, x, y);
+        assert_eq!(click(&mut m, 300, 390), Some(Campaign(true, n)));
+        assert_eq!(
+            m.loading(&root, 0, Some((true, n)), 0, b"World")
+                .unwrap()
+                .len(),
+            640 * 480
+        );
+    }
+    m.progress(1, 511, 511);
+    assert_ne!(m.draw(), atlas);
+    for end in [(true, 9), (false, 10)] {
+        m.returned(Some(end));
+        m.draw();
+        m.key(Key::Enter);
+        assert_eq!(m.screen(), Main);
+    }
+    click(&mut m, 105, 300);
+    m.draw();
+    click(&mut m, 300, 160);
+    assert_eq!(m.screen(), Resolution);
+    m.draw();
+    click(&mut m, 300, 180);
+    assert_eq!(m.size(), (800, 600));
+    assert_eq!(m.screen(), Options);
+    m.key(Key::Escape);
+    click(&mut m, 120, 270);
+    assert_eq!(m.screen(), Free);
+    m.draw();
+    click(&mut m, 110, 350);
+    assert_eq!(m.screen(), Maps);
+    m.draw();
+    assert_eq!(m.entries().len(), 12);
+    click(&mut m, 222, 110);
+    assert_eq!(m.screen(), Maps);
+    click(&mut m, 360, 158);
+    assert_eq!(m.picker.group, 1);
+    m.input(Some((314, 275)), true, false);
+    m.input(Some((314, 279)), true, false);
+    m.input(Some((314, 279)), false, false);
+    assert_eq!(m.picker.top, m.entries().len() - 12);
+    m.key(Key::Escape);
+    assert_eq!(m.chosen, (2, 0));
+    click(&mut m, 110, 350);
+    click(&mut m, 249, 145);
+    click(&mut m, 370, 248);
+    click(&mut m, 300, 390);
+    assert_eq!(
+        click(&mut m, 100, 423),
+        Some(Play("DATA/MAPS4/KARTE02.WLD".into(), Stock::High))
+    );
+    m.returned(None);
+    assert_eq!(m.screen(), Main);
+    assert_eq!(m.key(Key::Escape), Some(Quit));
+    let without = m.loading(&root, 0, None, 0, b"").unwrap().to_vec();
+    let banner = m.loading(&root, 0, None, 0, b"Test").unwrap();
+    assert_eq!(&banner[..429 * 640], &without[..429 * 640]);
+    assert_ne!(
+        &banner[429 * 640..443 * 640],
+        &without[429 * 640..443 * 640]
+    );
+    assert_eq!(&banner[443 * 640..], &without[443 * 640..]);
+    for set in 0..=2 {
+        for phase in 0..5 {
+            let picture = m.loading(&root, set, None, phase, b"Test").unwrap();
+            assert_ne!(title, picture);
+        }
+    }
+}
+
+// CRC32 over row-major RGB, from fixed regions of German DOS V1.51
+// captures. Exclude moving pointers. The Roman list includes all ten rows.
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_menu_matches_dos_regions() {
+    use StartScreen::*;
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut m = Startup::load(&root).unwrap();
+    m.input(Some((0, 0)), false, false);
+    for (page, x, y, w, h, expected) in [
+        (Title, 0, 0, 640, 480, 0xed6c39c4),
+        (Maps, 214, 101, 213, 278, 0xe0cda0b4),
+        (Main, 0, 0, 640, 320, 0xf39619a3),
+        (Roman, 180, 0, 460, 480, 0x2cb918ae),
+        (Chapters, 170, 125, 300, 245, 0x9539a10e),
+        (World, 180, 30, 396, 340, 0xec74e9f5),
+    ] {
+        m.go(page);
+        let frame = m.draw();
+        let mut digest = crc32fast::Hasher::new();
+        for row in y..y + h {
+            let begin = row * 640 + x;
+            for pixel in &frame[begin..begin + w] {
+                digest.update(&pixel.to_be_bytes()[1..]);
+            }
+        }
+        assert_eq!(digest.finalize(), expected, "{page:?}");
+    }
+}
+
+#[test]
+fn roman_choices_preserve_history_and_do_not_advance_the_suggestion() {
+    assert_eq!(roman_selection(0), (3, 1));
+    assert_eq!(roman_selection(1), (3, 1));
+    assert_eq!(roman_selection(3), (3, 2));
+    assert_eq!(roman_selection(5), (7, 3));
+    assert_eq!(roman_selection(0b10001), (0b10011, 5));
+    assert_eq!(roman_selection(0x03ff), (0x03ff, 10));
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_menu_roman_keyboard_respects_selection_and_locked_gaps() {
+    use StartScreen::*;
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut m = Startup::load(&root).unwrap();
+    m.progress(1, 1, 0);
+    m.input(Some((0, 0)), false, false);
+    m.key(Key::Space);
+    for page in [Roman, Chapters] {
+        m.key(Key::Down);
+        m.key(Key::Enter);
+        assert_eq!(m.screen(), page);
+    }
+    let idle = m.draw().to_vec();
+    m.key(Key::Down);
+    m.input(Some((0, 0)), false, false);
+    assert_ne!(m.draw(), idle);
+    m.key(Key::Down);
+    assert_eq!(m.keyboard, Some(Action::Chapter(2)));
+    m.key(Key::Escape);
+    assert_eq!(m.key(Key::Enter), Some(StartAction::Campaign(false, 1)));
+
+    m.progress(0b1001, 1, 0);
+    click(&mut m, 315, 159);
+    assert_eq!(m.roman, 4);
+    m.key(Key::Up);
+    assert_eq!(m.keyboard, Some(Action::Chapter(2)));
+    m.key(Key::Down);
+    assert_eq!(m.keyboard, Some(Action::Chapter(4)));
+    m.input(Some((315, 160)), false, false);
+    assert_eq!(m.keyboard, None);
+    m.key(Key::Up);
+    m.key(Key::NumPadEnter);
+    assert_eq!(m.screen(), Roman);
+    assert_eq!(m.key(Key::Enter), Some(StartAction::Campaign(false, 2)));
+}

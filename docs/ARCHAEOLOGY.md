@@ -613,3 +613,16 @@ computer scheduling, mission diary, audio and progression. It includes a
 cross-check of the out-of-range placement in Roman IX against all ten WLD
 object layers. The [verification record](M009_VERIFICATION.md) separates
 script fixtures, synthetic tests and native runs.
+
+## M010 startup and menus
+
+The [startup source map](M010_STARTUP.md) follows the first launch,
+menu command and key handlers, indexed artwork, World selection,
+free-game header and list, save order, loading banner and mission-end
+paths. The [verification report](M010_VERIFICATION.md) separates private
+DOS capture comparisons from native interaction tests and source evidence.
+
+The [Roman availability trace](M010_STARTUP.md#roman-chapter-availability)
+connects the installed `SAVE/MISSION.DAT` to `MENU::Open`, the ten
+text buttons, `StartCampaign` and the victory event targets. I and II
+are selectable before a win. Only II's victory opens III in these data.

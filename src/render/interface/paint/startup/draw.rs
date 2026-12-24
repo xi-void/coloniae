@@ -1,0 +1,321 @@
+use super::*;
+
+fn backdrop(canvas: &mut [u8], picture: &Picture) {
+    for (row, data) in canvas
+        .as_chunks_mut::<WIDTH>()
+        .0
+        .iter_mut()
+        .zip(picture.pixels.as_chunks::<640>().0)
+    {
+        row[..640].copy_from_slice(data);
+    }
+}
+
+fn present(frame: &mut [u32], canvas: &[u8], picture: &Picture) {
+    for (row, src) in frame
+        .as_chunks_mut::<640>()
+        .0
+        .iter_mut()
+        .zip(canvas.as_chunks::<WIDTH>().0)
+    {
+        for (dst, &c) in row.iter_mut().zip(src) {
+            *dst = picture.palette[c as usize];
+        }
+    }
+}
+
+impl Startup {
+    pub fn loading(
+        &mut self,
+        root: &Path,
+        set: u8,
+        mission: Option<(bool, u8)>,
+        phase: usize,
+        title: &[u8],
+    ) -> io::Result<&[u32]> {
+        let picture = Picture::loading(root, set, mission, phase)?;
+        backdrop(&mut self.canvas, &picture);
+        // DrawBanner halves the measured width before subtracting. A
+        // 641-wide centering box keeps that rounding for odd widths.
+        let mut d = Desk {
+            dst: &mut self.canvas,
+            gfx: &self.gfx,
+            ui: &self.ui,
+        };
+        d.draw_caption(
+            title,
+            Rect(0, 429, 641, 14),
+            false,
+            None,
+            None,
+            Some(&self.large),
+        );
+        present(&mut self.frame, &self.canvas, &picture);
+        Ok(&self.frame)
+    }
+
+    pub fn draw(&mut self) -> &[u32] {
+        use StartScreen::*;
+        let page = match self.page {
+            Title => 997,
+            Main | Roman | Chapters => 10,
+            Free | Maps => 15,
+            Options | Resolution => 13,
+            World => 990,
+            Victory { world: true, .. } => {
+                if self.world_completed == 511 {
+                    666
+                } else {
+                    667
+                }
+            }
+            Victory {
+                world: false,
+                chapter: 10,
+            } => 895,
+            Victory { .. } => 896,
+        };
+        let picture = &self.pages[&page];
+        let buttons = self.buttons();
+        backdrop(&mut self.canvas, picture);
+        let art = &self.ui.art;
+        let text = |id| art.labels[&id].as_slice();
+        let mut d = Desk {
+            dst: &mut self.canvas,
+            gfx: &self.gfx,
+            ui: &self.ui,
+        };
+        let heading = |d: &mut Desk, id, y| {
+            d.draw_caption(
+                text(id),
+                Rect(70, y, 500, 20),
+                false,
+                None,
+                None,
+                Some(&self.large),
+            )
+        };
+        match self.page {
+            Title => {}
+            Main => {
+                d.label(text(355), Rect(0, 460, 270, 20), false);
+                let date = String::from_utf8_lossy(text(356))
+                    .replacen("%s", "Aug 11 1997", 1)
+                    .replacen("%s", "15:21:40", 1);
+                d.label(date.as_bytes(), Rect(420, 460, 220, 20), false);
+            }
+            Roman => {
+                heading(&mut d, 394, 40);
+                d.label(
+                    text(399 + usize::from(self.roman)),
+                    Rect(170, 130, 300, 20),
+                    false,
+                );
+            }
+            Chapters => heading(&mut d, 398, 40),
+            World => {
+                for i in 0..self.atlas.pixels.len() {
+                    let color = self.atlas.pixel(i, self.unlocked[1]);
+                    if color != 0 {
+                        d.dst[(30 + i / 512) * WIDTH + 64 + i % 512] = color;
+                    }
+                }
+                for (i, area) in self.atlas.regions.iter().enumerate() {
+                    if self.world_completed & (1 << i) != 0 {
+                        d.sprite(&art.sprites["iobob_04"], area.completed)
+                    }
+                }
+                d.sprite(
+                    &art.sprites["iobob_03"],
+                    self.atlas.regions[usize::from(self.world) - 1].selected,
+                );
+            }
+            Free => {
+                heading(&mut d, 348, 20);
+                let count = self.maps[self.chosen.0]
+                    .get(self.chosen.1)
+                    .map_or(0, |m| m.players);
+                d.players(count, &picture.disabled);
+            }
+            Maps => d.picker(&self.picker, &self.maps[self.picker.group]),
+            Options => {
+                heading(&mut d, 390, 20);
+                d.label(text(212 + self.resolution), Rect(170, 120, 300, 20), false);
+                d.label(text(583), Rect(70, 250, 500, 20), false);
+                d.label(b"X11", Rect(170, 275, 300, 20), false);
+            }
+            Resolution => heading(&mut d, 391, 20),
+            Victory {
+                world: false,
+                chapter: 10,
+            } => {}
+            Victory { world, chapter } => {
+                let line = if world {
+                    text(if self.world_completed == 511 {
+                        582
+                    } else {
+                        581
+                    })
+                    .to_vec()
+                } else {
+                    String::from_utf8_lossy(text(422))
+                        .replace("%d", &chapter.to_string())
+                        .into_bytes()
+                };
+                d.draw_caption(
+                    &line,
+                    Rect(40, 420, 560, 40),
+                    false,
+                    None,
+                    None,
+                    Some(&self.large),
+                );
+            }
+        }
+        for Button {
+            rect,
+            label,
+            look,
+            action,
+        } in buttons
+        {
+            let enabled = action != Action::Disabled;
+            let hover = enabled
+                && self.ui.files.is_none()
+                && self.keyboard.map_or_else(
+                    || self.ui.mouse.is_some_and(|p| rect.contains(p)),
+                    |focus| focus == action,
+                );
+            let down = hover && self.pressed == Some(action);
+            let title;
+            let name = if label == 0 {
+                title = self.maps[self.chosen.0]
+                    .get(self.chosen.1)
+                    .map_or_else(|| b"-".to_vec(), |m| [&b"'"[..], &m.title, b"'"].concat());
+                &title
+            } else {
+                text(label)
+            };
+            d.bevel(rect, look, down, hover);
+            d.button_label(name, rect, down);
+            if !enabled {
+                d.tint(rect, &picture.disabled);
+            }
+        }
+        if let Some(dialog) = self.ui.files.as_ref() {
+            d.files(dialog)
+        }
+        if let Some(message) = self.message {
+            d.label(message, Rect(190, 0, 260, 20), false)
+        }
+        if let Some(p) = self.ui.mouse {
+            d.sprite(
+                &art.sprites[if self.ui.left { "handb" } else { "handa" }],
+                p,
+            );
+        }
+        present(&mut self.frame, &self.canvas, picture);
+        &self.frame
+    }
+}
+
+impl Desk<'_> {
+    fn players(&mut self, count: u8, disabled: &[u8; 256]) {
+        let art = &self.ui.art;
+        let text = |id| art.labels[&id].as_slice();
+        for (id, x, w) in [(350, 100, 150), (351, 230, 130), (352, 440, 100)] {
+            self.label(text(id), Rect(x, 70, w, 20), false);
+        }
+        for i in 0..count {
+            let y = 90 + 30 * i32::from(i);
+            for row in y..y + 20 {
+                let pos = row as usize * WIDTH + 30;
+                self.dst[pos..pos + 20].fill(129 + 4 * i);
+            }
+            let name = String::from_utf8_lossy(text(349)).replace("%ld", &(i + 1).to_string());
+            self.label(name.as_bytes(), Rect(50, y, 100, 20), false);
+            let check = Rect(155, y, 40, 20);
+            self.bevel(check, 0, false, false);
+            self.sprite(&art.icons[&if i == 0 { 14 } else { 22 }], (175, y + 10));
+            if i == 0 {
+                for (id, x, w) in [(250, 230, 130), (170, 440, 100)] {
+                    let r = Rect(x, y, w, 20);
+                    self.bevel(r, 0, false, false);
+                    self.button_label(text(65536 + id), r, false);
+                }
+                self.sprite(&art.sprites["cast_30"], (393, y + 9));
+            } else {
+                self.tint(check, disabled);
+            }
+        }
+        for (i, id) in [357, 429, 384, 425, 423, 424].into_iter().enumerate() {
+            self.label(
+                text(id),
+                Rect(
+                    40 + 190 * (i as i32 / 2),
+                    320 + 40 * (i as i32 % 2),
+                    170,
+                    20,
+                ),
+                false,
+            );
+        }
+    }
+
+    fn picker(&mut self, picker: &Picker, entries: &[maps::Entry]) {
+        let text = |id| self.ui.art.labels[&id].as_slice();
+        self.frame(Rect(214, 101, 213, 278), "patter01");
+        self.tile("dmmyicup", Rect(215, 102, 16, 16));
+        self.label(text(359), Rect(250, 102, 142, 20), false);
+        self.black(Rect(230, 126, 74, 172));
+        for (i, m) in entries.iter().skip(picker.top).take(15).enumerate() {
+            let y = 128 + i as i32 * 11;
+            let color = if i + picker.top == picker.row { 1 } else { 3 };
+            // LISTBOX sets TEXTOUT::cell to eight even for narrow glyphs.
+            for (col, &c) in m.name.iter().take(9).enumerate() {
+                if let Some((width, _)) = c
+                    .checked_sub(32)
+                    .and_then(|i| self.ui.art.font.get(i as usize))
+                    .and_then(Option::as_ref)
+                {
+                    let x = 232 + col as i32 * 8 + (8 - width) / 2;
+                    self.caption(
+                        &[c],
+                        Rect(230, y, 74, 11),
+                        false,
+                        Some((x + width, y, color)),
+                    );
+                }
+            }
+        }
+        self.black(Rect(308, 126, 16, 172));
+        let offset = (132 * picker.top)
+            .checked_div(entries.len().saturating_sub(12))
+            .unwrap_or(0);
+        let thumb = Rect(308, 142 + offset as i32, 16, 8);
+        self.bevel(thumb, 0, self.mouse_down_on(thumb), false);
+        for y in [126, 282] {
+            let r = Rect(308, y, 16, 16);
+            self.bevel(r, 0, self.mouse_down_on(r), false);
+        }
+        let Some(m) = entries.get(picker.row) else {
+            return;
+        };
+        let size = format!(":{} ", m.width);
+        let height = format!(":{}", m.height);
+        let players = format!(": {}", m.players);
+        let lines = [
+            [&b"'"[..], &m.title, b"'"].concat(),
+            [text(578), b": ", &m.author].concat(),
+            [text(579), size.as_bytes(), text(580), height.as_bytes()].concat(),
+            [
+                text(349).split(|&c| c == b' ').next().unwrap(),
+                players.as_bytes(),
+            ]
+            .concat(),
+        ];
+        for (i, line) in lines.iter().enumerate() {
+            self.label(line, Rect(230, 298 + 15 * i as i32, 190, 20), false);
+        }
+    }
+}

@@ -38,7 +38,7 @@ Keep potential size, permission to plant a flag, passage, growth, road blocking 
 
 ### M003 construction and routing
 
-The default viewer keeps the imported world unchanged. In the explicit `--roads` scenario, `World::with_fixture_owner` assigns only unclaimed low owner bits to player zero at setup. Other bits, existing claims and files remain intact. This is a test setup for maps that predate HQ placement. The model accepts players 0–6, while the interactive fixture uses one player and one construction cursor. A raw WLD road byte blocks building there. Reconstructing arbitrary existing graphs from map or save data is outside M003.
+The standalone viewer keeps the imported world unchanged. In the explicit `--roads` scenario, `World::with_fixture_owner` assigns only unclaimed low owner bits to player zero at setup. Other bits, existing claims and files remain intact. This is a test setup for maps that predate HQ placement. The model accepts players 0–6, while the interactive fixture uses one player and one construction cursor. A raw WLD road byte blocks building there. Reconstructing arbitrary existing graphs from map or save data is outside M003.
 
 `Network` owns the mutable overlay. A flag has a wrapped position, owner, landing type and six road IDs in clockwise order. A segment records both endpoints, every wrapped node, each direction and the travel kind. Position and interior indexes avoid searching all roads. Each interior maps to its road and offset. A draft also indexes visited nodes. The first step reserves no live exit. Backtracking pops a step. Only a legal endpoint promotes the draft to a route. A split retires the old ID and links two new paths through the new flag. Joined branches can do this in one change. Removing a flag disconnects all its exits. Removed IDs stay invalid. A sparse set hides replaced objects and cleared removable decoration without altering the map.
 
@@ -221,7 +221,13 @@ store joins the settlement.
 
 ### Two fidelity policies
 
-**Graphics.** The visual target is the installed German Gold Edition. Start with reconstructed Blue Byte C++ and assembly, then check actual data and behavior. RttR is useful for independent hypotheses. Validate them before adoption. The [shifted map experiment](M002_VERIFICATION.md) illustrates why. Preserve observable integer and indexing behavior, including peculiarities that affect pixels. Require evidence before replacing a rendering path.
+**Presentation** covers graphics, sound and interaction. Reproduce the
+German Gold screens, input transitions, cursor behavior and audio timing.
+Compare actual player actions with DOS. Keep tests of command outcomes
+separate from checks that the original interface can issue those commands.
+Both are needed for a fully integrated mechanic.
+
+For graphics, start with reconstructed Blue Byte C++ and assembly, then check the installed German Gold data and behavior. RttR is useful for independent hypotheses. Validate them before adoption. The [shifted map experiment](M002_VERIFICATION.md) illustrates why. Preserve observable integer and indexing behavior, including peculiarities that affect pixels. Require evidence before replacing a rendering path.
 
 **Simulation.** Preserve gameplay semantics while modernizing storage, scheduling, algorithms and reliability. The simulation owns time and random decisions. Animation can read phase and object state. An animation action that changes gameplay belongs to the simulation even with no display.
 
@@ -287,8 +293,9 @@ the desktop entry point. Each opponent owns a topology, inventories, workers,
 production queues and a planner. Keep road and worker IDs local to a player.
 `Campaign` holds the shared political and exploration state, combatants,
 expedition manifests, diary, event subscriptions and completion result.
-The immutable mission definition is rebound on load. The campaign extension
-to the [save format](NATIVE_SAVES.md) leaves ordinary settlement bytes at v1.
+The immutable mission definition is rebound on load. The [save format](NATIVE_SAVES.md)
+retains v1 for ordinary settlements and v2 for campaigns. Only a snapshot
+with a future stamped `RoadTo` uses the v3 envelope.
 
 Advance player commands, player economy, rival economies in player order,
 field journeys, military, maritime work, border publication and finally events.
@@ -306,12 +313,72 @@ audio only on input or signal transitions. `--silent` and headless simulation
 need no audio device. See [the source map](M009_CAMPAIGN.md) for known
 limits, particularly independent resource overlays, orders and capture.
 
+### M010 startup and session lifetime
+
+A bare invocation enters `startup::run`. Explicit CLI modes and a standalone
+map bypass the launcher. `render::Startup` owns the 640 × 480 menu, button
+rectangles, pressed control, World selection, map browser and load dialog.
+The typed `StartAction` carries a selected chapter, map and stock, or a
+save request. No replay, host clock or gameplay RNG exists on these pages.
+The desktop paints installed page indices in the top-left part of its
+existing surface, then converts just the menu rectangle through each
+picture's DAC palette. The [screen guide](M010_STARTUP.md) records
+the filter, resource and event evidence.
+
+Both entry paths feed `main::session` with `startup::Session`. The catalog
+reads bounded headers. Launch reopens the selected file and validates the
+map, chapter, HQ and optional native snapshot. The loading illustration
+uses a host counter. A failed launch leaves the caller on the same page
+and reports details on stderr. A successful launch drains held menu input
+and replaces the menu window. The gameplay callback, input queues, camera,
+pacer and first timestamp are fresh. At smaller sizes both minifb and
+raw X11 positions map into the same logical coordinates. Warps convert back
+to window pixels. Replay state and save formats have no window fields.
+
+`Exit::Back` and `Exit::Won` return after the game session has dropped.
+The host refreshes native progress. A victory can show its own page before
+the main menu. `Startup::progress` combines the two Roman opening choices
+with the recorded ten-bit `roman.progress` mask for hit testing, drawing
+and keyboard focus. The suggestion and CLI `continue` use the highest
+recorded chapter, defaulting to I. The base choices never imply a win.
+World selection uses its own nine-bit profile and completion markers.
+
+Only a victory writes progress. Merge the winning chapter and the
+mission's successors into the existing unlock mask. Set just the winning
+chapter in the separate `roman.completed` or `world.completed` mask.
+Absent win history is unknown and receives no inferred credit. Validate
+both masks before replacing either. Each six-byte S2P1 file is written
+atomically. An interruption between writes can leave a new unlock without
+a completion record. The launcher reports unreadable progress and uses
+the opening choices. No profile writes occur on selection, save or load
+of an unfinished mission. Loading an older game cannot roll back unlocks.
+The simulation, replay and save formats are unchanged. DOS saves and
+progress are never updated.
+
+## Planned vanilla integration
+
+The remaining [vanilla roadmap](MILESTONES.md#vanilla-gold-edition) builds
+on the existing session, desktop and replay boundaries.
+
+- **M011.** Reuse the file windows. Keep configuration, audio devices and
+  sequence playback outside gameplay. The host can observe simulation
+  events for cues. Device availability and playback must never drive a tick,
+  choose an outcome or consume gameplay RNG.
+- **M012.** Bind original controls to the same validated commands as the
+  existing diagnostic paths. Reuse M009 survey orders and road construction.
+  Keep local navigation and cancellation feedback separate from stamped edits.
+- **M013.** Check ordinary player journeys against German Gold and compare
+  the same simulation inputs in interactive, headless and restored runs.
+  Use the [open reports](KNOWN_ISSUES.md) to identify missing cases.
+
 ## Future extensions
 
-The [modding architecture](MODDING_ARCHITECTURE.md) proposes explicit profiles,
-versioned content definitions and deterministic replay across extensions.
-Vanilla remains the default. Keep the Gold adapters and existing regression
-fixtures intact. The proposal adds no runtime, loader or M006 dependency.
+After vanilla verification, [M014–M017](MILESTONES.md#future-extension-work)
+cover profiles and catalogs, economy and presentation extensions, larger maps
+and scenarios, then optional scripting evaluation. The [modding proposal](MODDING_ARCHITECTURE.md)
+preserves the default Gold profile, read-only adapters, native save
+compatibility and independent vanilla regression suite. No loader, runtime
+or content format has been selected for implementation.
 
 ## Scaling to large economies
 

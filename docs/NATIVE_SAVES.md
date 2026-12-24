@@ -19,7 +19,7 @@ current jobs from building totals.
 
 | Data | Authority on resume |
 | --- | --- |
-| Starting world | Load the relative WLD from the installation or an explicit map override. Apply the normal start and HQ placement. Check the prepared world's dimensions, stored planes and ordered animal records by CRC32. |
+| Starting world | Load the relative WLD or plain SWD from the installation or an explicit map override. Apply the normal start and HQ placement. Check the prepared world's dimensions, stored planes and ordered animal records by CRC32. |
 | Immutable rules | Recompute a separate CRC32 over ground and decoration rules, travel speeds, work scripts, distribution defaults and ranks. Reattach skipped tables from the local installation. |
 | Clock and orders | Restore total tick, wrapped phase, both RNG words and feedback, future commands and their tick/sequence keys. The seed alone would lose the draw position. |
 | Terrain and roads | Preserve changed objects, footprints, clearings, grades, resources, claims, borders, road edges, flags, exits, segments, interiors, protected entrances, draft, revision and allocators. |
@@ -32,7 +32,7 @@ settlement. It clones detached state and computes the animal delta.
 `Save::resume` borrows the prepared map and rules of a compatible replay,
 rebinds constants and constructs a separate candidate. No live state is
 modified by a failed validation. Loading in a running session reuses the
-prepared map and assets. Use `--load FILE` for another map. The registered
+prepared map and assets. Use **Spiel laden** at startup or `--load FILE` for another map. The registered
 scenario selects settlement or economy presentation. It never schedules a
 second copy of the economic plan.
 
@@ -98,7 +98,7 @@ a v3 snapshot. The host click queue remains outside every snapshot.
 
 1. Limit reads to a regular file and at most one byte past the maximum.
    Validate magic, version, declared length and checksum before decoding.
-   Restrict the map hint to a relative WLD path. Automatic discovery checks
+   Restrict the map hint to a relative WLD or SWD path. Automatic discovery checks
    the canonical target against the installation. Re-encode to reject
    duplicate or out-of-order map entries normalized during decoding.
 2. Check both fingerprints, tick and phase agreement and pending order times.

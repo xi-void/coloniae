@@ -94,15 +94,17 @@ impl Mission {
     pub fn is_world(&self) -> bool {
         !self.world_map.is_empty()
     }
-    pub fn world(root: &Path, chapter: u8) -> Result<Self> {
+    pub(super) fn world_record(exe: &[u8], chapter: u8) -> Result<&[u8]> {
         if !(1..=9).contains(&chapter) {
             return Err(invalid("world mission must be 1..9"));
         }
-        let exe = read(&root.join("S2.EXE"))?;
         let i = 0x1ca1f4 + 63 * (chapter as usize - 1);
-        let rec = exe
-            .get(i..i + 63)
-            .ok_or_else(|| invalid("missing world record"))?;
+        exe.get(i..i + 63)
+            .ok_or_else(|| invalid("missing world record"))
+    }
+    pub fn world(root: &Path, chapter: u8) -> Result<Self> {
+        let exe = read(&root.join("S2.EXE"))?;
+        let rec = Self::world_record(&exe, chapter)?;
         let mut m = Self {
             chapter,
             enabled: u32::MAX,

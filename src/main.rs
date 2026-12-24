@@ -10,6 +10,7 @@ use settlers2_rs::{
     logistics::campaign::{Order, ResultState},
 };
 mod pointer;
+mod startup;
 use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
 use settlers2_rs::logistics::{
@@ -22,6 +23,7 @@ use settlers2_rs::sim::{
     Pacer,
 };
 use settlers2_rs::world::{Direction, Layer, Node, Queries, WorldRules};
+use startup::{Exit, Launcher, Session};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::env;
@@ -244,7 +246,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut demo = false;
     let mut timber = false;
     let mut economy = false;
-    let mut speed = Speed::Normal;
+    let mut viewer = false;
     let mut map_file: Option<PathBuf> = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -269,6 +271,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 chapter = Some((world, id));
             }
+            Some("--viewer") => viewer = true,
             Some("--roads") => roads = true,
             Some("--delivery") => demo = true,
             Some("--timber") => timber = true,
@@ -295,7 +298,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
+                println!("settlers2-rs [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
+                With no mode, open the Gold menu. --viewer or a map alone opens the terrain viewer.\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
                 --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables effects.\n\
                 Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for F8 ships, harbor for F9 expedition, destination for F10 sail, F11 found after landfall.\n\
@@ -325,7 +329,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let root = root
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join("Games/siedler2")))
         .ok_or("supply the German Gold installation with --data DIR")?;
-    if [
+    let modes = [
+        viewer,
         roads,
         hq,
         demo,
@@ -337,19 +342,56 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     ]
     .into_iter()
     .filter(|x| *x)
-    .count()
-        > 1
-    {
+    .count();
+    if modes > 1 {
         return Err(
-            "select one of --campaign, --world-campaign, --load, --inspect, --roads, --play/--hq, --economy, --timber or --delivery"
+            "select one of --viewer, --campaign, --world-campaign, --load, --inspect, --roads, --play/--hq, --economy, --timber or --delivery"
                 .into(),
         );
     }
     if chapter.is_some() && map_file.is_some() {
         return Err("campaign chooses its own map".into());
     }
+    if modes == 0 && map_file.is_none() {
+        return startup::run(root, silent);
+    }
+    let options = Session {
+        inspect,
+        load_path,
+        chapter,
+        silent,
+        roads,
+        hq,
+        demo,
+        timber,
+        economy,
+        map_file,
+        stock: None,
+    };
+    session(&root, options, None).map(|_| ())
+}
+
+fn session(
+    root: &std::path::Path,
+    options: Session,
+    mut launcher: Option<&mut Launcher>,
+) -> Result<Exit, Box<dyn std::error::Error>> {
+    let Session {
+        inspect,
+        load_path,
+        mut chapter,
+        silent,
+        roads,
+        mut hq,
+        demo,
+        timber,
+        mut economy,
+        mut map_file,
+        stock,
+    } = options;
+    let mut speed = Speed::Normal;
     let loaded = if let Some(source) = load_path.as_deref() {
-        let (save, map) = files::startup(source, &root, map_file)?;
+        let (save, map) = files::startup(source, root, map_file)?;
         map_file = Some(map);
         hq = true;
         chapter = save.mission();
@@ -358,15 +400,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
-    let spec = chapter
-        .map(|(world, n)| {
-            if world {
-                Mission::world(&root, n)
-            } else {
-                Mission::load(&root, n)
-            }
-        })
-        .transpose()?;
+    let spec = startup::mission(root, chapter)?;
     if let Some(s) = &spec {
         hq = true;
         map_file.get_or_insert_with(|| s.path().into());
@@ -390,47 +424,38 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let interactive = hq;
     hq |= demo || timber;
     let path = root.join(map_file);
-    let mut files = Files::new(&root, &path, interactive);
+    let mut files = Files::new(root, &path, interactive);
     let mut map = Map::load(&path)?;
+    if let Some(host) = launcher.as_deref_mut() {
+        host.loading(root, &path, map.set, chapter)?;
+    }
     if roads {
         map.world = map.world.with_fixture_owner(0).unwrap();
     }
     let sprites = if roads || hq {
-        Some(FlagSprites::load(&root, map.set)?)
+        Some(FlagSprites::load(root, map.set)?)
     } else {
         None
     };
     let world = &map.world;
     if let Some(node) = inspect {
-        let rules = WorldRules::load(&root)?;
+        let rules = WorldRules::load(root)?;
         inspect_node(&path, world, &rules, node);
-        return Ok(());
+        return Ok(Exit::Quit);
     }
-    let gfx = Graphics::load(&root, map.set)?;
+    let gfx = Graphics::load(root, map.set)?;
     let start = map.start.unwrap_or(Node {
         x: world.width() / 2,
         y: world.height() / 2,
     });
     let mut replay = if hq {
-        let stock = GoldStart::load(&root, Stock::Normal)?;
-        if let Some(spec) = spec {
-            Replay::mission(&mut map.world, gfx.rules(), spec, stock, 1234)?
-        } else {
-            Replay::with_hq(
-                &mut map.world,
-                gfx.rules(),
-                map.start.ok_or("map has no valid player start")?,
-                stock,
-                1234,
-            )
-            .map_err(|e| format!("HQ placement failed at {start:?} ({e:?})"))?
-        }
+        startup::settlement(root, &mut map, gfx.rules(), spec, stock)?
     } else {
         Replay::new(Queries::new(&map.world, gfx.rules()), 1234)
     };
     let world = replay.world();
     let workers = if hq {
-        Some(Workers::load(&root, &gfx, sprites.as_ref().unwrap())?)
+        Some(Workers::load(root, &gfx, sprites.as_ref().unwrap())?)
     } else {
         None
     };
@@ -443,7 +468,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         },
     );
     let mut desktop = if interactive {
-        Some(Interface::new(InterfaceArt::load(&root, &gfx)?))
+        Some(Interface::new(InterfaceArt::load(root, &gfx)?))
     } else {
         None
     };
@@ -483,7 +508,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         world.width(),
         world.height()
     );
-    let mut window = Window::new(&title, WIDTH, HEIGHT, WindowOptions::default())?;
+    let size = if let Some(host) = launcher {
+        host.leave()?
+    } else {
+        (WIDTH, HEIGHT)
+    };
+    let mut window = Window::new(&title, size.0, size.1, WindowOptions::default())?;
     window.set_target_fps(60);
     let mut pointer = if interactive {
         window.set_cursor_visibility(false);
@@ -508,20 +538,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut overlay = !interactive;
     let mut last_mouse = None;
     let mut pan_fraction = 0u128;
-    let started = Instant::now();
-    let mut last = started;
-    let mut fps_start = started;
-    let (mut frames, mut fps) = (0u32, 0u32);
-    let mut dismiss_pending = false;
     let mut recorded = false;
     let mut effects = if chapter.is_some() && !silent {
-        missions::Effects::load(&root).unwrap_or_else(|e| {
+        missions::Effects::load(root).unwrap_or_else(|e| {
             eprintln!("Sound disabled: {e}");
             Default::default()
         })
     } else {
         Default::default()
     };
+    let started = Instant::now();
+    let mut last = started;
+    let mut fps_start = started;
+    let (mut frames, mut fps) = (0u32, 0u32);
+    let mut dismiss_pending = false;
     'display: while window.is_open() {
         let diary = replay.campaign().is_some_and(|c| c.diary().is_some());
         let lost = replay
@@ -572,7 +602,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     if chapter.is_some() && !paused && !lost =>
                 {
                     if let Some((x, y)) = window.get_mouse_pos(MouseMode::Discard) {
-                        let n = camera.pick(world, replay.network(), (x as i32, y as i32));
+                        let n = camera.pick(
+                            world,
+                            replay.network(),
+                            pointer::logical(size, (x as i32, y as i32)),
+                        );
                         let order = match key {
                             Key::F5 => Order::Survey(n),
                             Key::F7 => Order::Attack(n),
@@ -667,7 +701,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .campaign()
             .filter(|c| !recorded && c.result() == ResultState::Victory)
         {
-            match missions::record(c, &root) {
+            match missions::record(c, root) {
                 Ok(()) => println!(
                     "Victory! Unlocked mask {:x}. Use {} continue.",
                     c.unlocked(),
@@ -713,7 +747,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         let mouse = window
             .get_mouse_pos(MouseMode::Discard)
-            .map(|(x, y)| (x as i32, y as i32));
+            .map(|(x, y)| pointer::logical(size, (x as i32, y as i32)));
         let left = window.get_mouse_down(MouseButton::Left);
         let right = window.get_mouse_down(MouseButton::Right);
         effects.update(left, replay.campaign().map_or(0, |c| c.signals()));
@@ -933,7 +967,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         center.x,
         center.y
     );
-    Ok(())
+    Ok(if !window.is_open() {
+        Exit::Quit
+    } else if let Some(c) = replay
+        .campaign()
+        .filter(|c| c.result() == ResultState::Victory)
+    {
+        Exit::Won(c.world_mode(), c.chapter())
+    } else {
+        Exit::Back
+    })
 }
 
 fn inspect_node(

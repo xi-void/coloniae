@@ -3,6 +3,8 @@ mod graphics;
 pub(crate) mod mission;
 pub use mission::Mission;
 mod interface;
+pub(crate) mod startup;
+pub(crate) use interface::Glyphs;
 pub use interface::InterfaceArt;
 mod iff;
 mod rules;
