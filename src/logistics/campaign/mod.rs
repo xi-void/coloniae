@@ -49,6 +49,44 @@ struct Rival {
     mind: computer::Planner,
 }
 
+impl Rival {
+    /// Roads and structures are per settlement. A unit extracted by one
+    /// player must already be absent when the next player queries the map.
+    fn on_map<T>(
+        &mut self,
+        home: &mut Network,
+        action: impl FnOnce(&mut Network, &mut Logistics, &mut computer::Planner) -> T,
+    ) -> T {
+        let mut view = Network {
+            base: home.base,
+            state: std::mem::take(&mut self.topology),
+        };
+        debug_assert!(view.state.resources.is_empty());
+        view.state.resources = std::mem::take(&mut home.state.resources);
+        let result = action(&mut view, &mut self.economy, &mut self.mind);
+        home.state.resources = std::mem::take(&mut view.state.resources);
+        self.topology = view.state;
+        result
+    }
+}
+
+/// Older campaigns depleted the same deposit independently. Account for
+/// each withdrawal once. Already produced wares stay where they were.
+fn merge_deposits(net: &mut Network, old: BTreeMap<Node, u8>) -> Result<(), &'static str> {
+    for (n, remaining) in old {
+        let start = net.base.world.get(Layer::Resources, n);
+        if start & 0xf8 != remaining & 0xf8 || remaining > start {
+            return Err("invalid legacy deposit");
+        }
+        let current = net.queries().resource(n);
+        net.state.resources.insert(
+            n,
+            (start & 0xf8) | (current & 7).saturating_sub(start - remaining),
+        );
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Campaign {
     #[serde(skip)]
@@ -100,6 +138,9 @@ impl Campaign {
         let i = self.last_text? as usize;
         Some((self.spec.diary.get(i)?, self.spec.diary.get(i + 1)?))
     }
+    pub(crate) fn cast(&self, owner: u8) -> u8 {
+        self.spec.actors[usize::from(owner)].cast
+    }
     pub fn bobs(&self) -> usize {
         self.spec.bobs.into()
     }
@@ -130,6 +171,18 @@ impl Campaign {
     pub fn ships(&self) -> &[Vessel] {
         &self.maritime.vessels
     }
+    pub(crate) fn rival_states(&self) -> impl Iterator<Item = (&Topology, &Logistics)> {
+        self.rivals.iter().map(|r| (&r.topology, &r.economy))
+    }
+
+    pub(crate) fn rival_states_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (&mut Topology, &mut Logistics)> {
+        self.rivals
+            .iter_mut()
+            .map(|r| (&mut r.topology, &mut r.economy))
+    }
+
     pub(crate) fn rival_views(&self) -> impl Iterator<Item = (&Topology, &Logistics)> {
         self.rivals
             .iter()
@@ -232,7 +285,7 @@ impl Campaign {
     pub(crate) fn rebind(
         &mut self,
         base: &Self,
-        net: &Network,
+        net: &mut Network,
         l: &mut Logistics,
         tick: u64,
     ) -> Result<(), &'static str> {
@@ -305,6 +358,7 @@ impl Campaign {
                 return Err("inconsistent campaign ownership");
             }
             side.topology = view.state;
+            merge_deposits(net, std::mem::take(&mut side.topology.resources))?;
         }
         self.migrate_field(net, l)?;
         self.refresh_visibility(w, l);
@@ -341,16 +395,13 @@ impl Campaign {
         rng: &mut GameplayRng,
     ) {
         for r in &mut self.rivals {
-            let mut view = Network {
-                base: net.base,
-                state: std::mem::take(&mut r.topology),
-            };
-            let player = r.economy.depot.owner;
-            r.economy.advance(&mut view, tick, frame, rng);
-            if self.defeated & (1 << player) == 0 && tick % 40 == u64::from(player) {
-                r.mind.think(&mut view, &mut r.economy, &self.spec);
-            }
-            r.topology = view.state;
+            r.on_map(net, |view, economy, mind| {
+                let player = economy.depot.owner;
+                economy.advance(view, tick, frame, rng);
+                if self.defeated & (1 << player) == 0 && tick % 40 == u64::from(player) {
+                    mind.think(view, economy, &self.spec);
+                }
+            });
         }
         l.advance_field(net, Some(self), rng);
         if (frame + 4).is_multiple_of(32) {
@@ -360,6 +411,9 @@ impl Campaign {
             }
         }
         self.war(net, l, frame, rng);
+        for r in &mut self.rivals {
+            r.topology.usage.decay(frame);
+        }
         self.signals += self.maritime.advance(net, l, frame) as u64;
         for v in self.maritime.vessels.iter_mut() {
             if let Some((at, r)) = v.reveal() {

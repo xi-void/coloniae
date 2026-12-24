@@ -66,6 +66,8 @@ pub(crate) struct Posts {
     inbound: Vec<Reinforcement>,
     pub(in crate::logistics) ranks: BTreeMap<Node, Vec<u8>>,
 }
+const REINFORCEMENT_TICKS: u8 = 16;
+
 impl Posts {
     pub(crate) fn valid_local(&self, w: &World, l: &Logistics) -> bool {
         let cap = |at| {
@@ -76,93 +78,218 @@ impl Posts {
         self.ranks
             .iter()
             .all(|(&at, v)| cap(at) > v.len() && v.iter().all(|&rank| rank < 5))
-            && self
-                .inbound
-                .iter()
-                .all(|r| r.side == 0 && cap(r.destination) > 0 && r.rank < 5 && r.trip.valid(w))
+            && self.inbound.iter().all(|r| {
+                r.side == 0
+                    && cap(r.destination) > 0
+                    && r.rank < 5
+                    && r.trip.wait < REINFORCEMENT_TICKS
+                    && r.trip.valid(w)
+            })
     }
-    pub(crate) fn arrivals(&self) -> impl Iterator<Item = (Node, u8, Direction)> + '_ {
-        self.inbound
-            .iter()
-            .map(|r| (r.trip.at, r.rank, r.trip.facing))
+    /// Journey registers at the next node on the first tick of an edge.
+    /// Expose the residual fraction just like a walking worker, including
+    /// the tick at zero before the arrival is processed.
+    pub(crate) fn arrivals<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = (Node, u8, Job, Motion)> + 'a {
+        self.inbound.iter().map(move |r| {
+            let at = r.trip.at;
+            let direction = r.trip.facing;
+            let speed = (256 / u16::from(REINFORCEMENT_TICKS)) as u8;
+            let motion = Motion {
+                from: world.neighbour(at, direction.opposite()),
+                direction,
+                remaining: r.trip.wait.saturating_mul(speed),
+                speed,
+            };
+            (at, r.side, Job::RANKS[usize::from(r.rank)], motion)
+        })
     }
-    fn march(&mut self, net: &Network, l: &mut Logistics) {
+    fn march(&mut self, net: &mut Network, l: &mut Logistics) {
         let w = net.base.world;
         self.inbound.retain_mut(|r| {
-            if r.side == 0
-                && (net.queries().owner(r.destination) != Some(0)
-                    || (r.trip.wait == 0 && !r.trip.road_intact(net)))
+            if r.side != l.depot.owner {
+                return true;
+            }
+            if net.queries().owner(r.destination) != Some(r.side)
+                || (r.trip.wait == 0 && !r.trip.road_intact(net))
             {
                 l.recover_field(net, r.trip.at, Job::RANKS[r.rank as usize], r.trip.facing);
                 return false;
             }
-            if !r.trip.walk(w, 16) {
-                return true;
+            // The first step away from a flag enlists the reinforcement
+            // on a land segment. Exclude both building entrances.
+            if r.trip.wait == 0 && net.flag_at(r.trip.at).is_some() {
+                if let Some(road) = r.trip.route.front().and_then(|&n| net.road_at(n)) {
+                    net.count_use(road, &l.load);
+                }
             }
-            if net.queries().owner(r.destination) != Some(r.side) {
+            if !r.trip.walk(w, REINFORCEMENT_TICKS) {
                 return true;
             }
             self.ranks.entry(r.destination).or_default().push(r.rank);
             false
         });
     }
+    fn select(&self, army: &Logistics, at: Node, strong: bool) -> Option<u8> {
+        let extra = self.ranks.get(&at).map_or(&[][..], Vec::as_slice);
+        // A conquered post can be represented solely by occupying ranks.
+        let Some(b) = army.building_at(at) else {
+            return if strong {
+                extra.iter().max()
+            } else {
+                extra.iter().min()
+            }
+            .copied();
+        };
+        let ranks = army.stationed(b, extra);
+        let mut present = ranks.iter();
+        if strong {
+            present.rposition(|&n| n != 0)
+        } else {
+            present.position(|&n| n != 0)
+        }
+        .map(|i| i as u8)
+    }
+
+    /// Take one selected rank. Prefer an unnumbered reinforcement on a tie.
+    /// If the workplace soldier leaves, their ID goes with them. An already
+    /// stationed reinforcement assumes the workplace without a depot order.
+    fn take(&mut self, army: &mut Logistics, at: Node, rank: u8) -> Option<Worker> {
+        let extra = self.ranks.entry(at).or_default();
+        if let Some(i) = extra.iter().position(|&r| r == rank) {
+            extra.remove(i);
+            return None;
+        }
+        let f = army.works.at[&at];
+        let id = army.works.buildings[&f]
+            .assigned
+            .expect("selected resident");
+        let soldier = army.workers.remove(&id).unwrap();
+        debug_assert_eq!(soldier.job, Job::RANKS[rank as usize]);
+        let replacement = extra.pop().map(|r| {
+            army.new_worker(
+                soldier.home,
+                at,
+                Job::RANKS[r as usize],
+                Direction::NorthWest,
+                Duty::Workplace(f, Task::Inside),
+            )
+            .id
+        });
+        let b = army.works.buildings.get_mut(&f).unwrap();
+        b.assigned = replacement;
+        if replacement.is_none() {
+            b.manned = false;
+            b.home = false;
+            b.training = 0;
+            b.fully_trained = false;
+            army.works.vacant.insert(f);
+            army.works.index(f);
+        }
+        Some(soldier)
+    }
+
+    fn withdraw(&mut self, roads: &Network, army: &mut Logistics, f: FlagId, at: Node) -> bool {
+        let Some(rank) = self.select(army, at, !army.management().prefer_strong()) else {
+            return false;
+        };
+        let job = Job::RANKS[usize::from(rank)];
+        let Some(home) = army.return_depot(roads, f, job) else {
+            return false;
+        };
+        if let Some(mut soldier) = self.take(army, at, rank) {
+            soldier.home = home;
+            soldier.duty = Duty::Returning;
+            soldier.goal = None;
+            soldier.walk = None;
+            soldier.path.clear();
+            army.walk(roads, &mut soldier, Direction::SouthEast, true);
+            army.workers.insert(soldier.id, soldier);
+        } else {
+            let id = army.depart(roads, home, f, at, Duty::Returning, None);
+            army.workers.get_mut(&id).unwrap().job = job;
+        }
+        true
+    }
+
     fn adjust(
         &mut self,
         roads: &Network,
         army: &mut Logistics,
-        origins: &BTreeMap<Node, (u8, u8)>,
+        enemies: &[Node],
+        changed: [bool; 3],
     ) {
         let player = army.depot.owner;
-        for f in army.works.garrisons.clone() {
-            let b = &army.works.buildings[&f];
-            let destination = b.position;
-            if !b.staffed() || roads.queries().owner(destination) != Some(player) {
-                continue;
-            }
-            let want = usize::from(
-                army.occupation(f, threat(roads.base.world, destination, player, origins)),
-            );
-            if let Some(ranks) = self.ranks.get_mut(&destination) {
-                if !ranks.is_empty() && ranks.len() >= want {
-                    ranks.sort_unstable();
-                    let rank = if army.management().military(1) >= 50 {
-                        ranks.remove(0)
-                    } else {
-                        ranks.pop().unwrap()
-                    };
-                    let job = Job::RANKS[rank as usize];
-                    army.recover_field(roads, destination, job, Direction::SouthEast);
-                    break;
+        let mut coming = BTreeMap::<Node, usize>::new();
+        let mut departing = BTreeSet::new();
+        for r in &self.inbound {
+            if r.side == player {
+                *coming.entry(r.destination).or_default() += 1;
+                // A journey already crossing a store's southeast doorstep
+                // still occupies that exit on a rapid second command.
+                if r.trip.facing == Direction::SouthEast {
+                    let from = roads.base.world.neighbour(r.trip.at, Direction::NorthWest);
+                    if let Some(store) = army.depot_at(from) {
+                        departing.insert(store.flag);
+                    }
                 }
             }
-            let present = 1
-                + self.ranks.get(&destination).map_or(0, Vec::len)
-                + self
-                    .inbound
-                    .iter()
-                    .filter(|r| r.destination == destination)
-                    .count();
-            if present >= want {
+        }
+        let mut requests = Vec::new();
+        for f in army.works.garrisons.clone() {
+            let b = &army.works.buildings[&f];
+            let at = b.position;
+            if !b.staffed() || roads.queries().owner(at) != Some(player) {
                 continue;
             }
-            let Ok(src) = army.hiring(roads, f, Job::RANKS[0]) else {
+            let band = threat(roads.base.world, at, enemies);
+            if !changed[usize::from(band)] {
+                continue;
+            }
+            let want = usize::from(army.occupation(f, band));
+            let here = 1 + self.ranks.get(&at).map_or(0, Vec::len);
+            let total = here + coming.get(&at).copied().unwrap_or_default();
+            if want < here {
+                // Gold counts inbound orders when computing the excess, but
+                // only releases present soldiers and always leaves one.
+                for _ in 0..(total - want).min(here - 1) {
+                    if !self.withdraw(roads, army, f, at) {
+                        break;
+                    }
+                }
+            } else if want > total {
+                requests.push((total, f));
+            }
+        }
+        // Each free warehouse can start a physical journey. Under
+        // contention serve the least staffed posts first, then flag ID.
+        // Unfilled demand is recalculated from live counts on the next pass.
+        requests.sort_unstable();
+        for (_, f) in requests {
+            let Ok(src) = army.hiring(roads, f, Job::Private) else {
                 continue;
             };
+            if departing.contains(&src) {
+                continue;
+            }
             let Some(mut route) = road_path(roads, src, f) else {
                 continue;
             };
+            let destination = army.works.buildings[&f].position;
             route.push_front(roads.flag(src).unwrap().position);
             route.push_back(destination);
-            let rank = army.pick_soldier(army.store(src)).unwrap() as u8 - 22;
+            let job = army.pick_soldier(army.store(src)).unwrap();
             let depot = army.store_mut(src);
-            depot.stock.workers[22 + rank as usize] -= 1;
+            depot.stock.workers[job as usize] -= 1;
             self.inbound.push(Reinforcement {
                 side: player,
-                rank,
+                rank: job as u8 - Job::Private as u8,
                 destination,
                 trip: Journey::new(depot.position, route),
             });
-            break;
+            departing.insert(src);
         }
     }
     pub(crate) fn withdraw_post(&mut self, net: &Network, l: &mut Logistics, at: Node) {
@@ -179,17 +306,45 @@ impl Posts {
     }
 }
 impl Logistics {
-    pub(crate) fn advance_posts(&mut self, net: &Network, frame: u16) {
+    /// Reconcile the final settings once after all commands for this tick.
+    /// On Gold's regular pass the full review below already covers them.
+    pub(crate) fn occupation_changed(
+        &mut self,
+        net: &Network,
+        campaign: Option<&mut Campaign>,
+        previous: [u8; 3],
+        frame: u16,
+    ) {
+        let now = self.management().occupation_settings();
+        if previous == now || frame % 32 == 28 || self.works.garrisons.is_empty() {
+            return;
+        }
+        let changed = std::array::from_fn(|i| now[i] != previous[i]);
+        if let Some(c) = campaign {
+            let enemies = c.enemy_garrisons(self, 0);
+            c.military.posts.adjust(net, self, &enemies, changed);
+        } else if changed[0] {
+            self.adjust_local(net);
+        }
+    }
+
+    fn adjust_local(&mut self, net: &Network) {
+        let mut posts = std::mem::take(&mut self.local_posts);
+        posts.adjust(net, self, &[], [true; 3]);
+        self.local_posts = posts;
+    }
+
+    pub(crate) fn advance_posts(&mut self, net: &mut Network, frame: u16) {
         if self.contest
             || (self.local_posts.inbound.is_empty()
                 && (self.works.garrisons.is_empty() || frame % 32 != 28))
         {
             return;
         }
-        let mut posts = std::mem::take(&mut self.local_posts);
         if frame % 32 == 28 {
-            posts.adjust(net, self, &BTreeMap::new());
+            self.adjust_local(net);
         }
+        let mut posts = std::mem::take(&mut self.local_posts);
         posts.march(net, self);
         self.local_posts = posts;
     }
@@ -215,11 +370,9 @@ impl Military {
                     && b.march.valid(w)
                     && w.wrap(b.target) == b.target
             })
-            && self
-                .posts
-                .inbound
-                .iter()
-                .all(|r| side(r.side) && r.rank <= 4 && r.trip.valid(w))
+            && self.posts.inbound.iter().all(|r| {
+                side(r.side) && r.rank <= 4 && r.trip.wait < REINFORCEMENT_TICKS && r.trip.valid(w)
+            })
             && self
                 .shots
                 .iter()
@@ -235,13 +388,11 @@ fn available(count: usize, range: i32, percent: u8) -> usize {
     }
     count.saturating_sub(1) * usize::from(percent) * (55 - range as usize).min(42) / 42 / 100
 }
-fn threat(w: &World, n: Node, side: u8, posts: &BTreeMap<Node, (u8, u8)>) -> u8 {
-    let near = posts
+fn threat(w: &World, n: Node, enemies: &[Node]) -> u8 {
+    let near = enemies
         .iter()
-        .filter(|&(&at, &(p, _))| {
-            p != side && w.get(Layer::Continent, at) == w.get(Layer::Continent, n)
-        })
-        .map(|(&at, _)| distance(w, n, at))
+        .filter(|&&at| w.get(Layer::Continent, at) == w.get(Layer::Continent, n))
+        .map(|&at| distance(w, n, at))
         .min()
         .unwrap_or(24);
     if near < 18 {
@@ -260,19 +411,23 @@ impl Campaign {
     pub fn reserves(&self, n: Node) -> usize {
         self.military.posts.ranks.get(&n).map_or(0, Vec::len)
     }
+    pub(crate) fn posts(&self) -> &Posts {
+        &self.military.posts
+    }
+    // A defender also waits between exchanges. That timer is not a step.
+    pub(crate) fn defenders(&self) -> impl Iterator<Item = (Node, u8, Direction)> + '_ {
+        self.alarms
+            .0
+            .values()
+            .flatten()
+            .map(|(r, t)| (t.at, *r, t.facing))
+    }
     pub fn reinforcements(&self) -> impl Iterator<Item = (Node, u8, Direction)> + '_ {
-        self.military
-            .posts
+        self.posts()
             .inbound
             .iter()
             .map(|r| (r.trip.at, r.rank, r.trip.facing))
-            .chain(
-                self.alarms
-                    .0
-                    .values()
-                    .flatten()
-                    .map(|(r, t)| (t.at, *r, t.facing)),
-            )
+            .chain(self.defenders())
     }
     pub fn ranks(&self, n: Node) -> &[u8] {
         self.military.posts.ranks.get(&n).map_or(&[], Vec::as_slice)
@@ -294,7 +449,7 @@ impl Campaign {
     pub(super) fn launch(
         &mut self,
         net: &Network,
-        l: &Logistics,
+        l: &mut Logistics,
         side: u8,
         target: Node,
     ) -> Result<(), &'static str> {
@@ -303,7 +458,7 @@ impl Campaign {
     pub(super) fn sortie(
         &mut self,
         net: &Network,
-        l: &Logistics,
+        l: &mut Logistics,
         target: Node,
         count: u8,
         strong: bool,
@@ -373,7 +528,7 @@ impl Campaign {
     fn send(
         &mut self,
         net: &Network,
-        l: &Logistics,
+        l: &mut Logistics,
         side: u8,
         target: Node,
         mut count: u8,
@@ -383,15 +538,23 @@ impl Campaign {
         if count == 0 || routes.iter().map(|r| r.1).sum::<usize>() < usize::from(count) {
             return Err("No eligible sortie");
         }
+        let army = if side == 0 {
+            l
+        } else {
+            &mut self.rivals[side as usize - 1].economy
+        };
         for (origin, limit, steps) in routes {
-            let ranks = self.military.posts.ranks.get_mut(&origin).unwrap();
-            ranks.sort_unstable();
+            // Retain canonical reserve order after a sortie.
+            self.military
+                .posts
+                .ranks
+                .get_mut(&origin)
+                .unwrap()
+                .sort_unstable();
             for _ in 0..limit.min(usize::from(count)) {
-                let rank = if strong {
-                    ranks.pop().unwrap()
-                } else {
-                    ranks.remove(0)
-                };
+                let posts = &mut self.military.posts;
+                let rank = posts.select(army, origin, strong).expect("eligible sortie");
+                posts.take(army, origin, rank);
                 self.military.battles.push(Battle {
                     target,
                     origin,
@@ -412,12 +575,36 @@ impl Campaign {
         self.signals += 1;
         Ok(())
     }
+    // A harbor or colony extends territory, but is not a military threat.
+    fn enemy_garrisons(&self, home: &Logistics, player: u8) -> Vec<Node> {
+        let mut result = Vec::new();
+        for l in std::iter::once(home).chain(self.rivals.iter().map(|r| &r.economy)) {
+            let owner = l.depot.owner;
+            if self.defeated & (1 << owner) != 0 {
+                continue;
+            }
+            if owner != player {
+                result.push(l.depot.position);
+            } else if self.domain.captured.is_empty() {
+                continue;
+            }
+            for f in &l.works.garrisons {
+                let at = l.works.buildings[f].position;
+                if self.domain.captured.get(&at).copied().unwrap_or(owner) != player {
+                    result.push(at);
+                }
+            }
+        }
+        result
+    }
+
     fn reinforce(&mut self, net: &Network, l: &mut Logistics) {
         for side in 0..=self.rivals.len() {
             let player = side as u8;
             if self.defeated & (1 << player) != 0 {
                 continue;
             }
+            let enemies = self.enemy_garrisons(l, player);
             let (mut top, army) = if side == 0 {
                 (None, &mut *l)
             } else {
@@ -432,9 +619,7 @@ impl Campaign {
                 state: std::mem::take(t),
             });
             let roads = view.as_ref().unwrap_or(net);
-            self.military
-                .posts
-                .adjust(roads, army, &self.domain.origins);
+            self.military.posts.adjust(roads, army, &enemies, [true; 3]);
             if let (Some(t), Some(view)) = (top, view) {
                 *t = view.state
             }
@@ -451,23 +636,7 @@ impl Campaign {
         }
         self.military
             .posts
-            .ranks
-            .get(&at)
-            .and_then(|v| {
-                if army.management().military(1) >= 50 {
-                    v.iter().max()
-                } else {
-                    v.iter().min()
-                }
-            })
-            .copied()
-            .or_else(|| {
-                army.building_at(at)
-                    .filter(|b| b.kind.garrison() != 0)
-                    .and_then(|b| army.resident(b))
-                    .and_then(|j| (j as u8).checked_sub(22))
-                    .filter(|&r| r < 5)
-            })
+            .select(army, at, army.management().prefer_strong())
     }
     fn casualty(&mut self, l: &mut Logistics, side: u8, at: Node, rank: u8) {
         let army = if side == 0 {
@@ -477,26 +646,8 @@ impl Campaign {
         };
         if army.depot.position == at {
             army.hq_casualty(rank)
-        } else if !self.military.posts.ranks.get_mut(&at).is_some_and(|r| {
-            if let Some(i) = r.iter().position(|&n| n == rank) {
-                r.remove(i);
-                true
-            } else {
-                false
-            }
-        }) {
-            if let Some(&f) = army.works.at.get(&at) {
-                let b = army.works.buildings.get_mut(&f).unwrap();
-                if let Some(id) = b.assigned.take() {
-                    army.workers.remove(&id);
-                }
-                b.manned = false;
-                b.home = false;
-                b.training = 0;
-                b.fully_trained = false;
-                army.works.vacant.insert(f);
-                army.works.index(f);
-            }
+        } else {
+            self.military.posts.take(army, at, rank);
         }
         self.military.fallen[side as usize] += 1;
     }
@@ -552,13 +703,12 @@ impl Campaign {
                 l.depot.stock.workers[job as usize] -= 1;
                 job as u8 - 22
             } else {
-                let ranks = self.military.posts.ranks.get_mut(&n).unwrap();
-                ranks.sort_unstable();
-                if l.management().military(1) >= 50 {
-                    ranks.pop().unwrap()
-                } else {
-                    ranks.remove(0)
-                }
+                let posts = &mut self.military.posts;
+                let rank = posts
+                    .select(l, n, l.management().prefer_strong())
+                    .expect("available defender");
+                posts.take(l, n, rank);
+                rank
             };
             return Some((rank, Journey::new(n, route)));
         }
@@ -626,7 +776,19 @@ impl Campaign {
             self.reinforce(net, l)
         }
         let w = net.base.world;
-        self.military.posts.march(net, l);
+        let posts = &mut self.military.posts;
+        posts.march(net, l);
+        if !posts.inbound.is_empty() {
+            for rival in &mut self.rivals {
+                if posts
+                    .inbound
+                    .iter()
+                    .any(|r| r.side == rival.economy.depot.owner)
+                {
+                    rival.on_map(net, |view, economy, _| posts.march(view, economy));
+                }
+            }
+        }
         let m = &mut self.military;
         if frame % 48 == 46 {
             for &f in l.works.at.values() {
@@ -949,5 +1111,158 @@ fn field_defense_never_consumes_the_hq_reserve_or_skips_door_defense() {
                 + c.casualties(0).unwrap() as usize,
             2
         );
+    })
+}
+
+#[test]
+fn interrupted_rival_reinforcements_recover_on_their_own_map() {
+    super::tests::synthetic(|net, l, c| {
+        let at = Node { x: 32, y: 14 };
+        let mut rng = GameplayRng::new(23);
+        let rival = &c.rivals[0].economy;
+        let before = rival.workers().count();
+        let local = l.workers().count();
+        for (rank, destination) in [(0, l.depot.position), (1, rival.depot.position)] {
+            c.military.posts.inbound.push(Reinforcement {
+                side: 1,
+                rank,
+                destination,
+                trip: Journey::new(at, VecDeque::from([at.adjacent(Direction::East)])),
+            });
+        }
+        c.war(net, l, 2, &mut rng);
+        assert!(c.military.posts.inbound.is_empty());
+        assert_eq!(l.workers().count(), local);
+        let army = &c.rivals[0].economy;
+        assert_eq!(army.workers().count(), before + 2);
+        for job in &Job::RANKS[..2] {
+            assert!(army
+                .workers()
+                .any(|w| w.job == *job && w.node == at && w.duty == Duty::Returning));
+        }
+    })
+}
+
+#[test]
+fn shared_destination_keeps_each_reinforcements_own_step() {
+    let world = World::new(32, 32).unwrap();
+    let at = Node { x: 0, y: 0 };
+    let soldier = |dir: Direction, rank| Reinforcement {
+        destination: at,
+        side: 0,
+        rank,
+        trip: Journey::new(world.neighbour(at, dir.opposite()), VecDeque::from([at])),
+    };
+    let mut group = Posts::default();
+    group.inbound.push(soldier(Direction::East, 0));
+    let mut solo = group.clone();
+    group.inbound.push(soldier(Direction::SouthEast, 1));
+    for elapsed in 1..=16 {
+        for r in group.inbound.iter_mut().chain(&mut solo.inbound) {
+            assert!(!r.trip.walk(&world, REINFORCEMENT_TICKS));
+        }
+        let v = group.arrivals(&world).collect::<Vec<_>>();
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0], solo.arrivals(&world).next().unwrap());
+        for (n, _, _, m) in &v {
+            assert_eq!(*n, at);
+            assert_eq!(m.remaining, (16 - elapsed) * 16);
+            assert_eq!(world.neighbour(m.from, m.direction), at);
+        }
+        assert_ne!(v[0].3.from, v[1].3.from);
+    }
+}
+
+#[test]
+fn capture_preserves_the_post_but_burns_lost_workplaces_on_both_maps() {
+    super::tests::synthetic(|net, l, c| {
+        let post = Node { x: 19, y: 14 };
+        let site = Node { x: 19, y: 17 };
+        let f = l
+            .found_site(net, 0, post, BuildingKind::Guardhouse)
+            .unwrap();
+        let b = l.works.buildings.get_mut(&f).unwrap();
+        b.stage = Stage::Ready;
+        b.manned = true;
+        c.borders(net, l);
+        let gate = l
+            .found_site(net, 0, site, BuildingKind::Woodcutter)
+            .unwrap();
+        l.works.buildings.get_mut(&gate).unwrap().stage = Stage::Ready;
+        assert_eq!(net.queries().owner(site), Some(0));
+        assert!(!c.lost_post(post));
+        c.domain.captured.insert(post, 1);
+        c.borders(net, l);
+        assert!(c.lost_post(post));
+        assert_eq!(net.queries().owner(post), Some(1));
+        assert_eq!(net.queries().object(post), 0x4000);
+        assert!(l.building_at(post).is_some());
+        assert!(l.building_at(site).is_none());
+        assert_eq!(net.queries().object(site), 0xdc05);
+        assert_eq!(c.rivals[0].topology.objects.get(&site), Some(&0xdc05));
+        c.rivals[0].on_map(net, |view, _, _| {
+            assert!(!view.queries().site(site).can_flag)
+        });
+        assert!(net.flag(gate).is_none());
+    });
+}
+
+#[test]
+fn threat_uses_continent_and_wrapped_distance_thresholds() {
+    let mut w = World::new(80, 48).unwrap();
+    let at = Node { x: 0, y: 0 };
+    for (d, band) in [(17, 2), (18, 1), (23, 1), (24, 0)] {
+        for x in [d, 80 - d] {
+            assert_eq!(threat(&w, at, &[Node { x, y: 0 }]), band);
+        }
+    }
+    w.plane_mut(Layer::Continent)[1] = 1;
+    assert_eq!(
+        threat(&w, at, &[Node { x: 1, y: 0 }, Node { x: 19, y: 0 }]),
+        1
+    );
+}
+
+#[test]
+fn resident_and_reinforcements_share_promotion_defense_and_casualties() {
+    super::tests::synthetic(|net, l, c| {
+        let at = Node { x: 19, y: 14 };
+        let f = l.found_site(net, 0, at, BuildingKind::Fortress).unwrap();
+        let id = l
+            .new_worker(
+                l.depot.flag,
+                at,
+                Job::Officer,
+                Direction::NorthWest,
+                Duty::Workplace(f, Task::Inside),
+            )
+            .id;
+        let post = l.works.buildings.get_mut(&f).unwrap();
+        post.stage = Stage::Ready;
+        post.manned = true;
+        post.assigned = Some(id);
+        post.stock[Material::Coin as usize] = 1;
+        post.training = 21;
+        l.works.garrisons.insert(f);
+        l.works.vacant.remove(&f);
+        c.military.posts.ranks.insert(at, vec![0, 2, 0]);
+        l.promote_garrisons(&mut c.military.posts.ranks);
+        assert_eq!(
+            l.stationed(l.building(f).unwrap(), c.ranks(at)),
+            [1, 1, 0, 1, 1]
+        );
+        assert_eq!(c.defender(l, 0, at), Some(4));
+        c.casualty(l, 0, at, 4);
+        assert!(!l.workers.contains_key(&id));
+        assert!(l.building(f).unwrap().staffed());
+        assert_eq!(c.defender(l, 0, at), Some(3));
+        l.manage(0, Manage::Military(1, false));
+        assert_eq!(c.defender(l, 0, at), Some(0));
+        c.casualty(l, 0, at, 0);
+        assert_eq!(
+            l.stationed(l.building(f).unwrap(), c.ranks(at)),
+            [0, 1, 0, 1, 0]
+        );
+        assert_eq!(c.casualties(0), Some(2));
     })
 }

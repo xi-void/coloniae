@@ -4,9 +4,12 @@ use crate::logistics::{Job, Material};
 use std::path::Path;
 
 pub struct Workers {
-    pub(crate) sites: Vec<SiteArt>,
+    pub(crate) sites: Vec<Vec<SiteArt>>,
+    nations: Vec<FlagSprites>,
+    cast: [u8; 12],
     pub(crate) stable: [(i32, i32); 3],
     pub(crate) stable_frames: [u8; 40],
+    pub(crate) pack_offsets: [(i32, i32); 48],
     pub(crate) animals: Vec<AnimalArt>,
     professions: [(usize, bool); 30],
     output: std::collections::BTreeMap<(usize, usize), (usize, bool)>,
@@ -22,23 +25,27 @@ pub(crate) struct AnimalArt {
     pub shadows: [usize; 6],
 }
 pub(crate) struct SiteArt {
+    pub smoke: Option<(i32, i32)>,
     pub pennant: (i32, i32),
     pub threat: (i32, i32),
     pub door: (i32, i32),
+    pub sign: (i32, i32),
     pub start: usize,
     pub spots: [(i32, i32); 6],
 }
 impl SiteArt {
-    fn read(data: &[u8], kind: usize) -> Result<Self> {
-        let pos = 0x1c8718 + kind * 36;
+    fn read(data: &[u8], nation: usize, kind: usize) -> Result<Self> {
+        let pos = 0x1c8718 + (nation * 32 + kind) * 36;
         let record = data
             .get(pos..pos + 36)
-            .ok_or_else(|| invalid("missing Roman building anchors"))?;
-        let mut r = Reader(&record[6..]);
+            .ok_or_else(|| invalid("missing national building anchors"))?;
+        let mut r = Reader(record);
+        let smoke = r.word()? != 0;
+        let chimney = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
         let door = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
         let pennant = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
         let threat = if (25..=28).contains(&kind) {
-            let i = 0x1c9998 + (kind - 25) * 2;
+            let i = 0x1c9998 + nation * 8 + (kind - 25) * 2;
             (i32::from(data[i] as i8), i32::from(data[i + 1] as i8))
         } else {
             (0, 0)
@@ -54,7 +61,9 @@ impl SiteArt {
             )
         });
         Ok(Self {
+            smoke: smoke.then_some(chimney),
             door,
+            sign: (i32::from(record[34] as i8), i32::from(record[35] as i8)),
             start,
             spots,
             pennant,
@@ -68,6 +77,17 @@ pub(crate) struct Pose {
 }
 
 impl Workers {
+    pub(crate) fn national<'a>(&'a self, roman: &'a FlagSprites, cast: u8) -> &'a FlagSprites {
+        match self
+            .cast
+            .get(usize::from(cast))
+            .copied()
+            .unwrap_or_default()
+        {
+            0 => roman,
+            n => &self.nations[usize::from(n) - 1],
+        }
+    }
     pub fn load(root: &Path, gfx: &Graphics, flags: &FlagSprites) -> Result<Self> {
         if [0, 250, 251, 254].iter().any(|&i| flags.shape(i).is_none())
             || (900..948)
@@ -135,17 +155,48 @@ impl Workers {
                 shadows,
             });
         }
+        let mut offsets = Reader(
+            exe.get(0x1c8658..0x1c8718)
+                .ok_or_else(|| invalid("missing pack cargo anchors"))?,
+        );
+        let mut pack_offsets = [(0, 0); 48];
+        for point in &mut pack_offsets {
+            point.0 = i32::from(offsets.word()? as i16) - 140;
+        }
+        for point in &mut pack_offsets {
+            point.1 = i32::from(offsets.word()? as i16) - 80;
+        }
         let stable = std::array::from_fn(|i| {
             let at = 0x1c9958 + i * 2;
             (i32::from(exe[at] as i8), i32::from(exe[at + 1] as i8))
         });
         let stable_frames = exe[0x1c9970..][..40].try_into().unwrap();
+        let cast: [u8; 12] = std::array::from_fn(|i| exe[0x1c81e0 + i * 12]);
+        if cast.iter().any(|&v| v >= 4) {
+            return Err(invalid("unknown campaign nation"));
+        }
+        let nations = (1..4)
+            .map(|nation| FlagSprites::national(root, flags.set, nation))
+            .collect::<Result<Vec<_>>>()?;
+        if nations
+            .iter()
+            .any(|art| [250, 251].iter().any(|&slot| art.shape(slot).is_none()))
+        {
+            return Err(invalid("missing national headquarters"));
+        }
         Ok(Self {
+            cast,
+            nations,
+            pack_offsets,
             animals,
             stable,
             stable_frames,
-            sites: (0..32)
-                .map(|k| SiteArt::read(&exe, k))
+            sites: (0..4)
+                .map(|nation| {
+                    (0..32)
+                        .map(|k| SiteArt::read(&exe, nation, k))
+                        .collect::<Result<Vec<_>>>()
+                })
                 .collect::<Result<_>>()?,
             professions,
             output,

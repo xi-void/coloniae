@@ -6,6 +6,16 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
+**M013 is in progress.** [The vanilla review](docs/M013_VERIFICATION.md)
+covers automatic road upgrades, pack donkeys, animal movement, mill sails,
+chimney smoke, campaign resources, reinforcement recovery and ship arrivals.
+Keep **Festung** and **Militär** open together to inspect the garrison.
+At minimum defensive strength the strongest soldiers leave first. For
+an inland fortress, two presses of the fifth minus take the target from
+70% to 60% to 50% (six, five, four). Soldiers walk back to a reachable
+store. See the [military checks](docs/M013_VERIFICATION.md#military-occupation-and-selection).
+A full campaign playthrough and several visual comparisons remain open.
+
 **M012 adds [settlement controls, scouts and geologists](docs/M012_PLAYER_INTERACTION.md).**
 Click a connected field flag to send specialists. Repeated orders wait
 for a busy exit. Ware slots are independent of pedestrian traffic. See the
@@ -294,7 +304,8 @@ before saving. Viewers and diagnostic demos have no file dialog.
 
 New settlement settings, signs and expeditions use the [v4 save extension](docs/NATIVE_SAVES.md#player-interaction-extension-v4).
 Waiting scout and geologist orders use [v5](docs/NATIVE_SAVES.md#pending-specialist-requests-v5).
-M012 reads v1–v5. Keep an older backup to play again on an earlier build.
+Traffic or wildlife uses [v6](docs/NATIVE_SAVES.md#traffic-and-wildlife-v6).
+This build reads v1–v6. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -394,6 +405,11 @@ harbor marker or proximity to a military site.
 - **Lagerhaus** accepts local output and can send its own workers and supplies.
   **Hafen** requires a designated harbor site. Click either store and use the book.
 - Send grain and water to **Brauerei** for beer or **Eselzucht** for donkeys.
+  A staffed land road improves automatically after 100 qualifying uses net
+  of decay. The road surface and ordinary flags change first. A reachable
+  depot with a free exit and a donkey in stock can then dispatch it to help
+  the human carrier. Keep an eye on flag capacity and actual traffic.
+  A full flag alone will never trigger an upgrade.
   **Waffenschmiede** uses iron and coal, alternating shields and swords.
   A helper, a beer and both weapons must meet in the same store for recruitment.
   **Münzprägerei** supplies coins for soldiers. **Werft** turns boards into boats.
@@ -401,6 +417,19 @@ harbor marker or proximity to a military site.
   A soldier must arrive to claim nearby neutral ground. **Aussichtsturm**
   needs a scout. The sandbox already displays the map. **Katapult** can
   stock ammunition and waits while there is no target.
+
+### Inspect several buildings at once
+
+Click a building and drag its title bar to one side. Open **Hauptauswahl**
+with **M** or the second toolbar button. Choose **Militär** and drag it
+to the other side. Press **M** to close the selector. The fortress window
+continues to show the soldiers actually present as orders take effect.
+
+Click an exposed part of a window to bring it forward. The top-right
+button rolls up just that window. Clicking the same building again restores
+a rolled-up inspection. Right-click a window to close it or use **Escape**
+to dismiss the front window. Saving leaves the desktop in place. Loading
+starts with a fresh desktop. See [the M013 checks](docs/M013_VERIFICATION.md#concurrent-windows).
 
 ### Distribution and tools
 
@@ -456,6 +485,9 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
   the site on the map for material stacks and construction progress.
   The production switch stops new work. The burning house asks
   for confirmation before cancellation or demolition. The entrance remains.
+  A completed building burns and leaves ashes before rebuilding is possible.
+  Cancelling unfinished work clears the site immediately. A small stop
+  sign identifies paused production or disabled military coin delivery.
 - Click a friendly flag, choose **Straße bauen**, then click another
   friendly flag. The shortest legal connection is built in one tick.
   Click free terrain to extend the preview through a waypoint, or click
@@ -618,7 +650,7 @@ S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example camp
 | [M011 · native build](docs/M011_VERIFICATION.md) | Options, German documentation, FM and SoundFont synthesis, native effects and configuration |
 | [M012 · native build](docs/M012_VERIFICATION.md) | Player controls, demolition, physical recovery, expeditions and management |
 | [Display · verified](docs/DISPLAY_VERIFICATION.md) | Six logical game resolutions, resizable windows and fullscreen with shared pointer mapping |
-| [M013 · planned](docs/MILESTONES.md#vanilla-gold-edition) | Vanilla fidelity and stability |
+| [M013 · in progress](docs/M013_VERIFICATION.md) | Automatic road upgrades, donkey service and vanilla campaign, wildlife and presentation checks |
 | [M014 · planned](docs/PATHFINDING_AND_MOVEMENT.md) | Pathfinding, Worker Movement and Logistics Optimization |
 | [M015 · proposed](docs/MILESTONES.md#future-extension-work) | Content definitions and profiles |
 | [M016 · proposed](docs/MILESTONES.md#future-extension-work) | Economy and presentation extensions |

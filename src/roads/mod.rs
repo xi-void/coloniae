@@ -1,10 +1,13 @@
 //! Physical road topology. One construction cursor, no carrier or ware state.
 mod construction;
 mod routing;
+mod usage;
 mod validate;
 use crate::world::{Direction, Flag, Ground, Layer, Node, Queries, Road, World, WorldRules};
 pub use routing::{Load, Mode, Route, Search, Stats, FIND_LIMIT};
 use std::collections::{BTreeMap, BTreeSet};
+pub(crate) use usage::RoadUse;
+pub use usage::UPGRADE_USES;
 
 #[derive(
     serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug,
@@ -132,6 +135,8 @@ impl Draft {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Topology {
+    #[serde(skip)]
+    pub(crate) usage: RoadUse,
     pub(crate) objects: BTreeMap<Node, u16>,
     pub(crate) footprints: BTreeSet<Node>,
     pub(crate) resources: BTreeMap<Node, u8>,
@@ -171,6 +176,7 @@ impl Topology {
         let mut latest = None;
         let mut add = |d: Direction, id: RoadId| {
             let code = match self.roads[&id].kind {
+                Kind::Land if self.usage.improved.contains(&id) => 2,
                 Kind::Land => 1,
                 Kind::Water => 3,
             };
@@ -229,7 +235,8 @@ impl Topology {
         id
     }
 
-    fn unlink(&mut self, id: RoadId) -> Segment {
+    fn unlink(&mut self, id: RoadId) -> (Segment, u8) {
+        let age = self.usage.remove(id);
         let road = self.roads.remove(&id).unwrap();
         for (f, d) in road.ends() {
             self.flags.get_mut(&f).unwrap().exits[d as usize] = None;
@@ -237,7 +244,7 @@ impl Topology {
         for node in &road.nodes[1..road.steps.len()] {
             self.interiors.remove(node);
         }
-        road
+        (road, age)
     }
 
     fn insert_flag(&mut self, n: Node, flag: Flag) -> FlagId {
@@ -254,7 +261,7 @@ impl Topology {
         );
         self.cleared.insert(n);
         if let Some(&(road, i)) = self.interiors.get(&n) {
-            let mut first = self.unlink(road);
+            let (mut first, age) = self.unlink(road);
             let second = Segment {
                 from: id,
                 to: first.to,
@@ -264,8 +271,10 @@ impl Topology {
             };
             first.nodes.push(n);
             first.to = id;
-            self.link(first);
-            self.link(second);
+            let a = self.link(first);
+            let b = self.link(second);
+            self.set_age(a, age);
+            self.set_age(b, age);
         }
         id
     }
@@ -552,6 +561,7 @@ impl<'a> Network<'a> {
                     self.state.unlink(road);
                 }
                 self.state.positions.remove(&n);
+                self.state.usage.remove_flag(id);
                 self.state.flags.remove(&id);
                 Change::Removed
             }

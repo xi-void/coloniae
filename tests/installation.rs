@@ -912,7 +912,7 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
             .input(&run, &mut c, &flags, Some(p), false, false)
             .is_none());
     }
-    assert_eq!(draw(&mut scene, c, &ui), 0xc5d45d926a2ff6b5);
+    assert_eq!(draw(&mut scene, c, &ui), 0xd79e8c03ef83d6bb);
     assert_ne!(hashes[2], hashes[3]);
     assert!(ui.dismiss());
     for (p, left, right) in [
@@ -938,8 +938,8 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
         [
             0x887bab68b6639391,
             0xa69c6f7bd61d995f,
-            0x876a4075b5803990,
-            0x785d375f1f4f67f2,
+            0x1ee963b3ee4c1c7e,
+            0x5250c5a1e5b773a4,
             0xfdb9351f0a6104ca
         ]
     );
@@ -1006,11 +1006,11 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
         hashes,
         [
             0x34e81c310f3bd1f2,
-            // Independent return steps allow earlier departures. Compare
-            // these native frames alongside the replay and production checks.
-            0x9974a513b55a9c6f,
-            0x30729f9e41de3f1c,
-            0x22f91a0d74b22a68
+            // The mill, chimney effects and traffic now follow production
+            // and physical use. These are native frame locks, not DOS captures.
+            0x2ebe5e4db1c4c5f4,
+            0x358c622bccd1f454,
+            0x117b929facbfed8d
         ]
     );
     let l = a.logistics().unwrap();
@@ -1665,6 +1665,23 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
         }
         let before = run.checkpoint();
         let image = scene.draw_play(at, 3, &run, &flags, &workers, &ui);
+        if t == 13 {
+            // German 1.51 diary, 600×440, located at (20,20) on DOS
+            // and (212,164) here. Compare yellow text masks in local cells.
+            let ink = |y: usize, h: usize| {
+                (y..y + h)
+                    .map(|row| {
+                        let offset = (164 + row) * 1024 + 212;
+                        image[offset + 20..offset + 430]
+                            .iter()
+                            .filter(|&&px| (px >> 16) & 255 > 220 && (px >> 8) & 255 > 185)
+                            .count()
+                    })
+                    .sum::<usize>()
+            };
+            assert_eq!(ink(242, 36), 0);
+            assert_eq!(ink(278, 32), 1480);
+        }
         hashes.push(pixel_hash(image));
         assert!(
             image == Renderer::new(run.world(), &gfx).draw_play(at, 3, &run, &flags, &workers, &ui)
@@ -1684,7 +1701,19 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
         Some(true)
     );
     println!("campaign pixel hashes {hashes:?}");
-    assert_eq!(hashes, [10017236381745298477, 10810484702246270776]);
+    // Actors start with their own frame zero, then walk in map directions.
+    assert!(run
+        .logistics()
+        .unwrap()
+        .wildlife()
+        .any(|(_, a)| a.motion.is_some()));
+    // MISS200 starts the tent northwest of the centered entrance. This
+    // also moves the initial sight disk relative to the old RTX-only base.
+    assert_eq!(
+        run.logistics().unwrap().depot().position,
+        Node { x: 33, y: 38 }
+    );
+    assert_eq!(hashes, [14650683440231730062, 2309370520911860257]);
 }
 
 #[test]
@@ -1808,6 +1837,240 @@ fn gold_options_audio_panels_documents_and_host_events() {
     assert_eq!(ui.host_request(), Some(HostRequest::Leave));
     assert_eq!(ui.host_request(), None);
     assert!(run.checkpoint() == unchanged);
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
+    use settlers2_rs::{
+        logistics::{BuildingKind, GoldStart, Job, Manage, Policy, Stock, ECONOMY_MAP},
+        roads::Edit,
+        sim::replay::{
+            save::{Save, Scenario},
+            Outcome,
+        },
+    };
+    let dir = root();
+    let mut map = Map::load(&dir.join(ECONOMY_MAP)).unwrap();
+    let rules = WorldRules::load(&dir).unwrap();
+    let start = GoldStart::load(&dir, Stock::Normal).unwrap();
+    let stock = start.inventory().workers()[Job::Donkey as usize];
+    let mut run = Replay::with_hq(&mut map.world, &rules, map.start.unwrap(), start, 1234).unwrap();
+    let home = run.logistics().unwrap().depot().flag;
+    let gate = run.network().flag(home).unwrap().position;
+    for (sequence, edit) in [
+        Edit::Begin(home, settlers2_rs::roads::Kind::Land),
+        Edit::Step(Direction::East),
+        Edit::Step(Direction::East),
+        Edit::Finish,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        run.schedule(
+            Stamp {
+                tick: 1,
+                sequence: sequence as u32,
+            },
+            Command::Build { player: 0, edit },
+        )
+        .unwrap();
+    }
+    run.schedule(
+        Stamp {
+            tick: 1,
+            sequence: 4,
+        },
+        Command::Found {
+            player: 0,
+            at: Node { x: 14, y: 51 },
+            kind: BuildingKind::Storehouse,
+        },
+    )
+    .unwrap();
+    run.schedule(
+        Stamp {
+            tick: 6000,
+            sequence: 0,
+        },
+        Command::Manage(Manage::StoragePage(home, false, Policy::Export)),
+    )
+    .unwrap();
+    for change in run.step() {
+        assert!(matches!(
+            change.outcome,
+            Outcome::Build(Ok(_)) | Outcome::Found(Ok(_))
+        ));
+    }
+    let road = run.network().flag(home).unwrap().exits[Direction::East as usize].unwrap();
+    let mut twin = None::<Replay>;
+    let mut promotion = None;
+    let mut loaded = None;
+    for tick in 2..=21000 {
+        let applied = run.step();
+        if let Some(other) = &mut twin {
+            assert_eq!(applied, other.step());
+        }
+        let net = run.network();
+        let economy = run.logistics().unwrap();
+        if net.upgraded(road) {
+            promotion.get_or_insert(tick);
+            assert_eq!(net.road_byte(gate) & 3, 2);
+        } else {
+            assert!(economy.road_donkey(road).is_none());
+        }
+        let carrying = economy.road_donkey(road).is_some_and(|id| {
+            economy.workers().any(|w| {
+                w.id == id && w.job == Job::Donkey && w.cargo.is_some() && w.motion.is_some()
+            })
+        });
+        if carrying && loaded.is_none() {
+            loaded = Some(tick);
+            assert_eq!(
+                economy.depot().stock.workers()[Job::Donkey as usize] + 1,
+                stock
+            );
+        }
+        if (net.road_age(road) == Some(99) && twin.is_none()) || loaded == Some(tick) {
+            if let Some(other) = &twin {
+                assert!(other.checkpoint() == run.checkpoint());
+            }
+            let bytes = Save::capture(&run, ECONOMY_MAP, Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap();
+            assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 6);
+            twin = Some(Save::decode(&bytes).unwrap().resume(&run).unwrap());
+        }
+    }
+    // Native replay markers, independent of the DOS upgrade counter check.
+    assert_eq!((promotion, loaded), (Some(20683), Some(20710)));
+    assert!(twin.unwrap().checkpoint() == run.checkpoint());
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
+    use settlers2_rs::{
+        assets::Mission,
+        logistics::{
+            campaign::{Order, ResultState},
+            BuildingKind::*,
+            GoldStart, Stock,
+        },
+        roads::Change,
+        sim::replay::{
+            save::{Save, Scenario},
+            Outcome,
+        },
+    };
+    let dir = root();
+    let spec = Mission::load(&dir, 1).unwrap();
+    let name = spec.path();
+    let rules = WorldRules::load(&dir).unwrap();
+    let mut map = Map::load(&dir.join(&name)).unwrap();
+    let mut run = Replay::mission(
+        &mut map.world,
+        &rules,
+        spec,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    run.initialize_reserve();
+    // Player plan. Connect each new entrance to an existing flag with
+    // normal automatic construction. No stock, visibility or event edits.
+    let at = |x, y| Node { x, y };
+    for (tick, kind, site, to) in [
+        (1, Woodcutter, at(29, 39), at(33, 39)),
+        (2, Quarry, at(35, 38), at(33, 39)),
+        (3, Sawmill, at(34, 40), at(33, 39)),
+        (6004, Forester, at(28, 40), at(30, 40)),
+        (10006, Barracks, at(35, 30), at(35, 39)),
+        (16007, Barracks, at(35, 23), at(35, 31)),
+        (22008, Barracks, at(35, 17), at(36, 24)),
+        (28009, Barracks, at(34, 10), at(36, 18)),
+        (34010, Barracks, at(30, 4), at(34, 11)),
+        (40011, Barracks, at(23, 3), at(30, 5)),
+        (46012, Barracks, at(17, 5), at(24, 4)),
+    ] {
+        let gate = run.world().neighbour(site, Direction::SouthEast);
+        for (sequence, command) in [
+            Command::Found {
+                player: 0,
+                at: site,
+                kind,
+            },
+            Command::BeginLand {
+                player: 0,
+                at: gate,
+            },
+            Command::RoadTo { player: 0, at: to },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            run.schedule(
+                Stamp {
+                    tick,
+                    sequence: sequence as u32,
+                },
+                command,
+            )
+            .unwrap();
+        }
+    }
+    let advance = |run: &mut Replay, tick| {
+        if let Some(c) = run.campaign().unwrap().diary() {
+            run.schedule(
+                Stamp { tick, sequence: 3 },
+                Command::Campaign(Order::Continue),
+            )
+            .unwrap();
+            return Some(c);
+        }
+        None
+    };
+    let mut twin = None::<Replay>;
+    let mut entries = vec![];
+    for tick in 1..=49_593 {
+        let chapter = run.campaign().unwrap();
+        assert_eq!(chapter.result(), ResultState::Playing);
+        if matches!(tick, 22001 | 49561) {
+            let bytes = Save::capture(&run, &name, Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap();
+            twin = Some(Save::decode(&bytes).unwrap().resume(&run).unwrap());
+        }
+        let diary = advance(&mut run, tick);
+        entries.extend(diary);
+        let actions = run.step();
+        for action in &actions {
+            assert!(
+                matches!(
+                    action.outcome,
+                    Outcome::Found(Ok(_))
+                        | Outcome::Build(Ok(Change::Preview(_) | Change::Built { .. }))
+                        | Outcome::Campaign(Ok(()))
+                ),
+                "{action:?}"
+            );
+        }
+        if let Some(other) = &mut twin {
+            assert_eq!(advance(other, tick), diary);
+            assert_eq!(other.step(), actions);
+            if tick % 1000 == 0 || tick == 49560 {
+                assert!(run.checkpoint() == other.checkpoint(), "tick {tick}");
+            }
+        }
+    }
+    assert_eq!(entries, [0, 2, 4, 6, 30]);
+    assert!(twin.unwrap().checkpoint() == run.checkpoint());
+    assert_eq!(run.network().queries().owner(at(14, 8)), Some(0));
+    let campaign = run.campaign().unwrap();
+    assert_eq!(campaign.result(), ResultState::Victory);
+    assert_eq!(campaign.unlocked(), 2);
 }
 
 #[test]

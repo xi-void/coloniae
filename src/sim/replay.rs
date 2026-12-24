@@ -288,6 +288,7 @@ impl<'a> Replay<'a> {
     pub fn step(&mut self) -> Vec<Applied> {
         self.sim.step();
         let mut applied = Vec::new();
+        let mut previous_occupation = None;
         while self
             .pending
             .first_key_value()
@@ -361,6 +362,10 @@ impl<'a> Replay<'a> {
                             })
                         })
                         .is_some_and(|l| {
+                            if matches!(order, Manage::Military(4..=6, _) | Manage::ResetMilitary) {
+                                previous_occupation
+                                    .get_or_insert_with(|| l.management().occupation_settings());
+                            }
                             order.flag().is_none_or(|f| {
                                 self.network.flag(f).is_some_and(|j| {
                                     self.network.queries().owner(j.position) == Some(0)
@@ -401,6 +406,14 @@ impl<'a> Replay<'a> {
                 self.sim.frame(),
                 &mut self.sim.gameplay,
             );
+            if let Some(previous) = previous_occupation {
+                logistics.occupation_changed(
+                    &self.network,
+                    self.campaign.as_deref_mut(),
+                    previous,
+                    self.sim.frame(),
+                );
+            }
             if let Some(session) = &mut self.campaign {
                 session.advance(
                     &mut self.network,
@@ -410,9 +423,10 @@ impl<'a> Replay<'a> {
                     &mut self.sim.gameplay,
                 );
             } else {
-                logistics.advance_posts(&self.network, self.sim.frame());
-                logistics.advance_field(&self.network, None, &mut self.sim.gameplay);
+                logistics.advance_posts(&mut self.network, self.sim.frame());
+                logistics.advance_field(&mut self.network, None, &mut self.sim.gameplay);
             }
+            self.network.state.usage.decay(self.sim.frame());
         }
         applied
     }

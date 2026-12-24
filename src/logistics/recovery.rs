@@ -37,6 +37,10 @@ impl Logistics {
         }
         self.shipyards.remove(&position);
         net.detach(position, f, b.kind.size() == Size::Large);
+        // BUILDINGS::Remove skips ignition for an unfinished site.
+        if b.stage == Stage::Ready {
+            self.place_fire(net, position, crate::world::Remains::ignite(b.kind.size()));
+        }
         if b.kind == BuildingKind::Hunter {
             self.works.hunting = self
                 .works
@@ -240,6 +244,7 @@ impl Logistics {
                 if let Task::Outside { target, .. } = task {
                     self.works.claims.remove(&target);
                     self.works.carcasses.remove(&target);
+                    self.wildlife.release(target);
                 }
                 if let Some(b) = self.works.buildings.get_mut(&f) {
                     b.assigned = None;
@@ -251,8 +256,13 @@ impl Logistics {
                 }
             }
             Duty::Recruit(r) | Duty::Serve(r) => {
-                self.staff.insert(r, None);
-                self.needed.insert(r);
+                if w.job == Job::Donkey {
+                    self.donkeys.remove(&r);
+                } else {
+                    self.load.retire(r);
+                    self.staff.insert(r, None);
+                    self.needed.insert(r);
+                }
             }
             _ => {}
         }
@@ -295,14 +305,14 @@ impl Logistics {
             .policy(f, StockItem::Worker(job), Policy::Stop)
     }
 
-    fn return_depot(&self, net: &Network, f: FlagId, job: Job) -> Option<FlagId> {
+    pub(super) fn return_depot(&self, net: &Network, f: FlagId, job: Job) -> Option<FlagId> {
         self.nearest(net, f, |d| self.admits(d.flag, job))
     }
 }
 
 impl Logistics {
     /// Returns false only once this actor has physically passed a door.
-    pub(super) fn walk_home(&mut self, net: &Network, w: &mut Worker) -> bool {
+    pub(super) fn walk_home(&mut self, net: &mut Network, w: &mut Worker) -> bool {
         if net.flag_at(w.node) == Some(w.home) {
             self.release(w);
         }

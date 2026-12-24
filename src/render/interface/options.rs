@@ -1,6 +1,6 @@
 //! Host controls share the existing window stack, capture and hit testing.
 //! None of these actions is a simulation command.
-use super::settings::{Part, Settings, View, Window};
+use super::settings::{Desktop, Pane, Part, View, Window};
 use super::{FileMode, Interface, InterfaceArt, Rect};
 use minifb::Key;
 
@@ -98,7 +98,7 @@ impl Window {
     }
 }
 pub(super) const ROWS: usize = 32;
-impl Settings {
+impl Desktop {
     pub(super) fn option(&mut self, control: Control, art: &InterfaceArt) {
         match control {
             Open(view) => {
@@ -138,7 +138,7 @@ impl Settings {
                 self.audio.track = n;
             }
             Scroll(delta) => {
-                if let Some(win) = self.stack.last_mut() {
+                if let Some(Pane::Settings(win)) = self.stack.last_mut() {
                     if let View::Document(index) = win.view {
                         let max = art.documents[index].len().saturating_sub(ROWS);
                         win.page = win.page.saturating_add_signed(delta as isize).min(max);
@@ -151,26 +151,24 @@ impl Settings {
 
 impl Interface {
     pub fn audio(&self) -> AudioSettings {
-        self.settings.audio
+        self.desktop.audio
     }
     pub fn set_audio(&mut self, settings: AudioSettings) {
-        self.settings.audio = settings;
+        self.desktop.audio = settings;
     }
     pub fn host_request(&mut self) -> Option<HostRequest> {
-        self.settings.request.take()
+        self.desktop.request.take()
     }
     pub fn take_roll(&mut self) -> bool {
-        std::mem::take(&mut self.settings.rolled)
+        std::mem::take(&mut self.desktop.rolled)
     }
     pub fn document_open(&self) -> bool {
-        self.settings
-            .stack
-            .last()
+        self.desktop
+            .front()
             .is_some_and(|w| matches!(w.view, View::Document(_)) && !w.folded)
     }
     pub fn confirm_quit(&mut self) {
-        self.close_menu();
-        self.settings.front_quit(&self.art);
+        self.desktop.toggle(View::Quit, &self.art);
     }
     pub fn option_key(&mut self, key: Key) -> bool {
         if self.document_open() {
@@ -182,18 +180,17 @@ impl Interface {
                 _ => 0,
             };
             if delta != 0 {
-                self.settings.option(Scroll(delta), &self.art);
+                self.desktop.option(Scroll(delta), &self.art);
                 return true;
             }
         }
         if matches!(key, Key::Enter | Key::NumPadEnter)
             && self
-                .settings
-                .stack
-                .last()
+                .desktop
+                .front()
                 .is_some_and(|w| w.view == View::Quit && !w.folded)
         {
-            self.settings.request = Some(HostRequest::Leave);
+            self.desktop.request = Some(HostRequest::Leave);
             return true;
         }
         let view = match key {
@@ -204,8 +201,7 @@ impl Interface {
             Key::F12 => View::Options,
             _ => return false,
         };
-        self.close_menu();
-        self.settings.toggle(view, &self.art);
+        self.desktop.toggle(view, &self.art);
         true
     }
 }

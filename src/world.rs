@@ -4,6 +4,55 @@
 mod query;
 pub use query::{Edge, Flag, Ground, Queries, Road, Site, Size, Terrain, WorldRules};
 
+/// Temporary Gold static objects. The low bits are row visits left,
+/// including a visible zero stage before the next transition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Remains {
+    Fire { large: bool, visits: u8 },
+    Ashes { large: bool, visits: u8 },
+}
+impl Remains {
+    pub fn ignite(size: Size) -> Self {
+        Self::Fire {
+            large: matches!(size, Size::Medium | Size::Large),
+            visits: 5,
+        }
+    }
+
+    pub fn read(word: u16) -> Option<Self> {
+        let large = word & 0x100 != 0;
+        let visits = (word & 31) as u8;
+        match word & 0xfc00 {
+            0xdc00 => Some(Self::Fire { large, visits }),
+            0xe000 => Some(Self::Ashes { large, visits }),
+            _ => None,
+        }
+    }
+
+    pub fn word(self) -> u16 {
+        let (base, large, visits) = match self {
+            Self::Fire { large, visits } => (0xdc00, large, visits),
+            Self::Ashes { large, visits } => (0xe000, large, visits),
+        };
+        base | (u16::from(large) << 8) | u16::from(visits)
+    }
+
+    pub fn next(self) -> Option<Self> {
+        match self {
+            Self::Fire { large, visits: 0 } => Some(Self::Ashes { large, visits: 2 }),
+            Self::Ashes { visits: 0, .. } => None,
+            Self::Fire { large, visits } => Some(Self::Fire {
+                large,
+                visits: visits - 1,
+            }),
+            Self::Ashes { large, visits } => Some(Self::Ashes {
+                large,
+                visits: visits - 1,
+            }),
+        }
+    }
+}
+
 #[derive(
     serde::Serialize,
     serde::Deserialize,

@@ -240,3 +240,86 @@ fn congestion_soak_drains_freight_and_recovers_specialists() {
         }
     }
 }
+
+#[test]
+fn legacy_envelopes_remain_readable_without_new_activity() {
+    let (mut w, r) = flat();
+    let mut run = start(&mut w, &r, 2, 1);
+    let verify = |run: &Replay, v: u16| {
+        let bytes = save(run);
+        assert_eq!(&bytes[8..10], &v.to_le_bytes());
+        assert_eq!(save(&resume_copy(run)), bytes);
+    };
+    verify(&run, 1);
+    for (tick, command) in [
+        (
+            12,
+            Command::RoadTo {
+                player: 0,
+                at: DEST,
+            },
+        ),
+        (13, Command::Campaign(Order::Scout(DEST))),
+    ] {
+        run.schedule(Stamp { tick, sequence: 0 }, command).unwrap();
+        verify(&run, if tick == 12 { 3 } else { 4 });
+    }
+}
+
+#[test]
+fn upgrade_waits_for_supply_then_recruits_once_at_a_busy_entrance() {
+    let (mut w, r) = flat();
+    let (mut n, mut l) = Logistics::found(&mut w, &r, START, fixture(4, 8)).unwrap();
+    let h = l.depot.flag;
+    l.edit(&mut n, 0, Edit::Begin(h, Kind::Land)).unwrap();
+    for _ in 0..4 {
+        l.edit(&mut n, 0, Edit::Step(East)).unwrap();
+    }
+    let Change::Built { road, .. } = l.edit(&mut n, 0, Edit::Finish).unwrap() else {
+        panic!()
+    };
+    l.staff_roads(&n);
+    n.count_use(road, &l.load);
+    assert_eq!(n.road_age(road), Some(0));
+    let mut rng = crate::sim::GameplayRng::new(789);
+    for tick in 1..=42 {
+        l.advance(&mut n, tick, tick as u16 + 1, &mut rng);
+    }
+    for _ in 0..100 {
+        n.count_use(road, &l.load);
+    }
+    assert!(n.upgraded(road));
+    l.orders(&n);
+    assert_eq!(l.road_donkey(road), None);
+    let before = l.depot.stock.helpers();
+    l.depot.stock.workers[Job::Donkey as usize] = 1;
+    let blocker = l.staff[&road].unwrap();
+    l.depot.gate = Some(blocker);
+    l.orders(&n);
+    assert!(l.donkeys.is_empty());
+    assert_eq!(l.depot.stock.workers[Job::Donkey as usize], 1);
+    l.depot.gate = None;
+    for _ in 0..8 {
+        let id = l.reserve(Material::Board, h, false, 42);
+        assert_eq!(l.requests.pop_front(), Some(id));
+        l.depot.stock.wares[BOARD] -= 1;
+        assert!(l.put(&n, h, id));
+    }
+    assert!(l.full(h));
+    l.orders(&n);
+    let id = l.road_donkey(road).unwrap();
+    assert_eq!(l.workers[&id].motion.unwrap().from, START);
+    assert_eq!(l.depot.stock.workers[Job::Donkey as usize], 0);
+    assert_eq!(l.depot.stock.helpers(), before);
+    l.validate(&n, 42).unwrap();
+    let mut bad = l.clone();
+    bad.donkeys.insert(road, blocker);
+    assert!(bad.validate(&n, 42).is_err());
+    l.edit(&mut n, 0, Edit::RemoveRoad(road)).unwrap();
+    for tick in 43..=180 {
+        l.advance(&mut n, tick, tick as u16 + 1, &mut rng);
+    }
+    l.validate(&n, 180).unwrap();
+    assert_eq!(l.depot.stock.workers[Job::Donkey as usize], 1);
+    assert!(l.donkeys.is_empty() && l.full(h));
+}

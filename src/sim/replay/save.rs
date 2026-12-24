@@ -16,6 +16,7 @@ const CAMPAIGN: u16 = 2;
 const PENDING_ROAD: u16 = 3;
 const INTERACTION: u16 = 4;
 const DISPATCH: u16 = 5;
+const TRAFFIC: u16 = 6;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -66,7 +67,7 @@ fn landscape(w: &World) -> u32 {
     crc.finalize()
 }
 
-fn installation(run: &Replay<'_>, l: &Logistics) -> io::Result<u32> {
+fn installation(run: &Replay<'_>, l: &Logistics, traffic: bool) -> io::Result<u32> {
     let rules = run.network.base.rules;
     let data = codec()
         .serialize(&(
@@ -76,7 +77,18 @@ fn installation(run: &Replay<'_>, l: &Logistics) -> io::Result<u32> {
             l.constants(),
         ))
         .map_err(invalid)?;
-    Ok(crc32fast::hash(&data))
+    let mut crc = crc32fast::Hasher::new();
+    crc.update(&data);
+    // Keep the original fingerprint for pre-traffic saves. Motion now
+    // also depends on the species-specific weight and speed divisor.
+    if traffic {
+        crc.update(
+            &codec()
+                .serialize(&l.works.scripts.animal_gait)
+                .map_err(invalid)?,
+        );
+    }
+    Ok(crc.finalize())
 }
 
 // Restrict automatic map discovery to relative Gold map names. The host
@@ -106,6 +118,41 @@ struct Interaction {
     alarms: crate::logistics::campaign::Alarms,
 }
 
+/// Per-settlement fields appended after the complete v5 payload. Include
+/// defeated opponents too, in the same order as the base campaign.
+#[derive(Serialize, Deserialize, Default, PartialEq, Eq)]
+struct Activity {
+    usage: crate::roads::RoadUse,
+    donkeys: BTreeMap<crate::roads::RoadId, crate::logistics::WorkerId>,
+    wildlife: crate::logistics::Wildlife,
+}
+
+fn has_activity(t: &Topology, l: &Logistics, campaign: Option<&Campaign>) -> bool {
+    std::iter::once((t, l))
+        .chain(campaign.into_iter().flat_map(|c| c.rival_states()))
+        .any(|(t, l)| {
+            t.usage != Default::default()
+                || !l.donkeys.is_empty()
+                || l.wildlife != Default::default()
+        })
+}
+
+impl Activity {
+    fn capture(t: &Topology, l: &Logistics) -> Self {
+        Self {
+            usage: t.usage.clone(),
+            donkeys: l.donkeys.clone(),
+            wildlife: l.wildlife.clone(),
+        }
+    }
+
+    fn apply(self, t: &mut Topology, l: &mut Logistics) {
+        t.usage = self.usage;
+        l.donkeys = self.donkeys;
+        l.wildlife = self.wildlife;
+    }
+}
+
 impl Save {
     pub fn capture(run: &Replay<'_>, map: &str, scenario: Scenario) -> io::Result<Self> {
         check_map(map)?;
@@ -123,7 +170,11 @@ impl Save {
             map: map.into(),
             scenario,
             landscape: landscape(run.world()),
-            installation: installation(run, l)?,
+            installation: installation(
+                run,
+                l,
+                has_activity(&run.network.state, l, run.campaign()),
+            )?,
             sim: run.sim,
             pending: run.pending.clone(),
             topology: run.network.state.clone(),
@@ -136,6 +187,27 @@ impl Save {
             .as_ref()
             .map(|c| (c.world_mode(), c.chapter()))
     }
+    /// Reconstruct the campaign base before applying the snapshot. A legacy
+    /// settlement must match the *entire* scripted roster. Never take new
+    /// placement coordinates from a save or relax resume validation.
+    pub fn mission_base(&self, root: &Path) -> io::Result<Option<crate::assets::Mission>> {
+        use crate::assets::Mission;
+        let Some(campaign) = self.campaign.as_deref() else {
+            return Ok(None);
+        };
+        if campaign.world_mode() {
+            return Mission::world(root, campaign.chapter()).map(Some);
+        }
+        let mut mission = Mission::scripted(root, campaign.chapter())?;
+        let saved = std::iter::once(&self.logistics)
+            .chain(campaign.rival_states().map(|(_, l)| l))
+            .map(|l| Some(l.depot().position));
+        if !saved.eq(mission.actors.iter().map(|actor| actor.hq)) {
+            mission.apply_map_starts(root)?;
+        }
+        Ok(Some(mission))
+    }
+
     pub fn map(&self) -> &str {
         &self.map
     }
@@ -158,7 +230,24 @@ impl Save {
                 .map(|c| c.alarms.clone())
                 .unwrap_or_default(),
         };
-        let (version, payload) = if !self.logistics.field_orders.is_empty() {
+        let activity: Vec<_> = std::iter::once((&self.topology, &self.logistics))
+            .chain(self.campaign.iter().flat_map(|c| c.rival_states()))
+            .map(|(t, l)| Activity::capture(t, l))
+            .collect();
+        let (version, payload) = if activity.iter().any(|a| a != &Activity::default()) {
+            (
+                TRAFFIC,
+                codec()
+                    .serialize(&(
+                        self,
+                        &self.campaign,
+                        extension,
+                        &self.logistics.field_orders,
+                        activity,
+                    ))
+                    .map_err(invalid)?,
+            )
+        } else if !self.logistics.field_orders.is_empty() {
             (
                 DISPATCH,
                 codec()
@@ -218,10 +307,10 @@ impl Save {
         let version = u16::from_le_bytes([bytes[8], bytes[9]]);
         if !matches!(
             version,
-            VERSION | CAMPAIGN | PENDING_ROAD | INTERACTION | DISPATCH
+            VERSION | CAMPAIGN | PENDING_ROAD | INTERACTION | DISPATCH | TRAFFIC
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 5"
+                "unsupported native save version {version}, expected 1 through 6"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -232,9 +321,31 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
-        let snapshot: Self = if version == INTERACTION || version == DISPATCH {
+        let snapshot: Self = if version >= INTERACTION {
             let (mut base, session, extension): (Self, Option<Box<Campaign>>, Interaction) =
-                if version == DISPATCH {
+                if version == TRAFFIC {
+                    let (mut base, mut campaign, interaction, queue, activity): (
+                        Self,
+                        Option<Box<Campaign>>,
+                        _,
+                        _,
+                        Vec<Activity>,
+                    ) = codec().deserialize(payload).map_err(invalid)?;
+                    let mut records = activity.into_iter();
+                    for (t, l) in std::iter::once((&mut base.topology, &mut base.logistics))
+                        .chain(campaign.iter_mut().flat_map(|c| c.rival_states_mut()))
+                    {
+                        records
+                            .next()
+                            .ok_or_else(|| invalid("missing road and wildlife records"))?
+                            .apply(t, l);
+                    }
+                    if records.next().is_some() {
+                        return Err(invalid("unexpected player activity"));
+                    }
+                    base.logistics.field_orders = queue;
+                    (base, campaign, interaction)
+                } else if version == DISPATCH {
                     let (mut base, campaign, interaction, queue): (Self, _, _, _) =
                         codec().deserialize(payload).map_err(invalid)?;
                     base.logistics.field_orders = queue;
@@ -306,7 +417,13 @@ impl Save {
                 self.map
             )));
         }
-        if self.installation != installation(base, original)? {
+        if self.installation
+            != installation(
+                base,
+                original,
+                has_activity(&self.topology, &self.logistics, self.campaign.as_deref()),
+            )?
+        {
             return Err(invalid("incompatible installation or simulation rules"));
         }
         let tick = self.tick();
@@ -316,7 +433,7 @@ impl Save {
         {
             return Err(invalid("invalid simulation phase or command time"));
         }
-        let network = Network {
+        let mut network = Network {
             base: base.network.base,
             state: self.topology,
         };
@@ -337,7 +454,7 @@ impl Save {
         }
         match (&mut self.campaign, base.campaign()) {
             (Some(c), Some(initial)) => c
-                .rebind(initial, &network, &mut self.logistics, tick)
+                .rebind(initial, &mut network, &mut self.logistics, tick)
                 .map_err(invalid)?,
             (None, None) => {}
             _ => return Err(invalid("campaign mismatch, use --load")),

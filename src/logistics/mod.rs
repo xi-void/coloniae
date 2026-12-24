@@ -16,7 +16,21 @@ mod industry;
 use industry::Works;
 pub use industry::{schedule_timber, Blocker, Building, Economy, Outdoor, SiteError, Stage, Task};
 mod depot;
+mod pack;
 mod travel;
+mod wildlife;
+pub use wildlife::Animal;
+pub(crate) use wildlife::Wildlife;
+fn slope_speed(speeds: &[[u8; 4]; 3], phase: &mut usize, rise: i16) -> u8 {
+    *phase = (*phase + 1) & 3;
+    speeds[if rise > 1 {
+        0
+    } else if rise < -1 {
+        2
+    } else {
+        1
+    }][*phase]
+}
 use crate::roads::{Change, Edit, Error, FlagId, Kind, Load, Mode, Network, RoadId};
 use crate::world::{Direction, Node, World, WorldRules};
 #[cfg(test)]
@@ -172,6 +186,10 @@ pub struct Logistics {
     speeds: [[u8; 4]; 3],
     phase: usize,
     tick: u64,
+    #[serde(skip)]
+    pub(crate) wildlife: Wildlife,
+    #[serde(skip)]
+    pub(crate) donkeys: BTreeMap<RoadId, WorkerId>,
     staff: BTreeMap<RoadId, Option<WorkerId>>,
     needed: BTreeSet<RoadId>,
     requests: VecDeque<WareId>,
@@ -234,12 +252,14 @@ impl Logistics {
                 disabled: 0,
                 contest: false,
                 shipyards: Default::default(),
+                wildlife: Wildlife::initial(owner, &works.animals),
                 works,
                 depot,
                 stores: Default::default(),
                 speeds: start.speeds,
                 phase: 0,
                 tick: 0,
+                donkeys: BTreeMap::new(),
                 staff: BTreeMap::new(),
                 needed: BTreeSet::new(),
                 requests: VecDeque::new(),
@@ -381,6 +401,9 @@ impl Logistics {
             .filter(|&r| net.road(r).is_none())
             .collect();
         for r in retired {
+            if let Some(id) = self.donkeys.remove(&r) {
+                self.retire_carrier(net, id);
+            }
             self.needed.remove(&r);
             self.load.retire(r);
             if let Some(Some(id)) = self.staff.remove(&r) {
@@ -461,6 +484,7 @@ impl Logistics {
             keep
         });
         self.workers = active;
+        self.roam(net, rng);
         if frame.is_multiple_of(240) {
             self.request_inputs(net);
         }
@@ -478,7 +502,7 @@ impl Logistics {
         if (frame + 1).is_multiple_of(240) {
             self.replenish_stores();
         }
-        if self.works.hunting && (frame + 7).is_multiple_of(8) {
+        if self.depot.owner == 0 && (frame + 7).is_multiple_of(8) {
             self.repopulate(net, rng);
         }
     }
@@ -612,6 +636,7 @@ impl Logistics {
         // A road recruits one helper. Process requests at independent
         // depots before considering lower-priority specialist requests.
         self.staff_roads(net);
+        self.staff_upgrades(net);
         self.dispatch_field_orders(net);
         if self.depots().all(|d| d.gate.is_some()) {
             if !self.requests.is_empty() {

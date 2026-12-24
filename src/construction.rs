@@ -796,8 +796,12 @@ mod tests {
                     .encode()
                     .unwrap()
             };
-            // MISS200 has different entrance positions in the scripted mission
-            // and sandbox. Click the same flag site in each camera.
+            // Gold places the map HQ before the Roman script. Both fresh
+            // sessions must start this route at the same entrance.
+            assert_eq!(
+                run.network().flag(gate).unwrap().position,
+                Node { x: 33, y: 39 }
+            );
             let at = Node { x: 29, y: 40 };
             let site = home.screen(w, run.network(), at);
             let begin = [(512, 384), (653, 418)];
@@ -848,11 +852,14 @@ mod tests {
                     cmd,
                 )
                 .unwrap();
-            let ordinary_version: u16 = if campaign { 2 } else { 1 };
+            let legacy_version: u16 = if campaign { 2 } else { 1 };
+            let moving = run.logistics().unwrap().wildlife().next().is_some();
+            let ordinary_version = if moving { 6 } else { legacy_version };
+            let future_version: u16 = if moving { 6 } else { 3 };
             let mut future = snapshot(&pending);
-            assert_eq!(&future[8..10], &3u16.to_le_bytes());
+            assert_eq!(&future[8..10], &future_version.to_le_bytes());
             let mut loaded = Save::decode(&future).unwrap().resume(&run).unwrap();
-            future[8..10].copy_from_slice(&ordinary_version.to_le_bytes());
+            future[8..10].copy_from_slice(&legacy_version.to_le_bytes());
             assert!(Save::decode(&future).is_err());
             for _ in 0..2 {
                 controls.tick(&mut run, w, &mut camera);
@@ -875,9 +882,7 @@ mod tests {
             let steps = &run.network().road(road).unwrap().steps;
             println!("MISS200 destination {at:?} via {steps:?}");
             let mut expected = [Direction::West; 5];
-            if !campaign {
-                expected[0] = Direction::SouthWest;
-            }
+            expected[0] = Direction::SouthWest;
             assert_eq!(*steps, expected);
             assert_eq!(&snapshot(&run)[8..10], &ordinary_version.to_le_bytes());
             assert_eq!(run.logistics().unwrap().unstaffed(), 1);

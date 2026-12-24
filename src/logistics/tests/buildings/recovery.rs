@@ -10,10 +10,17 @@ fn remove(at: Node, entrance: FlagId) -> Command {
 }
 
 fn demolish(run: &mut Replay, at: Node) -> FlagId {
-    let entrance = run.logistics().unwrap().building_at(at).unwrap().flag;
+    let b = run.logistics().unwrap().building_at(at).unwrap();
+    let entrance = b.flag;
+    let finished = b.stage == Stage::Ready;
     assert_eq!(send(run, remove(at, entrance)), Outcome::Campaign(Ok(())));
     assert!(run.logistics().unwrap().building(entrance).is_none());
-    assert_eq!(run.network().queries().object(at), 0);
+    let object = run.network().queries().object(at);
+    if finished {
+        assert_eq!(object & 0xfc00, 0xdc00);
+    } else {
+        assert_eq!(object, 0);
+    }
     assert_eq!(
         run.network().flag_at(at.adjacent(SouthEast)),
         Some(entrance)
@@ -372,7 +379,8 @@ fn free_play_occupation_sends_withdraws_and_saves_reinforcements() {
             Outcome::Campaign(Ok(()))
         );
     }
-    until(&mut run, |l| l.local_posts.arrivals().next().is_some());
+    let world = run.world();
+    until(&mut run, |l| l.local_posts.arrivals(world).next().is_some());
     continue_identically(&mut run, 400);
     let extra = usize::from(Barracks.garrison()) - 1;
     assert_eq!(run.logistics().unwrap().local_ranks(SITE).len(), extra);
@@ -386,4 +394,179 @@ fn free_play_occupation_sends_withdraws_and_saves_reinforcements() {
     demolish(&mut run, SITE);
     continue_identically(&mut run, 1000);
     assert_eq!(run.logistics().unwrap().depot.stock.workers[22], 3);
+}
+
+#[test]
+fn completed_sites_burn_then_hold_ashes_until_the_ninth_row_visit() {
+    use crate::world::Size;
+    for kind in [Barracks, Storehouse, Fortress] {
+        let (mut w, rules) = flat();
+        let mut run = single(&mut w, &rules, supplied(kind), kind);
+        until(&mut run, |l| {
+            l.building_at(SITE).unwrap().stage == Stage::Ready
+        });
+        // Exercise both the same-tick visit and the longest initial delay.
+        let delay = if kind == Barracks { 0 } else { 1 };
+        while run.simulation().ticks() % 256 != SITE.y as u64 + delay {
+            run.step();
+        }
+        let gate = demolish(&mut run, SITE);
+        let tag = if kind == Barracks { 0 } else { 0x100 };
+        let first = run.simulation().ticks() + if delay == 0 { 0 } else { 255 };
+        let ash = first + 5 * 256;
+        let clear = ash + 3 * 256;
+        let mut twin = resume_copy(&run);
+        while run.simulation().ticks() < clear {
+            let t = run.simulation().ticks();
+            let q = run.network().queries();
+            let word = if t < ash {
+                0xdc00 | tag | ((ash - 1 - t) / 256) as u16
+            } else {
+                0xe000 | tag | ((clear - 1 - t) / 256) as u16
+            };
+            assert_eq!(q.object(SITE), word, "{kind:?} tick {t}");
+            let site = q.site(SITE);
+            assert_eq!(site.size, Size::None);
+            assert!(!site.can_flag && !site.can_grow && site.road_blocked);
+            assert_eq!(site.can_pass, t >= ash);
+            assert!(crate::render::Aid::at(run.network(), SITE).is_none());
+            assert!(run.network().flag(gate).unwrap().exits[West as usize].is_some());
+            if t == ash || t == ash - 1 || t == clear - 1 {
+                assert_eq!(run.checkpoint(), twin.checkpoint());
+                twin = resume_copy(&run);
+            }
+            if t == first || t == ash {
+                let cmd = Command::Found {
+                    player: 0,
+                    at: SITE,
+                    kind,
+                };
+                let result = send(&mut run, cmd);
+                assert!(matches!(result, Outcome::Found(Err(_))));
+                assert_eq!(send(&mut twin, cmd), result);
+            } else {
+                assert_eq!(run.step(), twin.step());
+            }
+        }
+        assert_eq!(run.checkpoint(), twin.checkpoint());
+        assert_eq!(run.network().queries().object(SITE), 0);
+        assert!(crate::render::Aid::at(run.network(), SITE).is_some());
+        assert_eq!(build(&mut run, SITE, kind), gate);
+    }
+}
+
+#[test]
+fn reject_orphaned_or_impossible_destruction_stages() {
+    let (mut w, r) = flat();
+    let mut run = single(&mut w, &r, supplied(Barracks), Barracks);
+    until(&mut run, |l| {
+        l.building_at(SITE).unwrap().stage == Stage::Ready
+    });
+    demolish(&mut run, SITE);
+    let mut l = run.logistics().unwrap().clone();
+    let tick = l.tick();
+    let mut net = Network {
+        base: run.network().base,
+        state: run.network().state.clone(),
+    };
+    for word in [0xdc06, 0xde00, 0xe003, 0xe200] {
+        net.set_object(SITE, word);
+        assert!(l.validate(&net, tick).is_err());
+    }
+    let queue = l
+        .works
+        .decaying
+        .get_mut(&Logistics::next_visit(SITE, tick))
+        .unwrap();
+    queue.push(SITE);
+    assert!(l.validate(run.network(), tick).is_err());
+    l.works.decaying.clear();
+    assert!(l.validate(run.network(), tick).is_err());
+}
+
+#[test]
+fn all_garrisons_suspend_new_coin_requests_and_restore_the_switch() {
+    for kind in [Barracks, Guardhouse, Watchtower, Fortress] {
+        let (mut w, r) = flat();
+        let mut run = single(&mut w, &r, supplied(kind), kind);
+        until(&mut run, |l| l.building_at(SITE).unwrap().staffed());
+        let f = run.logistics().unwrap().building_at(SITE).unwrap().flag;
+        for enabled in [false, true] {
+            assert_eq!(
+                send(&mut run, Command::Manage(Manage::Coins(f, enabled))),
+                Outcome::Campaign(Ok(()))
+            );
+            let copy = resume_copy(&run);
+            assert_eq!(copy.checkpoint(), run.checkpoint());
+            let mut l = copy.logistics().unwrap().clone();
+            assert_eq!(l.management().coins(f), enabled);
+            l.depot.stock.wares[Coin as usize] = 2;
+            l.request_inputs(copy.network());
+            assert_eq!(
+                l.requests
+                    .iter()
+                    .any(|id| l.wares[id].target == f && l.wares[id].material == Coin),
+                enabled
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn map_stop_sign_matches_the_installed_sprite_and_national_anchor() {
+    use crate::{
+        assets::{FlagSprites, Graphics, Workers},
+        render::{Camera, Renderer, Resolution},
+    };
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let art = Workers::load(&root, &gfx, &flags).unwrap();
+    let size = Resolution::ALL[3];
+    let (cx, cy) = size.center();
+    for kind in [Barracks, Guardhouse, Watchtower, Fortress, Woodcutter] {
+        let (mut w, r) = flat();
+        let mut on = single(&mut w, &r, supplied(kind), kind);
+        until(&mut on, |l| l.building_at(SITE).unwrap().staffed());
+        let f = on.logistics().unwrap().building_at(SITE).unwrap().flag;
+        let mut off = resume_copy(&on);
+        let change = |enabled| {
+            Command::Manage(if kind == Woodcutter {
+                Manage::Production(f, enabled)
+            } else {
+                Manage::Coins(f, enabled)
+            })
+        };
+        assert_eq!(send(&mut off, change(false)), Outcome::Campaign(Ok(())));
+        on.step();
+        let camera = Camera::at_site(on.world(), on.network(), SITE);
+        let mut renderer = Renderer::with_resolution(on.world(), &gfx, size);
+        let mut scene = |r: &Replay| {
+            renderer
+                .draw_settlement(camera, 0, r, &flags, &art)
+                .to_vec()
+        };
+        let mut expected = scene(&on);
+        let stopped = scene(&off);
+        assert!(stopped != expected, "missing {kind:?} sign");
+        let (x, y) = art.sites[0][kind as usize].sign;
+        for span in &gfx.shape(46).unwrap().spans {
+            let at = (cy + y + span.y) as usize * size.size().0 + (cx + x + span.x) as usize;
+            for (p, &color) in expected[at..].iter_mut().zip(&span.pixels) {
+                *p = gfx.palette[usize::from(color)];
+            }
+        }
+        let mismatches = stopped
+            .iter()
+            .zip(&expected)
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(mismatches, 0, "{kind:?} ({x},{y})");
+        assert!(scene(&resume_copy(&off)) == stopped);
+        assert_eq!(send(&mut off, change(true)), Outcome::Campaign(Ok(())));
+        on.step();
+        assert!(scene(&on) == scene(&off));
+        assert!(scene(&on) == scene(&resume_copy(&off)));
+    }
 }

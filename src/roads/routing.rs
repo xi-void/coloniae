@@ -19,6 +19,9 @@ pub struct Load {
 }
 
 impl Load {
+    pub(crate) fn staffed(&self, road: RoadId) -> bool {
+        self.busy.contains_key(&road)
+    }
     pub(crate) fn retire(&mut self, road: RoadId) {
         self.busy.remove(&road);
     }

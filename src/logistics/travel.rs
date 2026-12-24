@@ -11,14 +11,7 @@ impl Logistics {
         } else {
             let rise =
                 i16::from(net.queries().elevation(to)) - i16::from(net.queries().elevation(from));
-            self.phase = (self.phase + 1) & 3;
-            self.speeds[if rise > 1 {
-                0
-            } else if rise < -1 {
-                2
-            } else {
-                1
-            }][self.phase]
+            slope_speed(&self.speeds, &mut self.phase, rise)
         };
         w.node = to;
         w.motion = Some(Motion {
@@ -132,7 +125,9 @@ impl Logistics {
                     w.walk = None;
                     w.goal = None;
                     w.last_progress = self.tick;
-                    self.load.busy(r, 0);
+                    if w.job == Job::Helper {
+                        self.load.busy(r, 0);
+                    }
                     debug_assert_eq!(net.flag(f).unwrap().position, w.node);
                 } else {
                     self.travel_to(net, w, road.from);
@@ -157,10 +152,18 @@ impl Logistics {
                     w.duty = Duty::Returning;
                     w.walk = None;
                     w.goal = None;
-                } else if let Some(r) = net.road_at(w.node).filter(|r| self.needed.contains(r)) {
-                    self.needed.remove(&r);
-                    self.staff.insert(r, Some(w.id));
-                    self.load.busy(r, 0);
+                } else if let Some(r) = net.road_at(w.node).filter(|r| match w.job {
+                    Job::Helper => self.needed.contains(r),
+                    Job::Donkey => net.upgraded(*r) && !self.donkeys.contains_key(r),
+                    _ => false,
+                }) {
+                    if w.job == Job::Donkey {
+                        self.donkeys.insert(r, w.id);
+                    } else {
+                        self.needed.remove(&r);
+                        self.staff.insert(r, Some(w.id));
+                        self.load.busy(r, 0);
+                    }
                     w.duty = Duty::Serve(r);
                     w.walk = None;
                     let road = net.road(r).unwrap();
@@ -187,7 +190,7 @@ impl Logistics {
         true
     }
 
-    pub(super) fn travel_to(&mut self, net: &Network, w: &mut Worker, destination: FlagId) {
+    pub(super) fn travel_to(&mut self, net: &mut Network, w: &mut Worker, destination: FlagId) {
         if let Some(f) = net.flag_at(w.node) {
             // Enlist and the first physical step occur on separate idle passes.
             if w.walk
@@ -198,7 +201,9 @@ impl Logistics {
                     .ok()
                     .and_then(|s| s.route)
                     .and_then(|p| Some((*p.roads.first()?, *p.flags.get(1)?)));
-                if w.walk.is_none() {
+                if let Some((id, _)) = w.walk {
+                    net.count_use(id, &self.load);
+                } else {
                     w.waiting = Some(Wait::Disconnected);
                 }
                 return;
@@ -269,7 +274,7 @@ impl Logistics {
         None
     }
 
-    fn service(&mut self, net: &Network, w: &mut Worker, r: RoadId) {
+    fn service(&mut self, net: &mut Network, w: &mut Worker, r: RoadId) {
         let road = net.road(r).unwrap();
         let pos = net.offset(r, w.node).unwrap();
         let len = road.steps.len();
@@ -316,6 +321,7 @@ impl Logistics {
             if pos == target {
                 self.take(w, id);
                 w.goal = road.other(flag);
+                net.count_use(r, &self.load);
                 w.last_progress = self.tick;
                 return;
             }

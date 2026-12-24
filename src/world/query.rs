@@ -291,7 +291,8 @@ impl<'a> Queries<'a> {
         }
         let object = self.object(n);
         let class = object & 0xfc00;
-        if self.flag(n).is_some() || class == 0xc400 {
+        // Ashes permit passage, but the site is released only at clearance.
+        if self.flag(n).is_some() || matches!(class, 0xc400 | 0xe000) {
             return Occupancy::PassOnly;
         }
         let solid_decor = class == 0xc800
@@ -351,7 +352,7 @@ impl<'a> Queries<'a> {
         let mut tree = false;
         for d in Direction::ALL {
             let o = self.object(w.neighbour(n, d));
-            if o & 0xc000 == 0x4000 || matches!(o & 0xfc00, 0xcc00 | 0xd000 | 0xdc00) {
+            if o & 0xc000 == 0x4000 || matches!(o & 0xfc00, 0xcc00 | 0xd000 | 0xdc00 | 0xe000) {
                 return site;
             }
             tree |= o & 0xfc00 == 0xc400;

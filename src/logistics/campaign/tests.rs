@@ -103,7 +103,8 @@ fn first_chapter_stock_permission_diary_survey_and_restored_continuation() {
         (15, 40, 4)
     );
     let flag = run.network().flag(depot.flag).unwrap().position;
-    assert_eq!(depot.position, Node { x: 33, y: 39 });
+    assert_eq!(depot.position, Node { x: 33, y: 38 });
+    assert_eq!(flag, Node { x: 33, y: 39 });
     let c = run.campaign().unwrap();
     assert_eq!(c.enabled, (1 << 0) | (1 << 2) | (1 << 5));
     assert!(!c.permits(BuildingKind::Fortress));
@@ -138,7 +139,8 @@ fn first_chapter_stock_permission_diary_survey_and_restored_continuation() {
         .unwrap()
         .encode()
         .unwrap();
-    assert_eq!(&bytes[8..10], &4u16.to_le_bytes());
+    assert!(run.logistics().unwrap().wildlife().next().is_some());
+    assert_eq!(&bytes[8..10], &6u16.to_le_bytes());
     let mut restored = Save::decode(&bytes).unwrap().resume(&run).unwrap();
     let mut sounds = BTreeSet::new();
     for _ in 0..5000 {
@@ -199,6 +201,7 @@ pub(super) fn synthetic(test: impl FnOnce(&mut Network, &mut Logistics, &mut Cam
     for layer in [Layer::Lower, Layer::Right] {
         world.plane_mut(layer)[..8 * 64].fill(1)
     }
+    world.plane_mut(Layer::Resources)[30 * 64 + 25] = 0x42;
     for x in [12, 47] {
         world.plane_mut(Layer::Lower)[9 * 64 + x] |= 0x40
     }
@@ -322,9 +325,21 @@ fn shipyard_consumes_thirteen_boards_before_a_builder_can_found_a_port() {
         assert_eq!(old.ships(), c.ships());
         assert!(c.command(Order::Found, net, l).is_err());
         assert_eq!(net.queries().owner(dest), None);
+        let mut crossings = 0;
         for _ in 0..1000 {
             c.maritime.advance(net, l, 99);
+            let ship = &c.ships()[0];
+            if ship.landed() {
+                assert_eq!(ship.remaining(), 0);
+                break;
+            }
+            if ship.remaining() == 240 {
+                crossings += 1;
+            }
+            assert!(ship.sailing());
+            assert!(c.command(Order::Land(0), net, l).is_err());
         }
+        assert!(crossings > 1);
         assert!(c.ships()[0].landed());
         assert!(c.command(Order::Land(1), net, l).is_err());
         c.command(Order::Land(0), net, l).unwrap();
@@ -335,4 +350,129 @@ fn shipyard_consumes_thirteen_boards_before_a_builder_can_found_a_port() {
         assert_eq!((b.stock[1], b.stock[2]), (4, 6));
         assert_eq!(l.workers[&b.assigned.unwrap()].job, Job::Builder);
     })
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn all_campaigns_resume_traffic_and_wildlife_across_a_decay_boundary() {
+    let root = installation();
+    let rules = WorldRules::load(&root).unwrap();
+    let start = GoldStart::load(&root, Stock::Normal).unwrap();
+    for index in 1..=19 {
+        let spec = if index <= 10 {
+            Mission::load(&root, index)
+        } else {
+            Mission::world(&root, index - 10)
+        }
+        .unwrap();
+        let name = spec.path();
+        let mut map = Map::load(&root.join(&name)).unwrap();
+        let mut run = Replay::mission(&mut map.world, &rules, spec, start.clone(), 1234).unwrap();
+        let advance = |run: &mut Replay| {
+            if run.campaign().unwrap().diary().is_some() {
+                let tick = run.simulation().ticks() + 1;
+                run.schedule(
+                    Stamp { tick, sequence: 0 },
+                    Command::Campaign(Order::Continue),
+                )
+                .unwrap();
+            }
+            run.step()
+        };
+        for _ in 0..481 {
+            advance(&mut run);
+        }
+        let capture = |r: &Replay| {
+            Save::capture(r, &name, Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap()
+        };
+        let mut twin = Save::decode(&capture(&run)).unwrap().resume(&run).unwrap();
+        for t in 482..=540 {
+            assert_eq!(advance(&mut run), advance(&mut twin), "{name} tick {t}");
+        }
+        assert!(run.checkpoint() == twin.checkpoint(), "{name}");
+        assert!(capture(&run) == capture(&twin), "{name}");
+    }
+}
+
+#[test]
+fn rival_extraction_uses_one_deposit_and_legacy_withdrawals_are_cumulative() {
+    synthetic(|net, _, campaign| {
+        let at = Node { x: 25, y: 30 };
+        let mut rng = GameplayRng::new(1);
+        let mut mine = |n: &mut Network| fields::extract(n, at, BuildingKind::CoalMine, &mut rng);
+        assert!(mine(net));
+        campaign.rivals[0].on_map(net, |view, _, _| {
+            assert_eq!(view.queries().resource(at), 0x41);
+            assert!(mine(view));
+        });
+        assert!(!mine(net));
+        assert_eq!(net.queries().resource(at), 0x40);
+        assert!(campaign.rivals[0].topology.resources.is_empty());
+        net.state.resources.insert(at, 0x41);
+        merge_deposits(net, BTreeMap::from([(at, 0x41)])).unwrap();
+        assert_eq!(net.queries().resource(at), 0x40);
+        merge_deposits(net, BTreeMap::from([(at, 0x40)])).unwrap();
+        assert_eq!(net.queries().resource(at), 0x40);
+        assert!(merge_deposits(net, BTreeMap::from([(at, 0x49)])).is_err());
+    })
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn map_starts_precede_scripted_hqs_and_old_campaigns_keep_their_roster() {
+    let root = installation();
+    let rules = WorldRules::load(&root).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    for chapter in [1, 4, 6, 7, 9] {
+        let fresh = Mission::load(&root, chapter).unwrap();
+        let scripted = Mission::scripted(&root, chapter).unwrap();
+        let changed: Vec<_> = fresh
+            .actors
+            .iter()
+            .zip(&scripted.actors)
+            .enumerate()
+            .filter_map(|(i, (a, b))| (a.hq != b.hq).then_some(i))
+            .collect();
+        let expected: &[usize] = match chapter {
+            1 | 4 => &[0],
+            6 => &[1],
+            9 => &[0, 1],
+            _ => &[],
+        };
+        assert_eq!(changed, expected, "chapter {chapter}");
+        if chapter == 7 {
+            assert_eq!(fresh.actors[2].hq, Some(Node { x: 40, y: 54 }));
+        }
+        let name = fresh.path();
+        for spec in [scripted, fresh] {
+            let mut original = Map::load(&root.join(&name)).unwrap();
+            let mut run = Replay::mission(
+                &mut original.world,
+                &rules,
+                spec.clone(),
+                stock.clone(),
+                1234,
+            )
+            .unwrap();
+            run.step();
+            let bytes = Save::capture(&run, &name, Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap();
+            let save = Save::decode(&bytes).unwrap();
+            let restored = save.mission_base(&root).unwrap().unwrap();
+            assert_eq!(restored.actors, spec.actors);
+            let mut map = Map::load(&root.join(&name)).unwrap();
+            let base =
+                Replay::mission(&mut map.world, &rules, restored, stock.clone(), 1234).unwrap();
+            let mut twin = save.resume(&base).unwrap();
+            for _ in 0..50 {
+                assert_eq!(run.step(), twin.step());
+            }
+            assert!(run.checkpoint() == twin.checkpoint());
+        }
+    }
 }

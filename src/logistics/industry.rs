@@ -232,7 +232,7 @@ pub(crate) struct Works {
     pub(super) garrisons: BTreeSet<FlagId>,
     pub(super) revealed: BTreeSet<Node>,
     pub(super) claims: BTreeSet<Node>,
-    pub(super) stumps: BTreeMap<u64, Vec<Node>>,
+    pub(super) decaying: BTreeMap<u64, Vec<Node>>,
 }
 impl Works {
     pub(super) fn new(scripts: Arc<Scripts>, priorities: Priorities) -> Self {
@@ -255,7 +255,7 @@ impl Works {
             garrisons: Default::default(),
             revealed: Default::default(),
             claims: BTreeSet::new(),
-            stumps: BTreeMap::new(),
+            decaying: BTreeMap::new(),
         }
     }
     pub(super) fn index(&mut self, flag: FlagId) {

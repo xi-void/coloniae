@@ -325,9 +325,9 @@ The simulation supplies the single gameplay RNG. Never let the camera,
 audio renderer, unlock profile or choice of speed determine those rolls.
 Strength propagation runs on origin changes. Keep the two concepts of land
 ownership and explored nodes separate. Surveyors, ships and soldiers have
-physical positions and ordered steps. The first resident of a garrison
-remains a logistics worker. Campaign and standalone posts now share the
-extra rank and reinforcement model.
+physical positions and ordered steps. Each staffed garrison has a worker
+assigned to its workplace. Any stationed rank can occupy that slot.
+Campaign and standalone posts share the extra rank and reinforcement model.
 
 At a diary boundary the host returns outstanding ticks to the accumulator
 and stops adding elapsed time. Continue is a command on the next tick.
@@ -423,6 +423,8 @@ surface. These boundaries apply equally to startup, free play and campaigns.
   and caption, including on hover. The [DOS comparison](M012_CONSTRUCTION_WINDOWS.md)
   distinguishes map stages from the window. Completion closes the order
   and discards any captured button. The player can reopen the building.
+* **Window ownership.** [The shared desktop](#concurrent-windows) orders
+  building inspections, the transient action window and settings together.
 * **Intent and execution.** Context, settings and paint share the hit
   rectangles in `src/render/interface/`. Selection, hover, attack count,
   ship index, warehouse edit mode and the demolition question are local.
@@ -469,8 +471,8 @@ surface. These boundaries apply equally to startup, free play and campaigns.
   a scout cannot reveal anything.
 * **Military.** A resident, extra ranks and inbound journeys are distinct.
   Campaign and standalone garrisons use the same `Posts` code. A standalone
-  settlement uses interior occupation. Check demand at the existing
-  reinforcement phase and dispatch from reachable stores. A lost
+  settlement uses interior occupation. Check demand on an occupation
+  change and at the regular reinforcement phase. Dispatch from reachable stores. A lost
   connection or removed post can put a marching soldier into recovery.
   Player field defense has one saved decision per attacked target.
   Expedition ships still use the M009 port and cargo model.
@@ -489,11 +491,107 @@ surface. These boundaries apply equally to startup, free play and campaigns.
   scan the map for port sites on demand. The [stress results](M012_VERIFICATION.md)
   measure ordinary economics separately from these costs.
 
-## Planned vanilla integration
+## M013 · Vanilla integration in progress
 
-- **M013.** Check ordinary player journeys against German Gold and compare
-  the same simulation inputs in interactive, headless and restored runs.
-  Use the [open reports](KNOWN_ISSUES.md) to identify missing cases.
+The [verification record](M013_VERIFICATION.md) tracks acceptance. The
+following paths are implemented. The [movement plan](PATHFINDING_AND_MOVEMENT.md)
+remains future work.
+
+* **Road use.** `roads/usage.rs` holds a sparse, ordered set of positive
+  ages, permanent improvements and upgraded flag IDs per topology. The
+  routing load in `roads/routing.rs` still prices a search. It neither
+  measures road age nor counts cargo. A staffed normal segment accrues one
+  use for a new walking leg or an ordinary pickup. Promotions apply before
+  decay on the same tick. Derive a grade-2 edge during surface composition.
+  A split inherits grade and age on each child. Removing a road retires its
+  counters while surviving flags keep their appearance.
+* **Staffing.** `logistics/pack.rs` tracks a second assignment by road ID.
+  A missing assignment on a staffed upgraded road represents demand.
+  At an orders pulse, search for a reachable stocked store from the first
+  endpoint, debit one donkey and send a physical recruit. The human slot
+  and helper statistics remain independent. Both use the same pickup,
+  exchange, reservation, walking and recovery paths. One load can have only
+  one claimant. A removed segment releases the assignments, retaining
+  existing workers and their loads. Validate both directions on restore.
+* **Living scenery.** `logistics/wildlife.rs` updates stable actor IDs in
+  order. The spatial species index is also used by hunters. A claim pins
+  one huntable ID. Steps, rests, population changes and weighted choices
+  belong to the simulation. Rendering looks up direction, progress and
+  walking phase without drawing random values. The human settlement owns
+  the moving population. Rival hunting remains a separate limitation.
+* **Startup.** [Roman map starts](ARCHAEOLOGY.md#roman-campaign-starts)
+  take precedence over redundant scripted HQs. A missing map start can
+  still come from the script. `Save::mission_base` selects the old script
+  layout only for a matching roster. Reconstruct the base from installed
+  records before applying ordinary validation.
+* **Campaign.** Each rival borrows the same sparse resource changes for
+  its economic turn. Mine and fish depletion is visible to the next side.
+  Roads and buildings remain per settlement. Reinforcements check their
+  own road and territory before stepping. Disruption sends the rank back
+  from its current location. Ships stay underway through the final movement
+  countdown. The destination node alone cannot authorize disembarkation.
+* **Presentation.** Load the four national building lists and anchors from
+  the installation. Use the Roman mission cast for opponent buildings
+  and flags. Pair mill sail and shadow frames, shade smoke through the
+  palette, attach cargo to the walking donkey and draw ships and wildlife
+  using remaining step distance with signed height correction. None of
+  these views participates in a checkpoint.
+* **Persistence.** The [v6 envelope](NATIVE_SAVES.md#traffic-and-wildlife-v6)
+  binds use records, pack assignments and animal motion to their owners.
+  Replay compares actual pending work and game RNG at tick boundaries.
+
+#### M013 post-display corrections
+
+* **Soldiers.** A garrison journey exposes a read-only motion sample.
+  The renderer groups all arrivals at a node in dispatch order and
+  projects each from its own incoming edge using worker door and grade
+  arithmetic. Combat delays never pass through this calculation. The
+  shared 8 Hz simulation owns the arrival time.
+* **Destruction.** Removal retires the building and settles its economy
+  once. A completed building leaves a static map object. The existing
+  sparse decay queue carries the next row visit across checkpoints.
+  Site, road and helper queries read the same object. Capture retains
+  the post and tests previously exposed workplaces when land changes.
+  The campaign mirrors remains at otherwise unoccupied nodes. Dynamic
+  flames, smoke and sound require live sight. Pausing or redrawing cannot
+  change the countdown.
+* **Stop sign.** Read the same management predicate used to admit orders.
+  Installed national building offsets place map sprite 46. There is no
+  second persistent display toggle.
+
+### Garrison management
+
+`Replay::step` samples the three occupation percentages once before
+the first relevant military command or reset. After the tick's ordered
+commands and normal logistics work, `occupation_changed` compares the
+final percentages. Opposite presses that cancel in the same tick create
+no journeys. A strength change alone affects subsequent choices without
+swapping stationed soldiers. A regular review on frame 28 modulo 32
+already covers every band, so it replaces the extra pass on that tick.
+There is no per-tick dirty queue or new save field.
+
+On a change, classify the player's staffed garrisons in flag ID order
+against opposing HQs and military posts on the same continent. Use
+wrapped distance and current capture ownership. Only changed bands
+require an adjustment. Local play uses the interior band. Count journeys
+by destination once. Departures leave the roster on commitment and
+become available in the store only on arrival. A stopped or disconnected
+store cannot take a withdrawal. The regular review retries blocked work.
+
+`Logistics::stationed` counts five ranks across the workplace worker
+and arrived reinforcements. Display, defense and withdrawal can query
+the same population without reordering it. When a numbered resident
+leaves for home, the returning worker keeps that ID. A reinforcement
+already inside can take over the job without a new hire. Version 6
+represents extras as ranks, so they acquire a worker ID when needed.
+Ties consume an extra first. Field combat still has rank-based journeys.
+
+Process deficits by fewest soldiers committed, then flag ID. The normal
+hiring search, stock and physical exits constrain dispatch. A soldier
+crossing the store doorstep still occupies that exit on a second press.
+One busy exit cannot prevent withdrawals elsewhere. For evidence and
+differences from Gold's order cycle see [D69 and D70](DEVIATIONS.md)
+and the [M013 measurements](M013_VERIFICATION.md#military-occupation-and-selection).
 
 ### M014 · Pathfinding, Worker Movement and Logistics Optimization
 
@@ -553,3 +651,44 @@ Collect representative results before choosing numerical targets. Compare identi
 - M002 checks replay with different redraw counts and records the ordering of instrumented gameplay draws. Keep binary input and any compatibility repair as distinct stages.
 - M003 measures frontier width, repeated edits, failed searches and equal-cost choices. An added shortcut may improve a path even if no previously cached segment changed. Use conservative invalidation until a tighter rule is verified.
 - M004 exercises lost reservations. M005 compares indexed demand with an exhaustive check and measures a tick with 22 simultaneous road removals. Check queue and inventory contents alongside event counts.
+
+### Concurrent windows
+
+`Interface` owns one local `Desktop`. The last entry in its `Vec<Pane>`
+is in front. A pane contains either a contextual `Menu` or a settings
+`Window`. Each retains its position, fold state, page and controls.
+The action menu follows terrain selection. Opening a different building
+creates a separate inspection. Settings retain their per-kind toggles
+and last closed positions. Population is limited by the windows opened,
+with no fixed slot budget for inspections.
+
+* **Drawing.** Paint the map and panel, traverse the stack from back to
+  front, then draw any campaign or file dialog and the original hand.
+  Read ranks, wares, staff and policy from the current replay. An
+  occupation setting requests a change. The garrison row shows the
+  current stationed counts with generals first. Only the terrain action
+  window owns a map selection mark. Inspections can coexist with it.
+* **Picking.** Search the same clipped logical rectangles in reverse
+  order, including blank areas. A left press raises its target and a
+  pressed control keeps the gesture until release or cancellation.
+  Only the exposed window can hover. A right press cancels pending
+  controls and dismisses one hit window. Only uncovered terrain can
+  start map scrolling. The title grip and frame positions are in
+  logical pixels. The X11 viewport already converts host coordinates
+  when a window resizes or fullscreen changes.
+* **Lifetime.** Check each inspection against the current building at
+  the node, its flag, type, completion record and campaign capture
+  state. The HQ uses its depot flag. A site closes upon completion.
+  Dropping a window drops any button it held. Consume a press aimed at a
+  window that vanished on that sample. Validate again before asking to
+  demolish from a flag. The simulation remains responsible for accepting
+  the resulting command.
+* **Dialogs.** Demolition and quit confirmations own the desktop while
+  open. Save/load and campaign messages keep their dedicated input paths.
+  Background inspections still expire as the simulation advances. A
+  successful load replaces the desktop, retaining host audio settings.
+  No focus, grip, hover, position or window state enters saves, gameplay
+  randomness, replay or the fixed tick schedule.
+
+See [the Gold handlers](ARCHAEOLOGY.md#desktop-and-window-management)
+and [verification](M013_VERIFICATION.md#concurrent-windows).

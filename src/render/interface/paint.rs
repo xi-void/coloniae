@@ -42,7 +42,10 @@ impl Interface {
         for (i, id) in [32, 174, 65, 44].into_iter().enumerate() {
             let r = panel(self.size, i as i32);
             let active = matches!(i, 1 | 2);
-            let pressed = (i == 2 && self.aid) || (active && desk.mouse_down_on(r));
+            let pressed = (i == 2 && self.aid)
+                || (active
+                    && desk.mouse_down_on(r)
+                    && !self.mouse.is_some_and(|p| self.desktop.covers(p)));
             desk.button(r, 2, pressed, active);
             desk.sprite(&self.art.icons[&id], r.center());
         }
@@ -57,14 +60,13 @@ impl Interface {
                 false,
             );
         }
-        if !self.help_on_top() {
-            desk.settings(run);
-        }
-        if let Some(menu) = &self.menu {
-            desk.menu(menu, run, flags);
-        }
-        if self.help_on_top() {
-            desk.settings(run);
+        let hover = self.mouse.and_then(|p| self.desktop.hit(p));
+        for (z, pane) in self.desktop.stack.iter().enumerate() {
+            let active = z + 1 == self.desktop.stack.len();
+            match pane {
+                Pane::Context(m) => desk.menu(m, run, flags, active, hover == Some(z)),
+                Pane::Settings(w) => desk.settings(w, run, active),
+            }
         }
         if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {
             desk.diary(c)
@@ -78,8 +80,10 @@ impl Interface {
                 desk.sprite(&self.art.sprites["handw"], (x - 16, y - 16));
                 return;
             }
-            let road =
-                self.files.is_none() && self.visible_draft(net).is_some() && self.menu.is_none();
+            let road = self.files.is_none()
+                && self.visible_draft(net).is_some()
+                && self.activity().is_none()
+                && !self.mouse.is_some_and(|p| self.desktop.covers(p));
             let (name, dx, dy) = match (self.right, road, self.left) {
                 (true, _, _) => ("handc", 15, 10),
                 (_, true, true) => ("handl", 10, 6),
@@ -201,15 +205,18 @@ impl Desk<'_> {
                 }
             }
             self.slot(21, (x, y));
-        } else if let Some(menu) = &self.ui.menu {
+        } else if let Some(menu) = self
+            .ui
+            .activity()
+            .and_then(|i| self.ui.desktop.stack[i].context())
+        {
             self.slot(20, screen(menu.node));
         }
-        if let Some(p) = self.ui.mouse.filter(|&p| {
-            field(self.ui.size, p)
-                && !self.ui.settings.covers(p)
-                && !self.ui.right
-                && !self.ui.menu.as_ref().is_some_and(|m| m.area.contains(p))
-        }) {
+        if let Some(p) = self
+            .ui
+            .mouse
+            .filter(|&p| field(self.ui.size, p) && !self.ui.desktop.covers(p) && !self.ui.right)
+        {
             let node = camera.pick(world, net, p);
             let cursor = if draft.is_none() {
                 Aid::at(net, node).map(Aid::cursor)
@@ -266,17 +273,19 @@ impl Desk<'_> {
         let lines = diary_lines(story, hint, columns);
         for (i, line) in lines.iter().enumerate().take(390 / 14 - 1) {
             for (j, &ch) in line.iter().enumerate() {
-                if let Some((advance, _)) = ch
+                if let Some((advance, glyph)) = ch
                     .checked_sub(32)
                     .and_then(|id| art.font.get(id as usize))
                     .and_then(Option::as_ref)
                 {
                     let left = x + 20 + 8 * j as i32 + (8 - advance) / 2;
-                    self.caption(
-                        &[ch],
+                    // TEXTOUT::Put centers the glyph in an eight-pixel cell.
+                    // Proportional Width omits codes above BF, including ß.
+                    self.glyph(
+                        glyph,
                         Rect(x, y, 600, 440),
-                        false,
-                        Some((left + advance, y + 30 + 14 * i as i32, 1)),
+                        (left, y + 30 + 14 * i as i32),
+                        1,
                     );
                 }
             }
@@ -338,7 +347,9 @@ fn diary_lines<'a>(story: &'a [u8], hint: &'a [u8], columns: usize) -> Vec<&'a [
     let mut lines = Vec::new();
     for mut text in [story, hint].into_iter().filter(|s| !s.is_empty()) {
         if !lines.is_empty() {
-            lines.push(&[][..])
+            // MISSIONWIN adds a separate string with two CRLFs.
+            // TEXTLIST appends both empty lines and the empty tail.
+            lines.extend([&[][..]; 3]);
         }
         loop {
             let end = text
@@ -373,7 +384,7 @@ fn diary_cell_wrap_preserves_each_gold_line_break() {
     let lines = diary_lines(b"aa bbb c@@@@@@d", b"end", 5);
     assert_eq!(
         lines,
-        ["aa", "bbb c", "", "", "d", "", "end"].map(str::as_bytes)
+        ["aa", "bbb c", "", "", "d", "", "", "", "end"].map(str::as_bytes)
     );
 }
 
@@ -534,7 +545,7 @@ fn settings_fit_each_logical_desktop_including_tool_and_military_controls() {
     let gfx = Graphics::load(&dir, 0).unwrap();
     let art = InterfaceArt::load(&dir, &gfx).unwrap();
     for size in Resolution::ALL {
-        let mut settings = Settings::new(size);
+        let mut settings = Desktop::new(size);
         for view in [
             View::Main,
             View::Tools,
@@ -551,7 +562,7 @@ fn settings_fit_each_logical_desktop_including_tool_and_military_controls() {
         .chain((0..art.help.len()).map(View::Help))
         {
             settings.toggle(view, &art);
-            let win = settings.stack.last().unwrap();
+            let win = settings.front().unwrap();
             let check = |Rect(x, y, w, h): Rect| {
                 assert!(
                     size.contains((x, y)) && size.contains((x + w - 1, y + h - 1)),
@@ -563,4 +574,61 @@ fn settings_fit_each_logical_desktop_including_tool_and_military_controls() {
             assert!(settings.dismiss());
         }
     }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn only_the_activity_window_marks_a_selected_node() {
+    use crate::{
+        assets::Map,
+        logistics::{schedule_timber, GoldStart, Stock},
+    };
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&root, map.set).unwrap();
+    let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+    let start = map.start.unwrap();
+    let mut run = Replay::with_hq(
+        &mut map.world,
+        gfx.rules(),
+        start,
+        GoldStart::load(&root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    schedule_timber(&mut run).unwrap();
+    for _ in 0..21 {
+        run.step();
+    }
+    let site = run
+        .logistics()
+        .unwrap()
+        .buildings()
+        .next()
+        .unwrap()
+        .position;
+    let camera = Camera::at_site(run.world(), run.network(), start);
+    let draw = |ui: &Interface| {
+        let mut actual = Surface::new(ui.size, 1);
+        Desk {
+            dst: &mut actual,
+            gfx: &gfx,
+            ui,
+        }
+        .markers(camera, run.network());
+        actual
+    };
+    let mut expected = Surface::new(ui.size, 1);
+    for node in [start, site] {
+        ui.inspect(&run, node, ui.size.center());
+        assert!(draw(&ui) == expected);
+    }
+    assert_eq!(ui.desktop.stack.len(), 2);
+    let gate = run.world().neighbour(start, Direction::SouthEast);
+    ui.inspect(&run, gate, ui.size.center());
+    let (x, y) = camera.screen(run.world(), run.network(), gate);
+    blit(&mut expected, gfx.shape(20).unwrap(), x, y, &gfx.shadow);
+    assert!(draw(&ui) == expected);
+    assert!(ui.dismiss());
+    assert!(draw(&ui) == Surface::new(ui.size, 1));
 }

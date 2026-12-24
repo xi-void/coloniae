@@ -45,7 +45,12 @@ impl Vessel {
         self.loading.is_some()
     }
     pub fn sailing(&self) -> bool {
-        !self.trip.route.is_empty()
+        !self.trip.route.is_empty() || self.trip.wait != 0
+    }
+
+    /// The position already names the destination node during a crossing.
+    pub(crate) fn remaining(&self) -> u8 {
+        self.trip.wait * 16
     }
 }
 #[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -73,6 +78,11 @@ impl Campaign {
                 .is_none_or(|y| y.worker.is_none())
     }
     pub(crate) fn removed(&mut self, net: &mut Network, l: &mut Logistics, n: Node, f: FlagId) {
+        self.release_site(net, l, n, f);
+        self.share_fire(net, l, n, 0);
+        self.borders(net, l);
+    }
+    pub(super) fn release_site(&mut self, net: &Network, l: &mut Logistics, n: Node, f: FlagId) {
         self.military.posts.withdraw_post(net, l, n);
         self.maritime.yards.remove(&n);
         l.shipyards.remove(&n);
@@ -86,7 +96,6 @@ impl Campaign {
                 v.trip.route.clear();
             }
         }
-        self.borders(net, l);
     }
     pub fn hulls(&self) -> impl Iterator<Item = (Node, u8)> + '_ {
         self.maritime
@@ -123,6 +132,7 @@ impl Fleet {
             })
             && self.vessels.iter().all(|v| {
                 v.trip.valid(w)
+                    && v.trip.wait < 16
                     && v.loading.as_ref().is_none_or(dock)
                     && (!v.expedition || v.loading.is_none())
                     && (v.destination.is_none() || v.expedition)

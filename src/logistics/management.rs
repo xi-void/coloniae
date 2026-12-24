@@ -113,12 +113,20 @@ impl Management {
     pub fn coins(&self, f: FlagId) -> bool {
         !self.no_coins.contains(&f)
     }
-    pub(super) fn ordering(&self, f: FlagId) -> bool {
+    pub(crate) fn ordering(&self, f: FlagId) -> bool {
         self.producing(f) && self.coins(f)
     }
     pub fn military(&self, i: u8) -> u8 {
         self.military.get(i as usize).copied().unwrap_or_default()
     }
+    pub(crate) fn occupation_settings(&self) -> [u8; 3] {
+        [self.military[4], self.military[5], self.military[6]]
+    }
+
+    pub(super) fn prefer_strong(&self) -> bool {
+        self.military[1] >= 50
+    }
+
     pub fn reserve(&self, rank: u8) -> (u8, u8) {
         let i = rank as usize;
         self.held.get(i).map_or((0, 0), |&n| (n, self.wanted[i]))
@@ -356,7 +364,7 @@ impl Logistics {
 
     pub(super) fn preferred_ranks(&self) -> impl Iterator<Item = Job> {
         let mut ranks = Job::RANKS;
-        if self.management().military(1) >= 50 {
+        if self.management().prefer_strong() {
             ranks.reverse();
         }
         ranks.into_iter()
@@ -382,6 +390,21 @@ impl Logistics {
             self.works.management.held[i] -= 1;
         }
     }
+    /// The workplace and arrived reinforcements form one garrison. Keep
+    /// arrival order and the resident ID out of rank comparisons.
+    pub(crate) fn stationed(&self, b: &Building, reinforcements: &[u8]) -> [usize; 5] {
+        let mut counts = [0; Job::RANKS.len()];
+        if let Some(job) = self.resident(b) {
+            if let Some(i) = Job::RANKS.iter().position(|&j| j == job) {
+                counts[i] += 1;
+            }
+        }
+        for &rank in reinforcements {
+            counts[usize::from(rank)] += 1;
+        }
+        counts
+    }
+
     pub fn occupation(&self, f: FlagId, threat: u8) -> u8 {
         let Some(cap) = self
             .building(f)

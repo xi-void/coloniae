@@ -35,27 +35,25 @@ impl Painter<'_> {
         }
     }
 
-    pub fn headquarters(&mut self, x: i32, y: i32, open: bool) {
+    pub fn headquarters(&mut self, x: i32, y: i32, l: &Logistics, art: &Workers) {
+        let open = l.depot().door_open();
         for slot in [251, 250, 254] {
             if slot != 254 || open {
-                blit(
-                    self.dst,
-                    self.flags.shape(slot).unwrap(),
-                    x,
-                    y,
-                    &self.gfx.shadow,
-                );
+                if let Some(shape) = self.flags.shape(slot) {
+                    blit(self.dst, shape, x, y, &self.gfx.shadow);
+                }
             }
         }
-        // Roman BLDINFO anchors the four manned HQ pennants.
+        let (dx, dy) = art.sites[self.flags.nation][24].pennant;
         for i in 0..4 {
             let frame = (usize::from(self.phase) + 3 * i) % 8;
-            blit(
+            super::blit_color(
                 self.dst,
                 self.gfx.shape(3162 + frame).unwrap(),
-                x - 18,
-                y - 114 + 3 * i as i32,
+                x + dx,
+                y + dy - 2 + 3 * i as i32,
                 &self.gfx.shadow,
+                l.depot().owner,
             );
         }
     }
@@ -67,10 +65,29 @@ impl Painter<'_> {
         }
     }
 
+    fn production_effects(
+        &mut self,
+        kind: crate::logistics::BuildingKind,
+        smoke: Option<(i32, i32)>,
+        producing: bool,
+        offset: usize,
+        (x, y): (i32, i32),
+    ) {
+        let phase = usize::from(self.phase);
+        let cycle = (phase + offset) & 7;
+        if let Some((dx, dy)) = smoke.filter(|_| producing) {
+            if let Some(smoke) = self.gfx.shape(700 + (offset & 3) * 8 + cycle) {
+                blit(self.dst, smoke, x + dx, y + dy, &self.gfx.smoke);
+            }
+        }
+        if kind == crate::logistics::BuildingKind::Mill {
+            self.pair(460 + if producing { 5 * cycle } else { 0 }, x, y, 100);
+        }
+    }
     pub fn site(&mut self, l: &Logistics, b: &Building, art: &Workers, x: i32, y: i32) {
         let number = l.picture(b.kind);
         let base = 250 + 5 * number;
-        let anchors = &art.sites[b.kind as usize];
+        let anchors = &art.sites[self.flags.nation][b.kind as usize];
         match b.stage {
             Stage::Leveling => self.pair(450, x, y, 100),
             Stage::Construction => {
@@ -99,6 +116,9 @@ impl Painter<'_> {
                 self.pair(base, x, y, 100);
                 use crate::logistics::BuildingKind::*;
                 let phase = usize::from(self.phase);
+                let producing = b.staffed() && b.started.is_some();
+                let offset = usize::from(b.flag.phase());
+                self.production_effects(b.kind, anchors.smoke, producing, offset, (x, y));
                 let mut draw = |shape: Option<&crate::assets::Shape>, (dx, dy): (i32, i32)| {
                     if let Some(s) = shape {
                         blit(self.dst, s, x + dx, y + dy, &self.gfx.shadow);
@@ -119,7 +139,7 @@ impl Painter<'_> {
                         }
                     }
                     k if k.garrison() > 0 && b.staffed() => {
-                        let site = &art.sites[k as usize];
+                        let site = &art.sites[self.flags.nation][k as usize];
                         draw(
                             self.gfx
                                 .shape(3162 + ((phase + usize::from(b.flag.phase())) & 7)),
@@ -132,6 +152,11 @@ impl Painter<'_> {
                 if l.depot_at(b.position).is_some_and(|d| d.door_open()) {
                     draw(self.flags.shape(base + 4), (0, 0));
                 }
+                // Gold uses the same stopped state for ordinary production
+                // and garrison coin orders. Read the actual economic switch.
+                if !l.management().ordering(b.flag) {
+                    draw(self.gfx.shape(46), anchors.sign);
+                }
                 if let Some(step) = l.production_pose(b) {
                     self.script(art, step, x, y)
                 }
@@ -142,7 +167,7 @@ impl Painter<'_> {
     // Traverse the installed builder anchors. This animation is cosmetic.
     // Bounce at the ends without consuming the gameplay generator.
     fn builder(&mut self, l: &Logistics, b: &Building, art: &Workers, x: i32, y: i32) {
-        let a = &art.sites[b.kind as usize];
+        let a = &art.sites[self.flags.nation][b.kind as usize];
         let mut t = (l.tick() - b.builder_since) as i32;
         let (mut px, mut py) = (28, 28);
         let mut spot = a.start;
@@ -240,6 +265,12 @@ impl Painter<'_> {
                     blit(self.dst, shape, at.0, at.1, &self.gfx.shadow);
                 }
             }
+            if let Some(ware) = material {
+                let (dx, dy) = art.pack_offsets[dir * 8 + frame];
+                if let Some(load) = self.gfx.shape(2200 + self.gfx.carry[ware as usize]) {
+                    blit(self.dst, load, at.0 + dx, at.1 + dy, &self.gfx.shadow);
+                }
+            }
             return;
         }
         let pose = art.pose(job, material, fat, dir, frame);
@@ -270,6 +301,45 @@ impl Painter<'_> {
         );
     }
 
+    pub(super) fn step_position(
+        &self,
+        net: &Network,
+        l: &Logistics,
+        art: &Workers,
+        m: crate::logistics::Motion,
+        (mut x, mut y): (i32, i32),
+    ) -> (i32, i32) {
+        let door = |n| {
+            if n == l.depot().position {
+                Some(art.sites[self.flags.nation][24].door)
+            } else {
+                l.building_at(n)
+                    .map(|b| art.sites[self.flags.nation][b.kind as usize].door)
+            }
+        };
+        let world = net.queries();
+
+        // Interpolate backwards from the projected destination. Shift
+        // grade separately, preserving signed rounding on descending steps.
+        let prev = self.node.adjacent(m.direction.opposite());
+        let mut dx = (2 * (prev.x - self.node.x) + (prev.y & 1) - (self.node.y & 1)) * STEP_X / 2;
+        let mut dy = (prev.y - self.node.y) * STEP_Y;
+        if let Some((u, v)) = door(m.from) {
+            dx += u;
+            dy += v;
+        }
+        if let Some((u, v)) = door(self.node) {
+            x += u;
+            y += v;
+            dx -= u;
+            dy -= v;
+        }
+        let delta = i32::from(world.elevation(self.node)) - i32::from(world.elevation(m.from));
+        let t = i32::from(m.remaining);
+        x += (dx * t) >> 8;
+        y += ((dy * t) >> 8) + ((delta * HEIGHT_SCALE * t) >> 8);
+        (x, y)
+    }
     pub fn worker(
         &mut self,
         net: &Network,
@@ -286,35 +356,9 @@ impl Painter<'_> {
             self.script(art, pose, x, y);
             return;
         }
-        let door = |n| {
-            if n == l.depot().position {
-                Some((3, 5))
-            } else {
-                l.building_at(n).map(|b| art.sites[b.kind as usize].door)
-            }
-        };
-        let world = net.queries();
         let dir = w.facing as usize;
         let frame = if let Some(m) = w.motion {
-            // Interpolate backwards from the projected destination. Shift
-            // grade separately, preserving signed rounding on descending steps.
-            let prev = w.node.adjacent(m.direction.opposite());
-            let mut dx = (2 * (prev.x - w.node.x) + (prev.y & 1) - (w.node.y & 1)) * STEP_X / 2;
-            let mut dy = (prev.y - w.node.y) * STEP_Y;
-            if let Some((u, v)) = door(m.from) {
-                dx += u;
-                dy += v;
-            }
-            if let Some((u, v)) = door(w.node) {
-                x += u;
-                y += v;
-                dx -= u;
-                dy -= v;
-            }
-            let delta = i32::from(world.elevation(w.node)) - i32::from(world.elevation(m.from));
-            let t = i32::from(m.remaining);
-            x += (dx * t) >> 8;
-            y += ((dy * t) >> 8) + ((delta * HEIGHT_SCALE * t) >> 8);
+            (x, y) = self.step_position(net, l, art, m, (x, y));
             usize::from(self.phase & 7)
         } else {
             6
@@ -327,5 +371,90 @@ impl Painter<'_> {
             (dir, frame),
             (x, y),
         );
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn national_production_phases_shadows_and_transport_art() {
+    use super::WIDTH;
+    use crate::logistics::BuildingKind::*;
+    use std::{collections::BTreeSet, path::PathBuf};
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    for set in 0..3 {
+        let gfx = Graphics::load(&root, set).unwrap();
+        let roman = FlagSprites::load(&root, set).unwrap();
+        let art = Workers::load(&root, &gfx, &roman).unwrap();
+        assert!((30..36).all(|s| gfx.boats[s].is_some()));
+        assert!((2000..2051).all(|s| gfx.shape(s).is_some()));
+        assert!((700..732).all(|s| gfx
+            .shape(s)
+            .is_some_and(|p| !p.spans.is_empty() && p.spans.iter().all(|r| r.pixels.is_empty()))));
+        let mut nations = BTreeSet::new();
+        let mut canvas = super::Surface::new(Default::default(), 0);
+        let mut cues = vec![];
+        for cast in 0..12 {
+            let flags = art.national(&roman, cast);
+            if !nations.insert(flags.nation) {
+                continue;
+            }
+            let sites = &art.sites[flags.nation];
+            for i in 0..8 {
+                assert!(
+                    flags.shape(460 + 5 * i).is_some() && flags.shape(461 + 5 * i).is_some(),
+                    "set {set} nation {} sail {i}",
+                    flags.nation
+                );
+            }
+            if flags.nation == 0 {
+                assert_eq!(sites[Bakery as usize].smoke, Some((-15, -25)));
+                assert_eq!(sites[Armory as usize].smoke, Some((-36, -32)));
+                assert_eq!(sites[Metalworks as usize].smoke, None);
+            }
+            let mut draw = |kind, enabled, phase| {
+                canvas.fill(64);
+                let mut paint = Painter {
+                    node: crate::world::Node { x: 0, y: 0 },
+                    dst: &mut canvas,
+                    cues: &mut cues,
+                    gfx: &gfx,
+                    flags,
+                    phase,
+                };
+                paint.production_effects(kind, sites[kind as usize].smoke, enabled, 3, (200, 220));
+                canvas
+                    .as_chunks::<WIDTH>()
+                    .0
+                    .iter()
+                    .skip(30)
+                    .take(280)
+                    .flat_map(|row| row[60..340].iter().copied())
+                    .collect::<Vec<_>>()
+            };
+            for kind in [Mill, Bakery, Armory] {
+                let still = draw(kind, false, 0);
+                assert_eq!(still.iter().any(|&v| v != 64), kind == Mill);
+                if kind != Mill && sites[kind as usize].smoke.is_none() {
+                    continue;
+                }
+                let mut phases = BTreeSet::new();
+                for phase in 0..8 {
+                    assert!(still == draw(kind, false, phase));
+                    let moving = draw(kind, true, phase);
+                    assert!(moving == draw(kind, true, phase + 8));
+                    if kind == Mill && phase == 5 {
+                        assert!(moving == still);
+                    }
+                    phases.insert(moving);
+                }
+                assert_eq!(
+                    phases.len(),
+                    8,
+                    "{kind:?} set {set} nation {}",
+                    flags.nation
+                );
+            }
+        }
+        assert_eq!(nations.len(), 4);
     }
 }

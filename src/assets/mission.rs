@@ -57,6 +57,42 @@ pub struct Mission {
 }
 impl Mission {
     pub fn load(root: &Path, chapter: u8) -> Result<Self> {
+        let mut mission = Self::scripted(root, chapter)?;
+        mission.apply_map_starts(root)?;
+        Ok(mission)
+    }
+
+    // MENU::StartCampaign loads the WLD before MAPCOMMANDS. An already
+    // claimed HQ cannot be placed again by SET_HOUSE. Roman VII needs
+    // the scripted location for the player without a map start.
+    pub(crate) fn apply_map_starts(&mut self, root: &Path) -> Result<()> {
+        use std::io::Read;
+        let mut header = [0; 84];
+        std::fs::File::open(root.join(self.path()))?.read_exact(&mut header)?;
+        for (index, actor) in self.actors.iter_mut().enumerate() {
+            if let Some(hq) = Self::map_start(&header, index)? {
+                actor.hq = Some(hq);
+            }
+        }
+        Ok(())
+    }
+
+    fn map_start(header: &[u8], player: usize) -> Result<Option<Node>> {
+        if player >= 7 || header.len() < 84 {
+            return Err(invalid("invalid map start index"));
+        }
+        let coord = |base: usize| {
+            let at = base + 2 * player;
+            u16::from_le_bytes([header[at], header[at + 1]])
+        };
+        let x = coord(56);
+        Ok((x != u16::MAX).then(|| Node {
+            x: i32::from(x),
+            y: i32::from(coord(70)),
+        }))
+    }
+
+    pub(crate) fn scripted(root: &Path, chapter: u8) -> Result<Self> {
         if !(1..=10).contains(&chapter) {
             return Err(invalid("campaign chapter must be 1..10"));
         }
@@ -133,13 +169,8 @@ impl Mission {
             return Err(invalid("invalid world starts"));
         }
         for p in 0..data[35] as usize {
-            let coord =
-                |i: usize| i32::from(u16::from_le_bytes([data[i + 2 * p], data[i + 2 * p + 1]]));
             m.actors.push(Start {
-                hq: Some(Node {
-                    x: coord(56),
-                    y: coord(70),
-                }),
+                hq: Some(Self::map_start(&data, p)?.ok_or_else(|| invalid("missing world HQ"))?),
                 ..Default::default()
             });
         }

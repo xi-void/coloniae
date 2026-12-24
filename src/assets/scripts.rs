@@ -35,6 +35,8 @@ pub(crate) struct Scripts {
     pub(crate) plantable: Vec<u16>,
     pub(crate) species: [u8; 8],
     huntable: [bool; 9],
+    #[serde(skip)]
+    pub(crate) animal_gait: [(u8, u8); 9],
     sow: Vec<PoseStep>,
     harvest: Vec<PoseStep>,
     fish: Vec<Vec<PoseStep>>,
@@ -117,6 +119,17 @@ impl Scripts {
                 _ => return Err(invalid("invalid animal hunting flag")),
             };
         }
+        let mut animal_gait = [(0, 1); 9];
+        for (i, pair) in animal_gait.iter_mut().enumerate() {
+            let at = 0x1cc6fc + 56 * i;
+            let record = exe
+                .get(at..at + 8)
+                .ok_or_else(|| invalid("missing animal gait"))?;
+            *pair = (record[6], record[7]);
+            if pair.0 > 3 || !matches!(pair.1, 1 | 2 | 4) {
+                return Err(invalid("invalid animal gait"));
+            }
+        }
         let mut species = [0; 8];
         let mut table = Reader(
             exe.get(0x1cc6ec..)
@@ -132,6 +145,7 @@ impl Scripts {
         Ok(Self {
             plantable,
             huntable,
+            animal_gait,
             species,
             plant: compile(r.0, 211)?,
             quarry: compile(r.0, 178)?,
@@ -166,6 +180,7 @@ impl Scripts {
             pictures: [0; 32],
             plantable: vec![0],
             species: [1; 8],
+            animal_gait: [(0, 1); 9],
             huntable: std::array::from_fn(|i| matches!(i, 1..=5 | 8)),
             plant: poses.clone(),
             quarry: poses.clone(),

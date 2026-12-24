@@ -42,6 +42,14 @@ pub(super) fn distance(w: &World, a: Node, b: Node) -> i32 {
     best
 }
 impl Campaign {
+    /// A captured post can still have a record in its former economy.
+    pub(crate) fn lost_post(&self, n: Node) -> bool {
+        self.domain
+            .captured
+            .get(&n)
+            .is_some_and(|&owner| owner != 0)
+    }
+
     pub fn visible(&self, n: Node) -> bool {
         self.seen(n) && self.domain.live.contains_key(&n)
     }
@@ -85,6 +93,90 @@ impl Campaign {
             }
         }
         self.domain.observers = observers;
+    }
+
+    // Buildings and roads have separate settlement indexes, but a burn
+    // site still occupies the ground for the player who won the land.
+    pub(super) fn share_fire(
+        &mut self,
+        net: &mut Network,
+        home: &mut Logistics,
+        at: Node,
+        source: u8,
+    ) {
+        use crate::world::Remains;
+        let top = if source == 0 {
+            &net.state
+        } else {
+            &self
+                .rivals
+                .iter()
+                .find(|r| r.economy.depot.owner == source)
+                .unwrap()
+                .topology
+        };
+        let Some(fire @ Remains::Fire { .. }) =
+            top.objects.get(&at).copied().and_then(Remains::read)
+        else {
+            return;
+        };
+        let mirror = |view: &mut Network, l: &mut Logistics| {
+            // Never replace a live object in a legacy overlapping economy.
+            if l.depot.owner != source && !view.state.has_road(at) && view.flag_at(at).is_none() {
+                l.place_fire(view, at, fire);
+            }
+        };
+        mirror(net, home);
+        for r in &mut self.rivals {
+            r.on_map(net, |view, l, _| mirror(view, l));
+        }
+    }
+
+    // Capture keeps the post. Only exposed buildings on lost land or
+    // the new border use the removal path. Preserve protected cargo.
+    fn lost_buildings(
+        &mut self,
+        net: &mut Network,
+        home: &mut Logistics,
+        exposed: Vec<(u8, Node, FlagId)>,
+    ) {
+        for (player, at, gate) in exposed {
+            let foreign = |view: &Network, n| {
+                view.queries().owner(n) != Some(player) || view.queries().border(n)
+            };
+            if !foreign(net, at) {
+                continue;
+            }
+            let remove = |view: &mut Network, l: &mut Logistics| {
+                if !l.demolish(view, player, at) {
+                    return false;
+                }
+                if let Some(j) = view.flag(gate) {
+                    if foreign(view, j.position) && !l.protects(gate) {
+                        let _ = l.edit(view, player, Edit::RemoveFlag(gate));
+                    }
+                }
+                true
+            };
+            if player == 0 {
+                if !remove(net, home) {
+                    continue;
+                }
+                self.release_site(net, home, at, gate);
+            } else {
+                let rival = self
+                    .rivals
+                    .iter_mut()
+                    .find(|r| r.economy.depot.owner == player)
+                    .unwrap();
+                rival.on_map(net, |view, l, _| {
+                    if remove(view, l) {
+                        self.military.posts.withdraw_post(view, l, at);
+                    }
+                });
+            }
+            self.share_fire(net, home, at, player);
+        }
     }
 
     pub(super) fn borders(&mut self, net: &mut Network, home: &mut Logistics) {
@@ -209,6 +301,31 @@ impl Campaign {
             for rival in &mut self.rivals {
                 rival.economy.depot.land = land[rival.economy.depot.owner as usize]
             }
+            // Collect only on a lost or captured origin, before replacing
+            // the old claims. Do not condemn an already contested post.
+            let mut exposed = Vec::new();
+            for l in std::iter::once(&*home).chain(self.rivals.iter().map(|r| &r.economy)) {
+                let p = l.depot.owner;
+                if !self
+                    .domain
+                    .origins
+                    .iter()
+                    .any(|(n, old)| old.0 == p && origins.get(n) != Some(old))
+                {
+                    continue;
+                }
+                for b in l.buildings() {
+                    let n = b.position;
+                    if !origins.contains_key(&n)
+                        && !self.domain.captured.contains_key(&n)
+                        && net.queries().owner(n) == Some(p)
+                        && !net.queries().border(n)
+                        && self.can_demolish(n)
+                    {
+                        exposed.push((p, n, b.flag));
+                    }
+                }
+            }
             let claims = &mut net.state.claims;
             claims.clear();
             net.state.borders.clear();
@@ -245,6 +362,7 @@ impl Campaign {
                 r.topology.claims.clone_from(claims);
             }
             self.domain.origins = origins;
+            self.lost_buildings(net, home, exposed);
             change = true;
         }
         self.refresh_visibility(w, home);

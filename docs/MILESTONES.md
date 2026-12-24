@@ -1,10 +1,10 @@
 # Milestone roadmap
 
-**[M012 player interaction](M012_VERIFICATION.md) has a native build.**
+**[M013 vanilla review](M013_VERIFICATION.md) is in progress.**
 [Player controls](#m012--complete-player-interaction) and
 [vanilla verification](#m013--vanilla-fidelity-stability-and-refinement)
 precede [M014 movement and logistics](PATHFINDING_AND_MOVEMENT.md),
-then [optional extensions](#future-extension-work). M013–M018 remain plans.
+then [optional extensions](#future-extension-work). M014–M018 remain plans.
 
 | Priority | What counts as complete |
 |---|---|
@@ -55,11 +55,12 @@ They were reviewed and committed separately before M010.
   exercise scripted events, unlocks and selected encounters. Progression
   through all 19 chapters by ordinary play remains open. See the
   [campaign source map](M009_CAMPAIGN.md) for combat, AI and shipping limits.
-- **Reported issues.** [G01, G02 and W01](KNOWN_ISSUES.md) are open.
-  M012 addresses the displaced-carrier case of L01. The original save
-  was unavailable.
-  Preserve each report's evidence and uncertainty until verified. A passing
-  isolated test alone cannot close a player report.
+- **Reported issues.** [G01, G02 and W01](KNOWN_ISSUES.md) await matching
+  DOS comparisons. M012 addresses the displaced-carrier case of L01.
+  The original L01 save was unavailable. The [post-display reports](KNOWN_ISSUES.md#post-display-playtesting)
+  have [native fixes and verification](M013_VERIFICATION.md#post-display-corrections).
+  L03 has a private replay fixture. Keep the remaining differences
+  separate from the corrected symptoms.
 
 ## Native saves and reproducible debugging
 
@@ -199,15 +200,25 @@ This presentation milestone leaves the numbered sequence unchanged.
 
 ### M013 · Vanilla fidelity, stability and refinement
 
+[The verification report](M013_VERIFICATION.md) separates implemented work,
+installation checks, direct DOS evidence and the remaining campaign gate.
+The preceding [M012 release](M012_VERIFICATION.md) remains the comparison point.
+
 Start from [open reports](KNOWN_ISSUES.md) and compare the affected states
 with Blue Byte handlers and German DOS behavior before changing them.
 Keep this milestone focused on the original game.
 
 | Priority | Evidence required |
 |---|---|
+| Automatic traffic upgrades | Count successful enlistments and pickups net of decay. Change land surfaces and ordinary flags at 100. Verify one human and one physical donkey, busy and empty stores, splits, interruption, conservation and restored service. See [Gold evidence](M012_ROAD_USAGE.md). |
 | G01 and G02 | Compare working and idle mill sails, bakery smoke and armory smoke (`Waffenschmiede`) at matched production phases. Check the original offsets, cadence and shadows. |
-| W01 | Animals spawn. Native roaming remains unverified. Follow an individual animal between nodes, distinguish motion from new spawns and verify hunting interactions. |
+| W01 | Compare native roaming with the original. Follow an individual animal between nodes, distinguish motion from new spawns and verify hunting interactions. |
 | L01 | Reproduce the worker report after road removal. Distinguish legitimate isolation from failed recovery despite a usable route. Account for the worker and any carried ware. |
+| [L03 · Fortress occupation](KNOWN_ISSUES.md#l03-fortress-occupation) | Replayed the two-fortress save at 1×, 2× and 4×. Keep the shared-node and isolated controls for the later movement review. |
+| [B01 · Building destruction](KNOWN_ISSUES.md#b01-building-destruction-lifecycle) | Verify fire, ashes, clearance and mid-stage restoration against the row clock. Compare collateral losses and exceptional site refreshes in Gold. |
+| [G03 · Coin delivery stop sign](KNOWN_ISSUES.md#g03-coin-delivery-stop-sign) | Keep the Roman fortress DOS pixel check and all four garrison toggle fixtures. Extend matched comparisons to other national artwork. |
+| [U01 · Concurrent windows](M013_VERIFICATION.md#concurrent-windows) | Keep inspections live alongside settings. Verify overlap, folding, dismissal, invalidation, modal isolation and input through fullscreen and resize. |
+| [L04 and U02 · Garrison management](M013_VERIFICATION.md#military-occupation-and-selection) | Check occupied slots, rank preference and physical returns on consecutive inland clicks. Preserve independent windows, generals-first grouping and activity-only selection marks. Recheck contested dispatch and capture during campaign play. |
 | Other presentation gaps | Compare matched DOS frames, including diary text, fog, national artwork, combat and ship movement. Preserve the existing terrain, HQ, worker and road fixtures. |
 | Campaign behavior | Check combat timing, reinforcement and retreat, AI priorities, contested resources, transfer of captured economies, naval routes and interrupted journeys against the [M009 limitations](M009_VERIFICATION.md#open-verification). |
 
@@ -228,6 +239,11 @@ Keep the 8 Hz simulation authoritative. Separate network routes, individual
 navigation, scheduling and visual interpolation. Profile the current code
 before selecting any search, cache or spatial index. Improve smoothness
 without changing arrival ticks, economic priorities or road occupancy.
+
+Reuse the [L03 fortress occupation trace](KNOWN_ISSUES.md#l03-fortress-occupation)
+from M013 to evaluate shared-road navigation and render-time interpolation
+at multiple frame rates. Compare individual tracks and entrance queues
+against the recorded simulation ticks. Keep the private save outside Git.
 
 | Required evidence | Exit check |
 |---|---|

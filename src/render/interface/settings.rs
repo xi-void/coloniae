@@ -1,6 +1,6 @@
 //! Gold main selection, distribution, tools and their help windows.
 //! Geometry is shared by drawing and picking. Bars never capture the pointer.
-use super::{panel, InterfaceArt, Point, Rect, Resolution};
+use super::{panel, InterfaceArt, Menu as Context, Page, Point, Rect, Resolution};
 use crate::logistics::{Manage, PriorityGroup};
 use crate::sim::replay::Command;
 
@@ -269,10 +269,47 @@ impl Window {
     }
 }
 
+/// The last entry is in front. Drawing, hit testing, capture and Escape
+/// all use this same order. Only the terrain action window is transient.
+pub(super) enum Pane {
+    Context(Context),
+    Settings(Window),
+}
+
+impl Pane {
+    pub fn area(&self) -> Rect {
+        match self {
+            Self::Context(m) => m.area,
+            Self::Settings(w) => w.area,
+        }
+    }
+
+    pub fn context(&self) -> Option<&Context> {
+        match self {
+            Self::Context(m) => Some(m),
+            _ => None,
+        }
+    }
+
+    pub fn settings(&self) -> Option<&Window> {
+        match self {
+            Self::Settings(w) => Some(w),
+            _ => None,
+        }
+    }
+
+    pub fn modal(&self) -> bool {
+        match self {
+            Self::Context(m) => matches!(m.page, Page::Destroy(_)),
+            Self::Settings(w) => w.view == Quit,
+        }
+    }
+}
+
 #[derive(Default)]
-pub(super) struct Settings {
+pub(super) struct Desktop {
     pub size: Resolution,
-    pub stack: Vec<Window>,
+    pub stack: Vec<Pane>,
     pressed: Option<(View, Part)>,
     hover: Option<(View, Part)>,
     // CONTROL returns to passive on release until the next EV_ENTER.
@@ -286,7 +323,7 @@ pub(super) struct Settings {
     pub rolled: bool,
 }
 
-impl Settings {
+impl Desktop {
     pub fn new(size: Resolution) -> Self {
         Self {
             size,
@@ -310,11 +347,41 @@ impl Settings {
             Fleet => 12,
         }
     }
-    fn remove(&mut self, i: usize) {
-        let win = self.stack.remove(i);
-        self.positions[Self::slot(win.view)] = Some((win.area.0, win.area.1));
-        self.clear();
+    pub fn front(&self) -> Option<&Window> {
+        self.stack.last()?.settings()
     }
+
+    pub fn modal(&self) -> bool {
+        self.stack.last().is_some_and(Pane::modal)
+    }
+
+    pub fn hit(&self, p: Point) -> Option<usize> {
+        if self.modal() {
+            return self
+                .stack
+                .last()?
+                .area()
+                .contains(p)
+                .then(|| self.stack.len() - 1);
+        }
+        self.stack.iter().rposition(|w| w.area().contains(p))
+    }
+
+    pub fn raise(&mut self, i: usize) {
+        self.stack[i..].rotate_left(1);
+    }
+
+    pub fn remove(&mut self, i: usize) -> Option<Point> {
+        self.clear();
+        match self.stack.remove(i) {
+            Pane::Context(m) => m.restore,
+            Pane::Settings(win) => {
+                self.positions[Self::slot(win.view)] = Some((win.area.0, win.area.1));
+                None
+            }
+        }
+    }
+
     pub fn dismiss(&mut self) -> bool {
         if self.stack.is_empty() {
             return false;
@@ -322,27 +389,38 @@ impl Settings {
         self.remove(self.stack.len() - 1);
         true
     }
+
+    pub fn cancel_press(&mut self) {
+        self.clear();
+        if let Some(Pane::Context(m)) = self.stack.last_mut() {
+            m.pressed = None;
+        }
+    }
+
     pub(super) fn clear(&mut self) {
         self.pressed = None;
         self.hover = None;
         self.passive = false;
         self.tip = None;
     }
-    pub fn front_quit(&mut self, art: &InterfaceArt) {
-        if let Some(i) = self.stack.iter().position(|w| w.view == Quit) {
-            self.remove(i);
-        }
-        self.toggle(Quit, art);
-    }
     pub fn toggle(&mut self, view: View, art: &InterfaceArt) {
-        self.clear();
+        if self.modal() {
+            return;
+        }
+        self.cancel_press();
         let slot = Self::slot(view);
-        if let Some(i) = self.stack.iter().position(|w| Self::slot(w.view) == slot) {
-            if self.stack[i].folded && self.stack[i].view == view {
-                let mut win = self.stack.remove(i);
-                win.fold(self.size);
-                self.stack.push(win);
-                return;
+        if let Some(i) = self
+            .stack
+            .iter()
+            .position(|p| p.settings().is_some_and(|w| Self::slot(w.view) == slot))
+        {
+            if let Pane::Settings(win) = &mut self.stack[i] {
+                if win.folded && win.view == view {
+                    win.fold(self.size);
+                    self.rolled = true;
+                    self.raise(i);
+                    return;
+                }
             }
             self.remove(i);
             if !matches!(view, Help(_)) {
@@ -374,7 +452,7 @@ impl Settings {
                 _ => (self.size.h - h) / 2,
             },
         ));
-        self.stack.push(Window {
+        self.stack.push(Pane::Settings(Window {
             view,
             page: if view == Transport { 4 } else { 0 },
             area: Rect(
@@ -385,13 +463,13 @@ impl Settings {
             ),
             height: h,
             folded: false,
-        });
+        }));
     }
     pub fn captured(&self) -> bool {
         self.pressed.is_some()
     }
     pub fn covers(&self, p: Point) -> bool {
-        self.stack.iter().any(|win| win.area.contains(p))
+        self.modal() || self.hit(p).is_some()
     }
     pub fn state(&self, view: View, part: Part) -> (bool, bool) {
         let key = Some((view, part));
@@ -406,37 +484,36 @@ impl Settings {
             },
         )
     }
-    // A window can consume a sample without emitting any simulation command.
+    pub fn tip_for(&self, view: View) -> Option<usize> {
+        self.tip
+            .filter(|_| self.hover.is_some_and(|(v, _)| v == view))
+    }
+
+    // Only the topmost hit or its captured control receives the sample.
     pub fn sample(
         &mut self,
         art: &InterfaceArt,
         mouse: Option<Point>,
+        index: Option<usize>,
         click: bool,
         release: bool,
-        right: bool,
         left: bool,
     ) -> Option<Option<Command>> {
         let formerly = self.hover;
         let hit = mouse.and_then(|p| {
-            if panel(self.size, 1).contains(p) {
-                return Some((Main, Panel, 0));
+            if let Some(i) = index {
+                let win = self.stack[i].settings()?;
+                win.hit(p, art).map(|(part, tip)| (win.view, part, tip))
+            } else if !self.modal() && panel(self.size, 1).contains(p) {
+                Some((Main, Panel, 0))
+            } else {
+                None
             }
-            let win = self.stack.iter().rev().find(|win| win.area.contains(p))?;
-            win.hit(p, art).map(|(part, tip)| (win.view, part, tip))
         });
         self.hover = hit.map(|(view, part, _)| (view, part));
         if formerly != self.hover {
             self.passive = left && !click;
             self.tip = hit.and_then(|(_, _, tip)| (tip != 0).then_some(tip));
-        }
-        let index = mouse.and_then(|p| self.stack.iter().rposition(|w| w.area.contains(p)));
-        if right {
-            self.clear();
-            if let Some(i) = index {
-                self.remove(i);
-                return Some(None);
-            }
-            return None;
         }
         if click {
             if self.hover == Some((Main, Panel)) {
@@ -444,18 +521,18 @@ impl Settings {
                 return Some(None);
             }
             if let Some(i) = index {
-                let win = self.stack.remove(i);
+                let rect = self.stack[i].area();
                 if let Some((x, y)) = mouse {
-                    self.drag = (x - win.area.0, y - win.area.1);
+                    self.drag = (x - rect.0, y - rect.1);
                 }
-                self.stack.push(win);
+                self.raise(i);
                 self.pressed = self.hover;
                 return Some(None);
             }
         }
         if let Some((view, part)) = self.pressed {
-            if part == Title && left {
-                if let (Some((x, y)), Some(win)) = (mouse, self.stack.last_mut()) {
+            if part == Title && (left || release) {
+                if let (Some((x, y)), Some(Pane::Settings(win))) = (mouse, self.stack.last_mut()) {
                     win.area.0 = (x - self.drag.0).clamp(0, self.size.w - win.area.2);
                     win.area.1 = (y - self.drag.1).clamp(0, self.size.h - win.area.3);
                 }
@@ -471,7 +548,9 @@ impl Settings {
                     self.toggle(Main, art);
                     return Some(None);
                 }
-                let win = self.stack.last_mut()?;
+                let Pane::Settings(win) = self.stack.last_mut()? else {
+                    return Some(None);
+                };
 
                 match part {
                     Close => {
@@ -539,6 +618,49 @@ impl Settings {
             }
             return Some(None);
         }
-        index.map(|_| None)
+        (index.is_some() || self.modal()).then_some(None)
+    }
+}
+
+#[test]
+fn hit_order_folding_and_confirmation_are_local_to_each_desktop() {
+    for size in Resolution::ALL {
+        let mut desktop = Desktop::new(size);
+        let make = |view, x| {
+            Pane::Settings(Window {
+                view,
+                page: 0,
+                area: Rect(x, 20, 200, 200),
+                height: 200,
+                folded: false,
+            })
+        };
+        desktop
+            .stack
+            .extend([make(Military, 10), make(Transport, 100), make(Goods, 150)]);
+        let at = (175, 90);
+        let hit = |d: &Desktop| {
+            d.hit(at)
+                .and_then(|i| d.stack[i].settings())
+                .map(|w| w.view)
+        };
+        assert_eq!(hit(&desktop), Some(Goods));
+        desktop.raise(0);
+        assert_eq!(hit(&desktop), Some(Military));
+        let Pane::Settings(win) = desktop.stack.last_mut().unwrap() else {
+            unreachable!()
+        };
+        win.fold(size);
+        assert_eq!(hit(&desktop), Some(Goods));
+        assert_eq!(desktop.hit((30, 30)), Some(2));
+        desktop.stack.push(make(Quit, 300));
+        assert!(desktop.modal());
+        assert_eq!(desktop.hit((30, 30)), None);
+        assert!(desktop.covers(at));
+        assert!(desktop.dismiss());
+        assert_eq!(hit(&desktop), Some(Goods));
+        desktop.remove(1);
+        assert_eq!(hit(&desktop), Some(Transport));
+        assert!(desktop.front().unwrap().folded);
     }
 }

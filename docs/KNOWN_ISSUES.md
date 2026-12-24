@@ -1,9 +1,9 @@
 # Known issues from native playtesting
 
-G01, G02 and W01 remain **open**. M012 addressed one cause of L01. The first three were reported during M008.
-The steps below are repeatable investigation setups. The original reports
-did not include an exact tick, command trace or saved game. A source trace
-can establish the expected behavior without reproducing the symptom.
+[M013 verification](M013_VERIFICATION.md) covers the native changes for G01,
+G02, W01 and L01. Matched DOS comparisons remain open. Those four original
+reports lacked an exact tick, command trace or saved game. The newer
+[fortress report](#l03-fortress-occupation) has a private save.
 
 ## Display and construction windows
 
@@ -16,9 +16,138 @@ the 440-pixel diary and several Gold windows, so it remains unavailable.
 The [construction order correction](M012_CONSTRUCTION_WINDOWS.md) removes
 the hover overlay. Exact pile occlusion during on-map work remains open.
 
+## Post-display playtesting
+
+[M013 verification](M013_VERIFICATION.md#post-display-corrections) records
+the [Gold evidence](ARCHAEOLOGY.md#fortress-occupation-destruction-and-stop-indicators),
+paired native runs and remaining limits.
+
+### L03 Fortress occupation
+
+**Corrected and replayed · Presentation.** Reinforcements were drawn at
+the destination for a whole edge even when a step was in progress.
+A second soldier could also replace the first entry at a shared node.
+The renderer now retains each figure and uses the remaining step, grade
+and doorway offsets for its body and shadow. The save reproduces the
+first defect. A separate shared-node fixture covers the second.
+
+**Private regression reference.** Keep
+`$HOME/.local/state/settlers2-rs/saves/slot-4.s2rs` untouched and outside
+Git. The original L03 snapshot is 202,839 bytes with SHA-256
+`da18705d161419251fde03e6f572c5e2a284f75baa4e223e791a6e81445f2ac9`.
+Use a verified temporary copy and a fresh `XDG_STATE_HOME`. Slot numbers
+can be reused. The later L04 check found tick 25,429 there. Use the
+archived tick 24,570 copy for `S2_SOLDIER_SAVE` and leave the live slot alone.
+
+1. Load the copy at tick 24,570. Follow the road east of the HQ to
+   (25,79) or the northern road to (18,57). Repeat from the same
+   checkpoint at 1×, 2× and 4×. Compare the 854 × 480 view at physical
+   1×, 2× and fractional fullscreen.
+2. Check the westbound step into (19,58) on ticks 24,571–24,586.
+   The 56 logical pixels now span 16 positions. Compare a lone soldier
+   with the same trip in a group and reload during the step.
+3. At 24,731 both posts have eight reserve soldiers each. Compare
+   checkpoints, RNG and orders. Rendering cadence and variable physical
+   column widths can still affect perceived smoothness.
+   [M014](MILESTONES.md#m014--pathfinding-worker-movement-and-logistics-optimization)
+   retains broader navigation and between-tick interpolation work.
+
+### B01 Building destruction lifecycle
+
+**Corrected in native tests · Simulation, graphics and sound.**
+Completed buildings used to release the center tile on demolition.
+They now burn, leave ashes and release the site after the ninth row
+visit. Cancelled construction remains immediately clear. Capturing a
+garrison keeps the post. Exposed workplaces lost with its territory
+can burn. In the [DOS comparison](M013_VERIFICATION.md#b01--destruction)
+the Fischerhütte's construction marker returned when the ashes cleared.
+D55 and D66 in [deviations](DEVIATIONS.md) describe scope.
+
+1. In a separate run of the private copy, demolish the completed
+   Wachstube at (20,77) using its burning-house control. Keep the
+   entrance. Observe flames, dark smoke, evacuation, then static ashes.
+2. Check the building helper and try to found a new site in each phase.
+   Save and reload during the fire and ashes. The site must stay
+   unavailable until clearance. Check ownership, flag, road, reservations,
+   stock losses and worker recovery independently.
+3. Contrast a partly built site, a storehouse and a fortress. Check
+   first-row alignment, fog and visibility. Compare effect playback
+   against a muted run. Exact DOS behavior on unrelated site refreshes
+   during ashes and complete wartime road cleanup remain open.
+
+### G03 Coin delivery stop sign
+
+**Corrected and compared · Presentation.** Disabling coins already
+stopped new orders. The map omitted the stopped-building sprite.
+The same omission affected ordinary stopped production.
+
+1. Toggle coin delivery off at a visible Kaserne, Wachstube, Wachturm
+   or Festung. Close the window and inspect the sign on the building.
+   Re-enable coins and check it disappears. Repeat across save/load.
+2. Compare the first frame after each command, one post at a time,
+   with its policy and new requests. A previously sourced delivery
+   can still arrive. Test stopped production separately.
+3. The Roman fortress sign has a direct DOS pixel comparison. The other
+   types have installed-art checks. Full overlap and fog comparisons
+   for every nation and type remain open.
+
+### U01 Concurrent building inspections and settings
+
+**Corrected and replayed · Host interface.** A second building replaced
+the first inspection. Opening or using settings could also clear it. A
+special case for help windows could put an entire group in front of an
+unrelated building. The [shared desktop](ARCHITECTURE.md#concurrent-windows)
+now uses one order for paint and input.
+
+1. In a separate copy of the L03 settlement, move the Festung panel left.
+   Open Militär from Hauptauswahl and move it right. Close Hauptauswahl.
+   Reduce inland occupation while playing. Wait for actual departures.
+2. Drag the fortress over Militär. Alternate clicks on exposed titles,
+   fold one, right-click the other and restore the folded panel. Repeat
+   in reverse order with a store or construction site and Verteilung.
+3. Demolish a different building with the HQ visible. A confirmation
+   must shield the desktop. Saving preserves unrelated panels. Loading
+   discards all local references. Check the [verification record](M013_VERIFICATION.md#concurrent-windows)
+   for the scope of the X11 and DOS comparisons.
+
+### L04 Military withdrawal and response latency
+
+**M013 · Resolved for the reported occupation changes.** The previous
+scheduler waited for a four-second review, then stopped at the first
+success per player. It could also leave the highest rank behind because
+the first occupant was stored separately. In the two-fortress replay
+the inspected post took 63 ticks to release a soldier. It now makes
+that decision on the next logical tick. Travel still takes time.
+
+1. Inspect a connected inland Festung with two generals and four
+   lower ranks, coins stopped, second Militär setting at minimum and
+   fifth at 70%. Leave the window open. Press the fifth minus once.
+2. Verify five remain and a general walks to the store. A second press
+   sends the other general and leaves four. Increase occupation and
+   wait for arrivals. Repeat from six with maximum defensive strength.
+   The lowest rank should leave first. Check single-occupant and
+   disconnected posts separately. The last soldier must stay.
+3. Repeat with a save made as a soldier crosses the exit. Check rank
+   totals including both journeys and store stock. The [timing and replay
+   checks](M013_VERIFICATION.md#military-occupation-and-selection) include
+   the resident, two consecutive presses and a shared HQ. Contested
+   orders and post-capture economic transfer still need campaign checks.
+
+### U02 Stationed ranks and the yellow entrance mark
+
+**M013 · Resolved for live inspections.** The old window painted
+the workplace occupant first and then reinforcements in storage order.
+The map associated the last inspected building with an action marker.
+Check the combined row with generals on the left, both windows open
+and the pointer over Militär. Inspect another building and raise each
+panel in turn. Neither entrance should retain the yellow arrows. Keep
+the red coin stop sign visible. Open a terrain action and a road draft
+separately to check their indicators. The grouping direction is deliberate
+([D69](DEVIATIONS.md)). The window never sorts the saved troops.
+
 ## G01 · Stationary mill sails
 
-**Open · Graphics · Low severity · M008.** The player reported a mill with
+**Implemented, DOS comparison pending · Graphics · M008.** The player reported a mill with
 no rotating machinery. The report concerns the visible activity of the
 grain mill. No loss of flour production was reported.
 
@@ -37,7 +166,7 @@ memory mode. Idle mills have a fixed overlay. The native workplace pose
 in `src/logistics/industry.rs` and its draw in `src/render/settlement.rs`
 do not establish that the separate sails advance.
 
-**Native reproduction, still open.** Use the standard AKARTE07 plan,
+**Pre-fix native reproduction.** Use the standard AKARTE07 plan,
 seed 1234, with no later orders. A private v1 snapshot at tick 7,520
 (payload CRC32 `cd21dc93`) resumes before grain consumption at 7,533.
 The flour count advances at 7,773 (CRC32 `a1bd8dda`). Every loaded
@@ -48,13 +177,13 @@ unchanged through the run. The tower had no moving sail overlay. See
 [verification](NATIVE_SAVES_VERIFICATION.md). This is a new reproducible
 case, separate from the original player's session.
 
-**Verification pending.** Capture the start, running and stopped phases
-against DOS, including the sail and shadow frames, offsets and cadence.
-The native building-window checks do not test a rotating mill.
+**M013.** The native overlay now draws a fixed idle pair and eight working
+sail and shadow pairs. The installed test exercises each phase across the
+three terrain sets. Compare onset, stop and phase alignment with a DOS batch.
 
 ## G02 · Missing production smoke at the bakery and armory
 
-**Open · Graphics · Low severity · M008.** The player observed no smoke at
+**Implemented, DOS comparison pending · Graphics · M008.** The player observed no smoke at
 a working **Bäckerei** (bakery) and **Waffenschmiede** (armory). The
 player confirmed the armory identification during acceptance.
 
@@ -72,7 +201,8 @@ building-dependent sequence, phase, shading and offset.
 
 **Verification pending.** For both confirmed buildings, compare the onset,
 sequence and stop against matching German DOS production states.
-Check the installed sprite references and the native settlement draw path.
+M013 checks active and idle shading through the native overlay using installed
+sprites and anchors. The Roman metalworks has no smoke flag.
 
 ## L01 · Worker remains standing after road demolition
 
@@ -117,7 +247,7 @@ and admission state, then allow at least 240 ticks plus travel time.
 
 ## W01 · Animals spawn but stay in place
 
-**Open · Wildlife · Reported after M009.** The player sees animals appear
+**Implemented, DOS comparison pending · Wildlife · Reported after M009.** The player sees animals appear
 on the map, but they remain where they spawned. In German Gold, animals
 walk around between spawns.
 
@@ -126,10 +256,24 @@ limitation. Native `src/logistics/fields.rs` handles repopulation. Gold
 also updates individual animals in `FIGURES::RunAnimal`
 (`game/animals.cpp:121`).
 
+**M013.** The test tracks actor 0 for 1,100 ticks across multiple nodes,
+rest and repeated restores. A hunter claims one animal and leaves the duck
+on a water edge. The exact DOS claim timing and rival hunters remain open.
+
 **Verification pending.** At 1× with the game running, follow one animal
 from its spawn point. Record its species, position and tick range. Compare
 its movement with German Gold, distinguishing travel between map nodes
 from animation in place or another animal spawning nearby.
+
+## Roman HQ placement
+
+**Corrected for new campaigns in M013.** Roman I previously placed the
+HQ on the Gold entrance node. [Map-first startup](ARCHAEOLOGY.md#roman-campaign-starts)
+now places the tent at (33,38) and its flag at (33,39). IV, VI and IX
+also have conflicting map and script records. Compare those chapters
+against DOS in play. VII retains a script-only start. Old campaigns
+keep the HQs they started with. Open an older layout from the launcher
+or with `--load` when the current session has a different landscape.
 
 ## Collecting a reproducible report
 
@@ -161,7 +305,7 @@ selection, legacy unlocks and save restoration.
 
 ## Startup limitations observed during M010
 
-These are separate from the four playtest reports above.
+These are separate from the playtest reports above.
 
 - **AKARTE08** appears under **Freies Spiel → Szenario → Alte** because
   its display header is readable. Its shifted map layers still fail
@@ -210,8 +354,9 @@ reconnecting or restocking. See the [UI audit](M012_UI_AUDIT.md),
 
 - **Dispatch.** Gold order priorities, harbor forwarding, combat obstructions
   and overlapping door animations have partial coverage. Reinforcements still
-  use a separate march to a military post. Sustained road usage
-  and the [donkey request](M012_ROAD_USAGE.md) are traced only. Never assign
+  use a separate march to a military post. M013 implements the [donkey request](M012_ROAD_USAGE.md).
+  Exact competition between equal-priority orders and split staffing still
+  needs a timed DOS comparison. Never assign
   a second human to work one land segment.
 
 - **Recruitment.** Complete unreserved kits at one store recruited at 100%

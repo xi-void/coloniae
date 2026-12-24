@@ -38,7 +38,7 @@ pub(super) fn path(
                     continue;
                 }
             } else if !q.terrain(n).edge(d).walk
-                || (p != to && matches!(q.object(p) & 0xfc00, 0x4000 | 0xc400 | 0xcc00))
+                || (p != to && matches!(q.object(p) & 0xfc00, 0x4000 | 0xc400 | 0xcc00 | 0xdc00))
             {
                 continue;
             }
@@ -614,7 +614,7 @@ impl Logistics {
 
     fn field_step(
         &mut self,
-        net: &Network,
+        net: &mut Network,
         w: &mut Worker,
         a: &mut Assignment,
         mut campaign: Option<&mut Campaign>,
@@ -710,7 +710,7 @@ impl Logistics {
 
     pub(crate) fn advance_field(
         &mut self,
-        net: &Network,
+        net: &mut Network,
         mut campaign: Option<&mut Campaign>,
         rng: &mut GameplayRng,
     ) {

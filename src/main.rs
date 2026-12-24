@@ -489,7 +489,10 @@ fn session(
     } else {
         None
     };
-    let spec = startup::mission(root, chapter)?;
+    let spec = match &loaded {
+        Some(snapshot) => snapshot.mission_base(root)?,
+        None => startup::mission(root, chapter)?,
+    };
     if let Some(s) = &spec {
         hq = true;
         map_file.get_or_insert_with(|| s.path().into());
@@ -651,7 +654,31 @@ fn session(
         let mut file_action = None;
         for press in screen.take_presses() {
             let campaign_key = matches!(press, Press::Campaign(_));
-            let key = match press.resolve(paused) {
+            let press = press.resolve(paused);
+            // File and campaign dialogs own input. A confirmation may be
+            // dismissed, but keys must not open another panel over it.
+            if let Some(ui) = desktop.as_mut().filter(|ui| ui.files.is_none()) {
+                if diary && matches!(press, Press::CloseFiles) {
+                    dismiss_pending = true;
+                    continue;
+                }
+                if (diary || ui.confirmation_open()) && matches!(press, Press::Files(_)) {
+                    continue;
+                }
+                if !diary && ui.confirmation_open() {
+                    match press {
+                        Press::Game(Key::Enter | Key::NumPadEnter) => {
+                            ui.option_key(Key::Enter);
+                            continue;
+                        }
+                        Press::Game(Key::Escape | Key::P)
+                        | Press::CloseFiles
+                        | Press::Fullscreen => {}
+                        _ => continue,
+                    }
+                }
+            }
+            let key = match press {
                 Press::Files(mode) => {
                     if let Some(ui) = &mut desktop {
                         if ui.files.as_ref().is_none_or(|dialog| dialog.mode != mode) {
@@ -751,9 +778,6 @@ fn session(
                         && (!demo || replay.simulation().ticks() >= 15)
                         && (!timber || replay.simulation().ticks() >= 21)) =>
                 {
-                    if let Some(ui) = &mut desktop {
-                        ui.dismiss();
-                    }
                     controls.input(key)
                 }
                 _ => {}
@@ -835,7 +859,9 @@ fn session(
         let pressed = |a, b| {
             i32::from(
                 !modal
-                    && !desktop.as_ref().is_some_and(Interface::document_open)
+                    && !desktop
+                        .as_ref()
+                        .is_some_and(|ui| ui.document_open() || ui.confirmation_open())
                     && !diary
                     && !screen.window.is_key_down(Key::LeftCtrl)
                     && !screen.window.is_key_down(Key::RightCtrl)
@@ -851,6 +877,9 @@ fn session(
         camera.pan(world, horizontal * distance, vertical * distance);
         if let Some(ui) = &mut desktop {
             ui.set_rate(speed.factor());
+            if modal || diary || block_pointer {
+                ui.refresh_windows(&replay);
+            }
         }
         let mouse = screen.mouse();
         let (left, right) = screen.buttons(mouse.is_some());

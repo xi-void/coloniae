@@ -58,7 +58,30 @@ pub(super) struct Button {
     pub action: Action,
 }
 
+// An entrance can outlive a demolition. Check the inspected building
+// as well as its location, even while a button is held or a panel folded.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Subject {
+    Headquarters(FlagId),
+    Building(FlagId, BuildingKind, Option<u64>),
+}
+
+impl Subject {
+    fn at(run: &Replay, n: Node) -> Option<Self> {
+        if run.campaign().is_some_and(|c| c.lost_post(n)) {
+            return None;
+        }
+        let l = run.logistics()?;
+        if let Some(b) = l.building_at(n) {
+            Some(Self::Building(b.flag, b.kind, b.completed))
+        } else {
+            l.depot_at(n).map(|d| Self::Headquarters(d.flag))
+        }
+    }
+}
+
 pub(super) struct Menu {
+    subject: Option<Subject>,
     size: Resolution,
     pub node: Node,
     pub area: Rect,
@@ -125,6 +148,7 @@ impl Menu {
         let economy = run.logistics();
         let mut m = Self {
             size,
+            subject: None,
             area: placement(size, p, 202, 78),
             node,
             title: 156,
@@ -151,7 +175,8 @@ impl Menu {
             if run.campaign().is_some_and(|c| !c.seen(node)) {
                 return None;
             }
-            if let Some(l) = economy {
+            m.subject = Subject::at(run, node);
+            if let Some(l) = economy.filter(|_| m.subject.is_some()) {
                 if l.depot_at(node).is_some() {
                     m.area = placement(size, p, 167, 416);
                     m.title = HOUSE + l.building_at(node).map_or(HQ, |b| b.kind as usize);
@@ -218,7 +243,23 @@ impl Menu {
         };
         self.fit();
     }
+    pub fn is_activity(&self) -> bool {
+        self.subject.is_none()
+    }
+
     pub fn refresh(&mut self, run: &Replay, art: &InterfaceArt) -> bool {
+        if self.subject.is_some() && self.subject != Subject::at(run, self.node) {
+            return false;
+        }
+        if self.page == Page::Attack && run.campaign().is_none_or(|c| !c.enemy_post(self.node)) {
+            return false;
+        }
+        if self.page == Page::Roads && run.network().flag_at(self.node).is_none() {
+            return false;
+        }
+        if self.page == Page::Draft && run.network().draft().is_none_or(|d| d.tip() != self.node) {
+            return false;
+        }
         // Gold closes the order before MakeReady. Drop any captured
         // button with it so the release cannot act on the new workplace.
         if self.page == Page::Site
@@ -234,18 +275,7 @@ impl Menu {
         }
         let due = self.refreshed / 4 != run.simulation().ticks() / 4;
         self.refreshed = run.simulation().ticks();
-        let Some(l) = run.logistics() else {
-            return true;
-        };
         match self.page {
-            Page::Workshop | Page::Destroy(_) if l.building_at(self.node).is_none() => {
-                return false
-            }
-            Page::Stock(_) | Page::Reserve if l.depot_at(self.node).is_none() => return false,
-            Page::Roads if run.network().flag_at(self.node).is_none() => return false,
-            Page::Attack if run.campaign().is_none_or(|c| !c.enemy_post(self.node)) => {
-                return false
-            }
             Page::Roads | Page::Attack if !due => return true,
             Page::Roads | Page::Workshop | Page::Attack | Page::Site | Page::Stock(_) => {}
             _ => return true,
@@ -255,6 +285,7 @@ impl Menu {
     }
     pub fn ask(&mut self, run: &Replay, art: &InterfaceArt, n: Node, remove: bool, p: Point) {
         self.node = n;
+        self.subject = Subject::at(run, n);
         self.title = 197;
         self.area = placement(self.size, p, 200, 200);
         self.change(run, art, Page::Destroy(remove));
@@ -904,7 +935,7 @@ mod tests {
         let n = ui.selection().unwrap();
         // The forester is now actionable. Releasing outside cancels the order.
         assert!(matches!(
-            ui.menu.as_ref().unwrap().hit((729, 518)),
+            ui.menu().unwrap().hit((729, 518)),
             Some(Action::Issue(Command::Found {
                 kind: BuildingKind::Forester,
                 ..
@@ -956,7 +987,7 @@ mod tests {
             let before = run.checkpoint();
             let point = if t == 0 { (467, 310) } else { (428, 412) };
             click!(point);
-            let m = ui.menu.as_ref().unwrap();
+            let m = ui.menu().unwrap();
             assert!(
                 m.page
                     == match t {
@@ -967,17 +998,23 @@ mod tests {
             );
             if t == 0 {
                 click!((590, 477));
-                assert!(ui.menu.as_ref().unwrap().page == Page::Stock(true));
+                assert!(ui.menu().unwrap().page == Page::Stock(true));
                 click!((538, 477));
-                assert!(ui.help_on_top());
+                assert!(matches!(
+                    ui.desktop.front().map(|w| w.view),
+                    Some(View::Help(_))
+                ));
                 input!((480, 62), false, true);
                 input!((480, 62), false, false);
-                assert!(!ui.help_on_top() && ui.selection().is_some());
+                assert!(
+                    !matches!(ui.desktop.front().map(|w| w.view), Some(View::Help(_)))
+                        && ui.selection().is_some()
+                );
             } else {
                 click!((534, 466));
                 assert!(ui.selection().is_some());
             }
-            let over = ui.menu.as_ref().unwrap().area.center();
+            let over = ui.menu().unwrap().area.center();
             input!(over, false, true);
             assert!(ui.selection().is_none());
             input!((420, 379), true, true);
@@ -1009,7 +1046,7 @@ mod installed_buildings {
         ui.input(run, c, flags, Some(p), false, false)
     }
     fn button(ui: &Interface, action: Action) -> Point {
-        let m = ui.menu.as_ref().unwrap();
+        let m = ui.menu().unwrap();
         let b = m
             .buttons
             .iter()
@@ -1089,7 +1126,7 @@ mod installed_buildings {
                 ui.input(&run, &mut c, &flags, Some(road), false, false),
                 None
             );
-            let m = ui.menu.as_ref().unwrap();
+            let m = ui.menu().unwrap();
             let b = m.buttons.iter().find(|b| b.tip == tip).unwrap();
             assert!(matches!(b.icon, Icon::Io(id) if id == icon));
             // Hover high enough that the hand does not cover the tip line.
@@ -1119,7 +1156,7 @@ mod installed_buildings {
                 [None, None, None, Some(Command::Campaign(order)), None]
             );
             orders.extend(commands.into_iter().flatten());
-            assert!(ui.menu.is_none());
+            assert!(ui.menu().is_none());
             ui.reposition_pointer(|p| p == origin);
             assert_eq!(ui.mouse, Some(origin));
         }
@@ -1289,7 +1326,8 @@ mod installed_buildings {
                     wait!(32);
                 }
                 let bytes = snapshot(&run);
-                assert_eq!(&bytes[8..10], &4u16.to_le_bytes());
+                // Active road use is persisted alongside both expeditions.
+                assert_eq!(&bytes[8..10], &6u16.to_le_bytes());
                 run = Save::decode(&bytes).unwrap().resume(&run).unwrap();
                 assert!(headless.checkpoint() == run.checkpoint());
                 ui.after_load();
@@ -1297,12 +1335,12 @@ mod installed_buildings {
                 let stop = Command::Manage(Manage::Production(f, false));
                 order!(act!(Action::Stay(stop)), stop);
                 assert!(!run.logistics().unwrap().management().producing(f));
-                close!(ui.menu.as_ref().unwrap().area.center());
+                close!(ui.menu().unwrap().area.center());
             }
             open!(site);
             assert_eq!(act!(Action::Confirm(site, false)), None);
             renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
-            close!(ui.menu.as_ref().unwrap().area.center());
+            close!(ui.menu().unwrap().area.center());
             assert!(run.logistics().unwrap().building(f).is_some());
             open!(site);
             assert_eq!(act!(Action::Confirm(site, false)), None);
@@ -1318,7 +1356,7 @@ mod installed_buildings {
         let road = site.adjacent(Direction::SouthWest);
         let id = run.network().road_at(road).unwrap();
         open!(road);
-        if ui.menu.as_ref().unwrap().page != Page::Dig {
+        if ui.menu().unwrap().page != Page::Dig {
             assert_eq!(act!(Action::Page(Page::Dig)), None);
         }
         order!(
@@ -1333,7 +1371,7 @@ mod installed_buildings {
         for order in [Order::Survey(gate), Order::Scout(gate)] {
             button(&ui, Action::Issue(Command::Campaign(order)));
         }
-        close!(ui.menu.as_ref().unwrap().area.center());
+        close!(ui.menu().unwrap().area.center());
         open!(hq);
         let h = run.logistics().unwrap().depot().flag;
         assert_eq!(act!(Action::Mode(Policy::Stop)), None);
@@ -1345,7 +1383,7 @@ mod installed_buildings {
         order!(act!(Action::Stay(settings)), settings);
         assert_eq!(act!(Action::Page(Page::Stock(true))), None);
         assert_eq!(act!(Action::Page(Page::Reserve)), None);
-        let reserve = ui.menu.as_ref().unwrap();
+        let reserve = ui.menu().unwrap();
         for b in &reserve.buttons {
             if let Action::Stay(Command::Manage(Manage::Reserve(rank, _))) = b.action {
                 assert_eq!(b.tip, NAMES + 142 + usize::from(rank));
@@ -1353,11 +1391,11 @@ mod installed_buildings {
         }
         let disabled = button(&ui, Action::Disabled);
         assert_eq!(left!(disabled), None);
-        assert!(ui.menu.as_ref().unwrap().page == Page::Reserve);
-        assert!(!ui.menu.as_ref().unwrap().hover);
+        assert!(ui.menu().unwrap().page == Page::Reserve);
+        assert!(!ui.menu().unwrap().hover);
         let more = Command::Manage(Manage::Reserve(0, true));
         order!(act!(Action::Stay(more)), more);
-        close!(ui.menu.as_ref().unwrap().area.center());
+        close!(ui.menu().unwrap().area.center());
         assert_eq!(left!(panel(Resolution::default(), 1).center()), None);
         for (main, ctrl, expected) in [
             ((512, 405), (457, 273), Manage::Military(0, false)),
@@ -1369,7 +1407,7 @@ mod installed_buildings {
             close!(center);
         }
         close!(center);
-        assert!(ui.settings.stack.is_empty());
+        assert!(ui.desktop.stack.is_empty());
         assert_eq!(snapshot(&headless), snapshot(&run));
         eprintln!(
             "M012 mouse and ordered replay matched {total} orders at tick {}",
@@ -1452,7 +1490,7 @@ mod installed_buildings {
             };
             assert_eq!(has_specialists(&run, &ui.art), 2);
             assert_eq!(click(&mut ui, &run, &mut c, &flags, center), None);
-            assert!(ui.menu.as_ref().unwrap().page == Page::Site);
+            assert!(ui.menu().unwrap().page == Page::Site);
             renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
             for _ in 0..14000 {
                 run.step();
@@ -1474,9 +1512,12 @@ mod installed_buildings {
                 ui.input(&run, &mut c, &flags, Some(center), false, false),
                 None
             );
-            assert!(ui.menu.is_none(), "completed {kind:?} kept the order open");
+            assert!(
+                ui.menu().is_none(),
+                "completed {kind:?} kept the order open"
+            );
             assert_eq!(click(&mut ui, &run, &mut c, &flags, center), None);
-            let menu = ui.menu.as_ref().unwrap();
+            let menu = ui.menu().unwrap();
             assert_eq!(menu.title, HOUSE + kind as usize);
             assert!(
                 menu.page
@@ -1497,7 +1538,17 @@ mod installed_buildings {
                 hash(Renderer::new(run.world(), &g).draw_play(c, 3, &run, &flags, &workers, &ui))
             );
             frames.push(value);
-            let p = ui.menu.as_ref().unwrap().area.center();
+            // Cover the workshop or store, dismiss only the foreground
+            // settings panel and compare the restored composition.
+            ui.toggle_priorities();
+            renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
+            assert_eq!(ui.selection(), Some(at));
+            assert!(ui.dismiss());
+            assert_eq!(
+                hash(renderer.draw_play(c, 3, &run, &flags, &workers, &ui)),
+                value
+            );
+            let p = ui.menu().unwrap().area.center();
             if kind.store() {
                 let book = button(&ui, Action::Page(Page::Stock(true)));
                 assert_eq!(click(&mut ui, &run, &mut c, &flags, book), None);
@@ -1506,30 +1557,30 @@ mod installed_buildings {
             for right in [true, false] {
                 assert_eq!(ui.input(&run, &mut c, &flags, Some(p), false, right), None);
             }
-            assert!(ui.menu.is_none());
+            assert!(ui.menu().is_none());
             assert!(before == run.checkpoint());
         }
-        // Native M012 frames with active demolition, production and coin controls.
+        // Inspection frames without the activity marker, including production and coin controls.
         assert_eq!(
             frames,
             [
-                0x493818fb091321e6,
-                0x6c39cbd643594065,
-                0x88daf4a9edb203a6,
-                0xc87acc3d58bb6f4f,
-                0xb71cb8a149c459f0,
-                0x7eb7e41df5f93f65,
-                0xdc7161f698c1da50,
-                0x3369931c556b64ae,
+                0x70e1089c2db23f89,
+                0x0cf4079f9bfc37c5,
+                0xba2b73c8e78de174,
+                0xb708f11ade19f24d,
+                0x7bd36c1a93ca449b,
+                0xe1ad3573da9330f2,
+                0x4dbe10661994ac19,
+                0x3cad1cadc43c9bad,
                 // Reopened storehouses use the 416 px inventory placement.
-                0x8e57d6453484666b,
-                0x86799bb9ef8d9716,
-                0x01ba6f39a72e9e3e,
-                0x8033fc73f6d03e2d,
-                0x2c03c19fc00ed128,
-                0xbb2e72fafaeba931,
-                0x8f1be56d50c4e9e9,
-                0x427a72586b3add99
+                0x48efa5e599a2c7cb,
+                0x2df781731bfe381d,
+                0x0346472cf95e3dca,
+                0xc5df162a972d1374,
+                0x55bc14b84faf7562,
+                0xda62624852ca3bb1,
+                0x843850702c8eb764,
+                0xc78004a0132d3eaf
             ]
         );
     }

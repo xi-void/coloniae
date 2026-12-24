@@ -16,7 +16,7 @@ use crate::roads::{Draft, Edit, FlagId, Kind, Network};
 use crate::sim::replay::{Command, Replay};
 use crate::world::{Direction, Node, Size};
 pub use options::{AudioSettings, HostRequest};
-use settings::{Settings, View};
+use settings::{Desktop, Pane, View};
 use std::time::{Duration, Instant};
 
 type Point = (i32, i32);
@@ -170,8 +170,7 @@ pub struct Interface {
     rate: Option<u32>,
     diary_down: Option<bool>,
     pub files: Option<FileDialog>,
-    menu: Option<Menu>,
-    settings: Settings,
+    desktop: Desktop,
 }
 
 impl Interface {
@@ -180,11 +179,11 @@ impl Interface {
     }
     pub fn with_resolution(mut art: InterfaceArt, size: Resolution) -> Self {
         let mask = paint::desktop_mask(&mut art, size);
-        let settings = Settings::new(size);
+        let desktop = Desktop::new(size);
         Self {
             size,
             mask,
-            settings,
+            desktop,
             art,
             aid: false,
             mouse: None,
@@ -198,7 +197,6 @@ impl Interface {
             rate: None,
             diary_down: None,
             files: None,
-            menu: None,
         }
     }
     fn diary_controls(size: Resolution, won: bool) -> [(Rect, bool); 2] {
@@ -222,6 +220,7 @@ impl Interface {
         right: bool,
         won: bool,
     ) -> Option<bool> {
+        self.desktop.cancel_press();
         self.mouse = point;
         self.scroll = None;
         self.warp = None;
@@ -261,10 +260,9 @@ impl Interface {
     pub fn after_load(&mut self) {
         self.origin_click = OriginClick::default();
         self.cancel_pending = false;
-        let audio = self.settings.audio;
-        self.settings = Settings::new(self.size);
-        self.settings.audio = audio;
-        self.menu = None;
+        let audio = self.desktop.audio;
+        self.desktop = Desktop::new(self.size);
+        self.desktop.audio = audio;
         self.warp = None;
         self.scroll = None;
         self.left = false;
@@ -272,6 +270,9 @@ impl Interface {
     }
 
     pub fn open_files(&mut self, dialog: FileDialog) {
+        self.desktop.cancel_press();
+        self.scroll = None;
+        self.warp = None;
         self.files = Some(dialog.on_screen(self.size));
     }
     pub fn files_input(
@@ -292,12 +293,10 @@ impl Interface {
     }
 
     pub fn toggle_priorities(&mut self) {
-        self.menu = None;
-        self.settings.toggle(View::Goods, &self.art);
+        self.desktop.toggle(View::Goods, &self.art);
     }
     pub fn toggle_main(&mut self) {
-        self.menu = None;
-        self.settings.toggle(View::Main, &self.art);
+        self.desktop.toggle(View::Main, &self.art);
     }
     pub fn toggle_aid(&mut self) {
         self.aid = !self.aid;
@@ -305,29 +304,78 @@ impl Interface {
     pub fn aid_visible(&self) -> bool {
         self.aid
     }
+    fn menu(&self) -> Option<&Menu> {
+        self.desktop.stack.iter().rev().find_map(Pane::context)
+    }
+    fn activity(&self) -> Option<usize> {
+        self.desktop
+            .stack
+            .iter()
+            .position(|w| w.context().is_some_and(Menu::is_activity))
+    }
     pub fn selection(&self) -> Option<Node> {
-        self.menu.as_ref().map(|m| m.node)
+        self.menu().map(|m| m.node)
+    }
+    pub fn confirmation_open(&self) -> bool {
+        self.desktop.modal()
     }
     pub fn dismiss(&mut self) -> bool {
-        if self.help_on_top() {
-            return self.settings.dismiss();
-        }
-        self.close_menu() || self.settings.dismiss()
-    }
-
-    fn help_on_top(&self) -> bool {
-        self.settings
-            .stack
-            .last()
-            .is_some_and(|w| matches!(w.view,View::Help(i) if i>=2))
-    }
-    fn close_menu(&mut self) -> bool {
-        let Some(m) = self.menu.take() else {
+        let Some(i) = self.desktop.stack.len().checked_sub(1) else {
             return false;
         };
-        self.warp = m.restore;
+        self.warp = self.desktop.remove(i);
         true
     }
+
+    /// The activity menu follows the terrain selection. Inspections have
+    /// independent lifetimes, even when opened from the same screen point.
+    fn inspect(&mut self, run: &Replay, n: Node, p: Point) {
+        self.warp = None;
+        if let Some(i) = self.activity() {
+            let same = self.desktop.stack[i].context().is_some_and(|m| m.node == n);
+            self.desktop.remove(i);
+            if same {
+                return;
+            }
+        }
+        if let Some(Pane::Context(m)) = self
+            .desktop
+            .stack
+            .iter_mut()
+            .find(|pane| pane.context().is_some_and(|m| m.node == n))
+        {
+            if m.folded {
+                m.fold();
+                self.desktop.rolled = true;
+            }
+            return;
+        }
+        if let Some(m) = Menu::open(self.size, run, &self.art, n, p) {
+            self.desktop.cancel_press();
+            self.desktop.stack.push(Pane::Context(m));
+        }
+    }
+
+    /// Refresh live inspections even when a file dialog or diary owns input.
+    pub fn refresh_windows(&mut self, run: &Replay) {
+        self.refresh_target(run, None);
+    }
+
+    fn refresh_target(&mut self, run: &Replay, target: Option<usize>) -> bool {
+        let mut removed_target = false;
+        let mut index = 0;
+        self.desktop.stack.retain_mut(|w| {
+            let valid = match w {
+                Pane::Context(m) => m.refresh(run, &self.art),
+                Pane::Settings(_) => true,
+            };
+            removed_target |= !valid && Some(index) == target;
+            index += 1;
+            valid
+        });
+        removed_target
+    }
+
     /// Consume each request exactly once, including a rejected X11 warp.
     pub fn reposition_pointer(&mut self, move_to: impl FnOnce(Point) -> bool) {
         if self.right {
@@ -337,7 +385,7 @@ impl Interface {
             if move_to(p) {
                 self.mouse = Some(p);
             }
-        } else if let Some(menu) = &mut self.menu {
+        } else if let Some(Pane::Context(menu)) = self.desktop.stack.last_mut() {
             if let Some(target) = menu.focus.take() {
                 if move_to(target) {
                     menu.restore = self.mouse;
@@ -351,10 +399,13 @@ impl Interface {
         use crate::logistics::campaign::Order;
         let ships = run.campaign()?.ships();
         let page = &mut self
-            .settings
+            .desktop
             .stack
             .iter_mut()
-            .find(|w| w.view == View::Fleet)?
+            .find_map(|p| match p {
+                Pane::Settings(w) if w.view == View::Fleet => Some(w),
+                _ => None,
+            })?
             .page;
         let last = ships.len().checked_sub(1)?;
         let ship = ships.get(*page)?;
@@ -397,34 +448,28 @@ impl Interface {
         self.left = left;
         self.right = right;
         let moved = self.mouse != mouse;
-        if let Some(menu) = &mut self.menu {
-            menu.focus = None;
+        if let Some(Pane::Context(m)) = self.desktop.stack.last_mut() {
+            m.focus = None;
         }
-        if self
-            .menu
-            .as_mut()
-            .is_some_and(|m| !m.refresh(run, &self.art))
-        {
-            self.close_menu();
+        // Do not click through a panel invalidated on this very sample.
+        let old_target = if click || right_edge {
+            mouse.and_then(|p| self.desktop.hit(p))
+        } else {
+            None
+        };
+        let was_modal = self.desktop.modal();
+        if self.refresh_target(run, old_target) || (was_modal && !self.desktop.modal()) {
+            self.desktop.cancel_press();
+            self.mouse = mouse;
             return None;
         }
-        let over_menu =
-            mouse.is_some_and(|p| self.menu.as_ref().is_some_and(|m| m.area.contains(p)));
-        let help_top = self.help_on_top()
-            && mouse.is_some_and(|p| self.settings.stack.last().unwrap().area.contains(p));
+        let hit = mouse.and_then(|p| self.desktop.hit(p));
         if right_edge {
             self.mouse = mouse;
-            self.settings.clear();
-            if let Some(m) = &mut self.menu {
-                m.pressed = None;
-            }
-            if over_menu && !help_top {
-                self.close_menu();
-            } else if self
-                .settings
-                .sample(&self.art, mouse, false, false, true, left)
-                .is_none()
-            {
+            self.desktop.cancel_press();
+            if let Some(i) = hit {
+                self.warp = self.desktop.remove(i);
+            } else if !self.desktop.modal() {
                 self.scroll = mouse.filter(|&p| field(self.size, p)).map(Scroll::new);
             }
             return None;
@@ -446,9 +491,28 @@ impl Interface {
             return None;
         }
         self.mouse = mouse;
-        let captured = self.menu.as_ref().is_some_and(|m| m.pressed.is_some());
-        if captured || (over_menu && !help_top && !self.settings.captured()) {
-            let m = self.menu.as_mut().unwrap();
+        // A left press owns its release, including drags across another
+        // panel. Never retarget a settings control to the context below it.
+        let captured = self
+            .desktop
+            .stack
+            .last()
+            .and_then(Pane::context)
+            .is_some_and(|m| m.pressed.is_some());
+        let target = hit.filter(|&i| matches!(self.desktop.stack[i], Pane::Context(_)));
+        if captured || (target.is_some() && !self.desktop.captured()) {
+            self.desktop.clear();
+            if click {
+                self.desktop.raise(target?);
+            }
+            let i = if captured || click {
+                self.desktop.stack.len() - 1
+            } else {
+                target?
+            };
+            let Pane::Context(m) = &mut self.desktop.stack[i] else {
+                unreachable!()
+            };
             m.hover |= moved || click;
             match m.sample(mouse, click, release)? {
                 Action::Disabled | Action::Move => {}
@@ -465,18 +529,29 @@ impl Interface {
                     m.strong = strong;
                     m.change(run, &self.art, m.page);
                 }
-                Action::Confirm(n, remove) => m.ask(run, &self.art, n, remove, mouse?),
+                Action::Confirm(n, remove) => {
+                    // A flag's demolition button can outlive its building
+                    // while held. Never retarget that release to a lost post.
+                    if run.can_demolish(n) {
+                        m.ask(run, &self.art, n, remove, mouse?);
+                    } else {
+                        self.dismiss();
+                    }
+                }
                 Action::Page(page) => m.change(run, &self.art, page),
-                Action::Help(id) => self.settings.toggle(View::Help(id + 2), &self.art),
-                Action::Roll => m.fold(),
+                Action::Help(id) => self.desktop.toggle(View::Help(id + 2), &self.art),
+                Action::Roll => {
+                    m.fold();
+                    self.desktop.rolled = true;
+                }
                 Action::Close => {
-                    self.close_menu();
+                    self.dismiss();
                 }
                 Action::Goto(n) => {
                     *camera =
                         Camera::at_site(run.world(), run.network(), n).with_resolution(self.size);
                     if m.page == Page::Display {
-                        self.close_menu();
+                        self.dismiss();
                     }
                 }
                 Action::Issue(command) => {
@@ -489,20 +564,17 @@ impl Interface {
                             .is_some_and(|l| l.plan_site(run.network(), 0, at, kind).is_ok()),
                         _ => true,
                     };
-                    self.close_menu();
+                    self.dismiss();
                     return valid.then_some(command);
                 }
             }
             return None;
         }
         if let Some(action) = self
-            .settings
-            .sample(&self.art, mouse, click, release, false, left)
+            .desktop
+            .sample(&self.art, mouse, hit, click, release, left)
         {
-            if click && !help_top {
-                self.menu = None;
-            }
-            if let Some(i) = self.settings.ship.take() {
+            if let Some(i) = self.desktop.ship.take() {
                 return self.ship_action(run, camera, i);
             }
             return action;
@@ -515,8 +587,6 @@ impl Interface {
             self.toggle_aid();
             return None;
         }
-        let selected = self.selection();
-        self.menu = None;
         if !field(self.size, p) {
             return None;
         }
@@ -546,7 +616,10 @@ impl Interface {
                     if let Some(id) = net.flag_at(node) {
                         let landing = net.flag(id).unwrap().flag.landing;
                         let phase = run.simulation().animation().wrapping_add(id.phase());
-                        return hit(node, flags.frames(landing, phase)[1]);
+                        return hit(
+                            node,
+                            flags.frames(landing, net.state.improved_flag(node), phase)[1],
+                        );
                     }
                     // A flag's cloth can lie over the next terrain row.
                     // Buildings must not redirect road waypoints.
@@ -571,6 +644,11 @@ impl Interface {
             }
         }
         if let Some(draft) = net.draft() {
+            if n != draft.tip() || net.flag_at(n) == Some(draft.from) {
+                if let Some(i) = self.activity() {
+                    self.desktop.remove(i);
+                }
+            }
             // Test the resolved flag before the empty tip, one-step back
             // arrow or distant path can reinterpret the same click.
             if let Some(cancel) = self
@@ -596,10 +674,7 @@ impl Interface {
         {
             return None;
         }
-        if selected != Some(n) {
-            self.warp = None;
-            self.menu = Menu::open(self.size, run, &self.art, n, p);
-        }
+        self.inspect(run, n, p);
         None
     }
 }
@@ -757,3 +832,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod concurrency;

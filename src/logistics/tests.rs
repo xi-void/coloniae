@@ -1029,3 +1029,29 @@ fn native_rejects_dangling_carriers_and_wares() {
     bad.requests.extend([id, id]);
     assert!(valid(&bad).is_err());
 }
+
+#[test]
+fn a_moving_animal_keeps_its_identity_through_rest_and_resume() {
+    let (mut w, r) = flat();
+    w.animals.push((Node { x: 0, y: 0 }, 3));
+    let mut run = start(&mut w, &r, 2, 0);
+    let mut twin = resume_copy(&run);
+    let mut positions = BTreeSet::new();
+    let mut rested = false;
+    for tick in 1..=1100 {
+        assert_eq!(run.step(), twin.step());
+        let (id, a) = run.logistics().unwrap().wildlife().next().unwrap();
+        assert_eq!((id, a.kind), (0, 3));
+        positions.insert(a.node);
+        if let Some(m) = a.motion {
+            assert_eq!(run.world().neighbour(m.from, m.direction), a.node);
+            assert!(m.remaining > 0 && a.rest == 0);
+        }
+        rested |= a.rest > 0;
+        if tick % 67 == 1 {
+            twin = resume_copy(&run);
+        }
+        assert!(run.checkpoint() == twin.checkpoint());
+    }
+    assert!(positions.len() > 6 && rested);
+}

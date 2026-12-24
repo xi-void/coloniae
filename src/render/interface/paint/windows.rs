@@ -62,7 +62,14 @@ impl Desk<'_> {
         self.tile("back_04", Rect(x, y + 34, w - 2, 9));
     }
 
-    pub(super) fn menu(&mut self, m: &Menu, run: &Replay, flags: &FlagSprites) {
+    pub(super) fn menu(
+        &mut self,
+        m: &Menu,
+        run: &Replay,
+        flags: &FlagSprites,
+        active: bool,
+        under_mouse: bool,
+    ) {
         let l = run.logistics().unwrap();
         let art = &self.ui.art;
         let Rect(x, y, w, h) = m.area;
@@ -78,11 +85,11 @@ impl Desk<'_> {
         let cursor = self
             .ui
             .mouse
-            .filter(|_| !self.ui.right && !self.ui.help_on_top());
+            .filter(|_| !self.ui.right && under_mouse && (!self.ui.left || active));
         let title = m.area.offset(36, 1, w - 71, 20);
         if m.pressed == Some(Action::Move) {
             self.tile("titleslc", title);
-        } else if self.ui.help_on_top() {
+        } else if !active && !m.folded {
             self.tile("titlepas", title);
         }
         self.label(&art.labels[&m.title], title, false);
@@ -206,9 +213,11 @@ impl Desk<'_> {
                         self.garrison(
                             m.area,
                             b,
-                            l.resident(b),
-                            run.campaign()
-                                .map_or_else(|| l.local_ranks(m.node), |c| c.ranks(m.node)),
+                            l.stationed(
+                                b,
+                                run.campaign()
+                                    .map_or_else(|| l.local_ranks(m.node), |c| c.ranks(m.node)),
+                            ),
                         );
                     } else if ready {
                         self.workshop(m.area, b);
@@ -314,13 +323,7 @@ impl Desk<'_> {
         }
     }
 
-    fn garrison(
-        &mut self,
-        area: Rect,
-        b: &crate::logistics::Building,
-        rank: Option<Job>,
-        reserves: &[u8],
-    ) {
+    fn garrison(&mut self, area: Rect, b: &crate::logistics::Building, ranks: [usize; 5]) {
         use crate::logistics::Material;
         let art = &self.ui.art;
         for (x, m) in [(28, Material::Sword), (206, Material::Shield)] {
@@ -346,21 +349,21 @@ impl Desk<'_> {
                 for j in 0..i32::from(b.stock[coin as usize]) {
                     self.slot(art.wares[coin as usize], (x + j * 22, y));
                 }
-            } else if let Some(job) = rank {
-                let icon = art
-                    .jobs
-                    .iter()
-                    .find(|&&(id, _)| id == job as usize)
-                    .unwrap()
-                    .1;
-                self.slot(icon, (x, y));
-                for (i, &r) in reserves.iter().take((soldiers - 1) as usize).enumerate() {
-                    if let Some(&(_, icon)) =
-                        art.jobs.iter().find(|&&(id, _)| id == 22 + usize::from(r))
-                    {
-                        self.slot(icon, (x + 22 * (i as i32 + 1), y));
-                    }
-                }
+            } else {
+                self.soldier_row((x, y), soldiers as usize, ranks);
+            }
+        }
+    }
+
+    fn soldier_row(&mut self, (x, y): Point, capacity: usize, ranks: [usize; 5]) {
+        let row = Job::RANKS
+            .into_iter()
+            .zip(ranks)
+            .rev()
+            .flat_map(|(job, count)| std::iter::repeat_n(job, count));
+        for (i, job) in row.take(capacity).enumerate() {
+            if let Some(&(_, icon)) = self.ui.art.jobs.iter().find(|&&(id, _)| id == job as usize) {
+                self.slot(icon, (x + 22 * i as i32, y));
             }
         }
     }
@@ -419,5 +422,45 @@ impl Desk<'_> {
             gauge.offset(0, 1, 106, 16),
             true,
         );
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn military_row_uses_the_installed_icons_in_descending_groups() {
+    use crate::logistics::BuildingKind::*;
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
+    for (kind, counts, order) in [
+        (Barracks, [1, 0, 0, 0, 1], &[26, 22][..]),
+        (Guardhouse, [1, 1, 1, 0, 0], &[24, 23, 22]),
+        (Watchtower, [1, 1, 1, 1, 2], &[26, 26, 25, 24, 23, 22]),
+        (Fortress, [1, 1, 1, 1, 2], &[26, 26, 25, 24, 23, 22]),
+        (Fortress, [1, 1, 1, 1, 1], &[26, 25, 24, 23, 22]),
+        (Fortress, [0, 1, 1, 1, 2], &[26, 26, 25, 24, 23]),
+        (Fortress, [0; 5], &[]),
+    ] {
+        let n = kind.garrison();
+        let x = 124 - 11 * i32::from(n);
+        let mut actual = Surface::new(ui.size, 1);
+        Desk {
+            dst: &mut actual,
+            gfx: &gfx,
+            ui: &ui,
+        }
+        .soldier_row((x, 110), n as usize, counts);
+        let mut expected = Surface::new(ui.size, 1);
+        for (i, &id) in order.iter().enumerate() {
+            let slot = ui.art.jobs.iter().find(|j| j.0 == id).unwrap().1;
+            blit(
+                &mut expected,
+                gfx.shape(slot).unwrap(),
+                x + 22 * i as i32,
+                110,
+                &gfx.shadow,
+            );
+        }
+        assert!(expected == actual, "{kind:?} {counts:?}");
     }
 }

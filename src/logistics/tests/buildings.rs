@@ -220,14 +220,26 @@ fn forester_grows_usable_timber_and_quarry_depletes_exactly() {
 
 #[test]
 fn hunter_claims_one_animal_and_leaves_the_duck() {
-    let (mut w, r) = flat();
+    let (mut w, mut r) = flat();
+    // Two incident water triangles form a swimmable edge. A duck on
+    // all-meadow terrain has no legal step and is removed by RunAnimal.
+    r.grounds[1] = Ground::Water;
+    let ne = w.neighbour(TARGET, NorthEast);
+    let at = |n: Node| (n.x + 32 * n.y) as usize;
+    w.plane_mut(Layer::Lower)[at(ne)] = 1;
+    w.plane_mut(Layer::Right)[at(TARGET)] = 1;
     w.animals.extend([(TARGET, 1), (TARGET, 6)]);
     let mut run = single(&mut w, &r, supplied(Hunter), Hunter);
     advance(&mut run, 8500);
     let l = run.logistics().unwrap();
     assert_eq!(l.production_stats().hunted, 1);
     assert_eq!(l.depot.stock.wares[Ham as usize], 1);
-    assert_eq!(l.animal(TARGET), Some(6));
+    let survivors: Vec<_> = l.wildlife().collect();
+    assert_eq!(survivors.len(), 1);
+    let (id, duck) = survivors[0];
+    assert_eq!((id, duck.kind), (1, 6));
+    assert!([TARGET, TARGET.adjacent(East)].contains(&duck.node));
+    assert_eq!(l.animal(duck.node), Some(6));
     assert!(l.works.claims.is_empty());
     assert!(l.works.carcasses.is_empty());
     conserved(l, &[(Ham, 0)]);
@@ -438,3 +450,5 @@ fn busy_store_entrance_is_distinct_from_a_missing_worker_and_a_cut_road() {
 }
 
 mod recovery;
+
+mod occupation;

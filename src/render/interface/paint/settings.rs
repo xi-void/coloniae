@@ -4,215 +4,218 @@ use super::super::options::{Control, ROWS};
 use super::*;
 
 impl Desk<'_> {
-    pub(super) fn settings(&mut self, run: &Replay) {
+    pub(super) fn settings(
+        &mut self,
+        win: &super::super::settings::Window,
+        run: &Replay,
+        active: bool,
+    ) {
         let l = run.logistics().expect("game desktop");
-        let s = &self.ui.settings;
+        let s = &self.ui.desktop;
         let art = &self.ui.art;
-        for (z, win) in s.stack.iter().enumerate() {
-            let w = win.area.2;
-            let rect = |x, y, w, h| win.rect(x, y, w, h);
-            self.frame(
-                win.area,
-                if matches!(win.view, View::Help(_) | View::Document(_)) {
-                    "back_01"
-                } else if matches!(win.view, View::Options | View::Midi | View::Cd | View::Quit) {
-                    "patter01"
-                } else {
-                    "back_05"
-                },
-            );
-            let title = rect(36, 1, w - 71, 20);
-            let active = z + 1 == s.stack.len();
-            let title_tile = if s.state(win.view, Part::Title).0 {
-                "titleslc"
-            } else if active || win.folded {
-                "titleact"
+
+        let w = win.area.2;
+        let rect = |x, y, w, h| win.rect(x, y, w, h);
+        self.frame(
+            win.area,
+            if matches!(win.view, View::Help(_) | View::Document(_)) {
+                "back_01"
+            } else if matches!(win.view, View::Options | View::Midi | View::Cd | View::Quit) {
+                "patter01"
             } else {
-                "titlepas"
-            };
-            self.tile(title_tile, title);
-            self.label(&art.labels[&win.title()], title, false);
-            for (part, x, tiles) in [
-                (Part::Close, 1, ["closicup", "closicsl", "closicdn"]),
-                (Part::Roll, w - 17, ["iconicup", "iconicsl", "iconicdn"]),
-            ] {
-                let (down, over) = s.state(win.view, part);
-                self.tile(
-                    tiles[if down { 2 } else { usize::from(over) }],
-                    rect(x, 1, 16, 16),
-                );
+                "back_05"
+            },
+        );
+        let title = rect(36, 1, w - 71, 20);
+
+        let title_tile = if s.state(win.view, Part::Title).0 {
+            "titleslc"
+        } else if active || win.folded {
+            "titleact"
+        } else {
+            "titlepas"
+        };
+        self.tile(title_tile, title);
+        self.label(&art.labels[&win.title()], title, false);
+        for (part, x, tiles) in [
+            (Part::Close, 1, ["closicup", "closicsl", "closicdn"]),
+            (Part::Roll, w - 17, ["iconicup", "iconicsl", "iconicdn"]),
+        ] {
+            let (down, over) = s.state(win.view, part);
+            self.tile(
+                tiles[if down { 2 } else { usize::from(over) }],
+                rect(x, 1, 16, 16),
+            );
+        }
+        if win.folded {
+            return;
+        }
+        let order = (win.view == View::Transport).then(|| l.transport_order());
+        let vessel = run.campaign().and_then(|c| c.ships().get(win.page));
+        win.buttons(art, |part, r, icon, _| {
+            let (down, hover) = s.state(win.view, part);
+            if let Part::Control(action) = part {
+                self.option_button(action, r, icon, down, hover);
+                return;
             }
-            if win.folded {
-                continue;
+            if let (Some(groups), Part::Tab(i)) = (&order, part) {
+                self.gold_button(r, down || win.page == i, hover);
+                let group = groups[i];
+                match group {
+                    3 | 12 => {
+                        self.sprite(&art.icons[&if group == 3 { 62 } else { 93 }], r.center())
+                    }
+                    _ => self.slot(
+                        art.wares[[0, 1, 2, 0, 9, 10, 11, 12, 13, 14, 15, 20, 0, 30]
+                            [usize::from(group)]],
+                        r.center(),
+                    ),
+                }
+                return;
             }
-            let order = (win.view == View::Transport).then(|| l.transport_order());
-            let vessel = run.campaign().and_then(|c| c.ships().get(win.page));
-            win.buttons(art, |part, r, icon, _| {
-                let (down, hover) = s.state(win.view, part);
-                if let Part::Control(action) = part {
-                    self.option_button(action, r, icon, down, hover);
+            if let Part::Ship(i) = part {
+                if i >= 5
+                    && vessel
+                        .is_none_or(|v| !v.expedition || v.sailing() || (i == 11 && !v.landed()))
+                {
                     return;
                 }
-                if let (Some(groups), Part::Tab(i)) = (&order, part) {
-                    self.gold_button(r, down || win.page == i, hover);
-                    let group = groups[i];
-                    match group {
-                        3 | 12 => {
-                            self.sprite(&art.icons[&if group == 3 { 62 } else { 93 }], r.center())
+            }
+            let disabled = matches!(part, Part::Menu(3..=7))
+                || matches!(part, Part::Ship(_)) && vessel.is_none();
+            self.gold_button(r, down && !disabled, hover && !disabled);
+            self.sprite(&art.icons[&icon], r.center());
+            if disabled {
+                self.tint(r, &self.gfx.panel_shade)
+            }
+        });
+        match win.view {
+            View::Military => {
+                for i in 0..7 {
+                    self.bar(
+                        rect(45, 29 + 32 * i, 76, 16),
+                        l.management().military(i as u8),
+                    );
+                }
+            }
+            View::Transport => {}
+            View::Fleet => {
+                if let Some(v) = vessel {
+                    let slot = v.facing() as usize * 2 + if v.sailing() { 12 } else { 0 };
+                    for i in [slot + 1, slot] {
+                        if let Some(sprite) = &self.gfx.boats[i] {
+                            self.sprite(sprite, (win.area.0 + 165, win.area.1 + 130));
                         }
-                        _ => self.slot(
-                            art.wares[[0, 1, 2, 0, 9, 10, 11, 12, 13, 14, 15, 20, 0, 30]
-                                [usize::from(group)]],
-                            r.center(),
-                        ),
                     }
-                    return;
+                    self.label(
+                        format!(
+                            "{} / {}",
+                            win.page + 1,
+                            run.campaign().unwrap().ships().len()
+                        )
+                        .as_bytes(),
+                        rect(12, 147, 228, 20),
+                        false,
+                    );
+                } else {
+                    self.label(&art.labels[&533], rect(12, 85, 228, 30), false);
                 }
-                if let Part::Ship(i) = part {
-                    if i >= 5
-                        && vessel.is_none_or(|v| {
-                            !v.expedition || v.sailing() || (i == 11 && !v.landed())
-                        })
-                    {
-                        return;
-                    }
+            }
+            View::Goods | View::Tools => {
+                let goods = win.view == View::Goods;
+                if goods {
+                    self.label(
+                        &art.labels[&art.tabs[win.page].1],
+                        rect(15, 53, 200, 20),
+                        false,
+                    );
                 }
-                let disabled = matches!(part, Part::Menu(3..=7))
-                    || matches!(part, Part::Ship(_)) && vessel.is_none();
-                self.gold_button(r, down && !disabled, hover && !disabled);
-                self.sprite(&art.icons[&icon], r.center());
-                if disabled {
-                    self.tint(r, &self.gfx.panel_shade)
-                }
-            });
-            match win.view {
-                View::Military => {
-                    for i in 0..7 {
-                        self.bar(
-                            rect(45, 29 + 32 * i, 76, 16),
-                            l.management().military(i as u8),
-                        );
-                    }
-                }
-                View::Transport => {}
-                View::Fleet => {
-                    if let Some(v) = vessel {
-                        let slot = v.facing() as usize * 2 + if v.sailing() { 12 } else { 0 };
-                        for i in [slot + 1, slot] {
-                            if let Some(sprite) = &self.gfx.boats[i] {
-                                self.sprite(sprite, (win.area.0 + 165, win.area.1 + 130));
-                            }
-                        }
-                        self.label(
-                            format!(
-                                "{} / {}",
-                                win.page + 1,
-                                run.campaign().unwrap().ships().len()
-                            )
-                            .as_bytes(),
-                            rect(12, 147, 228, 20),
-                            false,
-                        );
-                    } else {
-                        self.label(&art.labels[&533], rect(12, 85, 228, 30), false);
-                    }
-                }
-                View::Goods | View::Tools => {
-                    let goods = win.view == View::Goods;
+                for (i, &which) in win.group().rows().iter().enumerate() {
+                    let bar = win.bar(i);
+                    let v = l.priorities().get(which).expect("known priority");
+                    self.bar(bar, v);
                     if goods {
+                        let text = &art.labels[&art.tabs[win.page].2[i]];
+                        self.label(text, Rect(bar.0, bar.1 - 10, bar.2, bar.3), true);
+                    }
+                }
+            }
+            View::Help(tools) => {
+                for (row, line) in art.help[tools].iter().enumerate() {
+                    for (i, c) in line.chunks(1).enumerate() {
                         self.label(
-                            &art.labels[&art.tabs[win.page].1],
-                            rect(15, 53, 200, 20),
+                            c,
+                            rect(11 + i as i32 * 8, 20 + row as i32 * 14, 8, 12),
                             false,
                         );
                     }
-                    for (i, &which) in win.group().rows().iter().enumerate() {
-                        let bar = win.bar(i);
-                        let v = l.priorities().get(which).expect("known priority");
-                        self.bar(bar, v);
-                        if goods {
-                            let text = &art.labels[&art.tabs[win.page].2[i]];
-                            self.label(text, Rect(bar.0, bar.1 - 10, bar.2, bar.3), true);
-                        }
-                    }
                 }
-                View::Help(tools) => {
-                    for (row, line) in art.help[tools].iter().enumerate() {
-                        for (i, c) in line.chunks(1).enumerate() {
-                            self.label(
-                                c,
-                                rect(11 + i as i32 * 8, 20 + row as i32 * 14, 8, 12),
-                                false,
-                            );
-                        }
-                    }
-                }
-                View::Options => {
-                    self.sprite(&art.icons[&12], rect(12, 30, 222, 16).center());
-                    for id in 0..4 {
-                        let area = rect(12, 46 + id as i32 * 12, 222, 16);
-                        self.draw_caption(
-                            &art.labels[&id],
-                            area,
-                            false,
-                            None,
-                            Some(if id == 3 { 98 } else { 1 }),
-                            None,
-                        );
-                    }
-                    for (y, width, id) in [
-                        (108, 162, 182),
-                        (148, 162, 251),
-                        (192, 134, 129),
-                        (232, 134, 128),
-                    ] {
-                        self.label(&art.labels[&id], rect(55, y, width, 36), false);
-                    }
-                    for (y, id, value) in [
-                        (330, 223, s.audio.music_volume),
-                        (352, 221, s.audio.fx_volume),
-                    ] {
-                        self.label(&art.labels[&id], rect(17, y, 120, 20), false);
-                        self.bar(rect(157, y, 50, 20), (u16::from(value) * 100 / 127) as u8);
-                    }
-                }
-                View::Document(index) => {
-                    for (row, line) in art.documents[index]
-                        .iter()
-                        .skip(win.page)
-                        .take(ROWS)
-                        .enumerate()
-                    {
-                        // TEXTOUT::Put centers glyphs on an 8-pixel pitch,
-                        // clipping at the list boundary, not the cell.
-                        let list = rect(11, 20, 418, 368);
-                        for (i, &c) in line.iter().enumerate() {
-                            let Some(Some((w, glyph))) = art.font.get(c.wrapping_sub(32) as usize)
-                            else {
-                                continue;
-                            };
-                            let x = list.0 + 8 * i as i32 + (8 - w) / 2;
-                            self.glyph(glyph, list, (x, list.1 + 11 * row as i32 + 1), 1);
-                        }
-                    }
-                }
-                View::Cd => self.label(&art.labels[&315], rect(31, 27, 160, 20), false),
-                View::Main | View::Midi | View::Quit => {}
             }
-            let tip = match win.view {
-                View::Tools => Some(rect(11, 364, 144, 16)),
-                View::Main => Some(rect(12, 166, 166, 12)),
-                _ => None,
-            };
-            if let (Some(r), Some(id)) = (tip, s.tip) {
-                for y in r.1..r.1 + r.3 {
-                    let start = y as usize * self.dst.stride() + r.0 as usize;
-                    for p in &mut self.dst[start..start + r.2 as usize] {
-                        *p = self.gfx.panel_shade[*p as usize];
+            View::Options => {
+                self.sprite(&art.icons[&12], rect(12, 30, 222, 16).center());
+                for id in 0..4 {
+                    let area = rect(12, 46 + id as i32 * 12, 222, 16);
+                    self.draw_caption(
+                        &art.labels[&id],
+                        area,
+                        false,
+                        None,
+                        Some(if id == 3 { 98 } else { 1 }),
+                        None,
+                    );
+                }
+                for (y, width, id) in [
+                    (108, 162, 182),
+                    (148, 162, 251),
+                    (192, 134, 129),
+                    (232, 134, 128),
+                ] {
+                    self.label(&art.labels[&id], rect(55, y, width, 36), false);
+                }
+                for (y, id, value) in [
+                    (330, 223, s.audio.music_volume),
+                    (352, 221, s.audio.fx_volume),
+                ] {
+                    self.label(&art.labels[&id], rect(17, y, 120, 20), false);
+                    self.bar(rect(157, y, 50, 20), (u16::from(value) * 100 / 127) as u8);
+                }
+            }
+            View::Document(index) => {
+                for (row, line) in art.documents[index]
+                    .iter()
+                    .skip(win.page)
+                    .take(ROWS)
+                    .enumerate()
+                {
+                    // TEXTOUT::Put centers glyphs on an 8-pixel pitch,
+                    // clipping at the list boundary, not the cell.
+                    let list = rect(11, 20, 418, 368);
+                    for (i, &c) in line.iter().enumerate() {
+                        let Some(Some((w, glyph))) = art.font.get(c.wrapping_sub(32) as usize)
+                        else {
+                            continue;
+                        };
+                        let x = list.0 + 8 * i as i32 + (8 - w) / 2;
+                        self.glyph(glyph, list, (x, list.1 + 11 * row as i32 + 1), 1);
                     }
                 }
-                self.label(&art.labels[&id], r, false);
             }
+            View::Cd => self.label(&art.labels[&315], rect(31, 27, 160, 20), false),
+            View::Main | View::Midi | View::Quit => {}
+        }
+        let tip = match win.view {
+            View::Tools => Some(rect(11, 364, 144, 16)),
+            View::Main => Some(rect(12, 166, 166, 12)),
+            _ => None,
+        };
+        if let (Some(r), Some(id)) = (tip, s.tip_for(win.view)) {
+            for y in r.1..r.1 + r.3 {
+                let start = y as usize * self.dst.stride() + r.0 as usize;
+                for p in &mut self.dst[start..start + r.2 as usize] {
+                    *p = self.gfx.panel_shade[*p as usize];
+                }
+            }
+            self.label(&art.labels[&id], r, false);
         }
     }
 
@@ -237,8 +240,8 @@ impl Desk<'_> {
             }
             _ => {
                 let icon = match action {
-                    Music if self.ui.settings.audio.track == 0 => 99,
-                    Effects if !self.ui.settings.audio.effects => 97,
+                    Music if self.ui.desktop.audio.track == 0 => 99,
+                    Effects if !self.ui.desktop.audio.effects => 97,
                     _ => icon,
                 };
                 self.sprite(&art.icons[&icon], r.center());
@@ -379,7 +382,7 @@ impl Desk<'_> {
             x += advance;
         }
     }
-    fn glyph(&mut self, glyph: &Shape, r: Rect, (x, y): Point, color: u8) {
+    pub(super) fn glyph(&mut self, glyph: &Shape, r: Rect, (x, y): Point, color: u8) {
         for span in &glyph.spans {
             let row = y + span.y;
             for (i, &pixel) in span.pixels.iter().enumerate() {

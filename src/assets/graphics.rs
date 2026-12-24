@@ -110,6 +110,8 @@ pub struct Graphics {
     pub(crate) shades: Vec<u8>,
     pub(crate) palette: [u32; 256],
     pub(crate) shadow: [u8; 256],
+    pub(crate) smoke: [u8; 256],
+    pub(crate) fire_smoke: [u8; 256],
     pub(crate) highlight: [u8; 256],
     pub(crate) panel_shade: [u8; 256],
     shapes: Vec<Option<Shape>>,
@@ -187,6 +189,16 @@ impl Graphics {
             shades,
             palette,
             shadow,
+            // Fire uses GAMECTL shade 5, a dark monochrome remap.
+            fire_smoke: remap(&rgb, |src| {
+                let mean = src.into_iter().map(i32::from).sum::<i32>() / 3;
+                [mean * 3 / 4; 3]
+            }),
+            // GAMECTL shade 4 applies grey before 8.8 scale and clipping.
+            smoke: remap(&rgb, |src| {
+                let mean = src.into_iter().map(i32::from).sum::<i32>() / 3;
+                [(mean * 2).min(255); 3]
+            }),
             highlight: remap(&rgb, |src| {
                 src.map(|channel| (i32::from(channel) * 5 / 4).min(255))
             }),

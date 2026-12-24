@@ -260,6 +260,11 @@ fn water_costs_length_owners_and_walk_exclusion() {
     assert_eq!(net.route(a, b, Mode::Ware).unwrap().route.unwrap().cost, 14);
     let mut load = Load::default();
     load.busy(id, 3);
+    for _ in 0..120 {
+        net.count_use(id, &load);
+    }
+    assert_eq!(net.road_age(id), None);
+    assert!(!net.upgraded(id));
     load.waiting(a, 4).unwrap();
     load.waiting(b, 8).unwrap();
     assert_eq!(load.waiting(b, 9), Err(Error::Capacity));
@@ -838,4 +843,52 @@ fn distant_flag_detours_around_a_live_road_instead_of_splitting_it() {
     assert_eq!(live.counts(), (4, 2));
     assert!(live.road(road).unwrap().steps.len() > 8);
     assert_consistent(live);
+}
+
+#[test]
+fn promotion_counts_staffed_uses_before_decay_and_follows_both_wrapped_halves() {
+    for uses in [99, 100] {
+        let w = flat();
+        let rules = rules();
+        let mut net = Network::new(&w, &rules);
+        let a = place(&mut net, n(2, 0));
+        place(&mut net, n(22, 0));
+        let old = connect(&mut net, a, Kind::Land, &[West; 4]);
+        let mut load = Load::default();
+        for _ in 0..110 {
+            net.count_use(old, &load);
+        }
+        assert_eq!(net.road_age(old), Some(0));
+        load.busy(old, 255);
+        for _ in 0..uses {
+            net.count_use(old, &load);
+        }
+        net.state.usage.decay(499);
+        let age = if uses == 99 { 98 } else { 100 };
+        assert_eq!(net.road_age(old), Some(age));
+        let mid = place(&mut net, n(0, 0));
+        assert_eq!(net.road_age(old), None);
+        let halves: Vec<_> = net.flag(mid).unwrap().exits.into_iter().flatten().collect();
+        assert_eq!(halves.len(), 2);
+        for &r in &halves {
+            assert_eq!(net.road_age(r), Some(age));
+            for &p in &net.road(r).unwrap().nodes {
+                assert_eq!(
+                    net.state.improved_flag(p),
+                    uses == 100 && net.flag_at(p).is_some()
+                );
+            }
+        }
+        assert_eq!(net.road_byte(n(23, 0)) & 3, if uses == 100 { 2 } else { 1 });
+        for frame in (11499..11520).chain(0..499) {
+            net.state.usage.decay(frame);
+        }
+        assert_eq!(
+            net.road_age(halves[0]),
+            Some(if uses == 99 { 97 } else { 100 })
+        );
+        net.apply(0, RemoveFlag(mid)).unwrap();
+        assert!(net.state.valid_usage());
+        assert!(net.state.usage.improved.is_empty());
+    }
 }

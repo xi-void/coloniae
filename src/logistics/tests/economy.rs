@@ -362,7 +362,7 @@ fn full_flag_exchanges_the_best_return_load_and_keeps_custody() {
     for _ in 0..4 {
         l.edit(&mut net, 0, Edit::Step(East)).unwrap();
     }
-    let Change::Built { to, .. } = l.edit(&mut net, 0, Edit::Finish).unwrap() else {
+    let Change::Built { to, road } = l.edit(&mut net, 0, Edit::Finish).unwrap() else {
         panic!()
     };
     // A boarded-up remote flag with an outgoing queue of mixed priority.
@@ -387,6 +387,8 @@ fn full_flag_exchanges_the_best_return_load_and_keeps_custody() {
     }
     let carrier = l.workers().next().unwrap();
     assert_eq!(l.counts.exchanges, 1);
+    // Only the ordinary pickup counted. An immediate swap adds no use.
+    assert_eq!(net.road_age(road), Some(1));
     assert_eq!((carrier.node, carrier.cargo), (DEST, Some(first)));
     assert_eq!(l.wares[&first].location, Location::Carried(carrier.id));
     assert!(l.full(to));

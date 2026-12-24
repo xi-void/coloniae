@@ -19,33 +19,52 @@ pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
     parse(data, 3200, List::Map)
 }
 
-/// Roman flags for the single-player construction fixture.
-pub struct FlagSprites(Vec<Option<Shape>>);
+/// National map sprites. Building and flag numbers share the same list.
+pub struct FlagSprites {
+    slots: Vec<Option<Shape>>,
+    pub(crate) nation: usize,
+    pub(super) set: u8,
+}
 
 impl FlagSprites {
     pub fn load(root: &std::path::Path, set: u8) -> Result<Self> {
-        let (file, count) = match set {
-            0 | 1 => ("ROM_Z.LST", 550),
-            2 => ("WROM_Z.LST", 600),
+        Self::national(root, set, 0)
+    }
+
+    pub(super) fn national(root: &std::path::Path, set: u8, nation: usize) -> Result<Self> {
+        let name = ["ROM", "VIK", "JAP", "AFR"]
+            .get(nation)
+            .ok_or_else(|| invalid("unknown nation"))?;
+        let prefix = match set {
+            0 | 1 => "",
+            2 => "W",
             _ => return Err(invalid("unknown flag terrain set")),
         };
+        let file = format!("{prefix}{name}_Z.LST");
+        let count = if set == 2 && nation == 0 { 600 } else { 550 };
         let bytes = super::read(&root.join("DATA/MBOB").join(file))?;
-        let slots = parse(&bytes, count, List::Roman)?;
-        for start in [100, 110, 140, 150] {
+        let slots = parse(&bytes, count, List::National)?;
+        for start in [100, 110, 120, 130, 140, 150] {
             if slots[start..start + 8].iter().any(Option::is_none) {
                 return Err(invalid("missing flag frame"));
             }
         }
-        Ok(Self(slots))
+        Ok(Self { slots, nation, set })
     }
 
     pub(crate) fn shape(&self, slot: usize) -> Option<&Shape> {
-        self.0.get(slot)?.as_ref()
+        self.slots.get(slot)?.as_ref()
     }
 
-    pub(crate) fn frames(&self, landing: bool, phase: u8) -> [&Shape; 2] {
-        let i = (if landing { 140 } else { 100 }) + usize::from(phase & 7);
-        [i + 10, i].map(|slot| self.0[slot].as_ref().unwrap())
+    pub(crate) fn frames(&self, landing: bool, improved: bool, phase: u8) -> [&Shape; 2] {
+        let i = (if landing {
+            140
+        } else if improved {
+            120
+        } else {
+            100
+        }) + usize::from(phase & 7);
+        [i + 10, i].map(|slot| self.slots[slot].as_ref().unwrap())
     }
 }
 
@@ -63,7 +82,7 @@ pub(super) fn pictures(data: &[u8], expected: usize) -> Result<Vec<Option<Shape>
 #[derive(PartialEq, Eq)]
 enum List {
     Map,
-    Roman,
+    National,
     Workers,
     Pictures,
 }
@@ -107,16 +126,16 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                                 2 | 7 => Some(decode(data, w, h, hx, hy, kind == 7)?),
                                 _ => None,
                             }
-                        } else if list == List::Roman {
+                        } else if list == List::National {
                             match (slot, kind) {
                                 (0, 4) => Some(decode_flag(data, w, h, hx, hy)?),
-                                (250..=451 | 455..=456 | 500..=539, 2 | 7) => {
+                                (250..=451 | 455..=456 | 460..=539, 2 | 7) => {
                                     Some(decode(data, w, h, hx, hy, kind == 7)?)
                                 }
-                                (100..=107 | 140..=147, 4) => {
+                                (100..=107 | 120..=127 | 140..=147, 4) => {
                                     Some(decode_flag(data, w, h, hx, hy)?)
                                 }
-                                (110..=117 | 150..=157, 7) => {
+                                (110..=117 | 130..=137 | 150..=157, 7) => {
                                     Some(decode(data, w, h, hx, hy, true)?)
                                 }
                                 _ => None,
@@ -125,9 +144,10 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                             // Survey signs in MAP_*_Z use player-colour runs too.
                             // The shared shadow (699) uses the normal shadow decoder.
                             Some(decode_flag(data, w, h, hx, hy)?)
-                        } else if (matches!(slot,200..=699|1600..=2073|2180..=2187) && kind != 4)
-                            || ((900..948).contains(&slot) && kind == 7)
-                            || (matches!(slot, 20..=22 | 40..=45 | 50..=55 | 60..=67 | 2200..=2330)
+                        } else if (matches!(slot,200..=731|740..=747|1600..=2073|2180..=2187)
+                            && kind != 4)
+                            || (matches!(slot,900..=947 | 2530..=2545) && kind == 7)
+                            || (matches!(slot, 20..=22 | 40..=46 | 50..=55 | 60..=67 | 2200..=2330 | 2500..=2515 | 2524..=2525)
                                 && kind == 2)
                         {
                             Some(decode(data, w, h, hx, hy, kind == 7)?)

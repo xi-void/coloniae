@@ -1,5 +1,8 @@
 use super::*;
-use crate::{sim::GameplayRng, world::Layer};
+use crate::{
+    sim::GameplayRng,
+    world::{Layer, Remains},
+};
 use Direction::*;
 
 fn harvestable(object: u16) -> bool {
@@ -116,23 +119,43 @@ impl Logistics {
         self.walk(net, &mut w, SouthEast, true);
         self.workers.insert(id, w);
     }
+    // Grow visits row zero on tick one and cycles through 256 rows on
+    // every map. Queue only occupied nodes. A pre-existing stump deadline
+    // for the same node must not decrement a replacement fire twice.
+    pub(super) fn place_fire(&mut self, net: &mut Network, n: Node, fire: Remains) {
+        net.set_object(n, fire.word());
+        let next = Self::next_visit(n, self.tick);
+        let bucket = self.works.decaying.entry(next).or_default();
+        bucket.retain(|&at| at != n);
+        bucket.push(n);
+    }
+    pub(super) fn next_visit(n: Node, after: u64) -> u64 {
+        after + 1 + u64::from((n.y as u8).wrapping_sub(after as u8))
+    }
     pub(super) fn decay(&mut self, net: &mut Network) {
-        if let Some(nodes) = self.works.stumps.remove(&self.tick) {
-            for n in nodes {
-                let obj = net.queries().object(n);
-                if obj & 0xfc00 != 0xd400 {
-                    continue;
-                }
+        let Some(nodes) = self.works.decaying.remove(&self.tick) else {
+            return;
+        };
+        for n in nodes {
+            let obj = net.queries().object(n);
+            let next = if let Some(stage) = Remains::read(obj) {
+                stage.next().map_or(0, Remains::word)
+            } else if obj & 0xfc00 == 0xd400 {
                 if obj & 0x380 == 0 {
-                    net.set_object(n, 0);
+                    0
                 } else {
-                    net.set_object(n, obj - 0x80);
-                    self.works
-                        .stumps
-                        .entry(self.tick + 256)
-                        .or_default()
-                        .push(n);
+                    obj - 0x80
                 }
+            } else {
+                continue;
+            };
+            net.set_object(n, next);
+            if next != 0 {
+                self.works
+                    .decaying
+                    .entry(self.tick + 256)
+                    .or_default()
+                    .push(n);
             }
         }
     }
@@ -262,7 +285,7 @@ impl Logistics {
                     net.set_object(tree, 0xd79f);
                     let until = (tree.y as u64 + 256 - ((self.tick - 1) % 256)) % 256;
                     self.works
-                        .stumps
+                        .decaying
                         .entry(self.tick + until)
                         .or_default()
                         .push(tree);

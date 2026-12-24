@@ -139,6 +139,53 @@ The [dispatch regressions](M012_VERIFICATION.md) resume while an entrance
 is occupied and between specialist launches. They reject invalid jobs and
 orphaned flag IDs, compare canonical bytes and continue the same inputs.
 
+## Destruction and occupation in M013
+
+The existing object overlay stores fire or ashes, size and visits left.
+The sparse decay queue previously used for stumps also stores the next
+row visit. Its wire position and type are unchanged. Loading validates the
+object bits, countdown and a single matching future deadline, and rejects
+conflicting flags and roads. Old snapshots with an already cleared site
+stay clear. Use this build or later to continue a burning site. Earlier
+readers lack the transition logic even if they accept the envelope.
+Soldier offsets and stopped signs are derived from saved journeys and
+management settings. No images, effect playback or camera state are saved.
+
+## Traffic and wildlife v6
+
+When any settlement has traffic history, improved flags or roads, a pack
+assignment or wildlife state, write the v5 fields followed by one activity
+record per settlement. Start with the human, then append rivals in scenario
+order, including defeated sides. Each record contains sparse road ages,
+upgraded segment and flag IDs, a segment-to-donkey index, animal IDs and
+the next allocator, movement, rest and hunter bindings. The worker and
+ware records remain authoritative for physical custody. The new rules
+fingerprint covers the installed animal gait values. No sprite data is
+serialized. Empty activity may still use the earliest applicable format.
+
+Reject missing or extra player records, invalid land grades, dangling
+assignments, a helper in a donkey slot, inconsistent animal positions or
+populations and invalid motion or hunt targets. The original size limit,
+checksum, canonical encoding, atomic replacement and rollback rules apply.
+
+For v1–v5 the historical fingerprint remains valid. Start unrecorded road
+ages at zero and assign stable IDs in node and group order to legacy
+animals. Recover pending hunts from existing outdoor work. In a campaign,
+merge earlier independent resource withdrawals against the original amount,
+stopping at zero if the old sides jointly overdrew the deposit. Never take
+back already delivered wares. New play stores the single resource delta in
+the home topology. See [D64](DEVIATIONS.md). Older binaries cannot read
+v6. Preserve backups. Roaming and the new traffic rules can change later
+outcomes relative to replaying the same orders in M012.
+
+When opening a campaign via the launcher or `--load`, reconstruct its
+base using the [Gold start order](ARCHAEOLOGY.md#roman-campaign-starts).
+If **every** HQ in the snapshot matches the scripted roster, retain that
+roster for compatibility with the earlier native placement. Locations are
+always derived from the installation. Apply the same landscape, mission,
+player, flag and depot checks in either case. An in-game load between
+different starting landscapes still requires reopening via `--load`.
+
 ## Validation and file replacement
 
 1. Limit reads to a regular file and at most one byte past the maximum.

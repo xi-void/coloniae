@@ -445,12 +445,21 @@ fn reinforcement_walks_from_full_hq_to_full_fortress() {
         assert!(l.manage(0, Manage::Military(4, true)));
     }
     assert!(l.occupation(to, 0) > 1);
-    l.advance_posts(run.network(), 28);
+    let mut net = Network::from_queries(run.network().queries());
+    let road = net
+        .route(from, to, Mode::Walk)
+        .unwrap()
+        .route
+        .unwrap()
+        .roads[0];
+    let age = net.road_age(road).unwrap();
+    l.advance_posts(&mut net, 28);
     assert_eq!(l.depot.stock.workers[Job::Private as usize], 0);
     assert!(l.local_ranks(SITE).is_empty());
     for frame in 29..400 {
-        l.advance_posts(run.network(), frame);
+        l.advance_posts(&mut net, frame);
     }
+    assert_eq!(net.road_age(road), Some(age + 1));
     assert_eq!(l.local_ranks(SITE), &[0]);
     assert!(l.full(from) && l.full(to));
     l.validate(run.network(), l.tick).unwrap();
@@ -493,4 +502,125 @@ fn separate_depots_staff_distinct_roads_on_the_same_pulse() {
     assert!(l.full(h));
     assert!(!l.full(store));
     l.validate(&net, l.tick).unwrap();
+}
+
+#[test]
+fn sustained_exports_promote_the_road_and_one_real_pack_animal_assists() {
+    let (mut w, r) = flat();
+    let mut stock = supplied(Storehouse);
+    stock.inventory.workers[Job::Donkey as usize] = 1;
+    stock.inventory.wares[Beer as usize] = 236;
+    let mut run = single(&mut w, &r, stock, Storehouse);
+    advance(&mut run, 5000);
+    let h = run.logistics().unwrap().depot.flag;
+    let road = run.network().flag(h).unwrap().exits[East as usize].unwrap();
+    let human = run.logistics().unwrap().staff[&road].unwrap();
+    order(&mut run, Manage::Storage(h, Goods(Beer), Export));
+    let mut upgraded = None;
+    let mut hired = None;
+    let mut first_load = None;
+    let mut both = false;
+    let mut restored: Option<Replay> = None;
+    for _ in 0..75000 {
+        let changes = run.step();
+        if let Some(twin) = &mut restored {
+            assert_eq!(changes, twin.step());
+        }
+        let tick = run.simulation().ticks();
+        let l = run.logistics().unwrap();
+        if tick.is_multiple_of(250) {
+            conserved(l, &[(Beer, 236)]);
+        }
+        assert_eq!(l.staff[&road], Some(human));
+        if !run.network().upgraded(road) {
+            assert_eq!(l.depot.stock.workers[Job::Donkey as usize], 1);
+            assert!(l.donkeys.is_empty());
+            continue;
+        }
+        if upgraded.is_none() {
+            upgraded = Some(tick);
+            assert_eq!(run.network().road_byte(GATE) & 3, 2);
+            assert_eq!(run.network().road_age(road), Some(100));
+            assert!(run.network().state.improved_flag(GATE));
+            restored = Some(resume_copy(&run));
+        }
+        let Some(id) = l.road_donkey(road) else {
+            continue;
+        };
+        assert_eq!(l.depot.stock.workers[Job::Donkey as usize], 0);
+        let pack = &l.workers[&id];
+        assert_eq!(pack.job, Job::Donkey);
+        assert_ne!(human, id);
+        assert_eq!(l.workers().filter(|w| w.job == Job::Donkey).count(), 1);
+        if hired.is_none() {
+            assert_eq!(pack.duty, Duty::Recruit(road));
+            assert_eq!(pack.motion.unwrap().from, START);
+            hired = Some(id);
+            assert!(run.checkpoint() == restored.as_ref().unwrap().checkpoint());
+            restored = Some(resume_copy(&run));
+        }
+        assert_eq!(hired, Some(id));
+        if pack.cargo.is_some() && pack.motion.is_some() {
+            assert_eq!(pack.duty, Duty::Serve(road));
+            both |= l.workers[&human].cargo.is_some();
+            if first_load.is_none() {
+                first_load = Some(tick);
+                assert!(run.checkpoint() == restored.as_ref().unwrap().checkpoint());
+                restored = Some(resume_copy(&run));
+                let mut split = resume_copy(&run);
+                let junction = Node {
+                    x: GATE.x + 3,
+                    y: GATE.y,
+                };
+                let Change::Placed(mid) = edit(&mut split, Edit::Place(junction)) else {
+                    panic!()
+                };
+                for half in split
+                    .network()
+                    .flag(mid)
+                    .unwrap()
+                    .exits
+                    .into_iter()
+                    .flatten()
+                {
+                    assert!(split.network().upgraded(half));
+                }
+                split = resume_copy(&split);
+                advance(&mut split, 2000);
+                let after = split.logistics().unwrap();
+                assert_eq!(after.donkeys.len(), 1);
+                assert_eq!(after.staff.values().flatten().count(), 2);
+                conserved(after, &[(Beer, 236)]);
+                resume_copy(&split);
+                let mut cut = resume_copy(&run);
+                edit(&mut cut, Edit::RemoveRoad(road));
+                cut = resume_copy(&cut);
+                advance(&mut cut, 1800);
+                let after = cut.logistics().unwrap();
+                assert!(after.donkeys.is_empty());
+                assert_eq!(
+                    after
+                        .depots()
+                        .map(|d| d.stock.workers[Job::Donkey as usize])
+                        .sum::<u16>(),
+                    1
+                );
+                conserved(after, &[(Beer, 236)]);
+                resume_copy(&cut);
+            }
+        }
+        if l.depot_at(SITE).unwrap().stock.wares[Beer as usize] == 236 {
+            break;
+        }
+    }
+    eprintln!(
+        "promotion {upgraded:?}, first moving donkey load {first_load:?}, complete tick {}",
+        run.simulation().ticks()
+    );
+    assert!(both && first_load.is_some());
+    assert!(run.checkpoint() == restored.unwrap().checkpoint());
+    let l = run.logistics().unwrap();
+    assert_eq!(l.depot_at(SITE).unwrap().stock.wares[Beer as usize], 236);
+    conserved(l, &[(Beer, 236)]);
+    resume_copy(&run);
 }

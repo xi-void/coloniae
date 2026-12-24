@@ -57,7 +57,7 @@ impl Logistics {
             }
         }
         self.works.animals = groups;
-        Ok(())
+        self.restore_wildlife(world)
     }
 
     fn depot_id(&self, id: FlagId) -> bool {
@@ -88,9 +88,20 @@ impl Logistics {
         {
             return Err("invalid road or building assignment index");
         }
+        if !net.state.valid_usage()
+            || self.donkeys.iter().any(|(&r, id)| {
+                !net.upgraded(r)
+                    || self.workers.get(id).is_none_or(|a| {
+                        a.job != Job::Donkey
+                            || !matches!(a.duty, Duty::Recruit(i) | Duty::Serve(i) if i == r)
+                    })
+            })
+        {
+            return Err("invalid road use or pack assignment");
+        }
         for (&r, assigned) in &self.staff {
             if let Some(id) = assigned {
-                if !matches!(self.workers.get(id).map(|w| w.duty), Some(Duty::Recruit(i) | Duty::Serve(i)) if i == r)
+                if !matches!(self.workers.get(id).filter(|w| w.job == Job::Helper).map(|w| w.duty), Some(Duty::Recruit(i) | Duty::Serve(i)) if i == r)
                 {
                     return Err("road refers to missing carrier");
                 }
@@ -158,10 +169,44 @@ impl Logistics {
                 .fields
                 .iter()
                 .chain(&works.saplings)
-                .chain(&works.stumps)
+                .chain(&works.decaying)
                 .any(|(&due, ns)| due <= tick || !ns.iter().all(inside))
         {
             return Err("invalid scheduled world work");
+        }
+        // The native overlay and the due queue must describe one and
+        // the same lifecycle. Reject impossible phases and orphan timers.
+        use crate::world::Remains;
+        let mut pending = BTreeSet::new();
+        for (&due, nodes) in &works.decaying {
+            for &n in nodes {
+                if net
+                    .state
+                    .objects
+                    .get(&n)
+                    .copied()
+                    .and_then(Remains::read)
+                    .is_some()
+                    && (due != Self::next_visit(n, tick) || !pending.insert(n))
+                {
+                    return Err("invalid destruction deadline");
+                }
+            }
+        }
+        for (&n, &word) in &net.state.objects {
+            let Some(remains) = Remains::read(word) else {
+                continue;
+            };
+            if !matches!(
+                remains,
+                Remains::Fire { visits: 0..=5, .. } | Remains::Ashes { visits: 0..=2, .. }
+            ) || word != remains.word()
+                || net.flag_at(n).is_some()
+                || net.road_at(n).is_some()
+                || !pending.contains(&n)
+            {
+                return Err("invalid destruction state");
+            }
         }
         self.validate_expeditions(net)?;
         self.check_workers(net)?;
@@ -201,7 +246,11 @@ impl Logistics {
             }
             match a.duty {
                 Duty::Recruit(r) | Duty::Serve(r) => {
-                    if self.staff.get(&r) != Some(&Some(id)) {
+                    if !(match a.job {
+                        Job::Donkey => self.donkeys.get(&r) == Some(&id),
+                        Job::Helper => self.staff.get(&r) == Some(&Some(id)),
+                        _ => false,
+                    }) {
                         return Err("carrier assignment mismatch");
                     }
                     if a.duty == Duty::Serve(r)

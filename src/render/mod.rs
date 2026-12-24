@@ -17,13 +17,28 @@ use crate::{assets::Workers, logistics::Job, sim::replay::Replay};
 
 use crate::assets::{Face, FlagSprites, Graphics, Shape, Span};
 use crate::roads::Network;
-use crate::world::{Direction::*, Layer, Node, World};
+use crate::world::{Direction::*, Layer, Node, Remains, World};
 pub use camera::Camera;
 use camera::{project, HEIGHT_SCALE, STEP_X, STEP_Y};
 use raster::{triangle, Clip, Vertex};
 
 pub const WIDTH: usize = 1024;
 pub const HEIGHT: usize = 768;
+
+// The destination may be across a seam. Form the displacement in the
+// local unwrapped hex and sample the two elevations through wrapped queries.
+fn step_offset(net: &Network, n: Node, d: crate::world::Direction, left: u8) -> (i32, i32) {
+    let from = n.adjacent(d.opposite());
+    let dx = (2 * (from.x - n.x) + (from.y & 1) - (n.y & 1)) * STEP_X / 2;
+    let dy = (from.y - n.y) * STEP_Y;
+    let q = net.queries();
+    let rise = i32::from(q.elevation(n)) - i32::from(q.elevation(net.base.world.wrap(from)));
+    let t = i32::from(left);
+    (
+        (dx * t) >> 8,
+        ((dy * t) >> 8) + ((rise * HEIGHT_SCALE * t) >> 8),
+    )
+}
 
 pub struct Renderer<'a> {
     world: &'a World,
@@ -188,6 +203,12 @@ impl<'a> Renderer<'a> {
                 }
             }
         }
+        let mut fauna = std::collections::BTreeMap::new();
+        if let Some((l, _)) = economy {
+            for (id, a) in l.wildlife() {
+                fauna.entry(a.node).or_insert_with(Vec::new).push((id, a));
+            }
+        }
         let mut actors = std::collections::BTreeMap::new();
         if let Some((l, _)) = economy {
             for worker in l.workers() {
@@ -206,21 +227,29 @@ impl<'a> Renderer<'a> {
                     .push((side, w))
             }
         }
-        let mut patrols = std::collections::BTreeMap::new();
+        // A shared destination is a draw bucket, not a figure identity.
+        // Keep stable dispatch order and a separate offset for each soldier.
+        let mut arrivals = std::collections::BTreeMap::new();
         if let Some((l, _)) = economy {
-            for (n, r, d) in l.local_posts.arrivals() {
-                patrols.insert(n, (Job::RANKS[usize::from(r)], d));
+            let posts = campaign.map_or(&l.local_posts, |c| c.posts());
+            for (at, owner, job, motion) in posts.arrivals(self.world) {
+                arrivals
+                    .entry(at)
+                    .or_insert_with(Vec::new)
+                    .push((owner, job, motion));
             }
         }
+        let mut patrols = std::collections::BTreeMap::new();
         if let Some(c) = campaign {
+            let mut add = |at, job, d| patrols.entry(at).or_insert_with(Vec::new).push((job, d));
             for (at, d, _) in c.shipwrights() {
-                patrols.insert(at, (Job::Shipwright, d));
+                add(at, Job::Shipwright, d);
             }
-            for (at, r, d) in c.reinforcements() {
-                patrols.insert(at, (Job::RANKS[r as usize], d));
+            for (at, r, d) in c.defenders() {
+                add(at, Job::RANKS[r as usize], d);
             }
             for b in c.armies() {
-                patrols.insert(b.position(), (Job::RANKS[b.rank as usize], b.facing()));
+                add(b.position(), Job::RANKS[b.rank as usize], b.facing());
             }
         }
         for &(n, corners) in &self.visible {
@@ -254,19 +283,24 @@ impl<'a> Renderer<'a> {
                                 }
                             }
                         } else {
-                            paint.headquarters(x, y, l.depot().door_open());
+                            paint.headquarters(x, y, l, workers);
                         }
                     } else if let Some(site) = l.building_at(n) {
                         paint.site(l, site, workers, x, y);
                     }
                     for &(top, side) in rivals {
+                        let cast = campaign.unwrap().cast(side.depot().owner);
+                        paint.flags = workers.national(sprites, cast);
                         if n == side.depot().position {
-                            paint.headquarters(x, y, side.depot().door_open())
+                            paint.headquarters(x, y, side, workers)
                         } else if let Some(b) = side.building_at(n) {
                             paint.site(side, b, workers, x, y)
                         }
                         if let Some(flag) = top.flag(n) {
-                            for s in sprites.frames(flag.landing, phase) {
+                            for s in paint
+                                .flags
+                                .frames(flag.landing, top.improved_flag(n), phase)
+                            {
                                 blit_color(paint.dst, s, x, y, &self.gfx.shadow, flag.owner)
                             }
                         }
@@ -274,7 +308,11 @@ impl<'a> Renderer<'a> {
                 }
                 if let Some(id) = net.flag_at(n) {
                     let landing = net.flag(id).unwrap().flag.landing;
-                    for shape in sprites.frames(landing, phase.wrapping_add(id.phase())) {
+                    for shape in sprites.frames(
+                        landing,
+                        net.state.improved_flag(n),
+                        phase.wrapping_add(id.phase()),
+                    ) {
                         blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
                     }
                     if let Some((l, _)) = economy {
@@ -300,7 +338,11 @@ impl<'a> Renderer<'a> {
             } else {
                 self.world.object(n)
             };
-            if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
+            if let Some(remains) = Remains::read(object) {
+                if live && draw_remains(&mut self.indexed, self.gfx, n, remains, phase, (x, y)) {
+                    self.cues.push((n, 46, 0));
+                }
+            } else if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
                 for shape in [shadow, image].into_iter().flatten() {
                     blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
                 }
@@ -313,16 +355,23 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                if let Some(kind) = l.animal(n).filter(|_| live) {
-                    let a = &art.animals[kind as usize];
-                    let pic = if l.carcass(n) {
+                for &(id, animal) in fauna.get(&n).filter(|_| live).into_iter().flatten() {
+                    let a = &art.animals[animal.kind as usize];
+                    let dir = animal.facing as usize;
+                    let pic = if l.carcass(n, id) {
                         a.dead
                     } else {
-                        a.walk + usize::from(phase) % a.frames
+                        a.walk + dir * a.frames + usize::from(animal.frame) % a.frames
                     };
-                    for slot in [a.shadow + a.shadows[0], pic] {
+                    let (mut ax, mut ay) = (x, y);
+                    if let (Some(m), Some((net, _))) = (animal.motion, construction) {
+                        let (dx, dy) = step_offset(net, n, m.direction, m.remaining);
+                        ax += dx;
+                        ay += dy;
+                    }
+                    for slot in [a.shadow + a.shadows[dir], pic] {
                         if let Some(sprite) = self.gfx.shape(1600 + slot) {
-                            blit(&mut self.indexed, sprite, x, y, &self.gfx.shadow);
+                            blit(&mut self.indexed, sprite, ax, ay, &self.gfx.shadow);
                         }
                     }
                 }
@@ -332,7 +381,7 @@ impl<'a> Renderer<'a> {
                     blit(&mut self.indexed, marker, x, y, &self.gfx.shadow);
                 }
             }
-            if let (Some(c), Some((net, flags)), Some((_, art))) =
+            if let (Some(c), Some((net, flags)), Some((l, art))) =
                 (campaign.filter(|_| live), construction, economy)
             {
                 let mut paint = settlement::Painter {
@@ -345,6 +394,7 @@ impl<'a> Renderer<'a> {
                 };
                 if let Some(here) = visitors.get(&n) {
                     for &(side, w) in here {
+                        paint.flags = art.national(flags, c.cast(side.depot().owner));
                         paint.worker(net, side, w, art, x, y)
                     }
                 }
@@ -364,7 +414,14 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                for v in c.ships().iter().filter(|v| v.position() == n) {
+                for (id, v) in c
+                    .ships()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| v.position() == n)
+                {
+                    let (sx, sy) = step_offset(net, n, v.facing(), v.remaining());
+                    let (x, y) = (x + sx, y + sy);
                     let dir = v.facing() as usize;
                     let image = dir * 2 + if v.sailing() { 12 } else { 0 };
                     for slot in [image + 1, image] {
@@ -372,10 +429,17 @@ impl<'a> Renderer<'a> {
                             blit(paint.dst, s, x, y, &self.gfx.shadow)
                         }
                     }
+                    if v.expedition {
+                        if let Some(s) = &self.gfx.boats[30 + dir] {
+                            blit(paint.dst, s, x, y, &self.gfx.shadow)
+                        }
+                    }
                     let (dx, dy) =
                         [(-1, -70), (5, -63), (5, -63), (3, -70), (0, -64), (3, -64)][dir];
                     for i in 0..=usize::from(v.expedition) {
-                        if let Some(s) = &self.gfx.boats[40 + (phase as usize + 2 * i) % 6] {
+                        if let Some(s) =
+                            &self.gfx.boats[40 + ((l.tick() % 6) as usize + id + 2 * i) % 6]
+                        {
                             blit_color(
                                 paint.dst,
                                 s,
@@ -388,8 +452,36 @@ impl<'a> Renderer<'a> {
                     }
                 }
             }
-            if let (Some((_, flags)), Some((_, art))) = (construction, economy) {
-                if let Some(&(job, d)) = patrols.get(&n).filter(|_| live) {
+            if let (Some((net, flags)), Some((l, art))) = (construction, economy.filter(|_| live)) {
+                for &(owner, job, motion) in arrivals.get(&n).into_iter().flatten() {
+                    let (side, national) = if owner == l.depot().owner {
+                        (l, flags)
+                    } else if let Some(&(_, side)) =
+                        rivals.iter().find(|(_, s)| s.depot().owner == owner)
+                    {
+                        (side, art.national(flags, campaign.unwrap().cast(owner)))
+                    } else {
+                        continue;
+                    };
+                    let mut paint = settlement::Painter {
+                        node: n,
+                        cues: &mut self.cues,
+                        dst: &mut self.indexed,
+                        gfx: self.gfx,
+                        flags: national,
+                        phase,
+                    };
+                    let at = paint.step_position(net, side, art, motion, (x, y));
+                    paint.figure(
+                        art,
+                        job,
+                        None,
+                        false,
+                        (motion.direction as usize, usize::from(phase & 7)),
+                        at,
+                    );
+                }
+                for &(job, d) in patrols.get(&n).into_iter().flatten() {
                     let mut paint = settlement::Painter {
                         node: n,
                         cues: &mut self.cues,
@@ -640,6 +732,35 @@ fn centroid(a: Vertex, b: Vertex, c: Vertex) -> Vertex {
     }
 }
 
+/// Draw the remapped smoke mask before its paired fire sprite. The
+/// phase-zero sound uses the same visible-pose deduplication as workers.
+fn draw_remains(
+    dst: &mut Surface,
+    gfx: &Graphics,
+    n: Node,
+    remains: Remains,
+    phase: u8,
+    (x, y): (i32, i32),
+) -> bool {
+    let (slot, cue) = match remains {
+        Remains::Fire { large, visits } => {
+            let frame =
+                (usize::from(phase) + usize::from(visits) + 3 * n.x as usize + 2 * n.y as usize)
+                    & 7;
+            let index = 8 * usize::from(large) + frame;
+            if let Some(mask) = gfx.shape(2530 + index) {
+                blit(dst, mask, x, y, &gfx.fire_smoke);
+            }
+            (2500 + index, frame == 0)
+        }
+        Remains::Ashes { large, .. } => (2524 + usize::from(large), false),
+    };
+    if let Some(image) = gfx.shape(slot) {
+        blit(dst, image, x, y, &gfx.shadow);
+    }
+    cue
+}
+
 fn blit(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256]) {
     blit_part(dst, shape, x, y, shadow, 100);
 }
@@ -695,3 +816,6 @@ fn blit_part(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

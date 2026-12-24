@@ -110,9 +110,7 @@ impl Works {
 }
 
 impl Logistics {
-    pub(crate) fn carcass(&self, n: Node) -> bool {
-        self.works.carcasses.contains(&n)
-    }
+    #[cfg(test)]
     pub(crate) fn animal(&self, n: Node) -> Option<u8> {
         self.works.animals.get(&n)?.first().copied()
     }
@@ -148,6 +146,7 @@ impl Logistics {
         }
         if trees > 64 {
             let species = self.works.scripts.species[usize::from(rng.draw() & 7)];
+            self.wildlife.add(first.unwrap(), species);
             self.works
                 .animals
                 .entry(first.unwrap())
@@ -279,6 +278,9 @@ impl Logistics {
         } else {
             target
         };
+        if matches!(work, Shoot(_)) {
+            self.wildlife.reserve(target, &self.works.scripts);
+        }
         self.works.claims.insert(target);
         b.home = false;
         b.started = Some(self.tick);
@@ -333,6 +335,7 @@ impl Logistics {
                 Outdoor::Fish(_) => q.resource(target) & 7 != 0,
             };
             if !valid {
+                self.wildlife.release(target);
                 self.works.claims.remove(&target);
                 w.duty = Duty::Workplace(f, Task::Haul);
                 return;
@@ -400,10 +403,11 @@ impl Logistics {
             }
             Outdoor::Dress => {
                 self.works.carcasses.remove(&target);
+                let kind = self.wildlife.harvest(target);
                 let group = self.works.animals.get_mut(&target).unwrap();
                 let i = group
                     .iter()
-                    .position(|&k| self.works.scripts.huntable(k))
+                    .position(|&k| kind.map_or_else(|| self.works.scripts.huntable(k), |v| v == k))
                     .unwrap();
                 group.remove(i);
                 if group.is_empty() {
@@ -430,7 +434,7 @@ impl Logistics {
                 net.set_object(target, 0xd400 | (5 * 0x80) | (36 + kind * 5));
                 let delay = (target.y as u64 + 256 - ((self.tick - 1) % 256)) % 256;
                 self.works
-                    .stumps
+                    .decaying
                     .entry(self.tick + delay)
                     .or_default()
                     .push(target);

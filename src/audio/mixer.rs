@@ -298,3 +298,15 @@ fn installed_cues_mix_coalesce_prioritize_and_stop() {
     assert_eq!(out, [0; 4096]);
     assert!(m.effects.voices.iter().all(Option::is_none));
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_fire_cue_has_output_and_coalesces_adjacent_fires() {
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut effects = Effects::load(&root).unwrap();
+    assert!(effects.start(46));
+    assert!(!effects.start(46));
+    let mut block = [0; 4096];
+    effects.mix(&mut block, 127);
+    assert!(block.iter().any(|&v| v != 0));
+}
