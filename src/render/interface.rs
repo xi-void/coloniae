@@ -1,4 +1,8 @@
 //! Local desktop for player zero. Only the returned commands can change a replay.
+mod files;
+pub use files::{
+    FileAction, FileDialog, FileEntry, FileMode, Interval, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
+};
 mod paint;
 mod settings;
 use super::{Camera, FlagSprites, HEIGHT, WIDTH};
@@ -125,6 +129,8 @@ pub struct Interface {
     scroll: Option<Scroll>,
     warp: Option<Point>,
     accelerated: bool,
+    rate: Option<u32>,
+    pub files: Option<FileDialog>,
     menu: Option<Menu>,
     settings: Settings,
 }
@@ -140,6 +146,8 @@ impl Interface {
             scroll: None,
             warp: None,
             accelerated: false,
+            rate: None,
+            files: None,
             menu: None,
             settings: Settings::default(),
         }
@@ -147,6 +155,36 @@ impl Interface {
     pub fn set_accelerated(&mut self, enabled: bool) {
         self.accelerated = enabled;
     }
+    pub fn set_rate(&mut self, rate: u32) {
+        self.rate = Some(rate);
+        self.set_accelerated(rate > 1);
+    }
+    pub fn after_load(&mut self) {
+        self.settings = Settings::default();
+        self.menu = None;
+        self.warp = None;
+        self.scroll = None;
+        self.left = false;
+        self.right = false;
+    }
+
+    pub fn files_input(
+        &mut self,
+        mouse: Option<Point>,
+        left: bool,
+        right: bool,
+    ) -> Option<FileAction> {
+        let moved = self.mouse != mouse;
+        self.mouse = mouse;
+        let old = self.left;
+        self.left = left;
+        let cancel = right && !self.right;
+        self.right = right;
+        self.scroll = None;
+        self.warp = None;
+        self.files.as_mut()?.input(mouse, moved, left, old, cancel)
+    }
+
     pub fn toggle_priorities(&mut self) {
         self.menu = None;
         self.settings.toggle(View::Goods, &self.art);

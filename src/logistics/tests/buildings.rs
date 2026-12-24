@@ -104,6 +104,7 @@ fn promotions_require_a_real_private_and_coins() {
         s.inventory.wares[Coin as usize] = 4;
         let mut run = single(&mut w, &r, s, k);
         advance(&mut run, 20000);
+        run = resume_copy(&run);
         let l = run.logistics().unwrap();
         let b = l.building_at(SITE).unwrap();
         assert_eq!(l.resident(b), Some(Job::General), "{k:?}: {b:?}");
@@ -288,6 +289,7 @@ fn secondary_store_receives_quarry_stone_then_supplies_another_site_after_a_cut(
     let local = link(&mut run, GATE, 3);
     build(&mut run, store, Storehouse);
     advance(&mut run, 6000);
+    run = resume_copy(&run);
     link(&mut run, entrance, 3);
     build(&mut run, SITE, Quarry);
     advance(&mut run, 10000);
@@ -324,8 +326,13 @@ fn secondary_store_receives_quarry_stone_then_supplies_another_site_after_a_cut(
     assert_eq!(l.building(f).unwrap().stock[Stone as usize], 2);
     assert_eq!(l.building(f).unwrap().stage, Stage::Construction);
     conserved(l, &[(Stone, 12), (Board, 12)]);
+    let mut twin = resume_copy(&run);
+    link(&mut twin, GATE, 3);
     link(&mut run, GATE, 3);
-    advance(&mut run, 5000);
+    for _ in 0..5000 {
+        assert_eq!(run.step(), twin.step());
+    }
+    assert_eq!(run.checkpoint(), twin.checkpoint());
     let l = run.logistics().unwrap();
     assert_eq!(l.building(f).unwrap().stage, Stage::Ready);
     conserved(l, &[(Board, 12), (Stone, 12)]);
@@ -349,6 +356,9 @@ fn late_hunter_depends_on_actual_forest_and_is_replayable() {
     for _ in 0..10000 {
         a.step();
         b.step();
+        if b.simulation().ticks().is_multiple_of(89) {
+            b = resume_copy(&b);
+        }
     }
     assert!(a.checkpoint() == b.checkpoint());
     assert!(a.logistics().unwrap().production_stats().hunted > 0);

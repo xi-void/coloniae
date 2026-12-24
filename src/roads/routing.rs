@@ -5,14 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const FIND_LIMIT: u32 = 250;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Walk,
     Ware,
 }
 
 /// Optional observed loads for a single search. No ware or worker is created.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Load {
     busy: BTreeMap<RoadId, u8>,
     waiting: BTreeMap<FlagId, u8>,
@@ -239,5 +239,11 @@ impl Network<'_> {
             result.stats.peak_frontier = result.stats.peak_frontier.max(open.len());
         }
         result
+    }
+}
+
+impl Load {
+    pub(crate) fn consistent(&self, net: &Network, waiting: &BTreeMap<FlagId, u8>) -> bool {
+        self.waiting == *waiting && self.busy.keys().all(|&id| net.road(id).is_some())
     }
 }

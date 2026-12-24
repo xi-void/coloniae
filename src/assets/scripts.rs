@@ -4,7 +4,7 @@ use super::{invalid, read, Reader, Result};
 use crate::logistics::{BuildingKind, Outdoor};
 use std::{collections::BTreeMap, path::Path};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(serde::Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct PoseStep {
     pub figure: bool,
     pub picture: u16,
@@ -14,7 +14,7 @@ pub(crate) struct PoseStep {
     pub fell: Option<u8>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, Default, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Scripts {
     pub build: [Vec<PoseStep>; 3],
     pub chop: Vec<PoseStep>,

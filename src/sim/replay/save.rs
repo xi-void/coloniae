@@ -1,0 +1,403 @@
+//! Native v1. The schema follows the serialized field and variant order.
+//! Change VERSION before changing either. Never write engine memory images.
+use super::*;
+use bincode::Options;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Component, Path};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const MAGIC: &[u8; 8] = b"S2RSAVE\0";
+pub const VERSION: u16 = 1;
+const HEADER: usize = 18;
+const LIMIT: usize = 64 * 1024 * 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Scenario {
+    Settlement,
+    Economy,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Save {
+    map: String,
+    scenario: Scenario,
+    landscape: u32,
+    installation: u32,
+    sim: Simulation,
+    pending: BTreeMap<Stamp, Command>,
+    topology: Topology,
+    logistics: Logistics,
+}
+
+fn invalid(message: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.to_string())
+}
+
+fn codec() -> impl Options {
+    bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .with_little_endian()
+        .with_limit(LIMIT as u64)
+        .reject_trailing_bytes()
+}
+
+fn landscape(w: &World) -> u32 {
+    let mut crc = crc32fast::Hasher::new();
+    crc.update(&w.width().to_le_bytes());
+    crc.update(&w.height().to_le_bytes());
+    for layer in crate::world::STORED {
+        crc.update(w.plane(layer));
+    }
+    for &(n, kind) in &w.animals {
+        crc.update(&n.x.to_le_bytes());
+        crc.update(&n.y.to_le_bytes());
+        crc.update(&[kind]);
+    }
+    crc.finalize()
+}
+
+fn installation(run: &Replay<'_>, l: &Logistics) -> io::Result<u32> {
+    let rules = run.network.base.rules;
+    let data = codec()
+        .serialize(&(
+            &rules.grounds,
+            &rules.decor_removable[..],
+            &rules.decor_blocks[..],
+            l.constants(),
+        ))
+        .map_err(invalid)?;
+    Ok(crc32fast::hash(&data))
+}
+
+// Restrict automatic map discovery to a relative WLD name. The host
+// separately checks canonical paths against the installation root.
+fn check_map(name: &str) -> io::Result<()> {
+    let path = Path::new(name);
+    if name.len() > 1024
+        || name.chars().any(char::is_control)
+        || !path.components().all(|c| matches!(c, Component::Normal(_)))
+        || !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wld"))
+    {
+        return Err(invalid("invalid relative WLD map identifier"));
+    }
+    Ok(())
+}
+
+impl Save {
+    pub fn capture(run: &Replay<'_>, map: &str, scenario: Scenario) -> io::Result<Self> {
+        check_map(map)?;
+        let l = run
+            .logistics()
+            .ok_or_else(|| invalid("native saves require a settlement"))?;
+        let mut logistics = l.clone();
+        logistics.animal_delta(run.world());
+        Ok(Self {
+            map: map.into(),
+            scenario,
+            landscape: landscape(run.world()),
+            installation: installation(run, l)?,
+            sim: run.sim,
+            pending: run.pending.clone(),
+            topology: run.network.state.clone(),
+            logistics,
+        })
+    }
+
+    pub fn map(&self) -> &str {
+        &self.map
+    }
+    pub fn scenario(&self) -> Scenario {
+        self.scenario
+    }
+    pub fn tick(&self) -> u64 {
+        self.sim.ticks()
+    }
+
+    pub fn encode(&self) -> io::Result<Vec<u8>> {
+        let payload = codec().serialize(self).map_err(invalid)?;
+        let mut bytes = Vec::with_capacity(HEADER + payload.len());
+        bytes.extend(MAGIC);
+        bytes.extend(VERSION.to_le_bytes());
+        bytes.extend((payload.len() as u32).to_le_bytes());
+        bytes.extend(crc32fast::hash(&payload).to_le_bytes());
+        bytes.extend(payload);
+        Ok(bytes)
+    }
+
+    pub fn decode(bytes: &[u8]) -> io::Result<Self> {
+        if bytes.len() < HEADER || &bytes[..8] != MAGIC {
+            return Err(invalid("missing S2RS save header"));
+        }
+        let version = u16::from_le_bytes([bytes[8], bytes[9]]);
+        if version != VERSION {
+            return Err(invalid(format!(
+                "unsupported native save version {version}, expected {VERSION}"
+            )));
+        }
+        let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
+        let payload = &bytes[HEADER..];
+        if len > LIMIT || payload.len() != len {
+            return Err(invalid("bad native save length"));
+        }
+        if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
+            return Err(invalid("native save checksum mismatch"));
+        }
+        let snapshot: Self = codec().deserialize(payload).map_err(invalid)?;
+        check_map(&snapshot.map)?;
+        // Ordered maps must not hide duplicate keys or noncanonical entries.
+        if codec().serialize(&snapshot).map_err(invalid)? != payload {
+            return Err(invalid("noncanonical save records"));
+        }
+        Ok(snapshot)
+    }
+
+    pub fn read(path: &Path) -> io::Result<Self> {
+        // Do not block on a FIFO placed in a slot directory.
+        if !fs::metadata(path)?.is_file() {
+            return Err(invalid("expected a regular save file"));
+        }
+        let file = File::open(path)?;
+        if !file.metadata()?.is_file() {
+            return Err(invalid("expected a regular save file"));
+        }
+        let mut data = Vec::new();
+        file.take((LIMIT + HEADER + 1) as u64)
+            .read_to_end(&mut data)?;
+        Self::decode(&data)
+    }
+
+    /// Build a separate candidate using the immutable inputs of a fresh
+    /// or currently running settlement. The caller swaps only on success.
+    pub fn resume<'a>(mut self, base: &Replay<'a>) -> io::Result<Replay<'a>> {
+        let original = base
+            .logistics()
+            .ok_or_else(|| invalid("load requires a settlement"))?;
+        if self.landscape != landscape(base.world()) {
+            return Err(invalid(format!(
+                "map mismatch, open {} or use --load",
+                self.map
+            )));
+        }
+        if self.installation != installation(base, original)? {
+            return Err(invalid("incompatible installation or simulation rules"));
+        }
+        let tick = self.tick();
+        if tick > i64::MAX as u64
+            || u64::from(self.sim.frame()) != (tick + 1) % u64::from(super::super::FRAME_PERIOD)
+            || self.pending.keys().any(|stamp| stamp.tick <= tick)
+        {
+            return Err(invalid("invalid simulation phase or command time"));
+        }
+        let network = Network {
+            base: base.network.base,
+            state: self.topology,
+        };
+        network.validate().map_err(invalid)?;
+        self.logistics
+            .rebind(original, base.world())
+            .map_err(invalid)?;
+        self.logistics.validate(&network, tick).map_err(invalid)?;
+        Ok(Replay {
+            sim: self.sim,
+            pending: self.pending,
+            network,
+            logistics: Some(self.logistics),
+        })
+    }
+
+    /// The caller supplies the installation root so even an accidentally
+    /// redirected save directory cannot overwrite original files.
+    pub fn write(&self, path: &Path, installation: &Path) -> io::Result<u32> {
+        let data = self.encode()?;
+        let crc = u32::from_le_bytes(data[14..18].try_into().unwrap());
+        replace(path, installation, |out| out.write_all(&data))?;
+        Ok(crc)
+    }
+}
+
+fn replace(
+    path: &Path,
+    installation: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    let root = installation.canonicalize()?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("missing save filename"))?;
+    if path.extension() != Some("s2rs".as_ref()) {
+        return Err(invalid("expected .s2rs filename"));
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if parent
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(invalid("ambiguous save directory"));
+    }
+    let parent = std::path::absolute(parent)?;
+    let mut existing = parent.as_path();
+    while !existing.try_exists()? {
+        existing = existing
+            .parent()
+            .ok_or_else(|| invalid("invalid save directory"))?;
+    }
+    if existing.canonicalize()?.starts_with(&root) {
+        return Err(invalid("refusing a save inside the game installation"));
+    }
+    fs::create_dir_all(&parent)?;
+    let dir = parent.canonicalize()?;
+    if dir.starts_with(root) {
+        return Err(invalid("refusing a save inside the game installation"));
+    }
+    let target = dir.join(name);
+    let (tmp, mut file) = loop {
+        let tmp = dir.join(format!(
+            ".save-{}-{}.tmp",
+            std::process::id(),
+            SERIAL.fetch_add(1, Ordering::Relaxed)
+        ));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+        {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    let result = write(&mut file)
+        .and_then(|_| file.sync_all())
+        .and_then(|_| fs::rename(&tmp, target));
+    if let Err(e) = result {
+        let _ = fs::remove_file(tmp);
+        return Err(e);
+    }
+    File::open(dir)?.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        assets::Scripts,
+        logistics::{Inventory, Priorities},
+        world::Ground,
+    };
+
+    fn base<'a>(w: &'a mut World, r: &'a WorldRules) -> Replay<'a> {
+        let stock = GoldStart {
+            inventory: Inventory::default(),
+            speeds: [[10; 4]; 3],
+            scripts: Scripts::fixture().into(),
+            priorities: Priorities::new([10; 12], [80; 32], [0; 31]),
+        };
+        Replay::with_hq(w, r, Node { x: 16, y: 16 }, stock, 1234).unwrap()
+    }
+
+    #[test]
+    fn reject_corruption_incompatible_inputs_and_noncanonical_time() {
+        let mut world = World::new(32, 32).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut run = base(&mut world, &rules);
+        run.step();
+        let before = run.checkpoint();
+        let save = Save::capture(&run, "MAPS/test.WLD", Scenario::Settlement).unwrap();
+        let bytes = save.encode().unwrap();
+        assert_eq!(&bytes[..10], b"S2RSAVE\0\x01\0");
+        for end in 0..bytes.len() {
+            assert!(Save::decode(&bytes[..end]).is_err());
+        }
+        for i in [0, 8, 10, 14, HEADER, bytes.len() - 1] {
+            let mut bad = bytes.clone();
+            bad[i] ^= 1;
+            assert!(Save::decode(&bad).is_err());
+        }
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        assert!(Save::decode(&trailing).is_err());
+        for case in 0..6 {
+            let mut bad = Save::decode(&bytes).unwrap();
+            match case {
+                0 => bad.sim.frame = 0,
+                1 => {
+                    bad.pending.insert(
+                        Stamp {
+                            tick: 1,
+                            sequence: 1,
+                        },
+                        Command::DrawForTest,
+                    );
+                }
+                2 => bad.installation ^= 1,
+                3 => bad.landscape ^= 1,
+                4 => {
+                    bad.topology.claims.insert(Node { x: 99, y: 3 }, 0);
+                }
+                _ => bad.map = "../outside.wld".into(),
+            };
+            // Valid checksum, invalid state. No partially installed data.
+            assert!(Save::decode(&bad.encode().unwrap())
+                .and_then(|s| s.resume(&run))
+                .is_err());
+            assert_eq!(before, run.checkpoint());
+        }
+        let mut other = World::new(32, 32).unwrap();
+        other.plane_mut(Layer::Height)[0] = 9;
+        let different = base(&mut other, &rules);
+        assert!(save.resume(&different).is_err());
+    }
+
+    #[test]
+    fn replacement_is_atomic_copyable_and_keeps_the_installation_read_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "settlers2-native-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&dir).unwrap();
+        let root = dir.join("game");
+        fs::create_dir(&root).unwrap();
+        let file = dir.join("state/slot.s2rs");
+        let mut world = World::new(32, 32).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut run = base(&mut world, &rules);
+        for tick in 0..15 {
+            let s = Save::capture(&run, "map.wld", Scenario::Settlement).unwrap();
+            s.write(&file, &root).unwrap();
+            let failure = replace(&file, &root, |out| {
+                out.write_all(b"partial")?;
+                Err(io::Error::other("simulated failure"))
+            });
+            assert!(failure.is_err());
+            assert_eq!(Save::read(&file).unwrap().tick(), tick);
+            assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
+            run.step();
+        }
+        assert!(Save::read(&dir).is_err());
+        let copy = dir.join("copy.s2rs");
+        fs::copy(&file, &copy).unwrap();
+        fs::remove_file(file).unwrap();
+        let s = Save::read(&copy).unwrap();
+        std::os::unix::fs::symlink(&root, dir.join("alias")).unwrap();
+        assert!(s.write(&dir.join("alias/sub/slot.s2rs"), &root).is_err());
+        assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+        let mut loaded = s.resume(&run).unwrap();
+        loaded.step();
+        assert_eq!(run.checkpoint(), loaded.checkpoint());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

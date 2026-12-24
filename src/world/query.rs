@@ -3,7 +3,7 @@
 use super::{Direction, Layer, Node, World};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)] // Gold kind indices also address the blend matrix.
 pub enum Ground {
     Meadow,
@@ -153,13 +153,13 @@ impl Site {
 }
 
 /// Read-only facts needed at a potential endpoint. No network or placement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Flag {
     pub owner: u8,
     pub landing: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Road {
     Land,
     Water { previous_steps: u16 },

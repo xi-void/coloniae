@@ -2,7 +2,9 @@
 //! original inventory. Only explicitly supported industries can be ordered.
 use crate::world::Size;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
+)]
 #[repr(usize)]
 pub enum Material {
     Log,
@@ -80,7 +82,7 @@ impl Material {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
 pub enum Job {
     Helper,
@@ -140,7 +142,9 @@ impl Job {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
+)]
 #[repr(usize)]
 pub enum BuildingKind {
     Woodcutter,
@@ -414,7 +418,9 @@ impl BuildingKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
+)]
 pub enum Priority {
     SiteBoards,
     Input(BuildingKind, Material),
@@ -424,7 +430,7 @@ pub enum Priority {
 }
 use Priority::*;
 /// Scope of a Gold defaults command. Each setting belongs to exactly one group.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PriorityGroup {
     Food,
     Grain,
@@ -486,12 +492,15 @@ impl PriorityGroup {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Priorities {
     pub(crate) tools: [u8; 12],
+    #[serde(skip)]
     default_tools: [u8; 12],
+    #[serde(skip)]
     pub(crate) base: [u8; 32],
     // Smaller transport rank takes precedence at a flag.
+    #[serde(skip)]
     pub(crate) rank: [u8; 31],
     pub(crate) boards: u8,
     overrides: std::collections::BTreeMap<Priority, u8>,
@@ -598,7 +607,7 @@ impl Priorities {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Default, Clone, PartialEq, Eq)]
 pub struct Production {
     pub produced: [u64; 31],
     pub used: [u64; 31],
@@ -612,4 +621,20 @@ pub struct Production {
     pub promotions: u64,
     pub extracted: u64,
     pub tools: u64,
+}
+
+impl Priorities {
+    pub(super) fn defaults(&self) -> (&[u8; 12], &[u8; 32], &[u8; 31]) {
+        (&self.default_tools, &self.base, &self.rank)
+    }
+    pub(super) fn restore_defaults(&mut self, source: &Self) -> bool {
+        self.default_tools = source.default_tools;
+        self.base = source.base;
+        self.rank = source.rank;
+        self.boards <= 100
+            && self.tools.iter().all(|&n| n <= 100)
+            && self.overrides.iter().all(|(&key, &v)| {
+                v <= 100 && key.canonical() == Some(key) && self.get(key) == Some(v)
+            })
+    }
 }

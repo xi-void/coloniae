@@ -125,6 +125,19 @@ The menu allocates its own timer-seeded generator (`game/setupmenu.cpp:1679`). G
 
 ## Persistence [S, F high for framing, partial for state]
 
+**Gold desktop, high confidence from source.** In the game branch of
+`game/desktop.cpp:633–640,1403–1418`, F1 opens Load and F2 opens Save
+when unpaused. Each closes the other before bringing its window forward.
+`game/gamemenu.cpp:439–445,977–993` connects the options and directory
+selection to those operations. S toggles building status, L the map and
+F9 the readme (`desktop.cpp:649–652,694–697,718–721`). These are distinct
+from the editor assignments. `game/gamemenu.cpp:862–916,955–1015,1094–1136`
+defines ten manual buttons, a load-only autosave row, numbered descriptions
+and four tick intervals. `game/trans.cpp:1178` advances the counter during
+play. The [Gold dialog trace](GOLD_SAVE_INTERFACE.md) records DOS mouse
+tests, pixel comparisons, keyboard extensions and native recovery policy.
+See [native v1](NATIVE_SAVES.md) for storage.
+
 - `include/gamemenu.hpp:8–26`, `game/gamemenu.cpp:985–993,1012–1136`. SAVE/DIR.DAT indexes slots 900–910. The directory can be updated before a failed save. `game/gamefile.cpp:369–460,466–561,670–692` writes WORLD, TRANS, CONTI, CNTRL, DESKT, MAILS, COMPY in order with a three-digit suffix and .DAT extension. Map-only uses plain WORLD and CONTI. In-session load begins with TRANS under splitting, then WORLD, CONTI, CNTRL, DESKT, MAILS and COMPY. Startup reads controls early and uses a different order.
 - In both supplied WORLD saves class 10001 is followed by signed -1, RECT, then 14 length-prefixed payloads. In `game/world.cpp:190–241` equal length to area means raw. Otherwise the first byte selects an escape, count 4–255 repeats the next byte, smaller counts denote a literal escape (`game/s2_7ef2a.c:30–112`). A read-only count check expanded all compressed payloads to their expected sizes, 64 × 96 and 128 × 128. `game/helpers.cpp:50–51,241–266` calls Expand with two arguments while its C definition takes three and returns void. Calling convention and equal-length compression behavior require a binary trace.
 - `include/trans.hpp:8`, `game/trans.cpp:965–1066`. TRANS 11100 carries dimensions, capacities, manager state, players, events, raw shots and seven phase/frame/row counters. The used shot count may be missing. `game/g_flag.cpp:391–440`, `game/g_way.cpp:342–388`, `game/recarray.cpp:237–267` preserve allocation/free state. Avoid reassigning live IDs on load.

@@ -3,6 +3,7 @@ mod economy;
 mod fields;
 mod scenario;
 mod stores;
+mod validate;
 pub use economy::{BuildingKind, Job, Material, Priorities, Priority, PriorityGroup, Production};
 pub use scenario::{schedule_economy, ECONOMY_MAP};
 use stores::HireError;
@@ -20,9 +21,13 @@ use depot::HELPER;
 pub use depot::{Depot, GoldStart, Inventory, PlacementError, Stock};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
+)]
 pub struct WorkerId(u64);
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
+)]
 pub struct WareId(u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +39,7 @@ pub enum DispatchError {
     Unreachable,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Location {
     /// In the depot's stock, reserved against subsequent requests.
     Reserved,
@@ -45,7 +50,7 @@ pub enum Location {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Ware {
     pub source: FlagId,
     pub material: Material,
@@ -64,7 +69,7 @@ pub struct Ware {
 /// Original board-only interface. Use `wares()` for the whole economy.
 pub type Board = Ware;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Motion {
     pub from: Node,
     pub direction: Direction,
@@ -72,7 +77,7 @@ pub struct Motion {
     pub speed: u8,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Duty {
     Workplace(FlagId, Task),
     Recruit(RoadId),
@@ -82,7 +87,7 @@ pub enum Duty {
     Displaced,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wait {
     Disconnected,
     FullFlag,
@@ -91,7 +96,7 @@ pub enum Wait {
     DoorBusy,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Worker {
     pub home: FlagId,
     pub job: Job,
@@ -121,7 +126,7 @@ impl Worker {
     }
 }
 
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Counts {
     pub recruited: u64,
     pub arrivals: u64,
@@ -136,11 +141,12 @@ pub struct Counts {
     pub blocked: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Logistics {
     pub(crate) works: Works,
     depot: Depot,
     stores: BTreeMap<FlagId, Depot>,
+    #[serde(skip)]
     speeds: [[u8; 4]; 3],
     phase: usize,
     tick: u64,

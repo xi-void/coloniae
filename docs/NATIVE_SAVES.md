@@ -1,0 +1,152 @@
+# Native settlement saves and playback
+
+See the [controls and recovery guide](../README.md#save-and-load) and
+the [Gold interface report](GOLD_SAVE_INTERFACE.md). The [initial
+report](NATIVE_SAVES_VERIFICATION.md) covers the original codec and
+playback measurements. This is an unnumbered milestone after M008.
+[The Gold persistence trace](ARCHAEOLOGY.md#persistence-s-f-high-for-framing-partial-for-state)
+describes the separate DOS files. No native operation imports, exports
+or updates a DOS game.
+
+## Snapshot boundary
+
+Save only between completed logical ticks, including before the first
+tick. `Replay::step` advances the clock and the wrapping phase, executes
+the next tick's commands by sequence, then updates the settlement. A save
+at N contains the result of N and the commands strictly after N. The next
+call after loading performs N+1. Never rerun initialization orders or infer
+current jobs from building totals.
+
+| Data | Authority on resume |
+| --- | --- |
+| Starting world | Load the relative WLD from the installation or an explicit map override. Apply the normal start and HQ placement. Check the prepared world's dimensions, stored planes and ordered animal records by CRC32. |
+| Immutable rules | Recompute a separate CRC32 over ground and decoration rules, travel speeds, work scripts, distribution defaults and ranks. Reattach skipped tables from the local installation. |
+| Clock and orders | Restore total tick, wrapped phase, both RNG words and feedback, future commands and their tick/sequence keys. The seed alone would lose the draw position. |
+| Terrain and roads | Preserve changed objects, footprints, clearings, grades, resources, claims, borders, road edges, flags, exits, segments, interiors, protected entrances, draft, revision and allocators. |
+| Actors and freight | Restore movement phase, homes, door occupancy, workers, positions, paths, duties, claims, carried IDs, slots, queue order, route load, reservations, wait reasons, priorities and next IDs. |
+| Workplaces | Preserve stock, construction, staffing, demand, input commitments, lots, production and animation steps with gameplay consequences, timers, scheduled growth, hunting, sight, promotion and counters. Unchanged animal groups come from the map. A changed group replaces the original and an empty group records removal. |
+| Host | Keep presentation, camera, selected windows, pressed keys, elapsed time, speed, pause, measurements and past command history outside the snapshot. Pending stamped orders are distinct from raw clicks. |
+
+`src/sim/replay/save.rs` owns the codec. `Save::capture` requires a
+settlement. It clones detached state and computes the animal delta.
+`Save::resume` borrows the prepared map and rules of a compatible replay,
+rebinds constants and constructs a separate candidate. No live state is
+modified by a failed validation. Loading in a running session reuses the
+prepared map and assets. Use `--load FILE` for another map. The registered
+scenario selects settlement or economy presentation. It never schedules a
+second copy of the economic plan.
+
+## File format v1
+
+All offsets are bytes. Header integers are unsigned little-endian.
+
+| Offset | Width | Meaning |
+| --- | --- | --- |
+| 0 | 8 | ASCII `S2RSAVE` followed by a zero byte |
+| 8 | 2 | Version 1 |
+| 10 | 4 | Payload byte count, at most 64 MiB |
+| 14 | 4 | CRC32 of the payload |
+| 18 | declared length | Exactly one payload. No trailing bytes. |
+
+The payload uses Serde with bincode 1.3.3, little-endian fixed integer
+encoding, 64-bit collection lengths and 32-bit enum indices. Top-level
+order is map name, scenario, landscape fingerprint, installation fingerprint,
+simulation, pending commands, topology and logistics. Ordered maps and sets
+give stable iteration. Native memory addresses, Rust struct padding and
+installation paths have no role. Only a relative map identifier is stored.
+The slot file needs no separate directory index.
+
+**Schema changes require review.** Serialized field order, enum order and
+the meaning of each value are part of v1, including nested engine types.
+Bump the version before changing this contract. For a supported migration,
+keep the old reader separate, translate explicitly and test exact continuation.
+Otherwise reject the older version. The current reader accepts only v1.
+Identical checksums do not prove compatibility across changed engine logic.
+Record the build and compare typed checkpoints and ordered outcomes in tests.
+
+## Validation and file replacement
+
+1. Limit reads to a regular file and at most one byte past the maximum.
+   Validate magic, version, declared length and checksum before decoding.
+   Restrict the map hint to a relative WLD path. Automatic discovery checks
+   the canonical target against the installation. Re-encode to reject
+   duplicate or out-of-order map entries normalized during decoding.
+2. Check both fingerprints, tick and phase agreement and pending order times.
+   `src/roads/validate.rs` checks positions, adjacency, endpoints, segments,
+   interior references and the draft. `src/logistics/validate.rs` checks
+   stores and gates, IDs, staff, motions, workplace tasks, inventories,
+   demand, scheduled world changes, freight ownership, physical slots,
+   claims and incoming amounts. An interrupted walk can still reference an
+   allocated, retired road until the worker makes its next movement decision.
+3. `src/files.rs` checks a full encode, decode and resume before replacing
+   a slot. The writer refuses installation directories, ambiguous parent
+   traversal and non-`.s2rs` names. Create a unique sibling with exclusive
+   creation and mode 0600. Write and sync the file, rename in the same
+   directory, then sync the directory. Before rename, an error leaves the
+   old file in place. A directory sync error after rename means durability
+   is uncertain. A process killed before rename may leave an ignored temp file.
+4. On load success, discard old host input, elapsed debt and render caches.
+   The current pause and speed selections remain local. On rejection keep
+   the active session and show an error. Releasing a dialog button cannot
+   place an object on the map beneath it.
+
+Use trusted local files. CRC32 detects accidental damage. It provides no
+authentication. The fingerprints cover replay inputs. They exclude
+unrelated artwork and offer no protection against deliberately forged files. Structural
+checks do not prove that every possible state is reachable. The limit applies
+to encoded bytes. Cloning and decoding take additional memory. Slots are
+synchronous and assume one writer. No network storage, cloud sync,
+cross-version migration or hostile-file sandbox is claimed.
+
+## Slot identity and autosaving
+
+The ten manual paths and one automatic path each contain a self-contained
+v1 file. `src/files.rs` validates an existing manual slot with the v1 reader
+and writes a `.previous.s2rs` recovery copy through the atomic writer before
+replacing it. Move an unreadable or damaged file aside explicitly. Automatic
+replacement requires a readable save and its matching companion record.
+Only the dedicated automatic path can be replaced by the timer.
+
+`src/files/metadata.rs` stores a 21-byte `.s2rs.info` sibling. The fields
+are ASCII `S2I1`, a positive 64-bit write number, a byte for the selected
+minutes, CRC32 of the entire encoded save and CRC32 of the preceding 17
+record bytes. All multibyte values use little-endian order. These are
+independent atomic writes. An interruption between writes can lose the
+presentation settings. A missing, invalid or mismatched record leaves
+the game loadable with autosave off. Old files get display numbers in
+modification-time order, breaking ties by slot and skipping numbers in
+use. The next write uses the highest observed number plus one. Deleting
+the highest numbered file may allow reuse after restart.
+
+Start a game with autosaving off. Reset the counter when the interval is
+selected, after saving and on successful load. Restore the interval from
+the loaded file's companion. The host checks for expiry once per completed
+8 Hz tick, including each step of an accelerated batch. Capture between
+ticks. Failure reports the error and retries at the next interval. No
+turn, inventory item or random draw is spent on saving.
+
+## Host and replay
+
+The desktop consumes F1 and F2 during running play, and Ctrl+O and Ctrl+S
+even during pause. Activate a row on release over the same button. The
+window captures input until closed and leaves the clock running unless
+paused. A manual save waits for the player to submit any unprocessed
+construction input by resuming first. Autosaves include already stamped
+orders and exclude raw input still in the host queue.
+If a restored order owns the next sequence-zero slot,
+the local action waits in the host queue. The simulation treats the stored
+order exactly as in uninterrupted play. See [the report procedure](KNOWN_ISSUES.md#collecting-a-reproducible-report).
+
+The host credits elapsed time at the previous speed before handling input.
+V cycles through 1×, 2×, 4×, 8× and 16× only while running. The installed
+clock and a multiplier label show acceleration. Paused time earns no steps. The accumulator retains the remainder and any due steps. Drain
+batches of at most eight until caught up or a batch crosses the 6 ms host
+budget. The budget limits when control returns to the UI. Each step always
+runs all due work. Rendering can run at a lower rate than the simulation.
+
+Every three seconds of stable running time, measure completed steps and
+outstanding whole steps. A debt or a measured rate below 98% of the requested
+rate triggers a title and terminal warning. `S2_TIMING=1` also prints ordinary
+samples and recent FPS. The alert threshold suppresses short sampling jitter.
+It never changes the playback rate or simulation. See [D38–D40](DEVIATIONS.md)
+for departures from Gold.

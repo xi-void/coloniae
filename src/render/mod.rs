@@ -2,7 +2,10 @@
 //! receives a frame phase. Rendering never receives mutable simulation state.
 mod camera;
 mod interface;
-pub use interface::{Aid, Interface};
+pub use interface::{
+    Aid, FileAction, FileDialog, FileEntry, FileMode, Interface, Interval, AUTO_SLOT, ENTRY_COUNT,
+    SLOT_COUNT,
+};
 mod overlay;
 mod raster;
 mod roads;

@@ -1,5 +1,9 @@
 #![forbid(unsafe_code)]
 mod construction;
+mod files;
+use files::{Files, ResultAction};
+use settlers2_rs::render::{FileAction, FileMode, AUTO_SLOT};
+use settlers2_rs::sim::replay::save::Scenario;
 mod pointer;
 use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
@@ -22,10 +26,27 @@ use std::time::{Duration, Instant};
 
 // A press and release can both arrive during one redraw. Capture the X11
 // event order before the library reduces it to the final set of held keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    Game(Key),
+    Files(FileMode),
+    CloseFiles,
+}
+
+impl Press {
+    fn resolve(self, paused: bool) -> Self {
+        match self {
+            Self::Game(Key::F1) if !paused => Self::Files(FileMode::Load),
+            Self::Game(Key::F2) if !paused => Self::Files(FileMode::Save),
+            other => other,
+        }
+    }
+}
+
 #[derive(Default)]
 struct KeyEvents {
     held: BTreeSet<Key>,
-    presses: Rc<RefCell<Vec<Key>>>,
+    presses: Rc<RefCell<Vec<Press>>>,
 }
 
 impl InputCallback for KeyEvents {
@@ -35,7 +56,15 @@ impl InputCallback for KeyEvents {
         if !down {
             self.held.remove(&key);
         } else if self.held.insert(key) {
-            self.presses.borrow_mut().push(key);
+            let ctrl = self.held.contains(&Key::LeftCtrl) || self.held.contains(&Key::RightCtrl);
+            let alt = self.held.contains(&Key::LeftAlt) || self.held.contains(&Key::RightAlt);
+            let event = match (key, ctrl) {
+                (Key::W, _) if alt => Press::CloseFiles,
+                (Key::S, true) => Press::Files(FileMode::Save),
+                (Key::O, true) => Press::Files(FileMode::Load),
+                _ => Press::Game(key),
+            };
+            self.presses.borrow_mut().push(event);
         }
     }
 }
@@ -50,7 +79,7 @@ fn short_taps_keep_their_order_across_a_slow_redraw() {
     }
     assert_eq!(
         *keys.presses.borrow(),
-        [Key::Key3, Key::Key3, Key::F, Key::Key5, Key::C]
+        [Key::Key3, Key::Key3, Key::F, Key::Key5, Key::C].map(Press::Game)
     );
 }
 
@@ -97,15 +126,19 @@ enum Speed {
     #[default]
     Normal,
     Double,
-    Diagnostic,
+    Quadruple,
+    Eight,
+    Fast,
 }
 impl Speed {
     fn toggle(&mut self, paused: bool) {
         if !paused {
-            *self = if *self == Self::Normal {
-                Self::Double
-            } else {
-                Self::Normal
+            *self = match self {
+                Self::Normal => Self::Double,
+                Self::Double => Self::Quadruple,
+                Self::Quadruple => Self::Eight,
+                Self::Eight => Self::Fast,
+                Self::Fast => Self::Normal,
             };
         }
     }
@@ -113,7 +146,72 @@ impl Speed {
         match self {
             Self::Normal => 1,
             Self::Double => 2,
-            Self::Diagnostic => 16,
+            Self::Quadruple => 4,
+            Self::Eight => 8,
+            Self::Fast => 16,
+        }
+    }
+}
+
+// Limit time between input polls, never the number of earned simulation
+// ticks. Each batch is bounded independently of the presentation rate.
+fn pump(clock: &mut Pacer, mut step: impl FnMut()) {
+    let started = Instant::now();
+    while clock.due() > 0 {
+        for _ in 0..clock.advance(Duration::ZERO) {
+            step();
+        }
+        if started.elapsed() >= Duration::from_millis(6) {
+            break;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Throughput {
+    start: Option<(Instant, u64, Speed)>,
+    warning: String,
+}
+impl Throughput {
+    fn observe(
+        &mut self,
+        now: Instant,
+        tick: u64,
+        speed: Speed,
+        paused: bool,
+        debt: u128,
+        fps: u32,
+    ) {
+        if paused
+            || self
+                .start
+                .is_some_and(|(_, prev, s)| s != speed || tick < prev)
+        {
+            self.start = None;
+            self.warning.clear();
+        }
+        if paused {
+            return;
+        }
+        let (time, first, _) = *self.start.get_or_insert((now, tick, speed));
+        let elapsed = now.duration_since(time);
+        if elapsed >= Duration::from_secs(3) {
+            let tps = (tick - first) as f64 / elapsed.as_secs_f64();
+            let target = speed.factor() * 8;
+            self.warning.clear();
+            if debt > 0 || tps < 0.98 * f64::from(target) {
+                self.warning = format!("  |  {tps:.1}/{target} ticks/s  debt={debt}");
+                eprintln!("Playback{}", self.warning);
+            }
+            if env::var_os("S2_TIMING").is_some() {
+                println!(
+                    "rate={}x ticks={} seconds={:.4} ticks/s={tps:.2} debt={debt} fps={fps}",
+                    speed.factor(),
+                    tick - first,
+                    elapsed.as_secs_f64()
+                );
+            }
+            self.start = Some((now, tick, speed));
         }
     }
 }
@@ -122,6 +220,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mut root = env::var_os("S2_DATA").map(PathBuf::from);
     let mut inspect = None;
+    let mut load_path: Option<PathBuf> = None;
     let mut roads = false;
     let mut hq = false;
     let mut demo = false;
@@ -131,6 +230,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut map_file: Option<PathBuf> = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--load") => {
+                load_path = Some(
+                    args.next()
+                        .ok_or("--load requires a native save file")?
+                        .into(),
+                )
+            }
             Some("--roads") => roads = true,
             Some("--delivery") => demo = true,
             Some("--timber") => timber = true,
@@ -157,7 +263,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --play | --hq | --delivery | --timber | --economy]\n\
+                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
@@ -167,7 +273,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 --economy starts AKARTE07 with a planned road network and twelve workplaces. Tab toggles 16x.\n\
                 Use M (diagnostics off) or the second panel button for the main menu. Distribution (F4) is at top left and tools at top right.\n\
                 --play or --hq starts a Roman HQ. Left-click terrain, buildings, flags and roads.\n\
-                Right-click closes windows. Right drag pans. Space toggles Bauhilfe. P pauses. V toggles 1x/2x. Escape closes a menu or cancels a draft before exit.\n\
+                Right-click closes windows. Right drag pans. Space toggles Bauhilfe. P pauses. V cycles 1x/2x/4x/8x/16x. F2 saves and F1 loads while running. Ctrl+S and Ctrl+O also work while paused.\n\
+                Click a row to save or load immediately, or select 1-9 or 0 and press Enter. Load row 11 is for autosaves. Escape closes a menu or cancels a draft before exit.\n\
                 Cancelling while paused queues the cancellation until you resume. B requests a board.\n\
                 F place/finish, R land, F6 water, 1..6 move/extend E SE SW W NW NE.\n\
                 Backspace undo, X cancel, Delete remove, T walk or G ware between two flags.\n\
@@ -184,17 +291,34 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let root = root
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join("Games/siedler2")))
         .ok_or("supply the German Gold installation with --data DIR")?;
-    if [roads, hq, demo, timber, economy, inspect.is_some()]
-        .into_iter()
-        .filter(|x| *x)
-        .count()
+    if [
+        roads,
+        hq,
+        demo,
+        timber,
+        economy,
+        inspect.is_some(),
+        load_path.is_some(),
+    ]
+    .into_iter()
+    .filter(|x| *x)
+    .count()
         > 1
     {
         return Err(
-            "select one of --inspect, --roads, --play/--hq, --economy, --timber or --delivery"
+            "select one of --load, --inspect, --roads, --play/--hq, --economy, --timber or --delivery"
                 .into(),
         );
     }
+    let loaded = if let Some(source) = load_path.as_deref() {
+        let (save, map) = files::startup(source, &root, map_file)?;
+        map_file = Some(map);
+        hq = true;
+        economy = save.scenario() == Scenario::Economy;
+        Some(save)
+    } else {
+        None
+    };
     let map_file = map_file.unwrap_or_else(|| {
         PathBuf::from(if economy {
             ECONOMY_MAP
@@ -205,7 +329,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if (demo || timber) && !map_file.ends_with("DATA/MAPS/MISS200.WLD") {
         return Err("Both demos use the default MISS200 map. Use --hq for other maps.".into());
     }
-    if economy {
+    if economy && loaded.is_none() {
         if !map_file.ends_with(ECONOMY_MAP) {
             return Err("--economy requires AKARTE07. Use --play for other maps.".into());
         }
@@ -214,6 +338,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let interactive = hq;
     hq |= demo || timber;
     let path = root.join(map_file);
+    let mut files = Files::new(&root, &path, interactive);
     let mut map = Map::load(&path)?;
     if roads {
         map.world = map.world.with_fixture_owner(0).unwrap();
@@ -273,7 +398,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if demo {
         schedule_delivery(&mut replay)?;
     }
-    if economy {
+    if let Some(snapshot) = loaded {
+        files.restore_interval(load_path.as_deref().unwrap(), &snapshot);
+        replay = snapshot.resume(&replay)?;
+        println!(
+            "Loaded {} tick={}",
+            path.display(),
+            replay.simulation().ticks()
+        );
+    } else if economy {
         schedule_economy(&mut replay)?;
         // Apply the planned layout before host input can share the first tick.
         for edit in replay.step() {
@@ -290,7 +423,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut scene = Renderer::new(world, &gfx);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let title = format!(
-        "Settlers2-RS  |  M008  |  {name}  |  {} x {}",
+        "Settlers2-RS  |  Native  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );
@@ -313,7 +446,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         ));
     }
     let mut pacer = Pacer::default();
-    let mut due = 0;
+    let mut block_pointer = false;
+    let mut notice = None;
+    let mut throughput = Throughput::default();
     let mut overlay = !interactive;
     let mut last_mouse = None;
     let mut pan_fraction = 0u128;
@@ -325,10 +460,41 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let now = Instant::now();
         let elapsed = now - last;
         last = now;
+        // Gold SAVEWIN takes input without stopping TRANS. Only P freezes time.
         if !paused {
-            due = pacer.advance(elapsed.saturating_mul(speed.factor()));
+            pacer.accrue(elapsed.saturating_mul(speed.factor()));
         }
-        for key in presses.borrow_mut().drain(..) {
+        let mut file_action = None;
+        for press in presses.borrow_mut().drain(..) {
+            let key = match press.resolve(paused) {
+                Press::Files(mode) => {
+                    if let Some(ui) = &mut desktop {
+                        if ui.files.as_ref().is_none_or(|dialog| dialog.mode != mode) {
+                            file_action = None;
+                            notice = None;
+                            ui.files = Some(files.open(mode));
+                        }
+                    }
+                    continue;
+                }
+                Press::CloseFiles => {
+                    if desktop.as_ref().is_some_and(|ui| ui.files.is_some()) {
+                        file_action = Some(FileAction::Cancel);
+                    }
+                    continue;
+                }
+                Press::Game(key) => key,
+            };
+            if let Some(dialog) = desktop.as_mut().and_then(|ui| ui.files.as_mut()) {
+                if file_action.is_none() {
+                    if key == Key::P {
+                        paused = !paused;
+                    } else {
+                        file_action = files::key_action(key, dialog);
+                    }
+                }
+                continue;
+            }
             match key {
                 Key::Escape if desktop.as_mut().is_some_and(Interface::dismiss) => {}
                 _ if interactive
@@ -342,10 +508,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Key::Space if interactive => desktop.as_mut().unwrap().toggle_aid(),
                 Key::V => speed.toggle(paused),
                 Key::Tab if hq => {
-                    speed = if speed == Speed::Diagnostic {
+                    speed = if speed == Speed::Fast {
                         Speed::Normal
                     } else {
-                        Speed::Diagnostic
+                        Speed::Fast
                     }
                 }
                 Key::Space if hq => paused = !paused,
@@ -368,19 +534,47 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 _ => {}
             }
         }
-        // A pause and a cancellation can arrive in one redraw. Retain the
-        // already accrued ticks until the player explicitly resumes.
-        let batch = if paused { 0 } else { std::mem::take(&mut due) };
-        for _ in 0..batch {
-            if let Some(message) = controls.tick(&mut replay, world, &mut camera) {
-                let (flags, segments) = replay.network().counts();
-                let status = format!("Flags {flags}  |  Roads {segments}  |  {message}");
-                window.set_title(&format!("{title}  |  {status}"));
-                println!("{status}");
-            }
+        let modal = desktop.as_ref().is_some_and(|ui| ui.files.is_some());
+        // Accrue at the previous rate before reading input. A pause keeps
+        // all debt, including steps already due at this input boundary.
+        if !paused {
+            pump(&mut pacer, || {
+                if let Some(message) = controls.tick(&mut replay, world, &mut camera) {
+                    let (flags, segments) = replay.network().counts();
+                    let status = format!("Flags {flags}  |  Roads {segments}  |  {message}");
+                    window.set_title(&format!("{title}  |  {status}"));
+                    println!("{status}");
+                }
+                match files.after_tick(&replay, economy) {
+                    Ok(true) => {
+                        if let Some(d) = desktop.as_mut().and_then(|ui| ui.files.as_mut()) {
+                            d.entries[AUTO_SLOT] = files.entry(AUTO_SLOT);
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        eprintln!("Autosave failed: {error}");
+                        notice = Some((now, "AUTOSAVE FAILED"));
+                    }
+                }
+            });
         }
-
-        let pressed = |a, b| i32::from(window.is_key_down(a) || window.is_key_down(b));
+        throughput.observe(
+            now,
+            replay.simulation().ticks(),
+            speed,
+            paused,
+            pacer.due(),
+            fps,
+        );
+        let pressed = |a, b| {
+            i32::from(
+                !modal
+                    && !window.is_key_down(Key::LeftCtrl)
+                    && !window.is_key_down(Key::RightCtrl)
+                    && (window.is_key_down(a) || window.is_key_down(b)),
+            )
+        };
         let horizontal = pressed(Key::Right, Key::D) - pressed(Key::Left, Key::A);
         let vertical = pressed(Key::Down, Key::S) - pressed(Key::Up, Key::W);
         // Only camera input is limited after a long window stall.
@@ -389,13 +583,81 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         pan_fraction %= 1_000_000_000;
         camera.pan(world, horizontal * distance, vertical * distance);
         if let Some(ui) = &mut desktop {
-            ui.set_accelerated(speed != Speed::Normal);
+            ui.set_rate(speed.factor());
         }
         let mouse = window
             .get_mouse_pos(MouseMode::Discard)
             .map(|(x, y)| (x as i32, y as i32));
         let left = window.get_mouse_down(MouseButton::Left);
-        if let (Some(ui), Some(flags)) = (&mut desktop, &sprites) {
+        let right = window.get_mouse_down(MouseButton::Right);
+        if modal {
+            let ui = desktop.as_mut().unwrap();
+            if let Some(p) = &mut pointer {
+                p.right_events(|pos, down| {
+                    file_action = file_action.or_else(|| ui.files_input(Some(pos), left, down));
+                });
+            }
+            file_action = file_action.or_else(|| ui.files_input(mouse, left, right));
+            if let Some(action) = file_action {
+                let transfer = matches!(action, FileAction::Use(_));
+                let pending = transfer
+                    && controls.has_inputs()
+                    && ui.files.as_ref().unwrap().mode == FileMode::Save;
+                if transfer && !pending {
+                    // Show Gold's centered wait cursor during the synchronous
+                    // transaction. Automatic saves never capture the pointer.
+                    ui.files.as_mut().unwrap().waiting = true;
+                    let cycle = ((now - started).as_millis() / 150) as usize;
+                    let frame = scene.draw_play(
+                        camera,
+                        cycle,
+                        &replay,
+                        sprites.as_ref().unwrap(),
+                        workers.as_ref().unwrap(),
+                        ui,
+                    );
+                    window.update_with_buffer(frame, WIDTH, HEIGHT)?;
+                    ui.files.as_mut().unwrap().waiting = false;
+                }
+                let d = ui.files.as_mut().unwrap();
+                let result = if pending {
+                    d.message = "Erst Befehle ausfuehren".into();
+                    Ok(ResultAction::Stay)
+                } else {
+                    files.action(d, action, &mut replay, economy)
+                };
+                match result {
+                    Ok(ResultAction::Stay) => {}
+                    Err(e) => {
+                        eprintln!("Save/load: {e}");
+                        d.message = files::message(&e);
+                    }
+                    Ok(outcome) => {
+                        ui.files = None;
+                        block_pointer = true;
+                        if let ResultAction::Loaded(scenario) = outcome {
+                            economy = scenario == Scenario::Economy;
+                            controls = construction::Controls::default();
+                            pacer = Pacer::default();
+                            throughput = Throughput::default();
+                            last = Instant::now();
+                            camera = home;
+                            ui.after_load();
+                            scene = Renderer::new(world, &gfx);
+                            last_status.clear();
+                            notice = Some((now, "GELADEN"));
+                        } else if matches!(outcome, ResultAction::Saved) {
+                            notice = Some((now, "GESPEICHERT"));
+                        }
+                    }
+                }
+            }
+        } else if block_pointer {
+            if let Some(p) = &mut pointer {
+                p.right_events(|_, _| {});
+            }
+            block_pointer = left || right;
+        } else if let (Some(ui), Some(flags)) = (&mut desktop, &sprites) {
             let grabbed = pointer.as_mut().is_some_and(|pointer| {
                 pointer.right_events(|p, right| {
                     let command = ui.input(&replay, &mut camera, flags, Some(p), left, right);
@@ -437,7 +699,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             last_mouse = None;
         }
         if let Some(l) = replay.logistics() {
-            let status = if interactive && paused && controls.cancel_pending() {
+            let status = if let Some(d) = desktop.as_ref().and_then(|ui| ui.files.as_ref()) {
+                let slot = d
+                    .focused()
+                    .map(|n| format!("SLOT {} ", n + 1))
+                    .unwrap_or_default();
+                let pause = if paused { "PAUSED  " } else { "" };
+                format!("{pause}{:?}  |  {slot}{}", d.mode, d.message)
+            } else if interactive && paused && controls.cancel_pending() {
                 "PAUSED   DRAFT CANCELLATION QUEUED   P TO RESUME".to_owned()
             } else if interactive && paused {
                 "PAUSED   P TO RESUME".to_owned()
@@ -456,7 +725,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 construction::status(l, paused, demo)
             };
-            let status = format!("{}X  {status}", speed.factor());
+            let flash = notice
+                .filter(|(t, _)| now.duration_since(*t) < Duration::from_secs(2))
+                .map_or("", |(_, msg)| msg);
+            let status = format!(
+                "{}X  {status} {flash}{}",
+                speed.factor(),
+                throughput.warning
+            );
             if status != last_status {
                 window.set_title(&format!("{title}  |  {status}"));
                 println!("tick {}  {status}", l.tick());
@@ -553,11 +829,15 @@ fn v_preserves_pause_and_fractional_time_across_transitions() {
     assert_eq!(speed, Speed::Double);
     assert_eq!(clock.advance(Duration::from_millis(33) * speed.factor()), 1);
     assert_eq!(clock.advance(Duration::from_secs(1) * speed.factor()), 8);
-    speed.toggle(false);
-    assert_eq!(speed, Speed::Normal);
+    for expected in [4, 8, 16, 1] {
+        speed.toggle(false);
+        assert_eq!(speed.factor(), expected);
+        speed.toggle(true);
+        assert_eq!(speed.factor(), expected);
+    }
     assert_eq!(clock.advance(Duration::ZERO), 8);
     assert_eq!(clock.advance(Duration::ZERO), 0);
-    speed = Speed::Diagnostic;
+    speed = Speed::Fast;
     speed.toggle(false);
     assert_eq!(speed, Speed::Normal);
 }
@@ -600,4 +880,121 @@ fn playback_changes_keep_every_economy_tick_and_resource() {
     }
     assert!(fixed.checkpoint() == variable.checkpoint());
     assert!(variable.logistics().unwrap().production_stats().tools > 0);
+}
+
+#[test]
+fn shortcuts_capture_modifiers_and_leave_plain_controls_alone() {
+    for (key, mode) in [(Key::F1, FileMode::Load), (Key::F2, FileMode::Save)] {
+        assert_eq!(Press::Game(key).resolve(false), Press::Files(mode));
+        assert_eq!(Press::Game(key).resolve(true), Press::Game(key));
+        assert_eq!(Press::Files(mode).resolve(true), Press::Files(mode));
+    }
+    let mut keys = KeyEvents::default();
+    for k in [Key::LeftCtrl, Key::S, Key::O] {
+        keys.set_key_state(k, true);
+    }
+    for k in [Key::LeftCtrl, Key::S, Key::O] {
+        keys.set_key_state(k, false);
+    }
+    for k in [Key::S, Key::V, Key::F6, Key::LeftAlt, Key::W] {
+        keys.set_key_state(k, true);
+    }
+    assert_eq!(
+        *keys.presses.borrow(),
+        [
+            Press::Game(Key::LeftCtrl),
+            Press::Files(FileMode::Save),
+            Press::Files(FileMode::Load),
+            Press::Game(Key::S),
+            Press::Game(Key::V),
+            Press::Game(Key::F6),
+            Press::Game(Key::LeftAlt),
+            Press::CloseFiles,
+        ]
+    );
+}
+
+#[test]
+fn slow_redraw_drains_multiple_batches_and_reports_lag() {
+    let mut p = Pacer::default();
+    p.accrue(Duration::from_millis(16 * 250));
+    let mut n = 0;
+    pump(&mut p, || n += 1);
+    assert_eq!(n, 32);
+    let mut rates = Throughput::default();
+    let now = Instant::now();
+    rates.observe(now, 0, Speed::Fast, false, 0, 0);
+    rates.observe(
+        now + Duration::from_secs(3),
+        192,
+        Speed::Fast,
+        false,
+        192,
+        4,
+    );
+    assert!(rates.warning.contains("64.0/128") && rates.warning.contains("debt=192"));
+    rates.observe(now + Duration::from_secs(4), 192, Speed::Fast, true, 192, 4);
+    assert!(rates.warning.is_empty());
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn all_playback_rates_and_reload_pairs_match_the_same_tick() {
+    use settlers2_rs::sim::replay::{save::Save, Stamp};
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut map = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let rules = WorldRules::load(&root).unwrap();
+    let mut live = Replay::with_hq(&mut map.world, &rules, map.start.unwrap(), stock, 481).unwrap();
+    schedule_economy(&mut live).unwrap();
+    live.schedule(
+        Stamp {
+            tick: 12000,
+            sequence: 4,
+        },
+        Command::DrawForTest,
+    )
+    .unwrap();
+    let snap = |r: &Replay<'_>| {
+        Save::capture(r, ECONOMY_MAP, Scenario::Economy)
+            .unwrap()
+            .encode()
+            .unwrap()
+    };
+    let start = snap(&live);
+    let play = |run: &mut Replay<'_>, speed: Speed, n: u64| {
+        let mut p = Pacer::default();
+        let mut events = Vec::new();
+        // Four redraws per second, including more than one 8-tick batch.
+        for _ in 0..n / (u64::from(speed.factor()) * 2) {
+            p.accrue(Duration::from_millis(250) * speed.factor());
+            while p.due() > 0 {
+                pump(&mut p, || events.extend(run.step()));
+            }
+        }
+        events
+    };
+    let before = play(&mut live, Speed::Normal, 9216);
+    let halfway = live.checkpoint();
+    let after = play(&mut live, Speed::Normal, 3072);
+    let rates = [
+        Speed::Normal,
+        Speed::Double,
+        Speed::Quadruple,
+        Speed::Eight,
+        Speed::Fast,
+    ];
+    for a in rates {
+        let mut first = Save::decode(&start).unwrap().resume(&live).unwrap();
+        assert_eq!(play(&mut first, a, 9216), before);
+        assert_eq!(first.checkpoint(), halfway);
+        let saved = snap(&first);
+        for b in rates {
+            let mut next = Save::decode(&saved).unwrap().resume(&live).unwrap();
+            assert_eq!(play(&mut next, b, 3072), after);
+            assert_eq!(next.checkpoint(), live.checkpoint());
+            assert_eq!(snap(&next), snap(&live));
+        }
+    }
+    assert_eq!(live.simulation().ticks(), 12288);
 }

@@ -10,6 +10,25 @@ pub struct Map {
 }
 
 impl Map {
+    /// GAMEFILE::LoadHeader reads a 20-byte Gold string immediately after
+    /// the signature. Preserve the glyph codes instead of converting to UTF-8.
+    pub fn read_title(path: &Path) -> Result<Vec<u8>> {
+        use std::{fs, io::Read};
+        if !fs::metadata(path)?.is_file() {
+            return Err(invalid("expected WLD file"));
+        }
+        let mut header = [0; 30];
+        fs::File::open(path)?.read_exact(&mut header)?;
+        if &header[..10] != b"WORLD_V1.0" {
+            return Err(invalid("expected WORLD_V1.0"));
+        }
+        let title = header[10..].split(|&c| c == 0).next().unwrap();
+        if title.is_empty() || title.iter().any(|&c| c < 32) {
+            return Err(invalid("invalid WLD title"));
+        }
+        Ok(title.to_vec())
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         Self::decode(&read(path)?).map_err(|e| invalid(format!("{}: {e}", path.display())))
     }

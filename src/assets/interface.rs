@@ -149,7 +149,7 @@ impl InterfaceArt {
         let mut sprites = BTreeMap::new();
         for name in [
             "msk10_1", "dskbobol", "dskbobor", "dskbobul", "dskbobur", "dskbobic", "handa",
-            "handb", "handc", "handk", "handl",
+            "handb", "handc", "handk", "handl", "handw",
         ] {
             sprites.insert(name, desk.sprite(name)?);
         }
@@ -196,6 +196,10 @@ impl InterfaceArt {
             labels.insert(id, value.to_vec());
             Ok(id)
         };
+        // SAVEWIN title, cancellation, empty entry, autosave heading and choices.
+        for id in [194, 195, 217, 316, 555, 556, 557, 558, 559, 560] {
+            label(id)?;
+        }
         for id in [
             273, 156, 158, 219, 230, 231, 234, 235, 239, 240, 241, 242, 243, 245, 246, 248, 252,
             254, 255, 257, 258, 259, 502, 503, 505, 544, 545, 547, 548, 553, 139, 140, 142, 143,

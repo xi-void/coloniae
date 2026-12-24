@@ -149,6 +149,22 @@ impl Desk<'_> {
         small: bool,
         print: Option<(i32, i32, u8)>,
     ) {
+        self.draw_caption(text, r, small, print, None);
+    }
+
+    // STRBUTTON / TEXTBUTTON keep FONT_NORMAL even when the title overflows.
+    pub(super) fn button_label(&mut self, text: &[u8], r: Rect, down: bool) {
+        self.draw_caption(text, r, false, None, Some(if down { 3 } else { 1 }));
+    }
+
+    fn draw_caption(
+        &mut self,
+        text: &[u8],
+        r: Rect,
+        small: bool,
+        print: Option<(i32, i32, u8)>,
+        fixed: Option<u8>,
+    ) {
         let art = &self.ui.art;
         let font = if small { &art.numbers } else { &art.font };
         let glyphs = text
@@ -160,7 +176,7 @@ impl Desk<'_> {
             .filter_map(|&c| font[(c - 32) as usize].as_ref())
             .map(|g| g.0)
             .sum::<i32>();
-        if print.is_none() && width > r.2 && !small && text.len() > 1 {
+        if print.is_none() && fixed.is_none() && width > r.2 && !small && text.len() > 1 {
             return self.label(text, r, true);
         }
         let (mut x, y, color) = if let Some((right, y, c)) = print {
@@ -169,7 +185,7 @@ impl Desk<'_> {
             (
                 r.0 + (r.2 - width) / 2,
                 r.1 + (r.3 - if small { 9 } else { 11 }) / 2 + 1,
-                1,
+                fixed.unwrap_or(1),
             )
         };
         for (advance, glyph) in glyphs {

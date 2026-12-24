@@ -14,13 +14,13 @@ pub enum SiteError {
     Occupied,
     Gate(Error),
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Leveling,
     Construction,
     Ready,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blocker {
     NoPath,
     DoorBusy,
@@ -37,7 +37,7 @@ pub enum Blocker {
     FullFlag,
     NoDestination,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outdoor {
     Plant,
     Quarry,
@@ -47,7 +47,7 @@ pub enum Outdoor {
     Harvest,
     Fish(Direction),
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Task {
     Outside {
         target: Node,
@@ -69,7 +69,7 @@ pub enum Task {
     Leave,
     Enter,
 }
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Economy {
     pub leveled: u64,
     pub built: u64,
@@ -88,12 +88,12 @@ pub struct Economy {
     pub route_checks: u64,
     pub lost_claims: u64,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 struct Lot {
     material: Material,
     tree: Option<Node>,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Building {
     pub kind: BuildingKind,
     pub position: Node,
@@ -197,10 +197,11 @@ impl Building {
         self.manned
     }
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Works {
     pub(super) buildings: BTreeMap<FlagId, Building>,
     pub(super) at: BTreeMap<Node, FlagId>,
+    #[serde(skip)]
     pub(crate) scripts: Arc<Scripts>,
     pub(super) stats: Economy,
     pub(super) vacant: BTreeSet<FlagId>,
@@ -981,4 +982,70 @@ pub fn schedule_timber(run: &mut crate::sim::replay::Replay<'_>) -> Result<(), &
         tick += 2;
     }
     Ok(())
+}
+
+impl Building {
+    pub(super) fn valid_work(&self, tick: u64, w: &World) -> bool {
+        let coords = |n: &Node| *n == w.wrap(*n);
+        if self.productivity > 100
+            || self.work_done > 100
+            || self.training > 104
+            || self.step > 64
+            || self.builder_since > tick
+            || [self.started, self.completed, self.work_since]
+                .into_iter()
+                .flatten()
+                .any(|t| t > tick)
+            || self.completed.is_some() != (self.stage == Stage::Ready)
+            || self.logs.len() != usize::from(self.stock[Material::Log as usize])
+            || !self
+                .logs
+                .iter()
+                .flatten()
+                .chain(self.cutting.iter())
+                .chain(
+                    self.batch
+                        .iter()
+                        .chain(self.output.iter())
+                        .filter_map(|lot| lot.tree.as_ref()),
+                )
+                .all(coords)
+        {
+            return false;
+        }
+        let mut allowed = [0u8; 31];
+        for m in [Material::Board, Material::Stone] {
+            let i = m as usize;
+            if self.built[i] > self.cost(m) {
+                return false;
+            }
+            if self.stage == Stage::Construction {
+                allowed[i] = self.cost(m) - self.built[i];
+            }
+        }
+        if self.stage == Stage::Ready {
+            for &m in self.kind.inputs() {
+                allowed[m as usize] = self.kind.capacity(m);
+            }
+        }
+        (0..31)
+            .all(|i| u16::from(self.stock[i]) + u16::from(self.inbound[i]) <= u16::from(allowed[i]))
+    }
+}
+
+impl Works {
+    pub(super) fn valid_demand(&self) -> bool {
+        let mut expected: [BTreeSet<FlagId>; 31] = Default::default();
+        for (&f, b) in &self.buildings {
+            for m in [Material::Board, Material::Stone]
+                .into_iter()
+                .chain(b.kind.inputs().iter().copied())
+            {
+                if b.wants(m) {
+                    expected[m as usize].insert(f);
+                }
+            }
+        }
+        self.consumers == expected
+    }
 }

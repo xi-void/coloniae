@@ -6,7 +6,11 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
-**[M008 adds the remaining 16 building types](docs/M008_VERIFICATION.md).**
+**[Gold save and load windows](docs/GOLD_SAVE_INTERFACE.md) now support autosaving at all five playback speeds.**
+Resume a settlement at its exact simulation tick, including workers in transit
+and unfinished jobs. See [save and load](#save-and-load) for controls and backups.
+
+**[M008 added the remaining 16 building types](docs/M008_VERIFICATION.md).**
 A Roman settlement now has 31 construction choices plus the starting HQ.
 Grow timber, cut stone, hunt, distribute supplies through several stores and
 turn beer and weapons into recruits. The German installation supplies the
@@ -14,12 +18,9 @@ artwork, labels, fonts and work animations.
 
 This is a single-settlement sandbox. Construction, staffing and local work
 are available. Garrisons have one resident, catapults have no enemy targets,
-shipyards make boats and harbors serve land traffic. Combat, sea voyages and
-saving between sessions are unavailable. See the [building guide and evidence](docs/M008_BUILDINGS.md)
+shipyards make boats and harbors serve land traffic. Combat and sea voyages remain unavailable. See the [building guide and evidence](docs/M008_BUILDINGS.md)
 for individual limits. [Open M008 reports](docs/KNOWN_ISSUES.md) cover mill
 sails, production smoke and a worker seen standing after road demolition.
-Native save/load and deterministic resume are the next priority. M008 has
-no save files, save location or load shortcut.
 
 For graphics, the target is the original German Gold presentation, including its
 integer arithmetic and animation timing. For simulation, we preserve gameplay
@@ -108,6 +109,65 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
 | Escape or window close | Exit. In interactive HQ mode Escape first closes a menu or cancels an active draft. |
 
+## Save and load
+
+In `--play`, `--hq`, `--economy` or a loaded settlement, **F2** opens
+*Spiel speichern?* and **F1** opens Load while running. **Ctrl+S** and
+**Ctrl+O** also work while paused. Time keeps passing with a window open
+unless you pause with **P**. Let any pending construction input execute
+before saving. Viewers and diagnostic demos have no file dialog.
+
+**Clicking and releasing on a row saves or loads immediately.** There is
+no second confirmation. Save offers ten manual rows. The number in a
+description counts writes across the slots. The title and elapsed hours
+and minutes come from the map and game clock. Empty load rows are inactive.
+Use **1–9** or **0** for rows 1–10, or **↑/↓** to select a row and
+**Enter** to activate it. To close, use *Abbruch!*, right-click inside the
+window, the top left button, **Esc** or **Alt+W**.
+
+Under *Automatisches Speichern*, choose **Aus**, **15**, **30**, **60**
+or **120** simulated minutes. Selection takes effect immediately, even
+if you close with *Abbruch!*. A new game starts with autosave off. Picking
+an interval, saving or loading restarts the countdown. Pause stops it.
+The eleventh **Load** row opens the most recent `autosave.s2rs`. Turning
+autosave off leaves that file intact. Exiting never triggers a save.
+
+The private directory is `$XDG_STATE_HOME/settlers2-rs/saves/` or
+`$HOME/.local/state/settlers2-rs/saves/` if the XDG path is unset or
+relative. Keep it outside the game installation. The manual files are
+`slot-1.s2rs` through `slot-10.s2rs`. When replacing a valid manual save,
+the game keeps one recovery copy, for example `slot-1.previous.s2rs`.
+Use `--load` to open a recovery copy. Back up the optional `.s2rs.info`
+file alongside a save to retain the write number and interval. A lone
+`.s2rs` still loads with autosaving off. Use trusted copies with the same
+game data and a compatible engine version.
+
+```sh
+# Open a backup directly. A relative --load path starts at the working directory.
+./target/release/settlers2-rs --load /path/to/backup.s2rs
+
+# Supply an external or moved map if the saved map name cannot be resolved.
+./target/release/settlers2-rs --load /path/to/backup.s2rs --map /path/to/map.WLD
+```
+
+In-game loading requires the same starting map. Use `--load` to change maps.
+A successful load replaces the current settlement, so save unsaved progress first.
+A rejected load leaves play intact. Check the terminal for details, verify the
+installation and try an intact backup. See [native format v1](docs/NATIVE_SAVES.md).
+DOS saves use a different format and remain untouched.
+
+### Simulation speed
+
+While running, press **V** once per change to cycle **1× → 2× → 4× → 8× → 16× → 1×**.
+The desktop and title show the current rate. **P** pauses and resumes. Menus,
+saving and in-game loading keep the selected speed and pause state. A new
+process starts at 1×. **Tab** remains a diagnostic toggle between 16× and 1×.
+**F6** still starts a waterway.
+
+Every logical tick represents 125 ms. At 16× the target is 128 ticks per real
+second. If playback falls behind, the title and terminal report completed ticks
+per second and pending ticks. Run with `S2_TIMING=1` for periodic measurements.
+
 ## Play the economy on AKARTE07
 
 ```sh
@@ -122,7 +182,7 @@ The plan places 12 sites on 13 roads at tick one using ordinary player
 commands. It raises the pig farm's grain priority twice, from 30 to 50.
 This lets it compete with the mill. A fresh `--play` game uses Gold defaults.
 Both starts use normal stock. No workers, buildings or products are granted.
-Use **V** for double speed or **Tab** for 16× diagnostic playback. Watch **BUILT**, **FOOD**, **MINED**,
+Use **V** to cycle speeds. Watch **BUILT**, **FOOD**, **MINED**,
 **IRON**, **TOOLS** and **STORED** in the window title. STORED counts tools
 carried into storage. Click a workplace for its construction order or, after
 completion, staffing, productivity and current input stock. Initial HQ reserves can feed the first batches.
@@ -189,9 +249,8 @@ Keep `DATA/TXT/ONGAME.GER`, `DATA/TXT/NAMES.GER` and the German help files
 
 `--hq` opens the same desktop. **Space** or the third bottom button toggles
 **Bauhilfe**. The map and post icons are decoration for now.
-**V** switches between 1× and 2× while running. The clock symbol shows
-accelerated playback. **P** pauses or resumes. **Tab** toggles the separate
-16× diagnostic mode. **F3** toggles the crosshair and diagnostics.
+**V** cycles the [five speeds](#simulation-speed). The clock symbol shows
+accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and diagnostics.
 
 - **Right-click inside a window** to dismiss it. On terrain, hold the right
   button and move the mouse to scroll. The hand stays at the starting point.
@@ -282,7 +341,7 @@ restored. The HQ gate and flags holding or expecting cargo are protected.
 All HQ modes use normal unlimited-game stock on the chosen landscape.
 Keep the Roman lists, `DATA/BOBS/JOBS.BOB`, `DATA/BOBS/CARRIER.BOB`,
 `DATA/CBOB/ROM_BOBS.LST` and `DATA/ANIMDAT/ROM_ANIM.DAT` in the installation.
-Even headless settlement runs use the work scripts. Changes last only for this run.
+Even headless settlement runs use the work scripts. Save from the interactive desktop to keep a settlement.
 
 ## Try a road on MISS200
 
@@ -351,7 +410,7 @@ S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --
 | M006 · complete | Classic mouse construction, HQ inventory, Bauhilfe and mission decorations |
 | M007 · complete | Playable economy with distribution priorities, food, mines and tools |
 | M008 · complete | Remaining 16 buildings, local depots and single-settlement garrisons |
-| Next · planned | Versioned native saves, replay and deterministic resume |
+| [Native saves · complete](docs/GOLD_SAVE_INTERFACE.md) | Ten manual slots, timed autosave, deterministic continuation and five playback speeds |
 | M009 · deferred | Territory, military, ships, AI and campaign progression |
 
 See the [milestone plan](docs/MILESTONES.md), [engine architecture](docs/ARCHITECTURE.md)

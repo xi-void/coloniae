@@ -1,19 +1,21 @@
-//! Tick-ordered headless fixtures. This is an in-memory comparison boundary,
-//! not a file format, an input device or a network protocol.
+//! Tick-ordered replay and in-memory comparison. The save module owns the disk format.
 use super::Simulation;
+pub mod save;
 use crate::logistics::{BuildingKind, SiteError};
 use crate::logistics::{DispatchError, GoldStart, Logistics, PlacementError, WareId};
 use crate::roads::{Change, Edit, Error as RoadError, FlagId, Mode, Network, Topology};
 use crate::world::{Direction, Layer, Node, Queries, Road, Site, World, WorldRules};
 use std::collections::{btree_map::Entry, BTreeMap};
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug,
+)]
 pub struct Stamp {
     pub tick: u64,
     pub sequence: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     ResetPriorities {
         player: u8,
@@ -106,6 +108,16 @@ impl<'a> Replay<'a> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn prepared(network: Network<'a>, logistics: Logistics, seed: u32) -> Self {
+        Self {
+            network,
+            logistics: Some(logistics),
+            sim: Simulation::with_seed(seed),
+            pending: BTreeMap::new(),
+        }
+    }
+
     pub fn network(&self) -> &Network<'a> {
         &self.network
     }
@@ -142,6 +154,10 @@ impl<'a> Replay<'a> {
 
     pub fn simulation(&self) -> &Simulation {
         &self.sim
+    }
+
+    pub fn scheduled(&self, stamp: Stamp) -> bool {
+        self.pending.contains_key(&stamp)
     }
 
     /// The caller assigns sequence numbers. They may restart each tick.

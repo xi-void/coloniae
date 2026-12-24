@@ -2,7 +2,7 @@ use super::super::context::{stock_pos, NAMES};
 use super::*;
 
 impl Desk<'_> {
-    fn tint(&mut self, Rect(x, y, w, h): Rect, map: &[u8; 256]) {
+    pub(super) fn tint(&mut self, Rect(x, y, w, h): Rect, map: &[u8; 256]) {
         for row in y..y + h {
             let start = row as usize * WIDTH + x as usize;
             for pixel in &mut self.dst[start..start + w as usize] {

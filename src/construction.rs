@@ -93,6 +93,10 @@ impl Controls {
         self.pending.push_back(Input::Mouse(command, anchor));
     }
 
+    pub fn has_inputs(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub fn cancel_pending(&self) -> bool {
         self.pending
             .iter()
@@ -198,7 +202,16 @@ impl Controls {
     ) -> Option<String> {
         let mut status = None;
         let mut follow = true;
-        while let Some(input) = self.pending.pop_front() {
+        let stamp = Stamp {
+            tick: sim.simulation().ticks() + 1,
+            sequence: 0,
+        };
+        // A restored script may already own the player slot. Leave local
+        // input queued until it can be applied without replacing an order.
+        while !sim.scheduled(stamp) {
+            let Some(input) = self.pending.pop_front() else {
+                break;
+            };
             let action = match input {
                 Input::Key(key) => self.command(key, sim, world, camera),
                 Input::Mouse(cmd, anchor) => {
@@ -213,10 +226,6 @@ impl Controls {
             };
             match action {
                 Action::Schedule(command) => {
-                    let stamp = Stamp {
-                        tick: sim.simulation().ticks() + 1,
-                        sequence: 0,
-                    };
                     sim.schedule(stamp, command).expect("one input per tick");
                 }
                 Action::Message(message) => status = Some(message),
@@ -234,8 +243,8 @@ impl Controls {
             }
             let net = sim.network();
             let mut center = |id| {
-                if follow {
-                    *camera = Camera::at_site(world, net, net.flag(id).unwrap().position);
+                if let Some(flag) = net.flag(id).filter(|_| follow) {
+                    *camera = Camera::at_site(world, net, flag.position);
                 }
             };
             status = Some(match applied.outcome {
@@ -283,8 +292,9 @@ impl Controls {
                     if let Some(hop) = result {
                         let next = hop
                             .next
-                            .map(|id| {
-                                let n = net.flag(id).unwrap().position;
+                            .and_then(|id| net.flag(id))
+                            .map(|flag| {
+                                let n = flag.position;
                                 format!("  |  next {},{}", n.x, n.y)
                             })
                             .unwrap_or_default();
@@ -293,7 +303,7 @@ impl Controls {
                         format!("{mode:?}  |  no route within limit")
                     }
                 }
-                _ => unreachable!("construction commands only"),
+                Outcome::Draw(_) | Outcome::Site(_) | Outcome::RoadStep(_) => continue,
             });
         }
         status
@@ -733,6 +743,97 @@ mod tests {
         controls.tick(&mut run, w, &mut c);
         assert!(run.network().flag_at(second).is_some());
         assert_eq!(run.network().counts(), (2, 1));
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn restored_orders_precede_land_and_water_drafts_at_all_rates() {
+        use settlers2_rs::sim::replay::save::{Save, Scenario};
+        use settlers2_rs::sim::Pacer;
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let name = "DATA/MAPS/MISS200.WLD";
+        let mut m = Map::load(&root.join(name)).unwrap();
+        let rules = settlers2_rs::world::WorldRules::load(&root).unwrap();
+        let mut base = Replay::with_hq(
+            &mut m.world,
+            &rules,
+            m.start.unwrap(),
+            GoldStart::load(&root, Stock::Normal).unwrap(),
+            1234,
+        )
+        .unwrap();
+        let w = base.world();
+        let coast = (0..w.height())
+            .flat_map(|y| (0..w.width()).map(move |x| Node { x, y }))
+            .find(|&n| {
+                if w.owner(n) != Some(0) || !base.network().queries().terrain(n).any_swim() {
+                    return false;
+                }
+                base.schedule(
+                    Stamp {
+                        tick: base.simulation().ticks() + 1,
+                        sequence: 0,
+                    },
+                    Command::Build {
+                        player: 0,
+                        edit: Edit::Place(n),
+                    },
+                )
+                .unwrap();
+                matches!(
+                    base.step()[0].outcome,
+                    Outcome::Build(Ok(Change::Placed(_)))
+                )
+            })
+            .expect("coastal flag");
+        base.schedule(
+            Stamp {
+                tick: base.simulation().ticks() + 1,
+                sequence: 0,
+            },
+            Command::DrawForTest,
+        )
+        .unwrap();
+        let snapshot = |run: &Replay<'_>| {
+            Save::capture(run, name, Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap()
+        };
+        let first = snapshot(&base);
+        for (key, kind) in [(Key::R, Kind::Land), (Key::F6, Kind::Water)] {
+            let mut reference = None;
+            let mut rate = crate::Speed::Normal;
+            for _ in 0..5 {
+                let mut run = Save::decode(&first).unwrap().resume(&base).unwrap();
+                let mut camera = Camera::at(w, coast);
+                let mut controls = Controls::default();
+                controls.input(key);
+                let mut clock = Pacer::default();
+                for i in 0..3 {
+                    let elapsed = settlers2_rs::sim::TICK / rate.factor();
+                    clock.accrue(elapsed * rate.factor());
+                    crate::pump(&mut clock, || {
+                        controls.tick(&mut run, w, &mut camera);
+                    });
+                    match i {
+                        0 => assert!(controls.has_inputs() && run.network().draft().is_none()),
+                        1 => {
+                            assert_eq!(run.network().draft().unwrap().kind, kind);
+                            run = Save::decode(&snapshot(&run))
+                                .unwrap()
+                                .resume(&base)
+                                .unwrap();
+                            controls.cancel_draft();
+                        }
+                        _ => assert!(run.network().draft().is_none()),
+                    }
+                }
+                let bytes = snapshot(&run);
+                assert_eq!(&bytes, reference.get_or_insert_with(|| bytes.clone()));
+                rate.toggle(false);
+            }
+        }
     }
 
     #[test]

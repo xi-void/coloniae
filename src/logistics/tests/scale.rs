@@ -1,6 +1,6 @@
 //! Synthetic territory only. Workers and cargo use the ordinary depot gate.
 use super::*;
-use crate::sim::{GameplayRng, Simulation};
+use crate::sim::replay::save::{Save, Scenario};
 use std::time::Instant;
 
 #[test]
@@ -64,17 +64,26 @@ fn linked_mills() {
         let pos = w.neighbour(gate, NorthWest);
         l.found_site(&mut net, 0, pos, BuildingKind::Mill).unwrap();
     }
-    let mut rng = GameplayRng::new(1234);
-    let mut sim = Simulation::with_seed(1234);
+    let mut run = Replay::prepared(net, l, 1234);
+    let mut resumed = None;
+    let mut roundtrips = Vec::new();
     let mut times = Vec::new();
     let mut peak = 0;
     let mut previous = 0;
     let mut recent = 0;
     for i in 1..=ticks {
         let start = Instant::now();
-        sim.step();
-        l.advance(&mut net, sim.ticks(), sim.frame(), &mut rng);
+        let events = run.step();
         times.push(start.elapsed().as_nanos());
+        if let Some((until, twin)) = &mut resumed {
+            let twin: &mut Replay<'_> = twin;
+            assert_eq!(events, twin.step());
+            if *until == i {
+                assert_eq!(run.checkpoint(), twin.checkpoint());
+                resumed = None;
+            }
+        }
+        let l = run.logistics().unwrap();
         peak = peak.max(l.workers.len());
         if i % 5000 == 0 {
             if i % 10_000 == 0 {
@@ -90,7 +99,7 @@ fn linked_mills() {
             }
             l.works.check_demand();
             super::economy::conserved(
-                &l,
+                l,
                 &[
                     (Material::Grain, 1000),
                     (Material::Flour, 0),
@@ -99,7 +108,28 @@ fn linked_mills() {
                 ],
             );
         }
+        if i % 5000 == 0 {
+            let start = Instant::now();
+            let bytes = Save::capture(&run, "stress.wld", Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap();
+            let twin = Save::decode(&bytes)
+                .unwrap()
+                .resume(&run)
+                .unwrap_or_else(|e| panic!("tick {i}: {e}"));
+            roundtrips.push((bytes.len(), start.elapsed().as_micros()));
+            assert_eq!(run.checkpoint(), twin.checkpoint());
+            resumed = Some((i + 250, twin));
+        }
     }
+    let l = run.logistics().unwrap();
+    let net = run.network();
+    println!(
+        "native snapshots={} last (bytes, us)={:?}",
+        roundtrips.len(),
+        roundtrips.last()
+    );
     let mut route_times = Vec::new();
     let mut expansions = 0;
     for i in 1..=128 {

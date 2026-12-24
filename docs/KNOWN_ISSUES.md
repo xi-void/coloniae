@@ -26,6 +26,17 @@ memory mode. Idle mills have a fixed overlay. The native workplace pose
 in `src/logistics/industry.rs` and its draw in `src/render/settlement.rs`
 do not establish that the separate sails advance.
 
+**Native reproduction, still open.** Use the standard AKARTE07 plan,
+seed 1234, with no later orders. A private v1 snapshot at tick 7,520
+(payload CRC32 `cd21dc93`) resumes before grain consumption at 7,533.
+The flour count advances at 7,773 (CRC32 `a1bd8dda`). Every loaded
+checkpoint and command outcome through that output matched live play.
+Center the camera on (15, 51) with palette step zero. In the native
+1024 × 768 settlement render, x=483–557 and y=274–363 inclusive stayed
+unchanged through the run. The tower had no moving sail overlay. See
+[verification](NATIVE_SAVES_VERIFICATION.md). This is a new reproducible
+case, separate from the original player's session.
+
 **Verification pending.** Capture the start, running and stopped phases
 against DOS, including the sail and shadow frames, offsets and cadence.
 The native building-window checks do not test a rotating mill.
@@ -97,11 +108,16 @@ road ID, cargo ID, motion, wait reason and the route result where available.
 - Describe the expected and observed behavior separately. Note whether it
   repeats after the same commands and what restores progress. Include relevant
   terminal output, object IDs, counts and any available state checksums.
-- M008 has no native save command. Until it exists, preserve the startup
-  command and ordered steps from a fresh run. Once available, keep an
-  independent native save immediately before the failure. Record the format
-  version, file checksum, canonical state checksum and commands after loading.
-  Compare state and event outcomes with the uninterrupted run.
+- Press **P** just before the failure. Use **Ctrl+S** and an unused slot.
+  Copy the resulting [native save](../README.md#save-and-load) outside the
+  save directory. Record its format version, the terminal's saved tick and
+  payload CRC32, and a whole-file checksum from `sha256sum`. The CRC includes
+  the map identifier and scenario. Use matching inputs when comparing.
+- Resume the original session. Record each command and the first divergent
+  tick. Then use **Ctrl+O** on the same map or `--load FILE` from startup.
+  Repeat with the same commands at the same ticks. For exact comparisons,
+  schedule the inputs in a replay test and compare each step's outcomes
+  and typed checkpoints. The host does not record an input movie.
 - Keep saves, private logs, captures and proprietary-derived fixtures outside
   the repository. Share a synthetic regression case when practical. Review
   redistribution before including any derived fixture.

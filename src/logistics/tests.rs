@@ -944,3 +944,87 @@ mod economy;
 mod scale;
 
 mod buildings;
+
+fn resume_copy<'a>(run: &Replay<'a>) -> Replay<'a> {
+    use crate::sim::replay::save::{Save, Scenario};
+    let bytes = Save::capture(run, "test.wld", Scenario::Settlement)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let result = Save::decode(&bytes)
+        .unwrap()
+        .resume(run)
+        .unwrap_or_else(|e| panic!("resume tick {}: {e}", run.simulation().ticks()));
+    assert_eq!(run.checkpoint(), result.checkpoint());
+    result
+}
+
+#[test]
+fn native_saves_preserve_full_flags_disconnected_routes_drafts_and_worker_motion() {
+    let (mut w, r) = flat();
+    let mut run = start(&mut w, &r, 3, 9);
+    let road = east(&mut run);
+    for _ in 0..9 {
+        request(&mut run);
+    }
+    let mut carried = false;
+    for _ in 0..2000 {
+        run.step();
+        if !carried
+            && run
+                .logistics()
+                .unwrap()
+                .workers()
+                .any(|a| !a.porter() && a.cargo.is_some() && a.motion.is_some())
+        {
+            carried = true;
+            let mut restored = resume_copy(&run);
+            for _ in 0..18 {
+                assert_eq!(run.step(), restored.step());
+            }
+            assert_eq!(run.checkpoint(), restored.checkpoint());
+        }
+    }
+    assert!(carried);
+    assert_eq!(run.logistics().unwrap().counts.delivered, 8);
+    let mut other = resume_copy(&run);
+    for item in [
+        Edit::RemoveRoad(road),
+        Edit::Begin(run.network().flag_at(GATE).unwrap(), Kind::Land),
+        Edit::Step(East),
+        Edit::Step(East),
+        Edit::Step(East),
+        Edit::Step(East),
+    ] {
+        assert_eq!(edit(&mut run, item), edit(&mut other, item));
+        for _ in 0..50 {
+            assert_eq!(run.step(), other.step());
+        }
+        assert_eq!(run.checkpoint(), other.checkpoint());
+        other = resume_copy(&other);
+    }
+    assert_eq!(run.logistics().unwrap().counts.delivered, 8);
+}
+
+#[test]
+fn native_rejects_dangling_carriers_and_wares() {
+    let (mut w, r) = flat();
+    let mut run = start(&mut w, &r, 3, 1);
+    let road = east(&mut run);
+    let id = request(&mut run);
+    for _ in 0..75 {
+        run.step();
+    }
+    let original = run.logistics().unwrap();
+    let valid = |l: &Logistics| l.validate(run.network(), run.simulation().ticks());
+    valid(original).unwrap();
+    let mut bad = original.clone();
+    bad.staff.insert(road, Some(WorkerId(u64::MAX)));
+    assert!(valid(&bad).is_err());
+    let mut bad = original.clone();
+    bad.wares.get_mut(&id).unwrap().location = Location::Carried(WorkerId(u64::MAX));
+    assert!(valid(&bad).is_err());
+    let mut bad = original.clone();
+    bad.requests.extend([id, id]);
+    assert!(valid(&bad).is_err());
+}

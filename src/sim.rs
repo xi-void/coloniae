@@ -26,8 +26,14 @@ pub struct Pacer {
 }
 
 impl Pacer {
-    pub fn advance(&mut self, elapsed: Duration) -> u8 {
+    pub fn accrue(&mut self, elapsed: Duration) {
         self.pending = self.pending.saturating_add(elapsed);
+    }
+    pub fn due(&self) -> u128 {
+        self.pending.as_nanos() / TICK.as_nanos()
+    }
+    pub fn advance(&mut self, elapsed: Duration) -> u8 {
+        self.accrue(elapsed);
         let mut steps = 0;
         while steps < MAX_BATCH && self.pending >= TICK {
             self.pending -= TICK;
@@ -39,7 +45,7 @@ impl Pacer {
 
 /// Game stream from game/random.cpp:22–58. Only the top carry bit
 /// survives into a later output. Tree selection uses this stream.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GameplayRng {
     current: u16,
     previous: u16,
@@ -65,7 +71,7 @@ impl GameplayRng {
 }
 
 /// Normal speed, fresh game. The frame counter has its own wrap boundary.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Simulation {
     ticks: u64,
     frame: u16,

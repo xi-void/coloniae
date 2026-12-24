@@ -12,7 +12,7 @@ pub enum Stock {
     High,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Inventory {
     pub(crate) wares: [u16; 31],
     pub(crate) workers: [u16; 30],
@@ -48,7 +48,7 @@ impl GoldStart {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Depot {
     pub position: Node,
     pub flag: FlagId,

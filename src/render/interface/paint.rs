@@ -46,6 +46,14 @@ impl Interface {
         if self.accelerated {
             desk.sprite(&self.art.icons[&146], (W - 56, 32));
         }
+        if let Some(rate) = self.rate {
+            desk.tile("back_01", Rect(W - 108, 21, 33, 21));
+            desk.label(
+                format!("{rate}x").as_bytes(),
+                Rect(W - 113, 20, 43, 23),
+                false,
+            );
+        }
         if !self.help_on_top() {
             desk.settings(l);
         }
@@ -55,8 +63,16 @@ impl Interface {
         if self.help_on_top() {
             desk.settings(l);
         }
+        if let Some(dialog) = &self.files {
+            desk.files(dialog);
+        }
         if let Some((x, y)) = self.mouse {
-            let road = net.draft().is_some() && self.menu.is_none();
+            if self.files.as_ref().is_some_and(|d| d.waiting) {
+                // POINTER::Create centers the 32 x 32 wait hand.
+                desk.sprite(&self.art.sprites["handw"], (x - 16, y - 16));
+                return;
+            }
+            let road = self.files.is_none() && net.draft().is_some() && self.menu.is_none();
             let (name, dx, dy) = match (self.right, road, self.left) {
                 (true, _, _) => ("handc", 15, 10),
                 (_, true, true) => ("handl", 10, 6),
@@ -70,6 +86,76 @@ impl Interface {
 }
 
 impl Desk<'_> {
+    fn files(&mut self, d: &FileDialog) {
+        use super::files::Part as Control;
+        let art = &self.ui.art;
+        let state = |part| d.state(part, self.ui.mouse);
+        self.frame(d.area, "patter01");
+        let title = d.rect(Control::Title);
+        if state(Control::Title).0 {
+            self.tile("titleslc", title);
+        }
+        let title_id = if d.mode == FileMode::Save { 194 } else { 195 };
+        self.label(&art.labels[&title_id], title, false);
+        for (part, names) in [
+            (Control::Close, ["closicup", "closicsl", "closicdn"]),
+            (Control::Roll, ["iconicup", "iconicsl", "iconicdn"]),
+        ] {
+            let (down, over) = state(part);
+            self.tile(
+                names[if down { 2 } else { usize::from(over) }],
+                d.rect(part),
+            );
+        }
+        if d.folded() {
+            return;
+        }
+        let mut button = |part, text: &[u8], selected: bool| {
+            let r = d.rect(part);
+            let (down, hover) = state(part);
+            self.bevel(r, 0, down, hover);
+            if selected {
+                let inside = r.offset(2, 2, r.2 - 4, r.3 - 4);
+                for _ in 0..4 {
+                    self.tint(inside, &self.gfx.highlight);
+                }
+            }
+            self.button_label(text, r, down);
+        };
+        for i in 0..d.rows() {
+            if !d.enabled(i) {
+                continue;
+            }
+            let text: &[u8] = match &d.entries[i] {
+                FileEntry::Saved(s) => s,
+                FileEntry::Empty => &art.labels[&316],
+                FileEntry::Damaged => b"Nicht lesbar",
+            };
+            button(Control::Row(i), text, false);
+        }
+        button(Control::Cancel, &art.labels[&217], false);
+        if d.mode == FileMode::Save {
+            for (i, rate) in Interval::ALL.into_iter().enumerate() {
+                button(
+                    Control::Interval(rate),
+                    &art.labels[&(556 + i)],
+                    rate == d.interval,
+                );
+            }
+            self.label(&art.labels[&555], d.area.offset(25, 280, 200, 20), false);
+        } else {
+            for i in 0..d.rows() {
+                if !d.enabled(i) {
+                    self.button_label(&art.labels[&316], d.rect(Control::Row(i)), false);
+                }
+            }
+        }
+        if !d.message.is_empty() {
+            let cancel = d.rect(Control::Cancel);
+            self.label(d.message.as_bytes(), cancel.offset(-7, -22, 224, 20), false);
+        }
+    }
+
     fn sprite(&mut self, shape: &Shape, (x, y): Point) {
         blit(self.dst, shape, x, y, &self.gfx.shadow);
     }

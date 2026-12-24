@@ -1,12 +1,17 @@
 //! Physical road topology. One construction cursor, no carrier or ware state.
 mod routing;
+mod validate;
 use crate::world::{Direction, Flag, Ground, Layer, Node, Queries, Road, World, WorldRules};
 pub use routing::{Load, Mode, Route, Search, Stats, FIND_LIMIT};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug,
+)]
 pub struct FlagId(u64);
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug,
+)]
 pub struct RoadId(u64);
 
 impl FlagId {
@@ -15,13 +20,13 @@ impl FlagId {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Land,
     Water,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Edit {
     Place(Node),
     Begin(FlagId, Kind),
@@ -61,14 +66,14 @@ pub enum Error {
     Exhausted,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Junction {
     pub position: Node,
     pub flag: Flag,
     pub exits: [Option<RoadId>; 6],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Segment {
     pub from: FlagId,
     pub to: FlagId,
@@ -97,7 +102,7 @@ impl Segment {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Draft {
     pub from: FlagId,
     pub kind: Kind,
@@ -124,7 +129,7 @@ impl Draft {
     }
 }
 
-#[derive(Clone, Default, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Topology {
     pub(crate) objects: BTreeMap<Node, u16>,
     pub(crate) footprints: BTreeSet<Node>,

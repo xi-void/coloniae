@@ -2,11 +2,13 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
-## M008 boundaries
+## Engine boundaries
 
 | Owner | Responsibility | Boundary |
 |---|---|---|
 | `src/sim.rs` | Integer tick, scheduler phase, seeded gameplay generator, duration accumulator | No window, assets, host clock or file paths. Pacer is driven by the host. A step takes exactly one logical unit. |
+| `src/sim/replay/save.rs` | Versioned native snapshot, validation, atomic replacement | Rebind original data through a compatible settlement. No host settings or raw asset data in the payload. |
+| `src/files.rs`, `src/render/interface/files.rs` | Slot paths, file actions and modal input | Keep the old replay alive until validation succeeds. |
 | `src/sim/replay.rs` | Tick-stamped edits and probes, ordered outcomes and comparable checkpoints | Owns the optional settlement, advances it after commands and snapshots it on demand. |
 | `src/world/query.rs` | Local terrain, site capability and forward land or water steps | Immutable map and rule inputs. Read live network facts or isolated fixture facts. No topology writes. |
 | `src/world.rs` | Wrapped six-way topology, typed layers, elevation, object identity | Raw imported planes are a map snapshot. Flags and roads have separate stable IDs. |
@@ -60,7 +62,7 @@ Gold groups the HQ with stores. `Depot` owns its position, entrance ID, owner, i
 4. Use physical occupancy and active road usage for the weighted search. Recheck waiting boards on graph edits, preserving a claim if its next road survives unchanged. Recompute at handoff. The M003 ware probe remains able to inspect water routes. Transport excludes those until boatmen exist. Rechecking waiting boards and scanning active workers are baseline implementations to profile before scaling.
 5. On removal, retire the assignment and preserve a step already in progress. Walk a cancelled recruit home on a surviving approach. A disconnected carrier waits with its load or deposits at a legal flag. A rebuilt segment can reuse that carrier. Full flags block movement. The host can inspect waits and the age of a stalled board. Neither age nor a redraw repairs a route.
 
-The exact checkpoint includes the inventory, gate, jobs, worker motions, cargo, reservations, slot order, delivery ticks, load, movement phase, counters and next IDs. Persistence here means simulation state across ticks and in-memory checkpoints. No save format is implied. See [evidence](ARCHAEOLOGY.md#m004-headquarters-and-first-delivery) and [scope decisions](DEVIATIONS.md).
+The exact checkpoint includes the inventory, gate, jobs, worker motions, cargo, reservations, slot order, delivery ticks, load, movement phase, counters and next IDs. The [native adapter](NATIVE_SAVES.md) persists this state between sessions. See [evidence](ARCHAEOLOGY.md#m004-headquarters-and-first-delivery) and [scope decisions](DEVIATIONS.md).
 
 ### M005 construction and production
 
@@ -87,8 +89,8 @@ The loader compiles bounded Roman work programs into immutable steps. Felling an
 
 `--play` and `--hq` share a 1024 × 768 indexed desktop on the native surface.
 The host applies a speed factor to elapsed time before feeding the fixed
-125 ms accumulator. V toggles 1× and 2× while running. Tab selects a separate
-16× diagnostic setting. Every due tick executes and keeps its command slot.
+125 ms accumulator. V cycles 1×, 2×, 4×, 8× and 16× while running. Tab
+toggles 16× diagnostics. Every due tick executes and keeps its command slot.
 F6 replaces the provisional waterway binding. No speed enters a replay.
 The host owns pointer transitions. Right-button motion scrolls and suppresses left
 actions. Pointer positions translate into the existing wrapped, elevation-aware
@@ -181,8 +183,8 @@ store joins the settlement.
   Scout sight records observations separately from ownership.
 - **Replay.** The simulation owns the growth schedule, animal claims, pending
   carcasses, alternating armory output, training, rank and sight. These are
-  checkpoint data alongside depot state, workers and freight. Capture the
-  gameplay RNG and all pending events in any future save adapter. The UI
+  checkpoint data alongside depot state, workers and freight. The save adapter also retains the
+  gameplay RNG and all pending commands. The UI
   binds stock pages to a position and reads the resident and local counters.
   Redrawing, switching pages and dismissal cannot request goods or consume RNG.
 - **Scale.** Candidate selection currently walks the store set and can issue
@@ -220,11 +222,11 @@ Keep indexed pixels through lighting, sprites, shadow remapping and palette cycl
 
 ### Deterministic time, commands and randomness
 
-1. The host samples monotonic elapsed time and adds it to the pacer. Each 125 ms yields one step. Limit a single pump to eight steps for responsiveness, retaining whole-step debt and fractional remainder. Headless runs count steps directly. Host time never enters the state transition.
+1. The host samples monotonic elapsed time and adds it to the pacer. Each 125 ms yields one step. Drain batches of up to eight steps per redraw until caught up or a batch ends after the 6 ms host budget. Retain all whole-step debt and the fractional remainder. Headless runs count steps directly. Host time never enters the state transition.
 2. Maintain a long-lived logical tick separately from the Gold scheduling phase. Advance the latter before due work. Reproduce observable work order and test boundary coincidences, including the 11,520-frame cycle. Keep the original poll arithmetic as a reference test only.
 3. Order input by (target tick, sequence), reject duplicates deterministically and record the applied order. Order simultaneous actions by subsystem phase then stable entity/order sequence informed by traces. Use integer quantities, explicit rounding, checked boundaries and reproducible tie-breaks. No dependency on hash iteration, elapsed CPU time or host scheduling.
 4. Initialize the gameplay stream from an explicit seed. Only simulation decisions may draw from it. Cosmetic animation is currently a pure function of phase, object and map data. If a later effect needs randomness, derive its independent stream from its own seed. An animation script operation that changes the world is a scheduled gameplay action. A redraw never triggers a production step.
-5. Compare canonical state across redraw counts and command chunk sizes. Extend to multiple hosts and save/reload boundaries once those paths exist. Include gameplay generator state, pending orders, phase and entity allocation state. Exclude presentation, metrics and reconstructible caches. Any cache influencing future choices must retain deterministic semantics across rebuilds.
+5. Compare canonical state across redraw counts and command chunk sizes. Repeat through save/reload boundaries. Cross-host comparisons remain future work. Include gameplay generator state, pending orders, phase and entity allocation state. Exclude presentation, metrics and reconstructible caches. Any cache influencing future choices must retain deterministic semantics across rebuilds.
 
 ### Replay contract
 
@@ -232,7 +234,24 @@ Keep indexed pixels through lighting, sprites, shadow remapping and palette cycl
 
 `Build` applies an edit to the current network. `BeginLand` resolves its starting flag by node. `Route` reports the next flag and total cost using the live load in HQ mode and the default load otherwise. Site and road probes observe earlier edits in sequence and are read-only. `DrawForTest` is explicit instrumentation to compare the exact order and value of seeded gameplay draws. The viewer never issues it. The order of future gameplay actions relative to actor phases still needs evidence.
 
-A checkpoint retains the full simulation value, including both generator words and feedback, the ordered pending commands and immutable query inputs. Equality compares typed values directly, including world dimensions, input planes, site marks, owner IDs, rules and fixture flags. Shared world references avoid rescanning identical inputs. Separate worlds are compared only at requested checkpoints. Exclude stored lighting, sight, editor figure hints, recomputable site results, scratch, camera, host accumulator, host metrics and history. Compare the returned trace separately. These checkpoints borrow the immutable snapshot for this milestone. They are unsuitable for saving to disk. Checkpoints also clone the complete topology, IDs and counters, revision, cleared nodes and any unfinished draft. That work runs only when a caller asks for a checkpoint. The camera, route selection and unsubmitted keyboard events belong to the host.
+A checkpoint retains the full simulation value, including both generator words and feedback, the ordered pending commands and immutable query inputs. Equality compares typed values directly, including world dimensions, input planes, site marks, owner IDs, rules and fixture flags. Shared world references avoid rescanning identical inputs. Separate worlds are compared only at requested checkpoints. Exclude stored lighting, sight, editor figure hints, recomputable site results, scratch, camera, host accumulator, host metrics and history. Compare the returned trace separately. These checkpoints borrow immutable inputs. The disk adapter separately records their fingerprints. Checkpoints also clone the complete topology, IDs and counters, revision, cleared nodes and any unfinished draft. That work runs only when a caller asks for a checkpoint. The camera, route selection and unsubmitted keyboard events belong to the host.
+
+### Native persistence and playback
+
+The [v1 format and validation contract](NATIVE_SAVES.md) distinguish the
+immutable installed world, serialized simulation and transient desktop. At
+a tick boundary capture logical state, including unfinished drafts and future
+stamped orders. Never serialize host gestures. Defer a new player input if
+an existing order owns sequence zero on that tick. The file window owns input.
+Only pause stops the clock. After each completed tick the host checks the
+autosave counter. When due it takes the same validated snapshot as a
+manual save. It never submits an order, changes a draft or consumes gameplay
+randomness. The ten manual slots and separate autosave have optional
+per-file metadata for numbering and interval selection.
+See [Gold file windows](GOLD_SAVE_INTERFACE.md).
+Successful loading discards old input and time debt, resets rendering
+caches and preserves the current speed and pause preference. Every other outcome retains the live
+settlement. A fresh process starts at 1×.
 
 ## Future extensions
 
@@ -250,7 +269,7 @@ Design scenarios for thousands of settlers, hundreds to thousands of buildings a
 - **Settlers.** Model jobs and movement as explicit state machines keyed by stable IDs. Update active movers and due work. Inactive actors can subscribe to inventory/queue/route changes. Preserve logical polling times where visible. Use a spatial index for local queries. Keep player strategy separate from individual job behavior.
 - **Buildings and resources.** Keep verified recipes, workforce requirements, stocks, reservations and work remaining explicit. Use a deterministic due queue for scheduled actions and dirty sets for changed dependencies. Preserve production ratios and the order in which simultaneous demands claim goods. Trace a simple chain before adding general policies.
 - **Work control.** Prefer local invalidation, bounded-degree graph traversal, incremental route searches and event-driven wakeups over repeated map sweeps. Work budgets, if needed, are reproducible logical counts. Compare completed route costs and availability times with reference behavior. Benchmark first. Stay single-threaded until profiling shows a concrete bottleneck and tests demonstrate a deterministic alternative.
-- **Saves.** Design versioned native snapshots around the logical state. A future legacy reader may translate verified fields with explicit warnings about missing data. DOS pointer layouts, unknown unions, incomplete RNG state and record ceilings cannot dictate native storage. Never overwrite an original save.
+- **Saves.** Version the native schema whenever field or variant order changes. A future legacy reader may translate verified fields with explicit warnings about missing data. DOS pointer layouts, unknown unions, incomplete RNG state and record ceilings cannot dictate native storage. Never overwrite an original save.
 
 ### Logistics diagnostics
 

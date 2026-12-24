@@ -1,0 +1,559 @@
+//! Native file UI. Host-only state is deliberately outside Replay.
+mod metadata;
+use metadata::Info;
+use minifb::Key;
+use settlers2_rs::assets::Map;
+use settlers2_rs::render::{FileAction, FileDialog, FileMode, SLOT_COUNT};
+use settlers2_rs::render::{FileEntry, Interval, AUTO_SLOT, ENTRY_COUNT};
+use settlers2_rs::sim::replay::{
+    save::{Save, Scenario},
+    Replay,
+};
+use std::env;
+use std::io;
+use std::path::{Path, PathBuf};
+
+pub struct Files {
+    dir: Option<PathBuf>,
+    root: PathBuf,
+    map: String,
+    current_map: PathBuf,
+    clock: AutoClock,
+    numbers: [u64; ENTRY_COUNT],
+    count: u64,
+}
+
+pub enum ResultAction {
+    Stay,
+    Close,
+    Saved,
+    Loaded(Scenario),
+}
+
+// cntrl.autoTicks is measured in completed TRANS ticks. No host duration
+// or save setting belongs to the deterministic Replay.
+#[derive(Default)]
+struct AutoClock {
+    interval: Interval,
+    elapsed: u32,
+}
+
+impl AutoClock {
+    fn reset(&mut self, interval: Interval) {
+        self.interval = interval;
+        self.elapsed = 0;
+    }
+
+    fn advance(&mut self) -> bool {
+        if self.interval == Interval::Off {
+            return false;
+        }
+        self.elapsed += 1;
+        if self.elapsed == u32::from(self.interval.minutes()) * 60 * 8 {
+            self.elapsed = 0;
+            return true;
+        }
+        false
+    }
+}
+
+pub fn key_action(k: Key, dialog: &mut FileDialog) -> Option<FileAction> {
+    match k {
+        Key::Enter | Key::NumPadEnter => return dialog.focused().map(FileAction::Use),
+        Key::Escape => return Some(FileAction::Cancel),
+        Key::Up | Key::Down => dialog.navigate(k == Key::Up),
+        _ => {
+            let digits = [
+                Key::Key1,
+                Key::Key2,
+                Key::Key3,
+                Key::Key4,
+                Key::Key5,
+                Key::Key6,
+                Key::Key7,
+                Key::Key8,
+                Key::Key9,
+                Key::Key0,
+            ];
+            dialog.select(digits.iter().position(|&n| n == k)?);
+        }
+    }
+    None
+}
+
+fn description(number: u64, title: &[u8], tick: u64) -> Vec<u8> {
+    let minutes = (tick >> 3) / 60;
+    let mut label = format!("#{number}: '").into_bytes();
+    label.extend_from_slice(title);
+    label.extend_from_slice(format!("'-{}:{:02}", minutes / 60, minutes % 60).as_bytes());
+    label
+}
+
+pub fn startup(
+    path: &Path,
+    root: &Path,
+    override_map: Option<PathBuf>,
+) -> Result<(Save, PathBuf), Box<dyn std::error::Error>> {
+    let save = Save::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let map = if let Some(specified) = override_map {
+        specified
+    } else {
+        let map = root.join(save.map());
+        let target = map
+            .canonicalize()
+            .map_err(|e| format!("missing map {} ({e}), supply --map FILE", map.display()))?;
+        if !target.starts_with(root.canonicalize()?) {
+            return Err("save map points outside installation, specify --map explicitly".into());
+        }
+        target
+    };
+    Ok((save, map))
+}
+
+impl Files {
+    pub fn new(root: &Path, map: &Path, interactive: bool) -> Self {
+        // Viewers and diagnostic runs never inspect the player's save files.
+        if !interactive {
+            return Self::in_dir(root, map, None);
+        }
+        let state = env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")));
+        let dir = state.map(|p| p.join("settlers2-rs/saves"));
+        Self::in_dir(root, map, dir)
+    }
+
+    fn in_dir(root: &Path, map: &Path, dir: Option<PathBuf>) -> Self {
+        let name = map
+            .strip_prefix(root)
+            .ok()
+            .filter(|p| {
+                p.components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)))
+            })
+            .unwrap_or_else(|| Path::new(map.file_name().unwrap_or_default()));
+        let mut files = Self {
+            root: root.into(),
+            map: name.to_string_lossy().into(),
+            current_map: map.into(),
+            dir,
+            clock: AutoClock::default(),
+            numbers: [0; ENTRY_COUNT],
+            count: 0,
+        };
+        if files.dir.is_some() {
+            files.index();
+        }
+        files
+    }
+
+    // Existing v1 slots predate the Gold-style running number. Give those
+    // files a stable order by modification time, breaking ties by slot.
+    fn index(&mut self) {
+        let mut unnumbered = Vec::new();
+        for i in 0..ENTRY_COUNT {
+            let Ok(path) = self.path(i) else { continue };
+            let Ok(save) = Save::read(&path) else {
+                continue;
+            };
+            if let Some(info) = Info::read(&path, &save) {
+                self.numbers[i] = info.number;
+                self.count = self.count.max(info.number);
+            } else {
+                unnumbered.push((path.metadata().and_then(|m| m.modified()).ok(), i));
+            }
+        }
+        unnumbered.sort_unstable();
+        let mut n = 0;
+        for (_, i) in unnumbered {
+            n += 1;
+            while self.numbers.contains(&n) {
+                n += 1;
+            }
+            self.numbers[i] = n;
+            self.count = self.count.max(n);
+        }
+    }
+
+    fn path(&self, i: usize) -> io::Result<PathBuf> {
+        let dir = self
+            .dir
+            .as_ref()
+            .ok_or_else(|| io::Error::other("set XDG_STATE_HOME or HOME"))?;
+        match i {
+            0..SLOT_COUNT => Ok(dir.join(format!("slot-{}.s2rs", i + 1))),
+            AUTO_SLOT => Ok(dir.join("autosave.s2rs")),
+            _ => Err(io::Error::other("invalid save slot")),
+        }
+    }
+
+    fn title(&self, save: &Save) -> Vec<u8> {
+        let name = Path::new(save.map());
+        let installed = || {
+            let path = self.root.join(name).canonicalize().ok()?;
+            path.starts_with(self.root.canonicalize().ok()?)
+                .then_some(path)
+        };
+        let path = if save.map() == self.map {
+            Some(self.current_map.clone())
+        } else {
+            installed()
+        };
+        path.and_then(|p| Map::read_title(&p).ok())
+            .unwrap_or_else(|| {
+                name.file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .bytes()
+                    .take(20)
+                    .collect()
+            })
+    }
+
+    pub fn entry(&self, i: usize) -> FileEntry {
+        match self.path(i).and_then(|path| Save::read(&path)) {
+            Ok(s) => FileEntry::Saved(description(self.numbers[i], &self.title(&s), s.tick())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => FileEntry::Empty,
+            Err(_) => FileEntry::Damaged,
+        }
+    }
+
+    pub fn open(&self, mode: FileMode) -> FileDialog {
+        FileDialog::new(
+            mode,
+            std::array::from_fn(|i| self.entry(i)),
+            self.clock.interval,
+        )
+    }
+
+    pub fn restore_interval(&mut self, path: &Path, snapshot: &Save) {
+        self.clock
+            .reset(Info::read(path, snapshot).map_or(Interval::Off, |i| i.interval));
+    }
+
+    fn save(&mut self, i: usize, run: &Replay<'_>, economy: bool) -> io::Result<()> {
+        let path = self.path(i)?;
+        let scenario = if economy {
+            Scenario::Economy
+        } else {
+            Scenario::Settlement
+        };
+        let snapshot = Save::capture(run, &self.map, scenario)?;
+        // Preflight before touching either the slot or its recovery copy.
+        let bytes = snapshot.encode()?;
+        Save::decode(&bytes)?.resume(run)?;
+        let info = Info {
+            number: self.count + 1,
+            interval: self.clock.interval,
+            fingerprint: crc32fast::hash(&bytes),
+        };
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.is_file() => {
+                return Err(io::Error::other("refusing non-regular save target"))
+            }
+            Ok(_) => {
+                // Gold overwrites on release. Keep one previous manual save,
+                // and never replace damaged or incompatible files blindly.
+                let old = Save::read(&path)?;
+                let previous = Info::read(&path, &old);
+                if i == AUTO_SLOT {
+                    if previous.is_none() {
+                        return Err(io::Error::other(
+                            "unrecognized autosave, move it to a backup first",
+                        ));
+                    }
+                } else {
+                    let backup = path.with_extension("previous.s2rs");
+                    old.write(&backup, &self.root)?;
+                    if let Some(previous) = previous {
+                        previous.write(&backup)?;
+                    }
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let sum = snapshot.write(&path, &self.root)?;
+        self.clock.elapsed = 0;
+        self.count = info.number;
+        self.numbers[i] = info.number;
+        println!(
+            "Saved {} tick={} CRC32={sum:08x} #{}",
+            path.display(),
+            snapshot.tick(),
+            info.number
+        );
+        if let Err(e) = info.write(&path) {
+            eprintln!("Snapshot saved but slot metadata was not saved: {e}");
+        }
+        Ok(())
+    }
+
+    // The host calls this exactly once after each completed logical step.
+    pub fn after_tick(&mut self, run: &Replay<'_>, economy: bool) -> io::Result<bool> {
+        if !self.clock.advance() {
+            return Ok(false);
+        }
+        self.save(AUTO_SLOT, run, economy)?;
+        Ok(true)
+    }
+
+    pub fn action(
+        &mut self,
+        dialog: &mut FileDialog,
+        action: FileAction,
+        run: &mut Replay<'_>,
+        economy: bool,
+    ) -> io::Result<ResultAction> {
+        let i = match action {
+            FileAction::Cancel => return Ok(ResultAction::Close),
+            FileAction::SetInterval(rate) if dialog.mode == FileMode::Save => {
+                self.clock.reset(rate);
+                dialog.interval = rate;
+                dialog.message.clear();
+                return Ok(ResultAction::Stay);
+            }
+            FileAction::Use(i) if dialog.enabled(i) => i,
+            _ => return Ok(ResultAction::Stay),
+        };
+        match dialog.mode {
+            FileMode::Save => {
+                self.save(i, run, economy)?;
+                Ok(ResultAction::Saved)
+            }
+            FileMode::Load => {
+                let path = self.path(i)?;
+                let save = Save::read(&path)?;
+                let scenario = save.scenario();
+                let info = Info::read(&path, &save);
+                let candidate = save.resume(run)?;
+                println!(
+                    "Loaded {} tick={}",
+                    path.display(),
+                    candidate.simulation().ticks()
+                );
+                *run = candidate;
+                self.clock.reset(info.map_or(Interval::Off, |i| i.interval));
+                Ok(ResultAction::Loaded(scenario))
+            }
+        }
+    }
+}
+
+pub fn message(error: &io::Error) -> String {
+    let e = error.to_string();
+    if e.contains("version") {
+        "Inkompatible Version"
+    } else if e.contains("map mismatch") {
+        "Andere Karte - bitte --load verwenden"
+    } else if e.contains("installation") {
+        "Installation pruefen"
+    } else if error.kind() == io::ErrorKind::NotFound {
+        "Kein Spielstand"
+    } else if error.kind() == io::ErrorKind::InvalidData {
+        "Ungueltiger Spielstand"
+    } else {
+        "Dateifehler - siehe Konsole"
+    }
+    .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn labels_use_the_write_number_gold_glyphs_and_whole_simulated_minutes() {
+        let title = b"A\x81";
+        assert_eq!(description(8, title, 479), b"#8: 'A\x81'-0:00");
+        assert_eq!(description(19, title, 480), b"#19: 'A\x81'-0:01");
+        assert_eq!(
+            description(123, title, 8 * 60 * 60 * 25 + 8 * 60 * 7),
+            b"#123: 'A\x81'-25:07"
+        );
+    }
+
+    #[test]
+    fn selection_is_explicit_and_load_navigation_skips_empty_rows() {
+        let mut d = FileDialog::new(FileMode::Save, Default::default(), Interval::Off);
+        assert_eq!(key_action(Key::Enter, &mut d), None);
+        key_action(Key::Key0, &mut d);
+        assert_eq!(key_action(Key::Enter, &mut d), Some(FileAction::Use(9)));
+        key_action(Key::Down, &mut d);
+        assert_eq!(d.focused(), Some(0));
+        d.entries[5] = FileEntry::Saved(vec![]);
+        d.entries[AUTO_SLOT] = FileEntry::Saved(vec![]);
+        let mut d = FileDialog::new(FileMode::Load, d.entries, Interval::Off);
+        key_action(Key::Up, &mut d);
+        assert_eq!(
+            key_action(Key::Enter, &mut d),
+            Some(FileAction::Use(AUTO_SLOT))
+        );
+        key_action(Key::Down, &mut d);
+        assert_eq!(d.focused(), Some(5));
+        key_action(Key::Key1, &mut d);
+        assert_eq!(key_action(Key::Enter, &mut d), None);
+        assert_eq!(key_action(Key::Escape, &mut d), Some(FileAction::Cancel));
+    }
+
+    #[test]
+    fn selecting_an_interval_restarts_the_gold_game_tick_counter() {
+        let mut clock = AutoClock::default();
+        for _ in 0..60000 {
+            assert!(!clock.advance());
+        }
+        for (rate, ticks) in Interval::ALL[1..].iter().zip([7200, 14400, 28800, 57600]) {
+            clock.reset(*rate);
+            for _ in 1..ticks {
+                assert!(!clock.advance());
+            }
+            clock.reset(*rate);
+            for i in 1..=ticks * 2 {
+                assert_eq!(clock.advance(), i % ticks == 0);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn manual_slots_and_repeating_autosaves_are_independent_and_resume_exactly() {
+        use settlers2_rs::{
+            logistics::{schedule_economy, GoldStart, Stock, ECONOMY_MAP},
+            world::WorldRules,
+        };
+        let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+        let path = root.join(ECONOMY_MAP);
+        let mut map = Map::load(&path).unwrap();
+        let rules = WorldRules::load(&root).unwrap();
+        let mut run = Replay::with_hq(
+            &mut map.world,
+            &rules,
+            map.start.unwrap(),
+            GoldStart::load(&root, Stock::Normal).unwrap(),
+            1234,
+        )
+        .unwrap();
+        schedule_economy(&mut run).unwrap();
+        let mut live = Save::capture(&run, ECONOMY_MAP, Scenario::Economy)
+            .unwrap()
+            .resume(&run)
+            .unwrap();
+        let dir = env::temp_dir().join(format!(
+            "s2rs-gold-files-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&dir).unwrap();
+        let session = || Files::in_dir(&root, &path, Some(dir.clone()));
+        let mut f = session();
+        let mut d = f.open(FileMode::Save);
+        let manual = f.path(9).unwrap();
+        let auto = f.path(AUTO_SLOT).unwrap();
+        assert!(matches!(
+            f.action(&mut d, FileAction::Use(AUTO_SLOT), &mut run, true)
+                .unwrap(),
+            ResultAction::Stay
+        ));
+        assert!(!auto.exists());
+        f.action(
+            &mut d,
+            FileAction::SetInterval(Interval::Minutes15),
+            &mut run,
+            true,
+        )
+        .unwrap();
+        for _ in 0..481 {
+            assert_eq!(run.step(), live.step());
+            assert!(!f.after_tick(&run, true).unwrap());
+        }
+        f.action(&mut d, FileAction::Use(9), &mut run, true)
+            .unwrap();
+        let first = fs::read(&manual).unwrap();
+        assert_eq!(f.clock.elapsed, 0);
+        assert_eq!(
+            f.entry(9),
+            FileEntry::Saved(description(1, &Map::read_title(&path).unwrap(), 481))
+        );
+        for i in 1..=14400 {
+            assert_eq!(run.step(), live.step());
+            assert_eq!(f.after_tick(&run, true).unwrap(), i % 7200 == 0);
+            if i % 7200 == 0 {
+                assert_eq!(Save::read(&auto).unwrap().tick(), 481 + i);
+                assert_eq!(
+                    Save::read(&auto)
+                        .unwrap()
+                        .resume(&run)
+                        .unwrap()
+                        .checkpoint(),
+                    live.checkpoint()
+                );
+                assert_eq!(fs::read(&manual).unwrap(), first);
+            }
+        }
+        let mut f = session();
+        assert_eq!(f.count, 3);
+        assert_eq!(f.clock.interval, Interval::Off);
+        let mut load = f.open(FileMode::Load);
+        let before = run.checkpoint();
+        assert!(matches!(
+            f.action(&mut load, FileAction::Use(AUTO_SLOT), &mut run, true)
+                .unwrap(),
+            ResultAction::Loaded(Scenario::Economy)
+        ));
+        assert_eq!(before, run.checkpoint());
+        assert_eq!(f.clock.interval, Interval::Minutes15);
+        assert_eq!(f.clock.elapsed, 0);
+        let mut d = f.open(FileMode::Save);
+        f.action(&mut d, FileAction::Use(9), &mut run, true)
+            .unwrap();
+        assert_eq!(
+            fs::read(manual.with_extension("previous.s2rs")).unwrap(),
+            first
+        );
+        assert_eq!(f.numbers[9], 4);
+        assert_eq!(run.step(), live.step());
+        assert_eq!(run.checkpoint(), live.checkpoint());
+        let good = Save::read(&manual).unwrap();
+        fs::write(manual.with_extension("s2rs.info"), b"broken").unwrap();
+        f.restore_interval(&manual, &good);
+        assert_eq!(f.clock.interval, Interval::Off);
+        assert_eq!(
+            Save::read(&manual).unwrap().encode().unwrap(),
+            good.encode().unwrap()
+        );
+        let before = run.checkpoint();
+        fs::write(&manual, b"damaged").unwrap();
+        assert!(f
+            .action(&mut load, FileAction::Use(9), &mut run, true)
+            .is_err());
+        assert!(f
+            .action(&mut d, FileAction::Use(9), &mut run, true)
+            .is_err());
+        assert_eq!(fs::read(&manual).unwrap(), b"damaged");
+        let backup = manual.with_extension("previous.s2rs");
+        assert_eq!(fs::read(&backup).unwrap(), first);
+        // A valid but unrelated manual snapshot at the auto path must
+        // survive even if the previous autosave's record is still present.
+        fs::copy(&backup, &auto).unwrap();
+        assert!(Info::read(&auto, &Save::read(&auto).unwrap()).is_none());
+        f.clock.reset(Interval::Minutes15);
+        f.clock.elapsed = 7199;
+        assert!(f.after_tick(&run, true).is_err());
+        assert_eq!(fs::read(&auto).unwrap(), first);
+        fs::remove_file(auto.with_extension("s2rs.info")).unwrap();
+        assert!(f.save(AUTO_SLOT, &run, true).is_err());
+        assert_eq!(fs::read(&auto).unwrap(), first);
+        fs::write(&auto, b"damaged").unwrap();
+        f.clock.reset(Interval::Minutes15);
+        f.clock.elapsed = 7199;
+        assert!(f.after_tick(&run, true).is_err());
+        assert_eq!(fs::read(&auto).unwrap(), b"damaged");
+        assert_eq!(before, run.checkpoint());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

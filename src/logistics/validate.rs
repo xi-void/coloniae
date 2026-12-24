@@ -1,0 +1,334 @@
+//! Validation runs only at the native persistence boundary. Cross-check
+//! redundant indexes before the first tick can dereference an entity ID.
+use super::*;
+use crate::world::Direction::SouthEast;
+
+type Check = Result<(), &'static str>;
+
+fn animals(w: &World) -> BTreeMap<Node, Vec<u8>> {
+    let mut groups = BTreeMap::<Node, Vec<u8>>::new();
+    for &(n, k) in &w.animals {
+        groups.entry(n).or_default().push(k);
+    }
+    groups
+}
+
+impl Logistics {
+    pub(crate) fn constants(&self) -> impl serde::Serialize + '_ {
+        (
+            &self.speeds,
+            self.works.scripts.as_ref(),
+            self.works.priorities.defaults(),
+        )
+    }
+
+    pub(crate) fn animal_delta(&mut self, world: &World) {
+        for (n, group) in animals(world) {
+            if self.works.animals.entry(n).or_default() == &group {
+                self.works.animals.remove(&n);
+            }
+        }
+    }
+
+    pub(crate) fn rebind(&mut self, source: &Self, world: &World) -> Check {
+        if self.depot.position != source.depot.position
+            || self.depot.flag != source.depot.flag
+            || !self
+                .works
+                .priorities
+                .restore_defaults(&source.works.priorities)
+        {
+            return Err("invalid HQ or distribution state");
+        }
+        self.speeds = source.speeds;
+        self.works.scripts = source.works.scripts.clone();
+        let mut groups = animals(world);
+        for (n, v) in std::mem::take(&mut self.works.animals) {
+            if v.is_empty() {
+                if groups.remove(&n).is_none() {
+                    return Err("invalid animal removal");
+                }
+            } else {
+                if v.iter().any(|k| !matches!(k, 1..=6 | 8)) || groups.get(&n) == Some(&v) {
+                    return Err("invalid wildlife change");
+                }
+                groups.insert(n, v);
+            }
+        }
+        self.works.animals = groups;
+        Ok(())
+    }
+
+    fn depot_id(&self, id: FlagId) -> bool {
+        id == self.depot.flag || self.stores.contains_key(&id)
+    }
+
+    pub(crate) fn validate(&self, net: &Network, tick: u64) -> Check {
+        let w = net.base.world;
+        let inside = |&n: &Node| w.wrap(n) == n;
+        let works = &self.works;
+        if self.tick != tick
+            || self.phase > 3
+            || [self.next_worker, self.next_ware, self.queue_order]
+                .iter()
+                .any(|&v| v > i64::MAX as u64)
+        {
+            return Err("invalid logistics clock or ID counter");
+        }
+        if !net.matches_settlement(
+            self.depot.flag,
+            works.buildings.keys().copied(),
+            &self.staff.keys().copied().collect(),
+        ) || !self.needed.iter().copied().eq(self
+            .staff
+            .iter()
+            .filter_map(|(&r, id)| id.is_none().then_some(r)))
+        {
+            return Err("invalid road or building assignment index");
+        }
+        for (&r, assigned) in &self.staff {
+            if let Some(id) = assigned {
+                if !matches!(self.workers.get(id).map(|w| w.duty), Some(Duty::Recruit(i) | Duty::Serve(i)) if i == r)
+                {
+                    return Err("road refers to missing carrier");
+                }
+            }
+        }
+        for d in self.depots() {
+            if d.owner != 0
+                || !inside(&d.position)
+                || net.flag_at(w.neighbour(d.position, SouthEast)) != Some(d.flag)
+                || d.gate
+                    .is_some_and(|id| self.workers.get(&id).is_none_or(|a| a.home != d.flag))
+                || !d.logs.iter().flatten().all(inside)
+                || d.logs.len() > usize::from(d.stock.wares[Material::Log as usize])
+            {
+                return Err("invalid store door, location or log queue");
+            }
+        }
+        if !self
+            .stores
+            .iter()
+            .all(|(f, d)| *f == d.flag && works.at.get(&d.position) == Some(f))
+            || works.at.len() != works.buildings.len()
+            || !works
+                .garrisons
+                .iter()
+                .copied()
+                .eq(works.buildings.iter().filter_map(|(&id, b)| {
+                    (b.stage == Stage::Ready && b.kind.garrison() > 0).then_some(id)
+                }))
+            || !works
+                .vacant
+                .is_subset(&works.buildings.keys().copied().collect())
+        {
+            return Err("invalid store or workplace index");
+        }
+        for (&f, b) in &works.buildings {
+            let store = b.kind.store() && b.stage == Stage::Ready;
+            let assigned_elsewhere = b.assigned.is_some_and(|id| {
+                !matches!(self.workers.get(&id).map(|a| a.duty), Some(Duty::Workplace(i, _)) if i == f)
+            });
+            if f != b.flag
+                || !inside(&b.position)
+                || works.at.get(&b.position) != Some(&f)
+                || net.flag_at(w.neighbour(b.position, SouthEast)) != Some(f)
+                || net.queries().object(b.position) != 0x4000
+                || self.stores.contains_key(&f) != store
+                || works.vacant.contains(&f) != (b.assigned.is_none() && !store)
+                || assigned_elsewhere
+                || !b.valid_work(tick, w)
+            {
+                return Err("invalid building location, inventory or worker");
+            }
+        }
+        if !works.valid_demand() {
+            return Err("invalid demand index");
+        }
+        if !works
+            .animals
+            .keys()
+            .chain(&works.revealed)
+            .chain(&works.claims)
+            .chain(&works.carcasses)
+            .all(inside)
+            || works
+                .fields
+                .iter()
+                .chain(&works.saplings)
+                .chain(&works.stumps)
+                .any(|(&due, ns)| due <= tick || !ns.iter().all(inside))
+        {
+            return Err("invalid scheduled world work");
+        }
+        self.check_workers(net)?;
+        self.check_cargo(net)
+    }
+
+    fn check_workers(&self, net: &Network) -> Check {
+        let world = net.base.world;
+        let valid = |n| world.wrap(n) == n;
+        let scripts = &self.works.scripts;
+        for (&id, a) in &self.workers {
+            if a.id != id
+                || id.0 >= self.next_worker
+                || a.owner != 0
+                || !self.depot_id(a.home)
+                || a.last_progress > self.tick
+                || !valid(a.node)
+                || a.motion.is_some_and(|m| {
+                    m.speed == 0 || !valid(m.from) || world.neighbour(m.from, m.direction) != a.node
+                })
+                || a.cargo.is_some_and(|c| {
+                    self.wares
+                        .get(&c)
+                        .is_none_or(|v| v.location != Location::Carried(id))
+                })
+                || a.pickup
+                    .is_some_and(|c| self.wares.get(&c).is_none_or(|v| v.claimed_by != Some(id)))
+                || a.walk.is_some_and(|(r, f)| {
+                    !net.allocated(r, f) || net.road(r).is_some_and(|s| s.other(f).is_none())
+                })
+                || a.entering.is_some_and(|f| {
+                    a.cargo
+                        .is_none_or(|c| !self.wares[&c].to_building || self.wares[&c].target != f)
+                })
+            {
+                return Err("invalid worker, cargo or motion reference");
+            }
+            match a.duty {
+                Duty::Recruit(r) | Duty::Serve(r) => {
+                    if self.staff.get(&r) != Some(&Some(id)) {
+                        return Err("carrier assignment mismatch");
+                    }
+                    if a.duty == Duty::Serve(r)
+                        && a.entering.is_none()
+                        && (net.offset(r, a.node).is_none()
+                            || ((a.cargo.is_some() || a.pickup.is_some())
+                                && a.goal
+                                    .is_none_or(|f| net.road(r).unwrap().other(f).is_none())))
+                    {
+                        return Err("invalid service position or destination");
+                    }
+                }
+                Duty::Workplace(f, task) => {
+                    let b = self.building(f).ok_or("missing workplace")?;
+                    if b.assigned != Some(id)
+                        || !(a.job == b.job()
+                            || b.kind.garrison() > 0
+                                && b.stage == Stage::Ready
+                                && Job::RANKS.contains(&a.job))
+                    {
+                        return Err("worker profession or workplace mismatch");
+                    }
+                    let ok = match task {
+                        Task::Outside {
+                            target,
+                            stand,
+                            work,
+                            pose,
+                        } => {
+                            valid(target)
+                                && valid(stand)
+                                && pose.is_none_or(|i| i < scripts.outside(work).len())
+                                && (!matches!(work, Outdoor::Shoot(_) | Outdoor::Dress)
+                                    || self
+                                        .works
+                                        .animals
+                                        .get(&target)
+                                        .is_some_and(|v| v.iter().any(|&k| scripts.huntable(k))))
+                        }
+                        Task::ToTree(n) => valid(n),
+                        Task::Level { spot, step, .. } => spot <= 4 && step <= scripts.level.len(),
+                        Task::Chop(i) => i < scripts.chop.len(),
+                        Task::Leave => a.cargo.is_some(),
+                        _ => true,
+                    };
+                    if !ok {
+                        return Err("invalid workplace task or animation step");
+                    }
+                }
+                Duty::Porter if a.node != self.store(a.home).position && a.cargo.is_none() => {
+                    return Err("missing porter load")
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn check_cargo(&self, net: &Network) -> Check {
+        let mut waiting = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        let mut held = BTreeMap::<(FlagId, Material), usize>::new();
+        let mut inbound = BTreeMap::<FlagId, [u8; 31]>::new();
+        for &id in &self.requests {
+            let v = self.wares.get(&id).ok_or("missing reserved ware")?;
+            if !seen.insert(id) || v.location != Location::Reserved || !self.depot_id(v.source) {
+                return Err("invalid reservation");
+            }
+            let count = held.entry((v.source, v.material)).or_default();
+            *count += 1;
+            if *count > usize::from(self.store(v.source).stock.wares[v.material as usize]) {
+                return Err("overbooked stock");
+            }
+        }
+        for (&f, slots) in &self.slots {
+            if net.flag(f).is_none() {
+                return Err("missing freight flag");
+            }
+            waiting.insert(f, slots.iter().flatten().count() as u8);
+            for (i, &item) in slots.iter().enumerate() {
+                if let Some(id) = item {
+                    if !seen.insert(id)
+                        || self.wares.get(&id).is_none_or(|v| {
+                            v.location
+                                != (Location::Flag {
+                                    flag: f,
+                                    slot: i as u8,
+                                })
+                        })
+                    {
+                        return Err("invalid flag slot");
+                    }
+                }
+            }
+        }
+        if !self.load.consistent(net, &waiting) {
+            return Err("invalid routing load");
+        }
+        for (&id, v) in &self.wares {
+            if id.0 >= self.next_ware
+                || v.owner != 0
+                || v.last_progress > self.tick
+                || net.flag(v.target).is_none()
+                || !self.depot_id(v.source) && self.building(v.source).is_none()
+                || v.next.is_some_and(|r| net.road(r).is_none())
+                || v.claimed_by
+                    .is_some_and(|a| self.workers.get(&a).is_none_or(|w| w.pickup != Some(id)))
+            {
+                return Err("invalid ware identity, source or destination");
+            }
+            if let Location::Carried(a) = v.location {
+                if self.workers.get(&a).is_none_or(|w| w.cargo != Some(id)) {
+                    return Err("missing physical carrier");
+                }
+            } else if !seen.contains(&id) {
+                return Err("untracked ware");
+            }
+            if v.to_building && !self.depot_id(v.target) && v.source != v.target {
+                if self.building(v.target).is_none() {
+                    return Err("missing ware recipient");
+                }
+                let count = &mut inbound.entry(v.target).or_insert([0; 31])[v.material as usize];
+                *count = count.checked_add(1).ok_or("inbound count overflow")?;
+            }
+        }
+        for (&f, b) in &self.works.buildings {
+            if b.inbound != inbound.remove(&f).unwrap_or_default() {
+                return Err("incoming ware count mismatch");
+            }
+        }
+        Ok(())
+    }
+}

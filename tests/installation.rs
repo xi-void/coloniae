@@ -1339,3 +1339,141 @@ fn gold_dos_window_crops_match_native_rgb() {
     ui.input(&run, &mut c, &flags, Some((428, 412)), false, false);
     assert_eq!(crop(frame!(), 468, 305, 226, 147), 0x0cae38b1e0876605);
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn native_saves_resume_real_economies_with_future_commands() {
+    use settlers2_rs::{
+        logistics::{schedule_economy, GoldStart, Stock, ECONOMY_MAP},
+        sim::replay::{
+            save::{Save, Scenario},
+            Command, Stamp,
+        },
+    };
+    let dir = root();
+    let rules = WorldRules::load(&dir).unwrap();
+    let stock = GoldStart::load(&dir, Stock::Normal).unwrap();
+    for seed in [1234, 0xdeadbeef, 91] {
+        let start = |m: &mut Map| m.start.unwrap();
+        let mut a = Map::load(&dir.join(ECONOMY_MAP)).unwrap();
+        let mut b = Map::load(&dir.join(ECONOMY_MAP)).unwrap();
+        let node = start(&mut a);
+        let mut live = Replay::with_hq(&mut a.world, &rules, node, stock.clone(), seed).unwrap();
+        let new = Replay::with_hq(&mut b.world, &rules, node, stock.clone(), 0).unwrap();
+        schedule_economy(&mut live).unwrap();
+        for tick in [33, 337, 1905, 7650, 11520, 12600] {
+            live.schedule(Stamp { tick, sequence: 99 }, Command::DrawForTest)
+                .unwrap();
+        }
+        let mut loaded = None;
+        let mut saves = 0;
+        for tick in 0..14000 {
+            if tick % 137 == 0 || matches!(tick, 1 | 31 | 189 | 240 | 347 | 11518 | 11519 | 11520) {
+                let bytes = Save::capture(&live, ECONOMY_MAP, Scenario::Economy)
+                    .unwrap()
+                    .encode()
+                    .unwrap();
+                let restored = Save::decode(&bytes)
+                    .unwrap()
+                    .resume(&new)
+                    .unwrap_or_else(|e| panic!("seed {seed} tick {tick}: {e}"));
+                assert_eq!(live.checkpoint(), restored.checkpoint());
+                assert_eq!(
+                    bytes,
+                    Save::capture(&restored, ECONOMY_MAP, Scenario::Economy)
+                        .unwrap()
+                        .encode()
+                        .unwrap()
+                );
+                loaded = Some(restored);
+                saves += 1;
+            }
+            let copy = loaded.as_mut().unwrap();
+            assert_eq!(live.step(), copy.step());
+            if tick % 137 == 136 || tick % 37 == 0 {
+                assert_eq!(live.checkpoint(), copy.checkpoint());
+            }
+        }
+        assert_eq!(live.checkpoint(), loaded.unwrap().checkpoint());
+        println!("native seed={seed} round_trips={saves} ticks=14000");
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn gold_save_and_load_frames_match_german_dos_at_native_pixel_scale() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{GoldStart, Stock},
+        render::{FileAction, FileDialog, FileMode, Interface, Interval},
+    };
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let run = Replay::with_hq(
+        &mut map.world,
+        gfx.rules(),
+        map.start.unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut ui = Interface::new(InterfaceArt::load(&dir, &gfx).unwrap());
+    let c = Camera::at(run.world(), Node { x: 33, y: 39 });
+    let mut scene = Renderer::new(run.world(), &gfx);
+    let unchanged = run.checkpoint();
+    let crop = |pixels: &[u32], top: usize, h: usize| {
+        let area: Vec<_> = (top..top + h)
+            .flat_map(|i| pixels[i * WIDTH + 387..i * WIDTH + 637].iter().copied())
+            .collect();
+        pixel_hash(&area)
+    };
+    // Hashes from 640 x 480 German DOS windows. Omit only the band
+    // containing the three machine-specific descriptions. No saves needed.
+    for (mode, top, height, title, body) in [
+        (
+            FileMode::Load,
+            224,
+            320,
+            0x27ecb5e9a9faeaf6,
+            0xd5c5a7368e9b9ad6,
+        ),
+        (
+            FileMode::Save,
+            214,
+            340,
+            0x2f6fc2f938f17102,
+            0x383a660c58cef041,
+        ),
+    ] {
+        ui.files = Some(FileDialog::new(mode, Default::default(), Interval::Off));
+        assert_eq!(ui.files_input(Some((352, 354)), false, false), None);
+        let frame = scene.draw_play(c, 3, &run, &flags, &workers, &ui);
+        assert_eq!(crop(frame, top, 22), title);
+        assert_eq!(crop(frame, top + 88, height - 88), body);
+    }
+    let slot = Some((456, 312));
+    for (left, hash) in [(false, 0xc1fe9fb3d3159743), (true, 0xfdae61f5310addae)] {
+        assert_eq!(ui.files_input(slot, left, false), None);
+        assert_eq!(
+            crop(scene.draw_play(c, 3, &run, &flags, &workers, &ui), 302, 252),
+            hash
+        );
+    }
+    assert_eq!(ui.files_input(None, false, false), None);
+    let rate = Some((472, 524));
+    assert_eq!(ui.files_input(rate, true, false), None);
+    assert_eq!(
+        ui.files_input(rate, false, false),
+        Some(FileAction::SetInterval(Interval::Minutes15))
+    );
+    ui.files.as_mut().unwrap().interval = Interval::Minutes15;
+    assert_eq!(
+        crop(scene.draw_play(c, 3, &run, &flags, &workers, &ui), 302, 252),
+        0x02da568e607be0b5
+    );
+    assert_eq!(ui.files_input(slot, false, true), Some(FileAction::Cancel));
+    assert_eq!(unchanged, run.checkpoint());
+}
