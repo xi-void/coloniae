@@ -15,6 +15,15 @@ pub struct Stamp {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
+    ResetPriorities {
+        player: u8,
+        group: crate::logistics::PriorityGroup,
+    },
+    Adjust {
+        player: u8,
+        which: crate::logistics::Priority,
+        up: bool,
+    },
     Found {
         player: u8,
         at: Node,
@@ -50,6 +59,8 @@ pub enum Command {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Outcome {
+    PrioritiesReset(bool),
+    Adjusted(Option<u8>),
     Found(Result<FlagId, SiteError>),
     Dispatch(Result<WareId, DispatchError>),
     Build(Result<Change, RoadError>),
@@ -159,6 +170,16 @@ impl<'a> Replay<'a> {
         {
             let (stamp, command) = self.pending.pop_first().unwrap();
             let outcome = match command {
+                Command::ResetPriorities { player, group } => Outcome::PrioritiesReset(
+                    self.logistics
+                        .as_mut()
+                        .is_some_and(|l| l.reset_priorities(player, group)),
+                ),
+                Command::Adjust { player, which, up } => Outcome::Adjusted(
+                    self.logistics
+                        .as_mut()
+                        .and_then(|l| l.adjust(player, which, up)),
+                ),
                 Command::Found { player, at, kind } => Outcome::Found(
                     self.logistics
                         .as_mut()

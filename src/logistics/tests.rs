@@ -14,6 +14,7 @@ fn fixture(helpers: u16, boards: u16) -> GoldStart {
     stock.wares[BOARD] = boards;
     // Synthetic travel rates, independent of the installed table.
     GoldStart {
+        priorities: Priorities::new([10; 12], [70; 32], [0; 31]),
         scripts: crate::assets::Scripts::fixture().into(),
         inventory: stock,
         speeds: [[8; 4], [16; 4], [20; 4]],
@@ -683,7 +684,7 @@ mod timber {
             balance(&run, [0, 4, 2]);
             if let Some(b) = run.logistics().unwrap().building_at(MILL) {
                 if b.stage == Stage::Leveling {
-                    assert_eq!((b.built, b.stock, b.inbound), ([0; 3], [0; 3], [0; 3]));
+                    assert_eq!((b.built, b.stock, b.inbound), ([0; 3], [0; 31], [0; 31]));
                 }
             }
         }
@@ -938,3 +939,6 @@ mod timber {
         );
     }
 }
+
+mod economy;
+mod scale;

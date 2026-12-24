@@ -1,11 +1,13 @@
 //! One depot, physical workers and flag-to-flag transport.
+mod economy;
+mod fields;
+mod scenario;
+pub use economy::{BuildingKind, Job, Material, Priorities, Priority, PriorityGroup, Production};
+pub use scenario::{schedule_economy, ECONOMY_MAP};
 mod forestry;
 mod industry;
 use industry::Works;
-pub use industry::{
-    schedule_timber, Blocker, Building, BuildingKind, Economy, Job, Material, SiteError, Stage,
-    Task,
-};
+pub use industry::{schedule_timber, Blocker, Building, Economy, Outdoor, SiteError, Stage, Task};
 mod depot;
 mod travel;
 use crate::roads::{Change, Edit, Error, FlagId, Kind, Load, Mode, Network, RoadId};
@@ -122,6 +124,7 @@ pub struct Counts {
     pub trained: u64,
     pub dispatched: u64,
     pub handoffs: u64,
+    pub exchanges: u64,
     pub pickups: u64,
     pub delivered: u64,
     pub returned: u64,
@@ -172,10 +175,12 @@ impl Logistics {
             door_open: false,
             land,
         };
+        let mut works = Works::new(start.scripts, start.priorities);
+        works.initial_fields(world);
         Ok((
             network,
             Self {
-                works: Works::new(start.scripts),
+                works,
                 depot,
                 speeds: start.speeds,
                 phase: 0,
@@ -382,7 +387,7 @@ impl Logistics {
                 return true;
             }
             w.retry_revision = None;
-            let keep = self.advance_worker(net, w);
+            let keep = self.advance_worker(net, w, rng);
             if w.waiting == Some(Wait::Disconnected)
                 && matches!(
                     w.duty,
@@ -395,14 +400,15 @@ impl Logistics {
         });
         self.workers = active;
         if frame.is_multiple_of(240) {
-            self.request_logs(net);
+            self.request_inputs(net);
         }
         if frame.is_multiple_of(16) {
             self.orders(net);
         }
         if (frame + 2).is_multiple_of(48) {
-            self.production(net, rng);
+            self.production(net, rng, (frame + 2).is_multiple_of(960));
         }
+        self.grow_fields(net);
         self.decay(net);
         if (frame + 1).is_multiple_of(240) {
             let (arrivals, trained) = self.depot.replenish();

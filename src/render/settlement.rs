@@ -1,7 +1,5 @@
 use super::{blit, FlagSprites, Graphics, Vertex, Workers, HEIGHT_SCALE, STEP_X, STEP_Y};
-use crate::logistics::{
-    Building, BuildingKind, Duty, Job, Logistics, Material, Stage, Task, Worker,
-};
+use crate::logistics::{Building, Duty, Job, Logistics, Material, Stage, Task, Worker};
 use crate::roads::Network;
 
 pub(super) struct Painter<'a> {
@@ -68,11 +66,7 @@ impl Painter<'_> {
     }
 
     pub fn site(&mut self, l: &Logistics, b: &Building, art: &Workers, x: i32, y: i32) {
-        let number = if b.kind == BuildingKind::Woodcutter {
-            17
-        } else {
-            33
-        };
+        let number = l.picture(b.kind);
         let base = 250 + 5 * number;
         let anchors = &art.sites[b.kind as usize];
         match b.stage {
@@ -101,7 +95,7 @@ impl Painter<'_> {
             }
             Stage::Ready => {
                 self.pair(base, x, y, 100);
-                if let Some(step) = l.mill_pose(b) {
+                if let Some(step) = l.production_pose(b) {
                     self.script(art, step, x, y)
                 }
             }
@@ -170,14 +164,15 @@ impl Painter<'_> {
         if step.figure {
             let dir = usize::from(step.picture >> 8);
             if dir < 6 {
-                self.figure(
-                    art,
-                    Job::Woodcutter,
-                    None,
-                    false,
-                    (dir, usize::from(step.phase)),
-                    at,
-                )
+                let (job, load) = match step.picture as u8 {
+                    0 => (Job::Helper, None),
+                    8 => (Job::Miller, None),
+                    9 => (Job::Baker, None),
+                    13 => (Job::PigBreeder, None),
+                    71 => (Job::Helper, Some(Material::Water)),
+                    _ => (Job::Woodcutter, None),
+                };
+                self.figure(art, job, load, false, (dir, usize::from(step.phase)), at)
             }
         } else if let Some(Some(s)) = art.work.get(usize::from(step.picture)) {
             blit(self.dst, s, at.0, at.1, &self.gfx.shadow);
@@ -211,7 +206,9 @@ impl Painter<'_> {
         let dy = if slot >= 6 { 0 } else { 5 - (slot / 2) as i32 };
         blit(
             self.dst,
-            self.gfx.shape(2222 + material as usize).unwrap(),
+            self.gfx
+                .shape(2200 + self.gfx.carry[material as usize])
+                .unwrap(),
             x + dx,
             y + dy,
             &self.gfx.shadow,

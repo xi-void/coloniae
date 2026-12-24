@@ -2,7 +2,7 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
-## M006 boundaries
+## M007 boundaries
 
 | Owner | Responsibility | Boundary |
 |---|---|---|
@@ -18,7 +18,9 @@ The goal is the Settlers II experience without its engine limitations. The Germa
 | `src/roads/routing.rs` | Bounded backward route search, forward customer selection and statistics | Read immutable topology and optional loads. No global marks or cache. |
 | `src/logistics/depot.rs` | HQ placement and territory, inventory by Gold ID, store admission and replenishment | Only startup mutates the owned map. One uncontested player, one store. |
 | `src/logistics/mod.rs` and `travel.rs` | Staffing, worker motion, reservations, slots, actual freight and handoff | No presentation, external data reads or job completion on timeout. |
-| `src/logistics/industry.rs` | Construction, staff, inputs, demand, work pulses, output and accounting | One store and two workplace kinds. Calls transport for every external transfer. |
+| `src/logistics/industry.rs` | Construction, staff, inputs, demand, work pulses, output and accounting | One store and 15 workplace kinds. Calls transport for every external transfer. |
+| `src/logistics/economy.rs` and `fields.rs` | Recipes, workers, priorities, batch counts, field growth, harvests and extraction | Gold IDs are local to the current content model. Store changes to deposits in the network overlay. |
+| `src/render/interface/settings.rs` and `paint/settings.rs` | Main selection, distribution, tools and help | Use one set of hit rectangles for drawing and input. Only confirmed adjustments and defaults reach replay. |
 | `src/logistics/forestry.rs` | Site preparation, off-road travel, tree claims, work steps and stump decay | Reads the loaded scripts. Changes only affected nodes. |
 | `src/main.rs` and `src/construction.rs` | CLI, window, camera, construction controls and host time | Resolve one queued mouse command or keyboard action per tick. Only stamped commands change the network. |
 | `tests/` and `examples/` | Headless reproducibility and cost measurement | Default tests require no display or game files. Opt in to installed data. |
@@ -67,10 +69,10 @@ The settlement retains its 8 Hz step. After stamped commands, run workers in ID 
 
 | When | Action |
 |---|---|
-| Frame divisible by 240 | Request one stock log for each eligible mill without inbound logs. |
+| Frame divisible by 240 | Consider one available input per eligible workplace. For sawmills this is a log. |
 | Frame divisible by 16 | Share the HQ exit between unstaffed roads, vacant workplaces and the porter. Dispatch at most one departure. |
 | Frame plus two divisible by 48 | Advance construction and production in gate ID order. A builder also attempts work on arrival. |
-| Every tick after building work | Process the due stump bucket. Run the existing HQ replenishment when frame plus one is divisible by 240. |
+| Every tick after building work | Process due field growth and decay buckets. Run the existing HQ replenishment when frame plus one is divisible by 240. |
 
 A leveler, builder and permanent worker take successive assignments. A flat site or small hut skips leveling. Each job requires a trained worker or a helper and the correct tool. Staff travel on the network and temporary workers return to HQ. `Task` separates the commute, survey, building, harvesting, hauling and doorway steps. `Blocker` records missing inputs, tools or workers, failed access, tree availability, flag pressure and unavailable recipients. Agents waiting for a disconnected land approach retry after topology changes. Local congestion can resolve between edits.
 
@@ -78,12 +80,15 @@ A reservation reduces availability without removing stock. The porter withdraws 
 
 A producer searches **forward** for a customer using live freight costs. Admission uses an ordered index per material keyed by gate ID. Update it when staffing, demand, stock or reservations change. Cap construction by required quantities and mill inputs by six including inbound. A test rebuilds these sets from all buildings. Route selection still traverses the freight graph. The index avoids a separate all-building search per output. Every 48 frames the production pass visits existing buildings. The worker pass remains linear in active figures. Measure both before introducing additional scheduling machinery.
 
-The loader compiles bounded Roman work programs into immutable steps. Felling and leveling advance in simulation with the window closed. Only tree selection draws from the gameplay generator. Builder gestures, saw poses and rendering consume no gameplay draws. Checkpoints include the work state, claims, paths, cargo provenance, site edits, scheduled decay and all outstanding demand. The tree coordinate can cross storage and milling for validation. It has no effect on travel, recipes or priorities. See [the trace](M005_VERIFICATION.md), [Gold evidence](ARCHAEOLOGY.md#m005-construction-and-timber) and [D20–D24](DEVIATIONS.md).
+The loader compiles bounded Roman work programs into immutable steps. Felling and leveling advance in simulation with the window closed. In the timber chain only tree selection draws from the gameplay generator. Builder gestures, saw poses and rendering consume no gameplay draws. Checkpoints include the work state, claims, paths, cargo provenance, site edits, scheduled decay and all outstanding demand. The tree coordinate can cross storage and milling for validation. It has no effect on travel, recipes or priorities. See [the trace](M005_VERIFICATION.md), [Gold evidence](ARCHAEOLOGY.md#m005-construction-and-timber) and [D20–D24](DEVIATIONS.md).
 
 ### M006 desktop and mission scenery
 
 `--play` and `--hq` share a 1024 × 768 indexed desktop on the native surface.
-The viewer, isolated roads fixture and scripted demos keep their existing controls.
+The host applies a speed factor to elapsed time before feeding the fixed
+125 ms accumulator. V toggles 1× and 2× while running. Tab selects a separate
+16× diagnostic setting. Every due tick executes and keeps its command slot.
+F6 replaces the provisional waterway binding. No speed enters a replay.
 The host owns pointer transitions. Right-button motion scrolls and suppresses left
 actions. Pointer positions translate into the existing wrapped, elevation-aware
 camera search. Keyboard selection stays at screen center. Pointer commands carry
@@ -95,26 +100,34 @@ Pausing retains accrued ticks. Escape closes a menu first. During a paused
 draft, Escape, X and the stop button queue a single cancellation until P resumes
 the simulation. The host cannot edit a frozen replay.
 
-`Menu::flag_action` supplies the actual button rectangle for a new flag or a
-road endpoint. `Interface::reposition_pointer` consumes the request once at
-menu opening. A second press on that button arms it. Only a release inside
-the same button can submit the action. Closing the menu discards its state.
-The original hand sprites follow local pointer coordinates. Menu drawing has
-no window system access.
+The Gold action window in `src/render/interface/context.rs` builds controls
+from local site and entrance queries. Each button carries one rectangle for
+hit testing and drawing. The page identifies the terrain category, the
+installation supplies type order and picture indices, and the authority to
+issue a command comes from the live network and workplace plan. A disabled
+entry has no command. A second press and an inside release activate a control.
+Gold road and flag actions submit on release without an extra dialog. The
+tick handler rechecks protections before changing the network.
 
-`src/pointer.rs` uses a separate X11 connection for the fixed 1:1 window.
-The server checks that the pointer is still in the source window. A successful
-position query lets the software hand follow immediately. On failure the
-regular mouse samples still work. No button events are injected, and pointer
-positions, motion requests and platform results stay outside the replay.
+The same window model displays the HQ's inventory and one building's live
+state. Use actual depot counts, local stock, staffing and the installed
+building metadata. The existing production pass observes starts, activity
+and output for the original smoothed productivity gauge. The counters never
+feed production decisions or advance a random stream. A site can finish
+while its information window stays open. The help window uses the existing
+settings stack. All window state is local.
 
-A local activity window exposes only implemented actions. It consults the same
-site plan as `found_site`, flag checks as placement, and immutable direction
-plan as `Network::step`. Destruction has a second confirmation. Changing the
-camera, toggling aid, switching inventory page or closing a window issues no
-gameplay command. The host queues actions in order. At 8 Hz the replay receives
-the next stamped command and revalidates it against current occupancy, routes
-and cargo protections. No menu holds a mutable network reference.
+The right press establishes ownership before picking terrain. A window
+consumes the gesture through release. A terrain grab retains the screen
+anchor while relative movement pans the camera. `src/pointer.rs` uses an
+X11 Button3 passive grab on this window alone, drains motion and release
+in order and recenters near an edge. Request sequence numbers separate
+earlier physical motion from warp feedback. The software hand stays fixed
+even while the physical pointer is being recentered. A one-shot, source-
+window-checked warp returns the pointer on release. The same adapter
+positions the first activity control on opening and restores the original
+spot on closing. It never injects a button. The ordinary minifb path is
+the bounded fallback. See [the trace](ARCHAEOLOGY.md#m007-gold-desktop-review).
 
 For each visible vertex with aid enabled, use the live site size for the local
 owner. This includes changed objects, grades, entrances and road occupancy.
@@ -130,6 +143,17 @@ the record's file number without running a mission script. The installation test
 cross-check campaign list selection and compare old base-list-only frames with
 corrected rendering. See [source evidence](ARCHAEOLOGY.md#m006-desktop-and-mission-scenery)
 and [verification](M006_VERIFICATION.md).
+
+### M007 settlement, resource use and distribution
+
+The two starts on AKARTE07 share `Replay::with_hq`. The interactive economy plan in `scenario.rs` schedules a tick of player commands including two changes to the grain setting. The host checks each result before accepting input. A plain game has no plan. No map changes or economic actions depend on a render or on the number of frames drawn.
+
+- **Placement and work.** Large farms reserve three additional footprint nodes. A site has a construction stock, a permanent job and separate quantities on hand and in transit for each supported ware. A trained specialist has precedence over a helper who needs equipment. The tool is charged once on conversion. Vacancies retry at normal gate opportunities. An exhausted workplace leaves the demand index. An arriving load still belongs to the intended building.
+- **Production.** Validate every required input before charging the batch. A mine first needs a meal, then a matching deposit. An unsuccessful search consumes no meal. Store the finished batch at the producer until its worker can carry it to the flag. Fresh goods select a customer by the Gold missing-stock and distribution score, subject to transport cost. The single HQ also supplies stock requests. It keeps one reachable construction request in the same FIFO as other requests so a continuous queue of food orders cannot prevent construction from joining. See [D28–D32](DEVIATIONS.md).
+- **Fields and deposits.** Read imported growing fields once at startup and schedule each next stage in a due-tick bucket. Sowing, harvesting and fishing use local wrapped searches, physical off-road travel, resource claims and the loaded Roman work sequences. Mature fields leave the growth queue. Stubble uses the decay queue. The original resource bytes remain unchanged. Live queries combine them with per-node depletion. Gameplay draws select spots, sow variants and tool output.
+- **Congestion.** Unclaimed freight on a road is ordered by the installed transport rank and then queue age. At a full intermediate flag, probe for an eligible reverse load on that same segment. Recheck on arrival, take it, then fill the freed slot with the incoming load and return on foot. Each ware keeps its own ID, owner, destination and reservation. Without reverse freight the carrier waits. Report a sustained lack of progress without fabricating a delivery.
+- **Presentation.** `InterfaceArt` parses the installed German text arrays, packed page and tool descriptions, named icons, border states, fonts and help. Buttons capture a press and commit on release inside. Window order, position, roll-up, selected category, help, hover and drag stay in the desktop. `Adjust` and `ResetPriorities` are ordered simulation inputs. A page reset affects just that category. Preferences for absent consumers cannot create economic demand. The bars on the six pages use the original palette thresholds and integer widths. The earlier combined list was removed.
+- **Verification.** `Production` records output, recipe use, equipment, mining and returns into storage separately from construction and delivery counters. The installed test compares independently initialized headless and rendered settlements. The synthetic grid checks conservation even for cargo held by a carrier or inside a workplace. Timing and RSS live in the driver. See [measurements](M007_VERIFICATION.md) and [the Gold trace](ARCHAEOLOGY.md#m007-food-mines-tools-and-distribution).
 
 ### Two fidelity policies
 
@@ -149,7 +173,7 @@ Use fixed original map identifiers, terrain sets, camera paths, animation phases
 
 ### Presentation choice
 
-| Option considered | Assessment through M006 |
+| Option considered | Assessment through M007 |
 |---|---|
 | minifb with only X11 enabled | Supplies a native window, input and CPU pixel presentation. X11 or XWayland required. No shader support or discrete GPU needed. |
 | SDL2 software surface | Suitable if native Wayland, audio and input integration justify it. Adds a system development dependency or bundled C build. |
@@ -198,7 +222,7 @@ For each active order retain the last successful transition, next expected oppor
 
 ## Measurement plan
 
-Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. Current measurements cover clock bookkeeping, replay, CPU rendering, process RSS and uncached routing. The delivery and timber examples separately time individual ticks up to the first arrival and first newly harvested board in HQ. Sustained throughput needs a representative economy. Do not extrapolate bookkeeping cost to a settlement.
+Record build, host, seed, scenario version, sizes, command stream and run length. Start from the release headless baseline. Current measurements cover clock bookkeeping, replay, CPU rendering, process RSS and uncached routing. The delivery and timber examples separately time individual ticks up to the first arrival and first newly harvested board in HQ. The economy example and linked mill grids now exercise sustained production and physical returns. Do not extrapolate bookkeeping cost to a settlement.
 
 | Scenario family | Checks and measurements as systems arrive |
 |---|---|

@@ -127,6 +127,8 @@ impl Draft {
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Topology {
     pub(crate) objects: BTreeMap<Node, u16>,
+    pub(crate) footprints: BTreeSet<Node>,
+    pub(crate) resources: BTreeMap<Node, u8>,
     pub(crate) grades: BTreeMap<Node, u8>,
     entrances: BTreeSet<FlagId>,
     home: Option<FlagId>,
@@ -231,7 +233,14 @@ pub struct Network<'a> {
 }
 
 impl<'a> Network<'a> {
-    pub(crate) fn attach(&mut self, site: Node, flag: FlagId) {
+    pub(crate) fn attach(&mut self, site: Node, flag: FlagId, large: bool) {
+        if large {
+            for d in [Direction::West, Direction::NorthWest, Direction::NorthEast] {
+                self.state
+                    .footprints
+                    .insert(self.base.world.neighbour(site, d));
+            }
+        }
         self.state.objects.insert(site, 0x4000);
         self.state.entrances.insert(flag);
         self.state.revision += 1;

@@ -4,9 +4,11 @@ use crate::logistics::{Job, Material};
 use std::path::Path;
 
 pub struct Workers {
-    pub(crate) sites: [SiteArt; 2],
+    pub(crate) sites: Vec<SiteArt>,
+    professions: [(usize, bool); 21],
+    output: std::collections::BTreeMap<(usize, usize), (usize, bool)>,
     jobs: std::collections::BTreeMap<usize, Vec<Pose>>,
-    loads: [Vec<Pose>; 3],
+    loads: Vec<Vec<Pose>>,
     pub(crate) work: Vec<Option<Shape>>,
 }
 pub(crate) struct SiteArt {
@@ -55,17 +57,46 @@ impl Workers {
         let loads = read(&folder.join("CARRIER.BOB"))?;
         let exe = read(&root.join("S2.EXE"))?;
         crate::world::WorldRules::parse(&exe)?;
+        let row = |i: usize| &exe[0x1cb96c + i * 8..][..8];
+        let body = |i: usize| (usize::from(row(i)[1]), row(i)[2] != 0);
+        let professions = std::array::from_fn(body);
+        let mut output = std::collections::BTreeMap::new();
+        // JOBS.BOB output poses distinguish a miner carrying stone from a
+        // quarry worker. The metalworker also needs the shared tool poses.
+        for i in 30..72 {
+            let r = row(i);
+            if r[0] == 1 && r[7] < 31 {
+                let job = if Material::TOOLS.iter().any(|&t| t as u8 == r[7]) {
+                    Job::Metalworker as usize
+                } else {
+                    usize::from(r[6])
+                };
+                output.insert((job, usize::from(r[7])), body(i));
+            }
+        }
+        let bodies: std::collections::BTreeSet<_> = professions
+            .iter()
+            .chain(output.values())
+            .map(|&(i, _)| i)
+            .collect();
+        if gfx.carry.iter().any(|&i| gfx.shape(2200 + i).is_none()) {
+            return Err(invalid("missing ware art"));
+        }
         Ok(Self {
-            sites: [SiteArt::read(&exe, 0)?, SiteArt::read(&exe, 5)?],
-            jobs: [0, 5, 6, 22, 23, 61, 62]
+            sites: (0..32)
+                .map(|k| SiteArt::read(&exe, k))
+                .collect::<Result<_>>()?,
+            professions,
+            output,
+            jobs: bodies
                 .into_iter()
                 .map(|j| Ok((j, decode(&jobs, j)?)))
                 .collect::<Result<_>>()?,
-            loads: [
-                decode(&loads, 22)?,
-                decode(&loads, 23)?,
-                decode(&loads, 24)?,
-            ],
+            loads: gfx
+                .carry
+                .iter()
+                .map(|&j| decode(&loads, j))
+                .collect::<Result<_>>()?,
             work: super::shapes::work_art(&read(&root.join("DATA/CBOB/ROM_BOBS.LST"))?)?,
         })
     }
@@ -77,31 +108,19 @@ impl Workers {
         dir: usize,
         phase: usize,
     ) -> &Pose {
-        let frames = match (job, cargo) {
-            (Job::Helper, Some(m)) => &self.loads[m as usize],
-            _ => {
-                &self.jobs[&match job {
-                    Job::Helper => 0,
-                    Job::Builder => 23,
-                    Job::Leveler => 22,
-                    Job::Carpenter => {
-                        if cargo.is_some() {
-                            62
-                        } else {
-                            6
-                        }
-                    }
-                    Job::Woodcutter => {
-                        if cargo.is_some() {
-                            61
-                        } else {
-                            5
-                        }
-                    }
-                }]
-            }
+        let i = job as usize;
+        let (frames, wide) = if let (Job::Helper, Some(m)) = (job, cargo) {
+            (&self.loads[m as usize], fat)
+        } else {
+            let (body, wide) = cargo
+                .and_then(|m| self.output.get(&(i, m as usize)).copied())
+                .unwrap_or(self.professions[i]);
+            (
+                &self.jobs[&body],
+                if job == Job::Helper { fat } else { wide },
+            )
         };
-        &frames[usize::from(fat && job == Job::Helper) * 48 + dir * 8 + phase]
+        &frames[usize::from(wide) * 48 + dir * 8 + phase]
     }
 }
 

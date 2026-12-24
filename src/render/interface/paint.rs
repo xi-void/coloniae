@@ -1,5 +1,8 @@
 //! Draw into the same indexed surface as the world, before the DAC conversion.
+use super::settings::Part;
 use super::*;
+mod settings;
+mod windows;
 use crate::assets::{Graphics, Shape};
 use crate::logistics::{Logistics, Stage};
 use crate::render::blit;
@@ -19,6 +22,7 @@ impl Interface {
         camera: Camera,
         net: &Network,
         l: &Logistics,
+        flags: &FlagSprites,
     ) {
         let mut desk = Desk { dst, gfx, ui: self };
         desk.markers(camera, net);
@@ -34,12 +38,22 @@ impl Interface {
         }
         for (i, id) in [32, 174, 65, 44].into_iter().enumerate() {
             let r = panel(i as i32);
-            let pressed = i == 2 && (self.aid || desk.mouse_down_on(r));
-            desk.button(r, 2, pressed, i == 2);
+            let active = matches!(i, 1 | 2);
+            let pressed = (i == 2 && self.aid) || (active && desk.mouse_down_on(r));
+            desk.button(r, 2, pressed, active);
             desk.sprite(&self.art.icons[&id], r.center());
         }
+        if self.accelerated {
+            desk.sprite(&self.art.icons[&146], (W - 56, 32));
+        }
+        if !self.help_on_top() {
+            desk.settings(l);
+        }
         if let Some(menu) = &self.menu {
-            desk.menu(menu, l);
+            desk.menu(menu, l, flags);
+        }
+        if self.help_on_top() {
+            desk.settings(l);
         }
         if let Some((x, y)) = self.mouse {
             let road = net.draft().is_some() && self.menu.is_none();
@@ -97,7 +111,10 @@ impl Desk<'_> {
             self.slot(20, screen(menu.node));
         }
         if let Some(p) = self.ui.mouse.filter(|&p| {
-            field(p) && !self.ui.right && !self.ui.menu.as_ref().is_some_and(|m| m.area.contains(p))
+            field(p)
+                && !self.ui.settings.covers(p)
+                && !self.ui.right
+                && !self.ui.menu.as_ref().is_some_and(|m| m.area.contains(p))
         }) {
             let node = camera.pick(world, net, p);
             let cursor = if net.draft().is_none() {
@@ -110,14 +127,22 @@ impl Desk<'_> {
     }
 
     // Only layout rectangles wholly inside the fixed desktop reach these helpers.
-    fn tile(&mut self, name: &str, Rect(x, y, w, h): Rect) {
+    fn tile(&mut self, name: &str, r: Rect) {
+        self.tile_from(name, r, (0, 0));
+    }
+    // BACKDROP::Draw aligns the pattern with the outer window, even
+    // when the client rectangle is clipped by the frame.
+    fn backdrop(&mut self, name: &str, r: Rect) {
+        self.tile_from(name, r, (11, 21));
+    }
+    fn tile_from(&mut self, name: &str, Rect(x, y, w, h): Rect, (ox, oy): (usize, usize)) {
         let tile = &self.ui.art.tiles[name];
         let rows = tile.pixels.len() / tile.w;
         for dy in 0..h as usize {
             let start = (y as usize + dy) * WIDTH + x as usize;
-            let source = (dy % rows) * tile.w;
+            let source = ((dy + oy) % rows) * tile.w;
             for (dx, pixel) in self.dst[start..start + w as usize].iter_mut().enumerate() {
-                *pixel = tile.pixels[source + dx % tile.w];
+                *pixel = tile.pixels[source + (dx + ox) % tile.w];
             }
         }
     }
@@ -127,16 +152,16 @@ impl Desk<'_> {
             self.dst[start..start + w as usize].fill(252);
         }
     }
-    fn frame(&mut self, area: Rect) {
+    fn frame(&mut self, area: Rect, pattern: &str) {
         let Rect(x, y, w, h) = area;
         self.black(area);
-        self.tile("patter01", Rect(x + 11, y + 21, w - 22, h - 32));
         self.tile("leftbord", Rect(x + 1, y + 1, 35, 20));
         self.tile("rghtbord", Rect(x + w - 35, y + 1, 34, 20));
         self.tile("titleact", Rect(x + 36, y + 1, w - 71, 20));
         self.tile("leftfram", Rect(x + 1, y + 21, 10, h - 22));
         self.tile("rghtfram", Rect(x + w - 11, y + 21, 10, h - 22));
         self.tile("bottfram", Rect(x + 1, y + h - 12, w - 2, 11));
+        self.backdrop(pattern, Rect(x + 11, y + 21, w - 22, h - 32));
         for (dx, dy) in [(1, h - 17), (w - 17, 1), (w - 17, h - 17)] {
             self.tile("dmmyicup", Rect(x + dx, y + dy, 16, 16));
         }
@@ -147,8 +172,8 @@ impl Desk<'_> {
     }
 
     fn button(&mut self, rect: Rect, look: usize, pressed: bool, active: bool) {
-        let Rect(x, y, w, h) = rect;
         let hover = active && self.ui.mouse.is_some_and(|p| rect.contains(p));
+        let Rect(x, y, w, h) = rect;
         let edge = ["rahm_00", "rahm_01", "rahm_02"][look];
         self.black(rect);
         if pressed {
@@ -166,141 +191,5 @@ impl Desk<'_> {
             ][look][usize::from(hover)],
             Rect(x + 2, y + 2, w - 4, h - 4),
         );
-    }
-    fn text(&mut self, text: &str, (x, y): Point, number: bool, shade: u8) {
-        let font = if number {
-            &self.ui.art.numbers
-        } else {
-            &self.ui.art.font
-        };
-        // Only the DOS characters used by the current German labels.
-        let glyphs = text.chars().filter_map(|c| {
-            let code = match c {
-                'ä' => 132,
-                'ß' => 225,
-                c if c.is_ascii() => c as u8,
-                _ => return None,
-            };
-            font.get(code.checked_sub(32)? as usize)?.as_ref()
-        });
-        let width = glyphs.clone().map(|g| g.0).sum::<i32>();
-        let mut left = x - if number { width } else { width / 2 };
-        for (w, shape) in glyphs {
-            for span in &shape.spans {
-                let row = y + span.y;
-                for (i, &c) in span.pixels.iter().enumerate() {
-                    let col = left + span.x + i as i32;
-                    if (0..W).contains(&col) && (0..H).contains(&row) {
-                        self.dst[row as usize * WIDTH + col as usize] = if (128..=130).contains(&c)
-                        {
-                            shade + (c - 128)
-                        } else {
-                            c
-                        };
-                    }
-                }
-            }
-            left += w;
-        }
-    }
-    fn menu(&mut self, menu: &Menu, l: &Logistics) {
-        let Rect(x, y, w, h) = menu.area;
-        self.frame(menu.area);
-        self.text(menu.title, (x + w / 2, y + 5), false, 1);
-        let art = &self.ui.art;
-        let mut label = "";
-        for (i, button) in menu.buttons.iter().enumerate() {
-            let r = menu.button(i);
-            let danger =
-                matches!(button.2, Action::Confirm(_)) || matches!(menu.page, Page::Confirm);
-            let pressed = if button.flag_command().is_some() {
-                menu.flag == FlagButton::Pressed && self.mouse_down_on(r)
-            } else {
-                self.mouse_down_on(r)
-            };
-            self.button(r, usize::from(danger), pressed, true);
-            match button.0 {
-                Icon::Io(id) => self.sprite(&art.icons[&id], r.center()),
-                Icon::Board => self.slot(2223, r.center()),
-                Icon::House(kind) => {
-                    let index = if kind == BuildingKind::Woodcutter {
-                        17
-                    } else {
-                        33
-                    };
-                    self.sprite(art.buildings[index].as_ref().unwrap(), r.center());
-                }
-            }
-            if self.ui.mouse.is_some_and(|p| r.contains(p)) {
-                label = button.1;
-            }
-        }
-        match menu.page {
-            Page::Stock(workers) => {
-                let stock = &l.depot().stock;
-                let values: &[u16] = if workers {
-                    stock.workers()
-                } else {
-                    stock.wares()
-                };
-                for i in 0..values.len() {
-                    let (key, slot) = if workers {
-                        art.jobs[i]
-                    } else {
-                        (i, art.wares[i])
-                    };
-                    let col = i as i32 % 9;
-                    let row = i as i32 / 9;
-                    let cx = x
-                        + 26
-                        + if col < 4 {
-                            14 + col * 28
-                        } else {
-                            (col - 4) * 28
-                        };
-                    let cy = y + 35 + row * 80 + if col < 4 { 0 } else { 40 };
-                    self.slot(2298, (cx, cy));
-                    self.slot(slot, (cx, cy));
-                    self.slot(2299, (cx, cy + 18));
-                    let value = values[key];
-                    self.text(
-                        &value.to_string(),
-                        (cx + 13, cy + 15),
-                        true,
-                        if value > 0 { 1 } else { 136 },
-                    );
-                }
-                self.text(
-                    if workers { "Berufe" } else { "Waren" },
-                    (x + w / 2, y + h - 62),
-                    false,
-                    1,
-                );
-            }
-            Page::Site => {
-                if let Some(b) = l.building_at(menu.node) {
-                    let status = match b.stage {
-                        Stage::Leveling => "Planieren".into(),
-                        Stage::Construction => format!("Bau   {}%", b.progress()),
-                        Stage::Ready => "Fertig".into(),
-                    };
-                    let at = x + w / 2;
-                    self.text(&status, (at, y + 28), false, 1);
-                    for (i, count) in b.stock.iter().enumerate() {
-                        let cx = x + 43 + 47 * i as i32;
-                        self.slot(2222 + i, (cx, y + 61));
-                        self.text(&count.to_string(), (cx, y + 78), false, 1);
-                    }
-                }
-            }
-            Page::Actions | Page::Confirm => {
-                if label.is_empty() {
-                    let n = menu.node;
-                    self.text(&format!("{} / {}", n.x, n.y), (x + w / 2, y + 65), false, 1);
-                } else {
-                    self.text(label, (x + w / 2, y + 65), false, 1);
-                }
-            }
-        }
     }
 }

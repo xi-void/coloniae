@@ -8,7 +8,7 @@ fn harvestable(object: u16) -> bool {
 }
 
 /// Shortest passable path on the wrapped sheet, bounded by Gold MAX_WALK.
-fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Direction>> {
+pub(super) fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Direction>> {
     let world = net.base.world;
     let q = net.queries();
     let mut fringe = VecDeque::from([(from, 0)]);
@@ -123,7 +123,7 @@ impl Logistics {
             }
         }
     }
-    fn offroad(&mut self, net: &Network, w: &mut Worker, to: Node) -> bool {
+    pub(super) fn offroad(&mut self, net: &Network, w: &mut Worker, to: Node) -> bool {
         if w.node == to {
             return true;
         }
@@ -144,7 +144,14 @@ impl Logistics {
         false
     }
 
-    pub(super) fn workplace(&mut self, net: &mut Network, w: &mut Worker, f: FlagId, task: Task) {
+    pub(super) fn workplace(
+        &mut self,
+        net: &mut Network,
+        w: &mut Worker,
+        f: FlagId,
+        task: Task,
+        rng: &mut GameplayRng,
+    ) {
         let gate = net.flag(f).unwrap().position;
         let site = self.works.buildings[&f].position;
         let world = net.base.world;
@@ -217,6 +224,7 @@ impl Logistics {
                 }
             }
             Task::Inside | Task::Builder => {}
+            Task::Outside { .. } => self.outside(net, w, f, task, rng),
             Task::ToTree(tree) => {
                 if !self.offroad(net, w, tree) {
                     return;
@@ -248,6 +256,7 @@ impl Logistics {
                     self.works.claims.remove(&tree);
                     self.works.buildings.get_mut(&f).unwrap().cutting = None;
                     self.works.stats.felled += 1;
+                    self.works.production.produced[Material::Log as usize] += 1;
                     self.make_cargo(w, Material::Log, Some(tree), f);
                     w.duty = next(Task::Haul);
                 }

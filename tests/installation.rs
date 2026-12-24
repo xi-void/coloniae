@@ -903,7 +903,7 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
     click(&mut ui, &mut c, (467, 310));
     assert_eq!(ui.selection(), map.start);
     hashes.push(draw(&mut scene, c, &ui));
-    click(&mut ui, &mut c, (467, 675));
+    click(&mut ui, &mut c, (590, 477));
     hashes.push(draw(&mut scene, c, &ui));
     assert_ne!(hashes[2], hashes[3]);
     assert!(ui.dismiss());
@@ -919,7 +919,7 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
     }
     assert!(ui.selection().is_none());
     let mut shifted = home;
-    shifted.pan(w, 128, 64);
+    shifted.pan(w, 384, 192);
     assert_eq!(c, shifted);
     hashes.push(draw(&mut scene, c, &ui));
     ui.input(&run, &mut c, &flags, None, false, false);
@@ -930,9 +930,412 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
         [
             0x887bab68b6639391,
             0xa69c6f7bd61d995f,
-            0xe59f74247fba04a1,
-            0x35e0146ea7026ad3,
-            0x878e3384d53cb0c0
+            0x827ff4e5b8fd01ca,
+            0x7a61e7e0e73857e7,
+            0xfdb9351f0a6104ca
         ]
     );
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn economy_replays_through_meals_exhaustion_and_tool_return() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{schedule_economy, GoldStart, Material::*, Stage, Stock, ECONOMY_MAP},
+        render::Interface,
+        sim::replay::Outcome,
+    };
+    let dir = root();
+    let mut m = Map::load(&dir.join(ECONOMY_MAP)).unwrap();
+    let mut copy = Map::load(&dir.join(ECONOMY_MAP)).unwrap();
+    let g = Graphics::load(&dir, m.set).unwrap();
+    let flags = FlagSprites::load(&dir, m.set).unwrap();
+    let workers = Workers::load(&dir, &g, &flags).unwrap();
+    let ui = Interface::new(InterfaceArt::load(&dir, &g).unwrap());
+    let start = GoldStart::load(&dir, Stock::Normal).unwrap();
+    let mut a = Replay::with_hq(
+        &mut m.world,
+        g.rules(),
+        m.start.unwrap(),
+        start.clone(),
+        1234,
+    )
+    .unwrap();
+    let mut b =
+        Replay::with_hq(&mut copy.world, g.rules(), copy.start.unwrap(), start, 1234).unwrap();
+    let initial = *a.logistics().unwrap().depot().stock.wares();
+    for run in [&mut a, &mut b] {
+        schedule_economy(run).unwrap();
+    }
+    let w = a.world();
+    let mut scene = Renderer::new(w, &g);
+    let home = Camera::at(w, Node { x: 13, y: 52 });
+    let mut hashes = Vec::new();
+    for t in 1..=50_000 {
+        let changes = a.step();
+        assert_eq!(changes, b.step());
+        for c in changes {
+            assert!(
+                matches!(
+                    c.outcome,
+                    Outcome::Build(Ok(_)) | Outcome::Found(Ok(_)) | Outcome::Adjusted(Some(_))
+                ),
+                "{c:?}"
+            );
+        }
+        if matches!(t, 1 | 6500 | 15000 | 50000) {
+            let frame = scene.draw_play(home, 3, &a, &flags, &workers, &ui);
+            assert!(frame == Renderer::new(w, &g).draw_play(home, 3, &a, &flags, &workers, &ui));
+            hashes.push(pixel_hash(frame));
+            assert!(
+                a.checkpoint() == b.checkpoint(),
+                "rendering changed tick {t}"
+            );
+        }
+    }
+    assert_eq!(
+        hashes,
+        [
+            0x34e81c310f3bd1f2,
+            0xbf289d70a1ef585f,
+            0x66c0bdccce812c8d,
+            0xef9447b290fdbd2b
+        ]
+    );
+    let l = a.logistics().unwrap();
+    assert_eq!(l.economy().built, 12);
+    assert!(l
+        .buildings()
+        .all(|b| b.stage == Stage::Ready && b.staffed()));
+    let p = l.production_stats();
+    println!("production={p:?}, deliveries={}", l.counts().delivered);
+    assert_eq!(
+        p.extracted,
+        p.used[Fish as usize] + p.used[Bread as usize] + p.used[Ham as usize]
+    );
+    assert_eq!(
+        p.extracted,
+        p.produced[Ore as usize] + p.produced[Coal as usize]
+    );
+    assert_eq!(l.buildings().filter(|b| b.exhausted).count(), 2);
+    for m in [Grain, Flour, Water, Bread, Pork, Ham, Coal, Ore, Iron] {
+        assert!(p.produced[m as usize] > 0, "{m:?}");
+    }
+    // Prove both freshly produced meals and freshly mined ore were used.
+    assert!(p.used[Bread as usize] > u64::from(initial[Bread as usize]));
+    assert!(p.tools > u64::from(initial[Ore as usize]) + u64::from(initial[Iron as usize]));
+    assert_eq!(
+        p.tools,
+        p.stored[Tongs as usize..=Bow as usize].iter().sum::<u64>()
+    );
+    assert_eq!(l.stalled(2400).count(), 0);
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn economy_menu_construction_and_priority_clicks_use_commands() {
+    use settlers2_rs::{
+        assets::InterfaceArt,
+        logistics::{BuildingKind, GoldStart, Material, Priority, Stock, ECONOMY_MAP},
+        render::Interface,
+        sim::replay::Outcome,
+    };
+    let dir = root();
+    let mut m = Map::load(&dir.join(ECONOMY_MAP)).unwrap();
+    let g = Graphics::load(&dir, m.set).unwrap();
+    let flags = FlagSprites::load(&dir, m.set).unwrap();
+    let mut ui = Interface::new(InterfaceArt::load(&dir, &g).unwrap());
+    let mut run = Replay::with_hq(
+        &mut m.world,
+        g.rules(),
+        m.start.unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let at = Node { x: 15, y: 51 };
+    let mut camera = Camera::at_site(run.world(), run.network(), at);
+    let before = run.checkpoint();
+    let mut click = |p| {
+        let cmd = ui.input(&run, &mut camera, &flags, Some(p), true, false);
+        assert!(ui
+            .input(&run, &mut camera, &flags, Some(p), true, false)
+            .is_none());
+        let release = ui.input(&run, &mut camera, &flags, Some(p), false, false);
+        assert!(cmd.is_none() || release.is_none());
+        cmd.or(release)
+    };
+    assert_eq!(click((490, 749)), None);
+    assert_eq!(click((456, 309)), None);
+    let food = click((588, 415)).unwrap();
+    assert_eq!(
+        food,
+        Command::Adjust {
+            player: 0,
+            which: Priority::Input(BuildingKind::IronMine, Material::Fish),
+            up: true
+        }
+    );
+    assert_eq!(click((408, 265)), None);
+    assert_eq!(click((568, 309)), None);
+    let tool = click((568, 206)).unwrap();
+    assert_eq!(
+        tool,
+        Command::Adjust {
+            player: 0,
+            which: Priority::Tool(Material::Tongs),
+            up: true
+        }
+    );
+    assert_eq!(click((438, 177)), None);
+    assert_eq!(click((490, 749)), None);
+    assert_eq!(click((512, 384)), None);
+    let well = click((617, 498)).unwrap();
+    assert_eq!(
+        well,
+        Command::Found {
+            player: 0,
+            at,
+            kind: BuildingKind::Well
+        }
+    );
+    assert!(before == run.checkpoint());
+    for (sequence, command) in [food, tool, well].into_iter().enumerate() {
+        run.schedule(
+            Stamp {
+                tick: 1,
+                sequence: sequence as u32,
+            },
+            command,
+        )
+        .unwrap();
+    }
+    let results = run.step();
+    assert_eq!(results[0].outcome, Outcome::Adjusted(Some(80)));
+    assert_eq!(results[1].outcome, Outcome::Adjusted(Some(20)));
+    assert!(matches!(results[2].outcome, Outcome::Found(Ok(_))));
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn gold_distribution_tabs_buttons_and_non_interactive_bars() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{GoldStart, PriorityGroup, Stock},
+        render::Interface,
+    };
+    let dir = root();
+    let mut m = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let g = Graphics::load(&dir, m.set).unwrap();
+    let flags = FlagSprites::load(&dir, m.set).unwrap();
+    let workers = Workers::load(&dir, &g, &flags).unwrap();
+    let mut ui = Interface::new(InterfaceArt::load(&dir, &g).unwrap());
+    let run = Replay::with_hq(
+        &mut m.world,
+        g.rules(),
+        m.start.unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut camera = Camera::at(run.world(), Node { x: 33, y: 39 });
+    let mut renderer = Renderer::new(run.world(), &g);
+    let mut hashes = Vec::new();
+    let before = run.checkpoint();
+    macro_rules! sample {
+        ($point:expr,$left:expr) => {
+            ui.input(&run, &mut camera, &flags, Some($point), $left, false)
+        };
+    }
+    macro_rules! click {
+        ($p:expr) => {{
+            assert_eq!(sample!($p, true), None);
+            assert_eq!(sample!($p, true), None);
+            sample!($p, false)
+        }};
+    }
+    macro_rules! capture {
+        () => {{
+            let frame = renderer.draw_play(camera, 3, &run, &flags, &workers, &ui);
+            assert!(
+                frame
+                    == Renderer::new(run.world(), &g)
+                        .draw_play(camera, 3, &run, &flags, &workers, &ui)
+            );
+            hashes.push(pixel_hash(frame));
+        }};
+    }
+    ui.toggle_priorities();
+    for (i, group) in PriorityGroup::GOODS.into_iter().enumerate() {
+        let tab = (427 + 34 * i as i32, 294);
+        assert_eq!(click!(tab), None);
+        sample!((662, 350), false);
+        capture!();
+        for (row, &which) in group.rows().iter().enumerate() {
+            let y = 347 + 34 * row as i32;
+            assert_eq!(click!((510, y)), None);
+            for (x, up) in [(437, false), (588, true)] {
+                assert_eq!(
+                    click!((x, y)),
+                    Some(Command::Adjust {
+                        player: 0,
+                        which,
+                        up
+                    })
+                );
+            }
+        }
+        assert_eq!(
+            click!((592, 480)),
+            Some(Command::ResetPriorities { player: 0, group })
+        );
+    }
+    let plus = (588, 347);
+    sample!(plus, false);
+    capture!();
+    assert_eq!(sample!(plus, true), None);
+    capture!();
+    assert_ne!(hashes[6], hashes[7]);
+    sample!((430, 347), true);
+    assert_eq!(sample!((430, 347), false), None);
+    sample!(plus, true);
+    sample!((700, 470), true);
+    sample!(plus, true);
+    assert_eq!(
+        sample!(plus, false),
+        Some(Command::Adjust {
+            player: 0,
+            which: PriorityGroup::Water.rows()[0],
+            up: true
+        })
+    );
+    // Title drag, collapse and restore. The controls must move with the frame.
+    sample!((512, 266), true);
+    sample!((412, 166), true);
+    sample!((412, 166), false);
+    assert_eq!(click!((515, 165)), None);
+    capture!();
+    assert_eq!(click!((515, 165)), None);
+    assert!(matches!(
+        click!((488, 247)),
+        Some(Command::Adjust { up: true, .. })
+    ));
+    assert_eq!(click!((330, 381)), None);
+    capture!();
+    assert!(ui.dismiss());
+    assert!(ui.dismiss());
+    assert!(!ui.dismiss());
+    ui.toggle_main();
+    sample!((568, 309), false);
+    capture!();
+    assert_eq!(click!((568, 309)), None);
+    sample!((456, 263), false);
+    capture!();
+    assert_eq!(
+        click!((561, 567)),
+        Some(Command::ResetPriorities {
+            player: 0,
+            group: PriorityGroup::Tools
+        })
+    );
+    assert!(ui
+        .input(&run, &mut camera, &flags, Some((476, 378)), false, true)
+        .is_none());
+    assert!(ui.dismiss());
+    assert!(!ui.dismiss());
+    assert!(before == run.checkpoint());
+    assert_eq!(
+        hashes,
+        [
+            0xcf087819a840c1ae,
+            0x91245fb6b386335f,
+            0x35e4b2d73a3c7234,
+            0x1fddc655a8e46a7d,
+            0x11e592833bd3c682,
+            0xce95b24c9a4a387f,
+            0xd728dbf32968880a,
+            0xc06fe071d3f982fa,
+            0xdce71779695aa82f,
+            0x575c60daac49bffd,
+            0xbc7310f25c57346f,
+            0x1171bcedf4ff34d6
+        ]
+    );
+}
+
+// Checksums of the actual German Gold 1.51 DOS output. No captured
+// graphics, inventory contents or reconstructed source are test inputs.
+#[test]
+#[ignore = "requires German Gold game files"]
+fn gold_dos_window_crops_match_native_rgb() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{schedule_timber, GoldStart, Stock},
+        render::Interface,
+    };
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let mut ui = Interface::new(InterfaceArt::load(&dir, &gfx).unwrap());
+    let mut run = Replay::with_hq(
+        &mut map.world,
+        gfx.rules(),
+        map.start.unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut c = Camera::at(run.world(), Node { x: 33, y: 39 });
+    let mut scene = Renderer::new(run.world(), &gfx);
+    macro_rules! click {
+        ($p:expr) => {
+            for left in [true, false] {
+                assert_eq!(ui.input(&run, &mut c, &flags, Some($p), left, false), None);
+            }
+        };
+    }
+    let crop = |pixels: &[u32], x: usize, y: usize, w: usize, h: usize| {
+        let area: Vec<_> = (y..y + h)
+            .flat_map(|i| pixels[i * WIDTH + x..i * WIDTH + x + w].iter().copied())
+            .collect();
+        pixel_hash(&area)
+    };
+    macro_rules! frame {
+        () => {
+            scene.draw_play(c, 3, &run, &flags, &workers, &ui)
+        };
+    }
+    // Inventory values differ between the campaign and the sandbox.
+    click!((467, 310));
+    assert_eq!(crop(frame!(), 507, 92, 167, 48), 0xd215e808f3824a51);
+    click!((590, 477));
+    assert_eq!(crop(frame!(), 507, 92, 167, 48), 0x4b7d4344482f6e1e);
+    assert!(ui.dismiss());
+    ui.input(&run, &mut c, &flags, Some((512, 384)), true, false);
+    ui.reposition_pointer(|p| {
+        assert_eq!(p, (653, 418));
+        true
+    });
+    ui.input(&run, &mut c, &flags, Some((653, 418)), false, false);
+    assert_eq!(crop(frame!(), 552, 335, 202, 138), 0x5e410f8e6c7b0976);
+    assert!(ui.dismiss());
+    ui.toggle_priorities();
+    ui.input(&run, &mut c, &flags, None, false, false);
+    // The DOS pointer overlaps the bottom right corner below this crop.
+    assert_eq!(crop(frame!(), 399, 256, 226, 202), 0xdb638567cc014176);
+    assert!(ui.dismiss());
+    schedule_timber(&mut run).unwrap();
+    for t in 1..=1430 {
+        run.step();
+        if t == 21 {
+            click!((428, 412));
+            // Omit unsupported demolition and production controls.
+            assert_eq!(crop(frame!(), 468, 305, 226, 147), 0x245c724c49857db6);
+        }
+    }
+    ui.input(&run, &mut c, &flags, Some((428, 412)), false, false);
+    assert_eq!(crop(frame!(), 468, 305, 226, 147), 0x0cae38b1e0876605);
 }

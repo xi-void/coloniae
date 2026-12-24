@@ -110,7 +110,10 @@ pub struct Graphics {
     pub(crate) shades: Vec<u8>,
     pub(crate) palette: [u32; 256],
     pub(crate) shadow: [u8; 256],
+    pub(crate) highlight: [u8; 256],
+    pub(crate) panel_shade: [u8; 256],
     shapes: Vec<Option<Shape>>,
+    pub(crate) carry: [usize; 31],
     missions: Vec<Vec<Option<Shape>>>,
 }
 
@@ -134,7 +137,15 @@ impl Graphics {
             return Err(invalid("unknown texture set"));
         }
         let file = set + 5;
-        let tables = Tables::parse(&read(&root.join("S2.EXE"))?, set.into())?;
+        let exe = read(&root.join("S2.EXE"))?;
+        let tables = Tables::parse(&exe, set.into())?;
+        let mut carry = [0; 31];
+        for (i, p) in carry.iter_mut().enumerate() {
+            *p = Reader(&exe[0x1cb4b8 + i * 5..]).word()? as usize;
+            if *p > 33 {
+                return Err(invalid("invalid ware carrier picture"));
+            }
+        }
         let page = iff::texture(&read(&root.join(format!("GFX/TEXTURES/TEX{file}.LBM")))?)?;
         let shades = read(&root.join(format!("DATA/TEXTURES/GOU{file}.DAT")))?;
         if shades.len() != 65536 {
@@ -148,7 +159,12 @@ impl Graphics {
                 (acc << 8) | ((six << 2) | (six >> 4))
             })
         });
-        let shadow = shadow_table(&rgb);
+        let shadow = remap(&rgb, |src| src.map(|channel| i32::from(channel) * 3 / 4));
+        let grey = remap(&rgb, |src| {
+            let mean = src.into_iter().map(i32::from).sum::<i32>() / 3;
+            [(mean * 5 / 4).min(255); 3]
+        });
+        let panel_shade = shadow.map(|s| grey[shadow[s as usize] as usize]);
         let shapes = shapes::load(&read(&root.join(format!("DATA/MAP_{set}_Z.LST")))?)?;
         let mut missions = Vec::new();
         for file in 0..=4 {
@@ -169,11 +185,16 @@ impl Graphics {
         }
         Ok(Self {
             missions,
+            carry,
             tables,
             page,
             shades,
             palette,
             shadow,
+            highlight: remap(&rgb, |src| {
+                src.map(|channel| (i32::from(channel) * 5 / 4).min(255))
+            }),
+            panel_shade,
             shapes,
         })
     }
@@ -229,7 +250,11 @@ impl Graphics {
                 }
                 (d.image, d.shadow)
             }
-            0xd400 if id & 127 == 31 => (531, 631),
+            0xd000 => {
+                let offset = ((id >> 8) & 3) * 5 + (id & 7);
+                (532 + offset, 632 + offset)
+            }
+            0xd400 if matches!(id & 127, 31 | 36 | 41) => (500 + (id & 127), 600 + (id & 127)),
             0xcc00 => {
                 let offset = ((id >> 8) & 3) * 6 + (id & 7);
                 (515 + offset, 615 + offset)
@@ -241,9 +266,9 @@ impl Graphics {
     }
 }
 
-fn shadow_table(colors: &[[u8; 3]; 256]) -> [u8; 256] {
+fn remap(colors: &[[u8; 3]; 256], filter: impl Fn([u8; 3]) -> [i32; 3]) -> [u8; 256] {
     colors.map(|src| {
-        let target = src.map(|channel| i32::from(channel) * 3 / 4);
+        let target = filter(src);
         (0..256)
             .min_by_key(|&index| {
                 let candidate = colors[index];

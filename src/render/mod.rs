@@ -212,8 +212,8 @@ impl<'a> Renderer<'a> {
                 }
             }
         }
-        if let (Some(ui), Some((net, _)), Some((l, _))) = (ui, construction, economy) {
-            ui.draw(&mut self.indexed, self.gfx, camera, net, l);
+        if let (Some(ui), Some((net, flags)), Some((l, _))) = (ui, construction, economy) {
+            ui.draw(&mut self.indexed, self.gfx, camera, net, l, flags);
         }
         let mut colors = self.gfx.palette;
         colors[240..248].rotate_left(palette_step % 8);

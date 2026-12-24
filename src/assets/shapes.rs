@@ -99,17 +99,17 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                                 _ => None,
                             }
                         } else if list == List::Workers {
-                            if kind == 4 && matches!(slot,24..=39|253..=290|353..=356) {
-                                Some(decode_flag(data, w, h, hx, hy)?)
-                            } else {
-                                None
+                            match kind {
+                                4 => Some(decode_flag(data, w, h, hx, hy)?),
+                                2 | 7 => Some(decode(data, w, h, hx, hy, kind == 7)?),
+                                _ => None,
                             }
                         } else if list == List::Roman {
                             match (slot, kind) {
                                 (0, 4) => Some(decode_flag(data, w, h, hx, hy)?),
                                 (250 | 254, 2)
                                 | (251, 7)
-                                | (335..=339 | 415..=419 | 450..=451 | 455..=456, 2 | 7) => {
+                                | (300..=439 | 450..=451 | 455..=456, 2 | 7) => {
                                     Some(decode(data, w, h, hx, hy, kind == 7)?)
                                 }
                                 (100..=107 | 140..=147, 4) => {

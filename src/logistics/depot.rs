@@ -36,6 +36,7 @@ impl Inventory {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoldStart {
+    pub(crate) priorities: super::Priorities,
     pub(crate) scripts: std::sync::Arc<crate::assets::Scripts>,
     pub(crate) inventory: Inventory,
     pub(crate) speeds: [[u8; 4]; 3],

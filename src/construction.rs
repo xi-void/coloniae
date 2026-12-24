@@ -21,7 +21,7 @@ const ACTIONS: [Key; 11] = [
     Key::B,
     Key::F,
     Key::R,
-    Key::V,
+    Key::F6,
     Key::Backspace,
     Key::X,
     Key::Delete,
@@ -131,7 +131,7 @@ impl Controls {
             Key::B => return Action::Schedule(Command::DispatchBoard { player: 0, to: n }),
             Key::F if net.draft().is_some() => Edit::Finish,
             Key::F => Edit::Place(n),
-            Key::R | Key::V => {
+            Key::R | Key::F6 => {
                 let Some(id) = flag else {
                     return Action::Message("Select a flag".into());
                 };
@@ -239,6 +239,10 @@ impl Controls {
                 }
             };
             status = Some(match applied.outcome {
+                Outcome::PrioritiesReset(true) => "Priorities reset".into(),
+                Outcome::PrioritiesReset(false) => "Invalid player".into(),
+                Outcome::Adjusted(Some(v)) => format!("Priority {v}%"),
+                Outcome::Adjusted(None) => "Invalid priority".into(),
                 Outcome::Found(Ok(id)) => {
                     center(id);
                     "Site established, connect its flag".into()
@@ -248,7 +252,7 @@ impl Controls {
                 Outcome::Dispatch(Err(e)) => format!("Cannot dispatch  |  {e:?}"),
                 Outcome::Build(Ok(Change::Placed(id))) => {
                     center(id);
-                    "Flag placed  |  R land or V water".into()
+                    "Flag placed  |  R land or F6 water".into()
                 }
                 Outcome::Build(Ok(Change::Built { to, .. })) => {
                     center(to);
@@ -357,10 +361,24 @@ pub fn status(l: &settlers2_rs::logistics::Logistics, paused: bool, demo: bool) 
     )
 }
 
-pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool, fast: bool) -> String {
+pub fn economy_status(l: &settlers2_rs::logistics::Logistics) -> String {
+    use settlers2_rs::logistics::Material::*;
+    let p = l.production_stats();
+    let made = |m| p.produced[m as usize];
+    format!(
+        "BUILT {}  FOOD {}  MINED {}  IRON {}  TOOLS {}  STORED {}  |  F4 PRIORITIES",
+        l.economy().built,
+        made(Fish) + made(Bread) + made(Ham),
+        p.extracted,
+        made(Iron),
+        p.tools,
+        p.stored[16..=27].iter().sum::<u64>()
+    )
+}
+
+pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool) -> String {
     use settlers2_rs::logistics::{Blocker, Material, Stage};
     let e = l.economy();
-    let speed = if fast { "16X" } else { "1X" };
     let phase = if paused {
         if l.tick() == 0 {
             "ENTER TO START   TAB FOR SPEED"
@@ -412,7 +430,7 @@ pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool, fast:
         "STAFFING"
     };
     format!(
-        "{speed}  BUILT {}  FELLED {}  SAWN {}  HQ BOARDS {}   {phase}",
+        "BUILT {}  FELLED {}  SAWN {}  HQ BOARDS {}   {phase}",
         e.built,
         e.felled,
         e.sawn,
@@ -491,25 +509,45 @@ mod tests {
         let w = run.world();
         let mut c = Camera::at(w, Node { x: 33, y: 39 });
         let mut controls = Controls::default();
-        for (site, button, node, accept) in [
-            ((456, 440), (456, 505), Node { x: 32, y: 41 }, true),
-            ((624, 440), (588, 505), Node { x: 35, y: 41 }, false),
+        for (site, focus, node, accept) in [
+            ((456, 440), (597, 474), Node { x: 32, y: 41 }, true),
+            ((624, 440), (693, 478), Node { x: 35, y: 41 }, false),
         ] {
+            let button = (site.0 + 141, site.1 + 34);
+            let select_flag = |ui: &mut Interface, c: &mut Camera, run: &Replay| {
+                // A buildable site starts on the size tab. A flag-only site
+                // targets the placement button directly.
+                if focus != button {
+                    assert_eq!(
+                        clicks(ui, c, &flags, run, &[(site.0 + 105, site.1 - 6)]),
+                        None
+                    );
+                    ui.reposition_pointer(|_| panic!("tab change moved cursor"));
+                }
+            };
             assert_eq!(
                 open_menu(&mut ui, &mut c, &flags, &run, site, true),
-                Some(button)
+                Some(focus)
             );
             assert_eq!(ui.selection(), Some(node));
+            select_flag(&mut ui, &mut c, &run);
             // Releasing off the button cancels. Returning later does nothing.
             for (p, down) in [(button, true), (site, true), (site, false), (button, false)] {
                 assert_eq!(ui.input(&run, &mut c, &flags, Some(p), down, false), None);
             }
             assert!(ui.dismiss());
-            ui.reposition_pointer(|_| panic!("closed menu moved the pointer"));
+            let mut restored = None;
+            ui.reposition_pointer(|p| {
+                restored = Some(p);
+                true
+            });
+            assert_eq!(restored, Some(site));
+            ui.reposition_pointer(|_| panic!("duplicate restore"));
             assert_eq!(
                 open_menu(&mut ui, &mut c, &flags, &run, site, accept),
-                Some(button)
+                Some(focus)
             );
+            select_flag(&mut ui, &mut c, &run);
             assert_eq!(
                 ui.input(&run, &mut c, &flags, Some(button), true, false),
                 None
@@ -539,7 +577,10 @@ mod tests {
             controls.tick(&mut run, w, &mut c);
             assert!(run.network().flag_at(node).is_some());
             // The same node now opens an existing flag's actions.
-            assert_eq!(open_menu(&mut ui, &mut c, &flags, &run, site, true), None);
+            assert_eq!(
+                open_menu(&mut ui, &mut c, &flags, &run, site, true),
+                Some((site.0 + 73, site.1 + 34))
+            );
             assert!(ui.dismiss());
         }
         assert_eq!(run.network().counts(), (3, 0));
@@ -578,19 +619,19 @@ mod tests {
         assert!(clicks(&mut ui, &mut cm, &flags, &mouse, &[(100, 100)]).is_none());
         assert_eq!(ui.selection(), None);
         let sequence: &[(Key, &[(i32, i32)])] = &[
-            (R, &[(512, 384), (512, 449)]),
+            (R, &[(512, 384), (653, 418)]),
             (Key3, &[(484, 412)]),
             (Key3, &[(456, 440)]),
-            (F, &[(456, 440), (438, 505)]),
+            (F, &[(456, 440), (525, 430)]),
             (Key5, &[]),
-            (C, &[(428, 412), (428, 477)]),
-            (R, &[(456, 440), (438, 505)]),
+            (C, &[(428, 412), (497, 490)]),
+            (R, &[(456, 440), (529, 474)]),
             (Key1, &[(512, 440)]),
             (Key1, &[(568, 440)]),
             (Key1, &[(624, 440)]),
-            (F, &[(624, 440), (606, 505)]),
+            (F, &[(624, 440), (693, 430)]),
             (Key5, &[]),
-            (M, &[(596, 412), (614, 477)]),
+            (M, &[(596, 412), (701, 450), (665, 490)]),
         ];
         for &(key, points) in sequence {
             let before = mouse.checkpoint();
@@ -637,7 +678,7 @@ mod tests {
         let w = run.world();
         let mut c = Camera::at(w, Node { x: 33, y: 39 });
         let mut controls = Controls::default();
-        let cmd = clicks(&mut ui, &mut c, &flags, &run, &[(512, 384), (512, 449)]).unwrap();
+        let cmd = clicks(&mut ui, &mut c, &flags, &run, &[(512, 384), (653, 418)]).unwrap();
         controls.mouse(cmd, &run);
         controls.tick(&mut run, w, &mut c);
         let first = Node { x: 33, y: 40 };
@@ -656,7 +697,7 @@ mod tests {
         // A one-step draft has only a cancel action.
         assert_eq!(
             open_menu(&mut ui, &mut c, &flags, &run, (484, 412), true),
-            None
+            Some((553, 402))
         );
         assert!(ui.dismiss());
 
@@ -679,7 +720,7 @@ mod tests {
         controls.tick(&mut run, w, &mut c);
         assert_eq!(run.network().draft().unwrap().tip(), second);
         let target = open_menu(&mut ui, &mut c, &flags, &run, (456, 440), true);
-        assert_eq!(target, Some((438, 505)));
+        assert_eq!(target, Some((525, 430)));
         let cmd = clicks(&mut ui, &mut c, &flags, &run, &[target.unwrap()]).unwrap();
         assert_eq!(
             cmd,
@@ -745,7 +786,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires German Gold game files"]
-    fn invalid_step_cancel_and_confirmed_removals() {
+    fn invalid_step_cancel_and_gold_removal_buttons() {
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
         let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
         let gfx = Graphics::load(&root, m.set).unwrap();
@@ -774,12 +815,12 @@ mod tests {
             }
         };
         let begin = Edit::Begin(run.logistics().unwrap().depot().flag, Kind::Land);
-        issue(&mut run, &[(512, 384), (512, 449)], Some(begin));
+        issue(&mut run, &[(512, 384), (653, 418)], Some(begin));
         issue(&mut run, &[(484, 356)], None);
         assert!(run.network().draft().unwrap().steps.is_empty());
-        issue(&mut run, &[(512, 384), (512, 449)], Some(Edit::Cancel));
+        issue(&mut run, &[(512, 384), (581, 374)], Some(Edit::Cancel));
         assert!(run.network().draft().is_none());
-        issue(&mut run, &[(512, 384), (512, 449)], Some(begin));
+        issue(&mut run, &[(512, 384), (653, 418)], Some(begin));
         issue(
             &mut run,
             &[(484, 412)],
@@ -790,17 +831,17 @@ mod tests {
             &[(456, 440)],
             Some(Edit::Step(Direction::SouthWest)),
         );
-        issue(&mut run, &[(456, 440), (438, 505)], Some(Edit::Finish));
+        issue(&mut run, &[(456, 440), (525, 430)], Some(Edit::Finish));
         let f = run.network().flag_at(Node { x: 32, y: 41 }).unwrap();
         let middle = Node { x: 33, y: 40 };
         let r = run.network().road_at(middle).unwrap();
-        issue(&mut run, &[(484, 412), (484, 477)], None);
+        issue(&mut run, &[(484, 412), (553, 406)], None);
         assert_eq!(run.network().counts(), (2, 1));
-        issue(&mut run, &[(484, 477)], Some(Edit::RemoveRoad(r)));
+        issue(&mut run, &[(625, 446)], Some(Edit::RemoveRoad(r)));
         assert_eq!(run.network().counts(), (2, 0));
-        issue(&mut run, &[(456, 440), (492, 505)], None);
+        issue(&mut run, &[(456, 440), (525, 434)], None);
         assert!(run.network().flag(f).is_some());
-        issue(&mut run, &[(456, 505)], Some(Edit::RemoveFlag(f)));
+        issue(&mut run, &[(574, 474)], Some(Edit::RemoveFlag(f)));
         assert_eq!(run.network().counts(), (1, 0));
         assert!(Aid::at(run.network(), Node { x: 32, y: 41 }).is_some());
     }

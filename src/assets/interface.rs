@@ -10,11 +10,26 @@ pub(crate) struct Tile {
 
 type Glyphs = Vec<Option<(i32, Shape)>>;
 
+/// Presentation metadata, indexed by Gold building type (not picture number).
+pub(crate) struct CatalogueEntry {
+    pub picture: usize,
+    pub size: crate::world::Size,
+    pub military: bool,
+    pub locked: bool,
+    pub outputs: [u8; 2],
+    pub inputs: [u8; 4],
+}
+
 pub struct InterfaceArt {
+    pub(crate) catalogue: Vec<CatalogueEntry>,
     pub(crate) sprites: BTreeMap<&'static str, Shape>,
     pub(crate) tiles: BTreeMap<&'static str, Tile>,
     pub(crate) icons: BTreeMap<u8, Shape>,
     pub(crate) font: Glyphs,
+    pub(crate) labels: BTreeMap<usize, Vec<u8>>,
+    pub(crate) tabs: Vec<(u8, usize, Vec<usize>)>,
+    pub(crate) tools: Vec<[u8; 2]>,
+    pub(crate) help: Vec<Vec<Vec<u8>>>,
     pub(crate) numbers: Glyphs,
     pub(crate) buildings: Vec<Option<Shape>>,
     pub(crate) wares: [usize; 31],
@@ -141,7 +156,8 @@ impl InterfaceArt {
         let mut tiles = BTreeMap::new();
         for name in [
             "titleact", "leftbord", "rghtbord", "leftfram", "rghtfram", "bottfram", "patter01",
-            "closicup", "dmmyicup",
+            "closicup", "dmmyicup", "closicdn", "closicsl", "iconicup", "iconicdn", "iconicsl",
+            "titlepas", "titleslc",
         ] {
             tiles.insert(name, desk.tile(name)?);
         }
@@ -152,15 +168,114 @@ impl InterfaceArt {
             tiles.insert(name, io.tile(name)?);
         }
         let mut icons = BTreeMap::new();
-        for id in [1, 14, 32, 44, 47, 52, 65, 66, 76, 77, 92, 100, 174] {
+        for id in [
+            0, 1, 2, 3, 5, 14, 18, 19, 27, 32, 44, 47, 49, 50, 51, 52, 58, 78, 89, 90, 146, 161,
+            162, 178, 193, 194, 205, 65, 66, 76, 77, 92, 100, 114, 115, 116, 117, 118, 119, 120,
+            121, 148, 157, 173, 174, 180, 196,
+        ] {
             icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
         }
         let buildings = shapes::pictures(&read(&root.join("DATA/MBOB/ROM_ICON.LST"))?, 50)?;
-        if buildings[17].is_none() || buildings[33].is_none() {
-            return Err(invalid("missing Roman building icons"));
-        }
         let exe = read(&root.join("S2.EXE"))?;
         crate::world::WorldRules::parse(&exe)?;
+        let texts = read(&root.join("DATA/TXT/ONGAME.GER"))?;
+        let names = read(&root.join("DATA/TXT/NAMES.GER"))?;
+        let game = texts_from(&texts, 600)?;
+        let names = texts_from(&names, 300)?;
+        let mut labels = BTreeMap::new();
+        let mut label = |id: usize| -> Result<usize> {
+            let value = if id >= 65536 {
+                names.get(id - 65536)
+            } else {
+                game.get(id)
+            };
+            let value = value
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| invalid("missing Gold label"))?;
+            labels.insert(id, value.to_vec());
+            Ok(id)
+        };
+        for id in [
+            156, 158, 219, 230, 231, 234, 235, 239, 240, 241, 242, 243, 245, 246, 248, 252, 254,
+            255, 257, 258, 259, 502, 503, 505, 544, 545, 547, 548, 553, 139, 140, 142, 143, 147,
+            148, 174, 175, 183, 184, 185, 187, 205, 260, 504, 543,
+        ] {
+            label(id)?;
+        }
+        let mut icon = |r: &mut Reader<'_>| -> Result<u8> {
+            let raw = r.take(8)?;
+            let id = std::str::from_utf8(&raw[..5])
+                .ok()
+                .and_then(|s| s.strip_prefix("io"))
+                .and_then(|s| s.parse::<u8>().ok())
+                .ok_or_else(|| invalid("bad button name"))?;
+            icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
+            Ok(id)
+        };
+        // pageDefs and toolDefs contain the edition's icon names, text
+        // IDs and row counts. Geometry is defined by the window routines.
+        let mut tabs = Vec::new();
+        for (i, group) in crate::logistics::PriorityGroup::GOODS
+            .into_iter()
+            .enumerate()
+        {
+            let mut r = Reader(&exe[0x1cd98b + 36 * i..]);
+            let image = icon(&mut r)?;
+            r.tag(11500 + i as u16)?;
+            let caption = label(r.length()?)?;
+            r.tag(group.rows().len() as u16)?;
+            let rows = group
+                .rows()
+                .iter()
+                .map(|_| label(r.length()?))
+                .collect::<Result<_>>()?;
+            tabs.push((image, caption, rows));
+        }
+        let mut tools = Vec::new();
+        let mut r = Reader(&exe[0x1cdae1..]);
+        for m in crate::logistics::Material::TOOLS {
+            label(65536 + m as usize)?;
+            let plus = icon(&mut r)?;
+            tools.push([icon(&mut r)?, plus]);
+        }
+        for id in (0..31).chain(50..82).chain(120..150) {
+            label(65536 + id)?;
+        }
+        let mut help = vec![help_lines(root, 1006)?, help_lines(root, 1005)?];
+        let mut catalogue = Vec::new();
+        for id in 0..32 {
+            use crate::world::Size;
+            let row = &exe[0x1cb60c + id * 27..][..27];
+            let picture = usize::from(Reader(&row[1..]).word()?);
+            if id != 24 && !matches!(buildings.get(picture), Some(Some(_))) {
+                return Err(invalid(format!("missing Roman icon for type {id}")));
+            }
+            let size = match row[22] {
+                1 => Size::Small,
+                2 => Size::Medium,
+                3 => Size::Mine,
+                4 => Size::Large,
+                _ => return Err(invalid("invalid Gold size class")),
+            };
+            let inputs = row[8..12].try_into().unwrap();
+            let outputs = [row[4], row[5]];
+            if row[8..12]
+                .iter()
+                .chain(&outputs)
+                .any(|&v| v >= 31 && v != 255)
+            {
+                return Err(invalid("invalid building ware"));
+            }
+            catalogue.push(CatalogueEntry {
+                picture,
+                size,
+                military: row[0] == 3,
+                locked: row[23..25] != [0, 0],
+                outputs,
+                inputs,
+            });
+            help.push(help_lines(root, id as u16)?);
+        }
         let mut wares = [0; 31];
         for (i, slot) in wares.iter_mut().enumerate() {
             *slot = 2200 + usize::from(Reader(&exe[0x1cb4ba + i * 5..]).word()?);
@@ -193,16 +308,75 @@ impl InterfaceArt {
             }
         }
         Ok(Self {
+            catalogue,
             sprites,
             tiles,
             icons,
             buildings,
+            labels,
+            tabs,
+            tools,
+            help,
             wares,
             jobs,
             font: desk.font("font11")?,
             numbers: desk.font("font09")?,
         })
     }
+}
+
+// Gold TEXTARRAY offsets refer to the start of the nested memory block.
+// Keep the original DOS bytes. They index the supplied fonts directly.
+fn texts_from(bytes: &[u8], count: usize) -> Result<Vec<&[u8]>> {
+    let mut r = Reader(bytes);
+    r.tag(64999)?;
+    r.tag(count as u16)?;
+    let memory = r.memory()?;
+    let mut table = Reader(memory);
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        let offset = table.length()?;
+        if offset == 0 {
+            entries.push(&memory[..0]);
+            continue;
+        }
+        let text = memory
+            .get(offset..)
+            .filter(|_| offset >= count * 4)
+            .ok_or_else(|| invalid("text outside Gold text array"))?;
+        let end = text
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or_else(|| invalid("unterminated Gold text"))?;
+        entries.push(&text[..end]);
+    }
+    Ok(entries)
+}
+
+fn help_lines(root: &Path, id: u16) -> Result<Vec<Vec<u8>>> {
+    let bytes = read(&root.join(format!("DATA/ONLINE/HELP{id:04}.GER")))?;
+    let limit = if id < 32 { 32 } else { 33 };
+    let mut lines = Vec::new();
+    let mut line = Vec::new();
+    for word in bytes
+        .split(|b| b.is_ascii_whitespace() || *b == 26)
+        .filter(|s| !s.is_empty())
+    {
+        if word.len() > limit || lines.len() > 40 {
+            return Err(invalid("unexpected Gold help layout"));
+        }
+        if line.len() + 1 + word.len() > limit && !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(b' ');
+        }
+        line.extend_from_slice(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    Ok(lines)
 }
 
 #[cfg(test)]

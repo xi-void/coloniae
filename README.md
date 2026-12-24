@@ -6,11 +6,11 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
-**[M006 is complete](docs/M006_VERIFICATION.md).** Use the classic mouse interface
-and Bauhilfe to build a woodcutter's hut and a sawmill on MISS200. Follow a tree from the forest through the mill to a
-new board in headquarters. The demo uses one Roman settlement, limited stock
-and real road transport. Other production chains, missions and saves remain
-future work.
+**[M007 is complete](docs/M007_VERIFICATION.md).** Play a Roman settlement
+with 15 workplace types. Feed miners, smelt ore, make tools and follow the
+wares through a network of staffed roads. The **Aktionsfenster**, building, **Verteilung** and **Werkzeuge**
+windows use the German installation's artwork, labels and fonts. This is a
+single-settlement sandbox. Progress lasts until you quit.
 
 For graphics, the target is the original German Gold presentation, including its
 integer arithmetic and animation timing. For simulation, we preserve gameplay
@@ -29,7 +29,7 @@ semantics while improving determinism, reliability and performance.
 - HQ mode uses the map start, the German Gold stock records and a local
   territory claim. The entrance, store porter, road carriers and boards use
   original graphics. A flag holds at most eight wares.
-- Levelers prepare uneven mill sites. Builders use delivered boards and stone.
+- Levelers prepare uneven medium and large sites. Builders use delivered boards and stone.
   Woodcutters fell mature trees and carpenters saw one log into one board.
   Workers and carriers wait when a route, tool, input or free slot is missing.
 - The camera crosses map edges. A diagnostic overlay shows FPS, tick count and
@@ -94,10 +94,62 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | Control | Action |
 | --- | --- |
 | Arrow keys or WASD | Pan across the landscape |
-| Left mouse drag | Move the landscape in the viewer, road fixture and scripted demos |
+| Left mouse drag | Move the landscape in the viewer, road fixture, delivery and timber demos |
 | Home | Return to the first start position, or the map center if unavailable |
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
 | Escape or window close | Exit. In interactive HQ mode Escape first closes a menu or cancels an active draft. |
+
+## Play the economy on AKARTE07
+
+```sh
+# Start with a planned network. You can continue playing and change settings.
+./target/release/settlers2-rs --economy
+
+# Start on the same map with just the HQ and its entrance.
+./target/release/settlers2-rs --play --map DATA/MAPS3/AKARTE07.WLD
+```
+
+The plan places 12 sites on 13 roads at tick one using ordinary player
+commands. It raises the pig farm's grain priority twice, from 30 to 50.
+This lets it compete with the mill. A fresh `--play` game uses Gold defaults.
+Both starts use normal stock. No workers, buildings or products are granted.
+Use **V** for double speed or **Tab** for 16× diagnostic playback. Watch **BUILT**, **FOOD**, **MINED**,
+**IRON**, **TOOLS** and **STORED** in the window title. STORED counts tools
+carried into HQ. Click a workplace for its construction order or, after
+completion, staffing, productivity and current input stock. Initial HQ reserves can feed the first batches.
+
+| Supply | What to build |
+| --- | --- |
+| Bread | Place two farms with free fertile land, a mill, a well over groundwater and a bakery. One flour and one water make one bread. |
+| Ham and fish | A pig farm consumes grain and water. The slaughterhouse processes its pork. A fishery needs a reachable shore and fish. |
+| Minerals | Build on mine sites near a matching deposit. On the planned map the iron and coal mines are at (8, 56) and (6, 54). Each extraction consumes one fish, bread or ham. Granite gives stone. Gold goes to storage. |
+| Tools | A smelter consumes iron ore and coal. The metalworks consumes iron and a board. Each batch produces one tool. Replenish timber with a woodcutter and sawmill. |
+
+The plan includes a sawmill using HQ logs. Its coal and iron ore are finite.
+The two farms, mill, bakery, well, pig farm and slaughterhouse can continue
+after the mines run out. Connect every entrance by land. This milestone has
+one HQ, no geologist signs, no new territory and no mine demolition.
+
+### Distribution and tools
+
+Press **M** with diagnostics off or click the second bottom button. Choose the
+top-left **Verteilung** icon or top-right **Werkzeuge** icon. **F4** also
+toggles distribution. Click the six category pictures to view food, grain,
+iron, coal, boards or water. Use **−** and **+** to adjust one setting by ten
+on release. The bars display the values. They do not accept dragging.
+The arrows at bottom right restore the current category or all tool weights.
+The **i** button opens German help. Drag the title to move a window, roll it
+up at top right, or close it at top left, with right click or with **Escape**.
+
+Food priorities apply to all three meals. Delivery also depends on local
+stock and travel cost. Tool weights are relative. Set them all to zero to
+hold production until you enable a tool. Settings for workplaces outside
+M007 are retained for the session and have no consumer yet. Other main-menu
+icons are visible but their windows are outside this milestone.
+
+Keep `DATA/TXT/ONGAME.GER`, `DATA/TXT/NAMES.GER` and the German help files
+`DATA/ONLINE/HELP0000.GER` through `HELP0031.GER`, `HELP1005.GER` and
+`HELP1006.GER` in the installation.
 
 ## Build with the mouse
 
@@ -106,31 +158,39 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 ```
 
 `--hq` opens the same desktop. **Space** or the third bottom button toggles
-**Bauhilfe**. The map, main menu and post icons are decoration for now.
-**Right drag** scrolls the map. **P** pauses or resumes and **Tab** toggles 16×.
-Build while running. **F3** turns on the keyboard crosshair and diagnostics.
+**Bauhilfe**. The map and post icons are decoration for now.
+**V** switches between 1× and 2× while running. The clock symbol shows
+accelerated playback. **P** pauses or resumes. **Tab** toggles the separate
+16× diagnostic mode. **F3** toggles the crosshair and diagnostics.
 
-- Left-click the base of a yellow marker to see the available actions.
-  The marker indicates the maximum site category. Only the two implemented
-  industries appear. Hover over a button for its German label. Click the
-  building icon to place it or close the window at top left to leave it unbuilt.
-- When **Fahne setzen** (Build Flag) is available, the hand moves once to
-  the center of that button. Release the opening click, then click again to
-  place the flag. This also works at a valid road tip. Escape closes the menu
-  without building. If X11 or XWayland restricts pointer motion, move the
-  hand onto the button yourself.
-- Click the HQ for wares. The book button switches between wares and workers.
-  Click a workplace for progress and local stock.
+- **Right-click inside a window** to dismiss it. On terrain, hold the right
+  button and move the mouse to scroll. The hand stays at the starting point.
+  Drag a window by its title. The upper right button folds or restores it.
+- Left-click a yellow marker to open **Aktionsfenster**. Its tabs show what
+  the terrain permits. Choose a size, then a building. The five-column grid
+  follows German Gold order. Grey pictures show unavailable actions. Hover
+  over an icon for its German name. Release on the same icon to confirm.
+- On a flag-only site, the hand moves onto **Fahne setzen**. On a building
+  site it moves onto the first size tab. Select the flag tab to place a
+  flag there. At a valid road tip the hand targets the flag again. Release
+  the opening click before clicking the action. Closing restores the pointer.
+  If X11 or XWayland restricts motion, target buttons manually. Scrolling
+  can be limited to the window when the server refuses capture.
+- Click the HQ to inspect stock. The book switches between wares and workers.
+  Click a building for the construction order or its workplace panel. **i**
+  opens installed help. The arrow centers the entrance. Help describes the
+  full DOS game. Storage policies, soldier reserves, demolition and production
+  switches are unavailable in this sandbox.
 - Click a flag, select the road or waterway icon and follow the adjacent
   direction markers. Click back to undo one step. Click the current tip for
   the flag or cancel button. A legal junction finishes automatically.
   While paused, Escape with the menu closed, X or the cancel button queues
   one cancellation. The draft stays frozen until you press **P** to resume.
-- Click inside a road or on a removable flag, choose the red removal action,
-  then confirm. Closing the confirmation leaves the network intact. Entrances,
-  cargo destinations and occupied flags are protected. Buildings cannot be demolished yet.
-- The board icon at a remote flag requests one board from HQ, as in the
-  existing delivery fixture. It needs stock and a connected land route.
+- Select the road-removal page, then click its action. At a removable flag
+  use the removal icon in the road actions. The release submits the removal
+  directly. Occupied flags, cargo destinations and entrances remain protected.
+- **B** requests a board from HQ at the diagnostic crosshair. This requires
+  stock and a connected land route. **F6** is the diagnostic waterway shortcut.
 
 On the default MISS200 view, start at the HQ flag (33, 39). Build two steps
 southwest and finish at (32, 41). Place **Holzfäller** one step northwest of
@@ -157,7 +217,7 @@ continues while materials are available. Playback speed changes how much host
 time is fed to the 8 Hz clock. It never skips work.
 
 To build by hand, start `./target/release/settlers2-rs --hq` on the default
-map. **C** places a woodcutter's hut and **M** places a sawmill at the
+map. Enable diagnostics with **F3**. **C** places a woodcutter's hut and **M** places a sawmill at the
 crosshair. Both use a flag one node southeast. A successful placement centers
 that flag. From **Home**, tap **R 3 3 F 5 C**, then **R 1 1 1 F 5 M**.
 These keys lay two land roads and attach the workplaces just northwest of
@@ -215,7 +275,7 @@ The isolated `--roads` fixture has no settlement.
 | --- | --- |
 | 1 through 6 | Move one node E, SE, SW, W, NW or NE. During construction, extend from the draft tip. |
 | F | Place a flag, split an eligible road or finish a draft with a new flag. Leave at least one node between flags. |
-| R or V | Start a land road or waterway at the selected flag. A waterway requires a swimmable edge. |
+| R or F6 | Start a land road or waterway at the selected flag. A waterway requires a swimmable edge. |
 | Backspace or reverse direction | Undo the last step. Reaching a friendly flag or a legal junction completes the road automatically. |
 | X | Cancel the draft or clear a route selection when idle. |
 | Delete | Remove a segment at an interior node or a flag and all its incident roads. |
@@ -244,7 +304,9 @@ cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
 cargo run --release --locked --example delivery
 cargo run --release --locked --example timber
+cargo run --release --locked --example economy
 cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocapture
+S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
 ```
 
 ## Roadmap
@@ -257,7 +319,7 @@ cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocap
 | M004 · complete | Roman HQ, helper recruitment, first physical board relay and finite flag queues |
 | M005 · complete | Site leveling, construction, woodcutting, milling and delivery of new boards to HQ |
 | M006 · complete | Classic mouse construction, HQ inventory, Bauhilfe and mission decorations |
-| M007 | Playable economy with distribution priorities, food, mines and tools |
+| M007 · complete | Playable economy with distribution priorities, food, mines and tools |
 | M008 | Versioned native saves, replay and deterministic resume |
 | M009 | Territory, military, ships, AI and campaign progression |
 

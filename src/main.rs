@@ -3,7 +3,9 @@ mod construction;
 mod pointer;
 use minifb::{InputCallback, Key, MouseButton, MouseMode, Window, WindowOptions};
 use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
-use settlers2_rs::logistics::{schedule_delivery, schedule_timber, GoldStart, Stock};
+use settlers2_rs::logistics::{
+    schedule_delivery, schedule_economy, schedule_timber, GoldStart, Stock, ECONOMY_MAP,
+};
 use settlers2_rs::render::{Camera, Interface, Renderer, HEIGHT, WIDTH};
 use settlers2_rs::roads::Edit;
 use settlers2_rs::sim::{
@@ -89,6 +91,33 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
+// Host pacing only. A replay has no notion of wall-clock speed.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+enum Speed {
+    #[default]
+    Normal,
+    Double,
+    Diagnostic,
+}
+impl Speed {
+    fn toggle(&mut self, paused: bool) {
+        if !paused {
+            *self = if *self == Self::Normal {
+                Self::Double
+            } else {
+                Self::Normal
+            };
+        }
+    }
+    fn factor(self) -> u32 {
+        match self {
+            Self::Normal => 1,
+            Self::Double => 2,
+            Self::Diagnostic => 16,
+        }
+    }
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mut root = env::var_os("S2_DATA").map(PathBuf::from);
@@ -97,13 +126,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut hq = false;
     let mut demo = false;
     let mut timber = false;
-    let mut fast = false;
-    let mut map_file = PathBuf::from("DATA/MAPS/MISS200.WLD");
+    let mut economy = false;
+    let mut speed = Speed::Normal;
+    let mut map_file: Option<PathBuf> = None;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--roads") => roads = true,
             Some("--delivery") => demo = true,
             Some("--timber") => timber = true,
+            Some("--economy") => economy = true,
             Some("--hq" | "--play") => hq = true,
             Some("--data") => {
                 root = Some(
@@ -112,7 +143,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .into(),
                 )
             }
-            Some("--map") => map_file = args.next().ok_or("--map requires a WLD path")?.into(),
+            Some("--map") => {
+                map_file = Some(args.next().ok_or("--map requires a WLD path")?.into())
+            }
             Some("--inspect") => {
                 let mut coordinate = || -> Result<i32, Box<dyn std::error::Error>> {
                     let v = args.next().ok_or("--inspect requires X and Y")?;
@@ -124,17 +157,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --play | --hq | --delivery | --timber]\n\
+                println!("settlers2-rs [--data DIR] [--map FILE] [--inspect X Y | --roads | --play | --hq | --delivery | --timber | --economy]\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
                 --timber opens the MISS200 timber chain. Enter starts, Space pauses, Tab toggles 16x playback.\n\
-                C starts a woodcutter, M a sawmill on the selected site in HQ mode.\n\
+                With F3 diagnostics, C starts a woodcutter and M a sawmill on the selected site.\n\
                 --delivery opens the MISS200 demo. Enter starts, Space pauses or resumes.\n\
+                --economy starts AKARTE07 with a planned road network and twelve workplaces. Tab toggles 16x.\n\
+                Use M (diagnostics off) or the second panel button for the main menu. Distribution (F4) is at top left and tools at top right.\n\
                 --play or --hq starts a Roman HQ. Left-click terrain, buildings, flags and roads.\n\
-                Right drag pans. Space toggles Bauhilfe. P pauses. Escape closes a menu or cancels a draft before exit.\n\
+                Right-click closes windows. Right drag pans. Space toggles Bauhilfe. P pauses. V toggles 1x/2x. Escape closes a menu or cancels a draft before exit.\n\
                 Cancelling while paused queues the cancellation until you resume. B requests a board.\n\
-                F place/finish, R land, V water, 1..6 move/extend E SE SW W NW NE.\n\
+                F place/finish, R land, F6 water, 1..6 move/extend E SE SW W NW NE.\n\
                 Backspace undo, X cancel, Delete remove, T walk or G ware between two flags.\n\
                 Pan with arrow keys or WASD (left drag outside --play/--hq). Home returns to the start. F3 toggles diagnostics. Escape exits.");
                 return Ok(());
@@ -149,16 +184,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let root = root
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join("Games/siedler2")))
         .ok_or("supply the German Gold installation with --data DIR")?;
-    if [roads, hq, demo, timber, inspect.is_some()]
+    if [roads, hq, demo, timber, economy, inspect.is_some()]
         .into_iter()
         .filter(|x| *x)
         .count()
         > 1
     {
-        return Err("select one of --inspect, --roads, --play/--hq, --timber or --delivery".into());
+        return Err(
+            "select one of --inspect, --roads, --play/--hq, --economy, --timber or --delivery"
+                .into(),
+        );
     }
+    let map_file = map_file.unwrap_or_else(|| {
+        PathBuf::from(if economy {
+            ECONOMY_MAP
+        } else {
+            "DATA/MAPS/MISS200.WLD"
+        })
+    });
     if (demo || timber) && !map_file.ends_with("DATA/MAPS/MISS200.WLD") {
         return Err("Both demos use the default MISS200 map. Use --hq for other maps.".into());
+    }
+    if economy {
+        if !map_file.ends_with(ECONOMY_MAP) {
+            return Err("--economy requires AKARTE07. Use --play for other maps.".into());
+        }
+        hq = true;
     }
     let interactive = hq;
     hq |= demo || timber;
@@ -222,17 +273,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if demo {
         schedule_delivery(&mut replay)?;
     }
+    if economy {
+        schedule_economy(&mut replay)?;
+        // Apply the planned layout before host input can share the first tick.
+        for edit in replay.step() {
+            use settlers2_rs::sim::replay::Outcome;
+            if !matches!(
+                edit.outcome,
+                Outcome::Build(Ok(_)) | Outcome::Found(Ok(_)) | Outcome::Adjusted(Some(_))
+            ) {
+                return Err(format!("invalid settlement plan: {edit:?}").into());
+            }
+        }
+    }
     let mut camera = home;
     let mut scene = Renderer::new(world, &gfx);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let title = format!(
-        "Settlers2-RS  |  M006  |  {name}  |  {} x {}",
+        "Settlers2-RS  |  M007  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );
     let mut window = Window::new(&title, WIDTH, HEIGHT, WindowOptions::default())?;
     window.set_target_fps(60);
-    let pointer = if interactive {
+    let mut pointer = if interactive {
         window.set_cursor_visibility(false);
         pointer::Pointer::connect(&window)
     } else {
@@ -245,7 +309,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut last_status = String::new();
     if roads {
         window.set_title(&format!(
-            "{title}  |  Roads fixture  |  F flag, R land, V water, 1-6 direction"
+            "{title}  |  Roads fixture  |  F flag, R land, F6 water, 1-6 direction"
         ));
     }
     let mut pacer = Pacer::default();
@@ -262,11 +326,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let elapsed = now - last;
         last = now;
         if !paused {
-            due = pacer.advance(if fast {
-                elapsed.saturating_mul(16)
-            } else {
-                elapsed
-            });
+            due = pacer.advance(elapsed.saturating_mul(speed.factor()));
         }
         for key in presses.borrow_mut().drain(..) {
             match key {
@@ -280,11 +340,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     ) => {}
                 Key::Escape => break 'display,
                 Key::Space if interactive => desktop.as_mut().unwrap().toggle_aid(),
-                Key::Tab if hq => fast = !fast,
+                Key::V => speed.toggle(paused),
+                Key::Tab if hq => {
+                    speed = if speed == Speed::Diagnostic {
+                        Speed::Normal
+                    } else {
+                        Speed::Diagnostic
+                    }
+                }
                 Key::Space if hq => paused = !paused,
                 Key::Enter if hq => paused = false,
                 Key::Home => camera = home,
                 Key::F3 => overlay = !overlay,
+                Key::F4 if interactive => desktop.as_mut().unwrap().toggle_priorities(),
+                Key::M if interactive && !overlay => desktop.as_mut().unwrap().toggle_main(),
                 _ if roads
                     || (hq
                         && !paused
@@ -319,31 +388,43 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let distance = (pan_fraction / 1_000_000_000) as i32;
         pan_fraction %= 1_000_000_000;
         camera.pan(world, horizontal * distance, vertical * distance);
+        if let Some(ui) = &mut desktop {
+            ui.set_accelerated(speed != Speed::Normal);
+        }
         let mouse = window
             .get_mouse_pos(MouseMode::Discard)
             .map(|(x, y)| (x as i32, y as i32));
         let left = window.get_mouse_down(MouseButton::Left);
         if let (Some(ui), Some(flags)) = (&mut desktop, &sprites) {
-            if let Some(cmd) = ui.input(
-                &replay,
-                &mut camera,
-                flags,
-                mouse,
-                left,
-                window.get_mouse_down(MouseButton::Right),
-            ) {
-                if !paused
-                    || matches!(
-                        cmd,
-                        Command::Build {
-                            edit: Edit::Cancel,
-                            ..
-                        }
-                    )
-                {
-                    controls.mouse(cmd, &replay);
-                } else {
-                    window.set_title(&format!("{title}  |  Paused, P to resume before building"));
+            let grabbed = pointer.as_mut().is_some_and(|pointer| {
+                pointer.right_events(|p, right| {
+                    let command = ui.input(&replay, &mut camera, flags, Some(p), left, right);
+                    debug_assert!(command.is_none());
+                })
+            });
+            if !grabbed {
+                if let Some(cmd) = ui.input(
+                    &replay,
+                    &mut camera,
+                    flags,
+                    mouse,
+                    left,
+                    window.get_mouse_down(MouseButton::Right),
+                ) {
+                    if !paused
+                        || matches!(
+                            cmd,
+                            Command::Build {
+                                edit: Edit::Cancel,
+                                ..
+                            }
+                        )
+                    {
+                        controls.mouse(cmd, &replay);
+                    } else {
+                        window
+                            .set_title(&format!("{title}  |  Paused, P to resume before building"));
+                    }
                 }
             }
             ui.reposition_pointer(|p| pointer.as_ref().is_some_and(|cursor| cursor.move_to(p)));
@@ -360,11 +441,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "PAUSED   DRAFT CANCELLATION QUEUED   P TO RESUME".to_owned()
             } else if interactive && paused {
                 "PAUSED   P TO RESUME".to_owned()
+            } else if economy
+                || l.buildings().any(|b| {
+                    !matches!(
+                        b.kind,
+                        settlers2_rs::logistics::BuildingKind::Woodcutter
+                            | settlers2_rs::logistics::BuildingKind::Sawmill
+                    )
+                })
+            {
+                construction::economy_status(l)
             } else if timber || l.buildings().next().is_some() {
-                construction::timber_status(l, paused, fast)
+                construction::timber_status(l, paused)
             } else {
                 construction::status(l, paused, demo)
             };
+            let status = format!("{}X  {status}", speed.factor());
             if status != last_status {
                 window.set_title(&format!("{title}  |  {status}"));
                 println!("tick {}  {status}", l.tick());
@@ -446,4 +538,66 @@ fn inspect_node(
     for d in Direction::ALL {
         println!("{d:?} {:?}", t.edge(d));
     }
+}
+
+#[test]
+fn v_preserves_pause_and_fractional_time_across_transitions() {
+    let mut speed = Speed::default();
+    let mut clock = Pacer::default();
+    assert_eq!(clock.advance(Duration::from_millis(59)), 0);
+    speed.toggle(true);
+    assert_eq!(speed, Speed::Normal);
+    speed.toggle(false);
+    assert_eq!(speed, Speed::Double);
+    speed.toggle(true);
+    assert_eq!(speed, Speed::Double);
+    assert_eq!(clock.advance(Duration::from_millis(33) * speed.factor()), 1);
+    assert_eq!(clock.advance(Duration::from_secs(1) * speed.factor()), 8);
+    speed.toggle(false);
+    assert_eq!(speed, Speed::Normal);
+    assert_eq!(clock.advance(Duration::ZERO), 8);
+    assert_eq!(clock.advance(Duration::ZERO), 0);
+    speed = Speed::Diagnostic;
+    speed.toggle(false);
+    assert_eq!(speed, Speed::Normal);
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn playback_changes_keep_every_economy_tick_and_resource() {
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut a = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+    let mut b = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+    let rules = WorldRules::load(&root).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let mut fixed =
+        Replay::with_hq(&mut a.world, &rules, a.start.unwrap(), stock.clone(), 1234).unwrap();
+    let mut variable =
+        Replay::with_hq(&mut b.world, &rules, b.start.unwrap(), stock, 1234).unwrap();
+    for r in [&mut fixed, &mut variable] {
+        schedule_economy(r).unwrap();
+    }
+    let mut clock = Pacer::default();
+    let mut speed = Speed::Normal;
+    let mut simulated = Duration::ZERO;
+    for i in 0..4096 {
+        if i % 17 == 0 {
+            speed.toggle(false);
+        }
+        let delta = Duration::from_millis([1307, 9, 83, 367, 41, 97][i % 6]) * speed.factor();
+        simulated += delta;
+        let mut batch = clock.advance(delta);
+        while batch > 0 {
+            for _ in 0..batch {
+                assert_eq!(fixed.step(), variable.step());
+            }
+            batch = clock.advance(Duration::ZERO);
+        }
+        assert_eq!(
+            variable.simulation().ticks(),
+            (simulated.as_millis() / 125) as u64
+        );
+    }
+    assert!(fixed.checkpoint() == variable.checkpoint());
+    assert!(variable.logistics().unwrap().production_stats().tools > 0);
 }

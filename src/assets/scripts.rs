@@ -1,7 +1,8 @@
-//! Compile the Roman work scripts and builder poses needed by the timber chain.
+//! Compile the Roman work scripts and builder poses for supported workplaces.
 //! Calls, returns, sounds and changes to a tree do not consume display steps.
 use super::{invalid, read, Reader, Result};
-use std::path::Path;
+use crate::logistics::{BuildingKind, Outdoor};
+use std::{collections::BTreeMap, path::Path};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct PoseStep {
@@ -18,11 +19,23 @@ pub(crate) struct Scripts {
     pub build: [Vec<PoseStep>; 3],
     pub chop: Vec<PoseStep>,
     pub level: Vec<PoseStep>,
-    pub mill: Vec<PoseStep>,
+    pub indoor: BTreeMap<BuildingKind, Vec<PoseStep>>,
+    pub pictures: [usize; 32],
+    sow: Vec<PoseStep>,
+    harvest: Vec<PoseStep>,
+    fish: Vec<Vec<PoseStep>>,
 }
 
 impl Scripts {
-    pub(super) fn load(root: &Path) -> Result<Self> {
+    pub(crate) fn outside(&self, work: Outdoor) -> &[PoseStep] {
+        match work {
+            Outdoor::Sow => &self.sow,
+            Outdoor::Harvest => &self.harvest,
+            Outdoor::Fish(dir) => &self.fish[dir as usize],
+        }
+    }
+
+    pub(super) fn load(root: &Path, exe: &[u8]) -> Result<Self> {
         let bytes = read(&root.join("DATA/ANIMDAT/ROM_ANIM.DAT"))?;
         let mut r = Reader(&bytes);
         r.tag(21111)?;
@@ -32,7 +45,20 @@ impl Scripts {
         }
         let chop = compile(r.0, 89)?;
         let level = compile(r.0, 3110)?;
-        let mill = compile(r.0, 147)?;
+        let mut indoor = BTreeMap::new();
+        let mut pictures = [0; 32];
+        for k in BuildingKind::ALL {
+            let i = k as usize;
+            let pic = Reader(&exe[0x1cb60d + 27 * i..]).word()? as usize;
+            if pic >= 40 {
+                return Err(invalid("invalid building picture"));
+            }
+            pictures[i] = pic;
+            let entry = Reader(&exe[0x1cb380 + 2 * i..]).word()?;
+            if entry != u16::MAX {
+                indoor.insert(k, compile(r.0, entry as usize)?);
+            }
+        }
         if !chop.iter().filter_map(|s| s.fell).eq(0..4) {
             return Err(invalid("invalid felling stages"));
         }
@@ -44,7 +70,14 @@ impl Scripts {
         Ok(Self {
             chop,
             level,
-            mill,
+            pictures,
+            indoor,
+            sow: compile(r.0, 743)?,
+            harvest: compile(r.0, 895)?,
+            fish: [2701, 2762, 2823, 2518, 2579, 2640]
+                .into_iter()
+                .map(|i| compile(r.0, i))
+                .collect::<Result<_>>()?,
             build,
         })
     }
@@ -55,7 +88,11 @@ impl Scripts {
             build: Default::default(),
             chop: poses.clone(),
             level: poses.clone(),
-            mill: poses,
+            indoor: Default::default(),
+            pictures: [0; 32],
+            sow: poses.clone(),
+            harvest: poses.clone(),
+            fish: vec![poses; 6],
         }
     }
 }
@@ -73,18 +110,16 @@ fn compile(data: &[u8], start: usize) -> Result<Vec<PoseStep>> {
         let phase = (pc & 7) as u8;
         pc += 1;
         match op {
-            0 if ret.is_none() => {
+            // ANIMS::Step has one return register. A second call replaces
+            // it (e.g. the mill calls another sequence before returning).
+            0 => {
                 ret = Some(pc);
                 pc = usize::from(arg);
             }
             1 if !out.is_empty() && fell == if start == 89 { Some(4) } else { None } => {
                 return Ok(out)
             }
-            2 => {
-                pc = ret
-                    .take()
-                    .ok_or_else(|| invalid("script stack underflow"))?
-            }
+            2 => pc = ret.ok_or_else(|| invalid("script return without call"))?,
             3 if start == 89 && (1..=5).contains(&arg) && fell.is_none() => {
                 fell = Some(arg as u8 - 1)
             }
@@ -106,6 +141,21 @@ fn compile(data: &[u8], start: usize) -> Result<Vec<PoseStep>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_second_call_replaces_the_return_register() {
+        let data = [
+            [0; 6],
+            [0, 3, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 7], // returning here would be invalid
+            [0, 5, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 1],
+            [0, 42, 0, 0, 0, 255],
+            [0, 0, 0, 0, 0, 2],
+        ]
+        .concat();
+        let steps = compile(&data, 0).unwrap();
+        assert_eq!((steps.len(), steps[0].picture), (1, 42));
+    }
     #[test]
     fn bounded_interpreter_and_zero_time_instructions() {
         let program = [

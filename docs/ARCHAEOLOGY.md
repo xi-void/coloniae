@@ -345,7 +345,177 @@ screen (`game/desktop.cpp:1510–1528`).
   The installed normal and pressed gloves are `handa` and `handb`
   (`game/desk.cpp:464–482`). The road gloves apply outside the menu.
 
-**Native validation.** X11 tests check the physical pointer against the
-actual compact button rectangles. D27 records the limited scope of movement.
-The user's observation supports the DOS flag interaction. Exact timing and
-mixed-site choices still need a matched DOS input trace.
+**M006 validation.** X11 tests originally covered the compact flag buttons.
+The [M007 desktop review](#m007-gold-desktop-review) supersedes that layout
+and verifies the entrance flag against a direct DOS capture.
+
+## M007 food, mines, tools and distribution
+
+Evidence below comes from the user's reconstruction and the separate German
+Gold V1.51 installation. Offsets are file offsets in that installation's
+`S2.EXE`. They are not portable addresses. The executable is read as data.
+The traces establish program logic and data layout. They do not establish an
+exact DOS tick trace or an exact match to the DOS framebuffer.
+
+### Simulation evidence
+
+| Confidence and reference | Finding |
+| --- | --- |
+| High · `include/game.hpp:25–58`, `include/building.hpp:171–196`, `game/gametabs.cpp:185–362` | Ware and job numbers address different inventories. The 27-byte building records start at `0x1cb60c`. Read picture at +1, job and output at +3/+4, steps at +7, four input and capacity entries at +8/+12, boards and stone at +16/+17 and size at +22. The Roman job records at `0x1cb96c` use eight bytes each. Check the tool at +3. The installed-data loader validates costs, sizes, jobs, tools, inputs, capacities, steps and fixed products for all 15 supported workplaces. Metalworks output is selected at completion. |
+| High · `game/sites.cpp:51–57,377–409`, `game/buildings.cpp:2425–2443` | The large site footprint walks west, northeast and east successively, reaching the west, northwest and northeast neighbours. Construction size codes differ from the site layer. A mine uses a mine site and four boards. A large farm uses three boards and three stone. |
+| High · `game/trans.cpp:1096–1166`, `game/buildings.cpp:792–890,907–1022,1167–1240` | Workers move first. Stock requests run every 240 frames and dispatch every 16. Work runs on the 48-frame phase offset by two. Start requires the entire recipe. Finish creates output, then the worker carries it outside. A finished item and an item delivered to the depot are separate facts. |
+| High · `game/buildings.cpp:130–145,1881–1933,1960–1981,2008–2057`, `game/random.cpp:76–100` | Search rings begin by moving northwest, then visit the six directions starting east. A center hit does not skip the ring search. Spot selection uses one inclusive range draw for a nonempty result. A farmer looks for ripe grain first, then fertile land on the same continent, within radius two. Fishing searches out to radius eight for all-water nodes with kind zero and a positive amount. |
+| High · `game/trans.cpp:164–167`, `game/owner.cpp:240–254,363–454`, `include/map.hpp:291–293`, `game/mapaimer.cpp:470–484`, `game/aimer.cpp:399–426` | The earlier tree guard in `Grow` returns on odd ticks **before** the field counter. Field rows 0, 1, 2 advance on ticks 2, 6, 8. The counter spans 256 rows even on short maps, giving a 768-tick cycle. Harvest stage three gives one grain. Sowing selects one of two appearances. Stubble counts down on the separate 256-tick decay schedule. |
+| High · `game/buildings.cpp:2062–2242`, `include/map.hpp:317–328`, `game/owner.cpp:484` | Mines need a meal before searching the center and radius two. Coal, ore, gold and granite have masked tags 0x40, 0x48, 0x50 and 0x58. Low three bits count units. Charge one mineral and the first stocked meal in fish, bread, ham order. Each meal type holds two. An unsuccessful search causes exhaustion without spending the meal. A well checks positive groundwater (0x20) without withdrawing any. |
+| High for requirements · `game/gametabs.cpp:185–283`, `game/inventory.cpp:330–395`, `game/buildings.cpp:847–865,947–986` | Mill turns one grain into flour. Bread needs flour and water. Pork needs grain and water, then the slaughterhouse makes ham. Smelting uses ore and coal. A tool needs one iron and one board. Training a specialist uses a helper and the profession's tool when required. Gold's inclusive lottery and last tool carrier case admit unintended results. See D29. |
+| High for scores, partial for cross-consumer ordering · `game/orders.cpp:601–650`, `game/buildings.cpp:1386–1417`, `game/priority.cpp:40–92,99–145,337–360` | Compare stock plus inbound, breaking ties in input order. For fresh output the recipient score combines one part missing percentage with three parts player preference, integer division by four. Three foods share one setting per mine. Grain and water at the same workplace have distinct settings. The single-depot admission policy is a native subset. |
+| High · `game/transport.cpp:277–355`, `game/road_carrier.cpp:109–387`, `game/priority.cpp:148–156,286–312`, `include/warecarry.hpp:8–14` | Select unclaimed loads for the segment by transport rank, oldest equal rank first. A full nonfinal flag is passable when an eligible outgoing load can be picked up for that segment. Check one step out and again at arrival. A carrier can take the return ware and put down the incoming one without ever needing a ninth slot. D31 accounts for the original missing custody update. |
+| Partial · `game/mapaimer.cpp:447–468,665–669`, `game/anims.cpp:101–168`, `include/romanim.hpp`, `game/mapdraw.cpp:531,744,809,985–1015`, `game/objpics.cpp:73–78,134–137` | Fishers face their target from shore. The reconstruction has two decrement paths. Verify live depletion in DOS. Roman work programs have a single overwritten return register. The script table starts at `0x1cb380`. Building anchors use `0x1c8718`, and held sprites use `0x1cb4b8`. Work, field variants, carried products and layering need matched DOS captures. |
+
+### German priority windows
+
+- **Navigation, high confidence.** `game/desktop.cpp:346,605–607,930–931,1828–1885`
+  and `game/gamemenu.cpp:137–161,192–229` connect M or the second panel
+  icon to the centered 190 × 238 main selector. The top-left action opens
+  distribution. The top-right action opens tools. The book in HQ is unrelated.
+- **Window definitions, high confidence.** `game/priowin.cpp:227–275,447–489,534–641,650–775`
+  defines the 226 × 256 distribution frame. Six 34 × 34 buttons start at
+  (11, 21). The headline is at y=53. Each row moves down 34 pixels.
+  Both 26 × 26 buttons straddle a 120 × 16 bar, with a small label just above.
+  The separate 166 × 432 tool window uses twelve pairs of tool-specific
+  buttons on a 28-pixel pitch and 80 × 16 bars. Both have German information
+  and defaults buttons. The title and help references are in
+  `include/gametext.hpp`, `include/helpdef.hpp` and `game/helpdefs.cpp:28–29`.
+- **Installed resource cross-check.** At load time read tool preferences
+  (`0x1cb30f`), transport order (`0x1cb31b`), building preferences
+  (`0x1cb329`), six 36-byte page descriptions (`0x1cd98b`) and twelve
+  16-byte tool button pairs (`0x1cdae1`). Validate page IDs and row counts.
+  `game/textarray.cpp` describes type 64999, a count and a nested memory
+  object with relative offsets. Use the original DOS bytes from `DATA/TXT/ONGAME.GER`
+  and `NAMES.GER` for direct glyph lookup. The two help files come from
+  `DATA/ONLINE`. `DATA/RESOURCE` supplies font11, font09, title states,
+  borders and close/roll controls. `DATA/IO/IO` supplies the category and tool
+  icons, grey bevels, stone fill and back_05 ground.
+- **Controls, high confidence.** `game/controls.cpp:157–171,203–265,577–614,912–941,985–1010,1445–1459,2294–2430`
+  uses a passive, hovered or pressed button with capture. Release inside
+  commits once. Leaving and returning while held restores the pressed state.
+  Sliders here only draw. Their inset is three pixels on all sides and
+  filled width truncates after multiplication by the percentage. Color indices
+  are 137 below 15, 5 below 50 and 45 otherwise. No numeric percentage is
+  printed on a plain bar. The unused `Store` helper does not establish a
+  draggable control. Do not retain a latched selection highlight on category
+  buttons. The headline identifies the active page.
+- **Frame and text.** `game/frame.cpp:42–86,119–136,179–212,311–365`,
+  `game/picbutton.cpp:83–157`, `game/desktop.cpp:1096,1139,1374–1395,1681–1720`,
+  `game/textwin.cpp:383–426,445–487,562–590,630–644` and
+  `game/gamectl.cpp:209–217` support frame movement, roll-up to 32 pixels,
+  tip remapping, text fitting and help. The tests compare fixed native frames
+  and fresh redraws. Exact clipping, pointer capture outside the native window,
+  help wrapping and palette transitions still need comparison to DOS.
+- **Disputed mapping.** The displayed third water recipient is the pig farm.
+  The application table in `game/priority.cpp:92` instead points to the donkey
+  breeder. Keep label and effect together. See [D32](DEVIATIONS.md).
+
+## M007 Gold desktop review
+
+References below refer to the reconstructed German Gold tree. Direct comparisons
+used a private copy of the user's German 1.51 installation. See the
+[measurement protocol](M007_VERIFICATION.md#direct-dos-comparisons) and
+[limits D33 and D34](DEVIATIONS.md). No RttR graphic or font was substituted.
+
+### Input and host pacing
+
+- **High confidence, keyboard.** In `game/sysglobals.cpp:57` speed starts at
+  one. `game/desktop.cpp:710–717` handles V while unpaused, doubling normal
+  speed or returning to normal. Alternate number-key speeds are cheat controls.
+  `GAMEFILE::Tick` in `game/gamefile.cpp:234–249` repeats the transport step
+  while advancing a separate visual phase once. `game/gamewin.cpp:174–190`
+  places IO picture 146 at view width minus 44, y=20. The 12-pixel inset
+  matters. Native V scales accrued time before the 8 Hz pump. It preserves
+  outstanding ticks and fractions. Matching every accelerated animation
+  phase is unverified.
+- **High confidence, right button.** `WINMGR::Mouse` in
+  `game/winbase.cpp:1075–1133` routes press to the front window under the
+  pointer and release to the focused receiver. `game/controls.cpp:196–262,755–780`
+  lets a child handle the event first. The ordinary button does not take
+  right-down, so the containing window can dismiss. Native input cancels
+  any armed command and consumes the remainder of that gesture. A press on
+  terrain owns the drag even if the pointer would subsequently cross a panel.
+- **Confirmed direction and measured gain at normal zoom.**
+  `game/mouse.cpp:274–283,409–433,492–524,935` keeps motion deltas separate
+  from the locked location. Movement over two pixels disqualifies a click.
+  `game/desk.cpp:464–482,539–620` freezes the scroll hand.
+  `game/gamewin.cpp:206–268,388–391` enters and leaves drag mode and adds
+  positive deltas to the camera. On DOS a move of (+35,+14) displaced land
+  (−105,−42), then (+10,+5) added (−30,−15). Repeated event routing could
+  explain this factor. See `DESKTOP::Mouse` in `game/desktop.cpp:903–910`
+  and `game/winbase.cpp:543–561,1083–1086,1160` for direct, focused and
+  hover paths. The cause and generality across drivers remain uncertain.
+  Rust applies the measured factor to all accumulated displacement once
+  the two-pixel tolerance is crossed. Original sub-threshold scrolling may differ.
+
+### Activity window
+
+- **High confidence, placement and controls.**
+  `game/desktop.cpp:1227–1304,1423,1510–1528` chooses an existing building
+  or a terrain action and positions the window 40 pixels to the right of
+  the pointer when it fits, otherwise to the left. Center vertically ten
+  pixels above the pointer and constrain the frame to the screen.
+  `game/actwin.cpp:441–480,614–687,750–787,829–958,1044–1152,1180–1286`
+  sets up the 202-pixel-wide frame. Fitted heights are 98 for a road draft
+  and 138 plus the optional gallery for actions. The page and size rows
+  begin at (11,21) and (11,65). Each tab takes 36 × 44 pixels. Ordinary
+  action buttons divide 180 pixels between them. The gallery starts at
+  (11,109) with five columns on a 36-pixel pitch and eight pixels of extra
+  height. The first eligible subtarget gets initial focus except on the
+  dig page. Changing tabs does not request another pointer move. A mixed
+  site can open construction before the flag action. A flag-only site
+  targets Build Flag. Opening alone never submits the focused command.
+- **High confidence, catalogue lookup.** `include/building.hpp:171–196`
+  describes the packed 27-byte building record in German S2.EXE at
+  `0x1cb60c`. Read group at +0, picture word at +1, output at +4, inputs
+  from +8, size at +22 and lock word at +23. Traverse types in order.
+  `ROM_ICON.LST` uses the picture index, which can differ from type ID.
+  HQ type 24 has no catalogue choice. Harbor sites and military proximity
+  require separate checks. See `game/sites.cpp:704–732` for the four-ring
+  restriction. In the native sandbox only HQ currently contributes to it.
+  Campaign unlock state is absent. Site size gates tabs, then a separate
+  build check gates each command. Disabled choices use the installed artwork.
+  See `game/controls.cpp:157–170,577–631,2357–2430` and
+  `game/gamectl.cpp:209–217` for shading and press states.
+
+### Stock, sites, production and text
+
+- **High confidence, layout.** `BLDWIN::Setup` and drawing in
+  `game/bldwin.cpp:309–452,623–644,663–694,808–972` give inventory a
+  167 × 416 frame and site or production a 226 × 194 frame. The canvas
+  starts at (11,22). `game/statswin.cpp:122–137` staggers four cells
+  and five by 14 pixels with a 28-pixel pitch and a 40-pixel row step.
+  Occupation order and ware carry pictures are distinct. Pictures 2298
+  and 2299 supply the cell and count strip. Numbers end at x+13, with
+  colour ramp 1 for stock and 136 for zero.
+- **High confidence, typography and backdrop.** `FONT::Load/Width/Put`
+  in `game/font.cpp` and `game/textout.cpp:38–58,68–100,160–194` work
+  on Gold bytes. Preserve the German character mapping, subtract 32 for
+  glyph lookup and sum the original advances, including spaces, over the
+  printable range through 0xbf. Glyph raster data carries the shadow.
+  Inventory uses font 11. The earlier prototype used 09 for counts.
+  `game/frame.cpp:42–86,179–212`, `BACKDROP::Draw` in `game/picture.cpp`
+  and `CLIP::Tile` in `game/clip.cpp` locate the background relative to
+  the parent. Sample at (11,21) before the bottom corner patches. A
+  one-pixel origin change affects the entire tiled field.
+- **Confirmed for the woodcutter.** The site caption reads “Auftrag der
+  Baustelle” above the commissioned building. No numerical construction
+  percentage appears in this view. `game/mapdraw.cpp:462–475` uses five
+  images per picture beginning at 250, with shadow one index later.
+  The completed window reflects staffing, input stock, product and work
+  rate. See `SLIDER::Draw` in `game/controls.cpp:2326` for vertical
+  centering and `game/desktop.cpp:1681–1720` for help lookup.
+- **Source-confirmed display calculation, partial visual coverage.**
+  `game/trans.cpp:1119` and `game/buildings.cpp:792–811,1242–1281`
+  accumulate two units for starting or continuing work and one for
+  dispatch. Every 960 frames before the next 48-frame work pass, truncate
+  (3 × work + 2 × previous) / 3 and display 100 from 97 upward.
+  The counters do not choose tasks, consume stock or advance an RNG.
+  Unobserved production states, clipping and multi-window overlap still
+  need direct comparison.

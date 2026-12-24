@@ -41,7 +41,12 @@ impl Logistics {
         }
     }
 
-    pub(super) fn advance_worker(&mut self, net: &mut Network, w: &mut Worker) -> bool {
+    pub(super) fn advance_worker(
+        &mut self,
+        net: &mut Network,
+        w: &mut Worker,
+        rng: &mut crate::sim::GameplayRng,
+    ) -> bool {
         if let Some(m) = &mut w.motion {
             // Gold decrements an unsigned remaining fraction each tick.
             // Reaching zero clears MOVING. Idle dispatch runs next tick.
@@ -69,7 +74,7 @@ impl Logistics {
             return true;
         }
         match w.duty {
-            Duty::Workplace(f, task) => self.workplace(net, w, f, task),
+            Duty::Workplace(f, task) => self.workplace(net, w, f, task, rng),
             Duty::Porter => {
                 if w.node == self.depot.position {
                     if self.depot.gate.is_none() {
@@ -231,24 +236,31 @@ impl Logistics {
         }
     }
 
+    // Gold Best uses ware class first, then the oldest equal-priority
+    // entry. Slot reuse cannot change a queue tie.
+    fn eligible(&self, f: FlagId, r: RoadId) -> Option<WareId> {
+        self.slots
+            .get(&f)?
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|id| {
+                let b = &self.wares[id];
+                b.next == Some(r) && b.claimed_by.is_none()
+            })
+            .min_by_key(|id| {
+                let b = &self.wares[id];
+                (self.works.priorities.rank[b.material as usize], b.queued)
+            })
+    }
+
     fn select(&self, road: &Segment, r: RoadId, pos: usize) -> Option<(FlagId, WareId)> {
         let mut ends = [road.from, road.to];
         if pos * 100 / road.steps.len() >= 30 {
             ends.reverse();
         }
         for f in ends {
-            // One ware priority. Gold walks newest-first and accepts equal
-            // priority, giving the oldest entry precedence even after reuse.
-            if let Some(id) = self
-                .slots(f)
-                .into_iter()
-                .flatten()
-                .filter(|id| {
-                    let b = &self.wares[id];
-                    b.next == Some(r) && b.claimed_by.is_none()
-                })
-                .min_by_key(|id| self.wares[id].queued)
-            {
+            if let Some(id) = self.eligible(f, r) {
                 return Some((f, id));
             }
         }
@@ -271,9 +283,22 @@ impl Logistics {
                 return;
             }
             if !inside && self.full(f) && target.abs_diff(pos) <= 1 {
-                self.counts.blocked += 1;
-                w.waiting = Some(Wait::FullFlag);
-                return;
+                // RunCarrier probes one step out, then rechecks at the
+                // flag. Only the return load on this road can free a slot.
+                let Some(back) = self.eligible(f, r) else {
+                    self.counts.blocked += 1;
+                    w.waiting = Some(Wait::FullFlag);
+                    return;
+                };
+                if pos == target {
+                    self.wares.get_mut(&back).unwrap().claimed_by = Some(w.id);
+                    self.take(w, back);
+                    assert!(self.put(net, f, id));
+                    w.goal = road.other(f);
+                    w.last_progress = self.tick;
+                    self.counts.exchanges += 1;
+                    return;
+                }
             }
             if pos == target {
                 if self.put(net, f, id) {

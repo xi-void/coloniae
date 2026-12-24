@@ -238,6 +238,20 @@ impl<'a> Queries<'a> {
                 .is_some_and(|t| t.has_road(self.world.wrap(n)))
     }
 
+    pub fn resource(self, n: Node) -> u8 {
+        self.topology
+            .and_then(|t| t.resources.get(&self.world.wrap(n)))
+            .copied()
+            .unwrap_or_else(|| self.world.get(Layer::Resources, n))
+    }
+
+    fn marked(self, n: Node) -> bool {
+        self.world.get(Layer::Sites, n) & 0x80 != 0
+            || self
+                .topology
+                .is_some_and(|t| t.footprints.contains(&self.world.wrap(n)))
+    }
+
     pub fn terrain(self, n: Node) -> Terrain {
         // Map::decode validates both texture planes before a World can escape.
         Terrain(
@@ -267,7 +281,7 @@ impl<'a> Queries<'a> {
         if solid_decor
             || object & 0xc000 == 0x4000
             || matches!(class, 0xcc00 | 0xd000 | 0xdc00 | 0xe400)
-            || w.get(Layer::Sites, n) & 0x80 != 0
+            || self.marked(n)
         {
             Occupancy::Closed
         } else if w.border(n) {
@@ -306,7 +320,7 @@ impl<'a> Queries<'a> {
             can_pass: occupancy != Occupancy::Closed,
             can_grow: false,
             road_blocked: occupancy != Occupancy::Clear || self.has_road(n),
-            marked: w.get(Layer::Sites, n) & 0x80 != 0,
+            marked: self.marked(n),
         };
         if site.road_blocked {
             return site;
