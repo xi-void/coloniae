@@ -193,6 +193,23 @@ and a replacement arrives. Pause blocks fresh policy orders. Turning
 export off leaves committed shipments in transit. See the [reproducible
 training run](docs/M013_VERIFICATION.md#building-information-and-warehouse-management).
 
+**Exploration and attack.** With **Aufklärung** on, a scout opens the
+map permanently. You can still watch activity and click a manned hostile
+post or headquarters after the scout leaves. Check the available force in
+**Aktionsfenster**, choose a number and rank preference, then click the
+crossed swords. Range, frontier, garrison strength and routes still apply.
+The neighboring lens opens display actions, including **Beobachtungsfenster**.
+After capture, click the house for its garrison and connect the new
+entrance flag to your own roads for supplies and reinforcements.
+See [conquest and combat](docs/M013_CONQUEST.md) for the checks and open questions.
+
+In **Militär**, hover over either end of the last three rows. The open
+**Hauptauswahl**, **Gebäude** and **Produktivität** windows show the same
+German description. Occupied posts show the corresponding flag with zero,
+one or two bars. The coin stop sign has a separate role. Personnel marked
+**Auslagern** now leave individually as the door frees up. See the
+[M013 playtest](docs/M013_PLAYTESTING.md) for timings and limitations.
+
 ## Display
 
 Press **Alt+Enter** to switch between a resizable window and borderless
@@ -342,6 +359,9 @@ See [evidence and outstanding differences](docs/M009_CAMPAIGN.md) and
 
 ## Save and load
 
+A successful manual save or autosave clears old save reminders from
+**Post** and restarts the interval. Cancelling leaves the reminder in place.
+
 In `--play`, `--hq`, `--economy` or a loaded settlement, **F2** opens
 *Spiel speichern?* and **F1** opens Load while running. **Ctrl+S** and
 **Ctrl+O** also work while paused. Time keeps passing with a window open
@@ -354,7 +374,11 @@ Traffic or wildlife uses [v6](docs/NATIVE_SAVES.md#traffic-and-wildlife-v6).
 Historical productivity samples, a pending page-wide command or cargo
 awaiting a destination use [v7](docs/NATIVE_SAVES.md#management-and-productivity-v7).
 [Version 8](docs/NATIVE_SAVES.md#statistics-post-and-free-play-v8) adds
-the historical charts, Post and configured free games. This build reads v1–v8. Keep an older backup to play again on an earlier build.
+the historical charts, Post and configured free games.
+[Version 9](docs/NATIVE_SAVES.md#combat-extension-v9) preserves timed
+encounters, rival losses and the original architecture of captured posts.
+[Version 10](docs/NATIVE_SAVES.md#evacuation-extension-v10) preserves HQ
+loss, wandering survivors and fading skeletons. This build reads v1–v10. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -693,6 +717,9 @@ also run without a display.
 export S2_DATA="$HOME/Games/siedler2"
 # Optional, for the FluidSynth regression with your own external bank
 export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
+# Optional private Roman II tests read isolated copies outside the repository.
+# S2_SOLDIER_SAVE uses tick 24570 and S2_DISPATCH_SAVE uses tick 49396.
+# S2_DEFEAT_SAVE uses tick 53567, payload CRC32 89e39c5e.
 cargo test --release --locked -- --include-ignored --nocapture
 cargo run --release --locked --example replay
 cargo run --release --locked --example viewport

@@ -69,7 +69,6 @@ fn required(m: Material) -> u16 {
 impl Campaign {
     pub(crate) fn can_demolish(&self, n: Node) -> bool {
         !self.halted()
-            && !self.domain.captured.contains_key(&n)
             && !self.military.battles.iter().any(|b| b.target == n)
             && self
                 .maritime
@@ -83,6 +82,8 @@ impl Campaign {
         self.borders(net, l);
     }
     pub(super) fn release_site(&mut self, net: &Network, l: &mut Logistics, n: Node, f: FlagId) {
+        self.domain.captured.remove(&n);
+        self.combat.builders.remove(&n);
         self.military.posts.withdraw_post(net, l, n);
         self.maritime.yards.remove(&n);
         l.shipyards.remove(&n);

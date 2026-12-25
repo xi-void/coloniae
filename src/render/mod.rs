@@ -50,6 +50,7 @@ pub struct Renderer<'a> {
     pixels: Vec<u32>,
     visible: Vec<(Node, [Vertex; 4])>,
     cues: Vec<(Node, u8, u8)>,
+    military_substep: u8,
     max_lift: i32,
     grades: std::collections::BTreeMap<Node, u8>,
 }
@@ -77,6 +78,7 @@ impl<'a> Renderer<'a> {
             pixels: vec![0; (size.w * size.h) as usize],
             visible: Vec::new(),
             cues: Vec::new(),
+            military_substep: 0,
             max_lift: i32::from(highest) * HEIGHT_SCALE,
         }
     }
@@ -121,6 +123,9 @@ impl<'a> Renderer<'a> {
         )
     }
 
+    pub fn military_substep(&mut self, fraction: u8) {
+        self.military_substep = fraction.min(15);
+    }
     pub fn draw_play(
         &mut self,
         camera: Camera,
@@ -168,6 +173,9 @@ impl<'a> Renderer<'a> {
             (net, home)
         });
         let rivals: Vec<_> = campaign.into_iter().flat_map(|c| c.rival_views()).collect();
+        let mut flag_bands = campaign
+            .zip(economy)
+            .map(|(c, (l, _))| c.flag_bands(self.world, l));
         let grades = construction.map(|(net, _)| net.grades());
         if grades.map_or(!self.grades.is_empty(), |new| new != &self.grades) {
             self.grades = grades.cloned().unwrap_or_default();
@@ -197,7 +205,7 @@ impl<'a> Renderer<'a> {
                 } else {
                     net.road_byte(n)
                 };
-                if byte == 0 && campaign.is_some_and(|c| c.visible(n)) {
+                if byte == 0 {
                     for (top, _) in &rivals {
                         byte = top.road_byte_inner(n, 0);
                         if byte != 0 {
@@ -217,9 +225,28 @@ impl<'a> Renderer<'a> {
                 fauna.entry(a.node).or_insert_with(Vec::new).push((id, a));
             }
         }
+        // A door crossing belongs to the building under the figure, even
+        // while the attacker and the building still have different owners.
+        let mut crossing = std::collections::BTreeSet::new();
+        let mut note_door = |at, motion: crate::logistics::Motion| {
+            if motion.speed != 0 {
+                match motion.direction {
+                    NorthWest => {
+                        crossing.insert(at);
+                    }
+                    SouthEast => {
+                        crossing.insert(motion.from);
+                    }
+                    _ => {}
+                }
+            }
+        };
         let mut actors = std::collections::BTreeMap::new();
         if let Some((l, _)) = economy {
             for worker in l.workers() {
+                if let Some(m) = worker.motion {
+                    note_door(worker.node, m);
+                }
                 actors
                     .entry(worker.node)
                     .or_insert_with(Vec::new)
@@ -229,6 +256,9 @@ impl<'a> Renderer<'a> {
         let mut visitors = std::collections::BTreeMap::new();
         for &(_, side) in &rivals {
             for w in side.workers() {
+                if let Some(m) = w.motion {
+                    note_door(w.node, m);
+                }
                 visitors
                     .entry(w.node)
                     .or_insert_with(Vec::new)
@@ -247,17 +277,24 @@ impl<'a> Renderer<'a> {
                     .push((owner, job, motion));
             }
         }
+        let mut fighting = std::collections::BTreeMap::new();
         let mut patrols = std::collections::BTreeMap::new();
         if let Some(c) = campaign {
             let mut add = |at, job, d| patrols.entry(at).or_insert_with(Vec::new).push((job, d));
             for (at, d, _) in c.shipwrights() {
                 add(at, Job::Shipwright, d);
             }
-            for (at, r, d) in c.defenders() {
-                add(at, Job::RANKS[r as usize], d);
-            }
-            for b in c.armies() {
-                add(b.position(), Job::RANKS[b.rank as usize], b.facing());
+            c.military_scene(
+                self.world,
+                |n, owner, job, m| {
+                    arrivals.entry(n).or_default().push((owner, job, m));
+                },
+                |n, actor| fighting.entry(n).or_insert_with(Vec::new).push(actor),
+            );
+        }
+        for (&at, column) in &arrivals {
+            for &(_, _, motion) in column {
+                note_door(at, motion);
             }
         }
         for &(n, corners) in &self.visible {
@@ -265,8 +302,7 @@ impl<'a> Renderer<'a> {
                 continue;
             }
             let Vertex { x, y, .. } = corners[0];
-            let live = campaign.is_none_or(|c| c.visible(n));
-            let rivals = if live { rivals.as_slice() } else { &[] };
+            let rivals = rivals.as_slice();
             let object = if let Some((net, sprites)) = construction {
                 if let Some((l, workers)) = economy {
                     let mut paint = settlement::Painter {
@@ -278,8 +314,15 @@ impl<'a> Renderer<'a> {
                         flags: sprites,
                         phase,
                     };
+                    let mut garrison =
+                        |side: &crate::logistics::Logistics, b: &crate::logistics::Building| {
+                            (b.kind.garrison() != 0 && b.staffed()).then(|| settlement::Garrison {
+                                inside: side.garrison_inside(b, campaign),
+                                band: flag_bands.as_mut().map_or(0, |classify| classify(n)),
+                            })
+                        };
                     paint.border(corners, net.queries().border_edges(n));
-                    if n == l.depot().position {
+                    if l.has_headquarters() && n == l.depot().position {
                         if let Some((file, [pic, shade, door])) =
                             campaign.and_then(|c| c.tent().map(|t| (c.bobs(), t)))
                         {
@@ -295,16 +338,39 @@ impl<'a> Renderer<'a> {
                             paint.headquarters(x, y, l, workers);
                         }
                     } else if let Some(site) = l.building_at(n) {
-                        paint.site(l, site, workers, x, y);
+                        if let Some(c) = campaign {
+                            paint.flags =
+                                workers.national(installed.unwrap().1, c.cast(c.builder(n, 0)));
+                        }
+                        paint.site(
+                            l,
+                            site,
+                            workers,
+                            (x, y),
+                            garrison(l, site),
+                            crossing.contains(&n),
+                        );
                     }
                     for &(top, side) in rivals {
                         let cast = campaign.unwrap().cast(side.depot().owner);
                         paint.flags = workers.national(installed.unwrap().1, cast);
                         paint.color = campaign.unwrap().color_slot(side.depot().owner);
-                        if n == side.depot().position {
+                        if side.has_headquarters() && n == side.depot().position {
                             paint.headquarters(x, y, side, workers)
                         } else if let Some(b) = side.building_at(n) {
-                            paint.site(side, b, workers, x, y)
+                            let c = campaign.unwrap();
+                            paint.flags = workers.national(
+                                installed.unwrap().1,
+                                c.cast(c.builder(n, side.depot().owner)),
+                            );
+                            paint.site(
+                                side,
+                                b,
+                                workers,
+                                (x, y),
+                                garrison(side, b),
+                                crossing.contains(&n),
+                            )
                         }
                         if let Some(flag) = top.flag(n) {
                             for s in paint
@@ -342,15 +408,20 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                rivals
-                    .iter()
-                    .find_map(|(top, _)| top.objects.get(&n).copied())
-                    .unwrap_or_else(|| net.queries().object(n))
+                let local = net.queries().object(n);
+                if crate::world::bones(local) {
+                    local
+                } else {
+                    rivals
+                        .iter()
+                        .find_map(|(top, _)| top.objects.get(&n).copied())
+                        .unwrap_or(local)
+                }
             } else {
                 self.world.object(n)
             };
             if let Some(remains) = Remains::read(object) {
-                if live && draw_remains(&mut self.indexed, self.gfx, n, remains, phase, (x, y)) {
+                if draw_remains(&mut self.indexed, self.gfx, n, remains, phase, (x, y)) {
                     self.cues.push((n, 46, 0));
                 }
             } else if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
@@ -366,7 +437,7 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                for &(id, animal) in fauna.get(&n).filter(|_| live).into_iter().flatten() {
+                for &(id, animal) in fauna.get(&n).into_iter().flatten() {
                     let a = &art.animals[animal.kind as usize];
                     let dir = animal.facing as usize;
                     let pic = if l.carcass(n, id) {
@@ -397,8 +468,7 @@ impl<'a> Renderer<'a> {
             if let (Some(ui), Some((run, _))) = (ui, session) {
                 ui.building_labels(&mut self.indexed, self.gfx, run, n, (x, y));
             }
-            if let (Some(c), Some((net, flags)), Some((l, art))) =
-                (campaign.filter(|_| live), construction, economy)
+            if let (Some(c), Some((net, flags)), Some((l, art))) = (campaign, construction, economy)
             {
                 let mut paint = settlement::Painter {
                     color: 0,
@@ -471,8 +541,8 @@ impl<'a> Renderer<'a> {
                     }
                 }
             }
-            if let (Some((net, flags)), Some((l, art))) = (construction, economy.filter(|_| live)) {
-                for &(owner, job, motion) in arrivals.get(&n).into_iter().flatten() {
+            if let (Some((net, flags)), Some((l, art))) = (construction, economy) {
+                for &(owner, job, mut motion) in arrivals.get(&n).into_iter().flatten() {
                     let (side, national) = if owner == l.depot().owner {
                         (l, flags)
                     } else if let Some(&(_, side)) =
@@ -494,15 +564,58 @@ impl<'a> Renderer<'a> {
                         flags: national,
                         phase,
                     };
-                    let at = paint.step_position(net, side, art, motion, (x, y));
+                    if motion.speed != 0 {
+                        motion.remaining =
+                            motion.remaining.saturating_add(15 - self.military_substep);
+                    }
+                    let door = if motion.direction == NorthWest {
+                        n
+                    } else {
+                        motion.from
+                    };
+                    let ground = std::iter::once(l)
+                        .chain(rivals.iter().map(|&(_, s)| s))
+                        .find(|s| {
+                            s.building_at(door).is_some()
+                                || (s.has_headquarters() && s.depot().position == door)
+                        })
+                        .unwrap_or(side);
+                    if let Some(c) = campaign {
+                        let builder = c.builder(door, ground.depot().owner);
+                        paint.flags = art.national(installed.unwrap().1, c.cast(builder));
+                    }
+                    let at = paint.step_position(net, ground, art, motion, (x, y));
+                    paint.flags = national;
                     paint.figure(
                         art,
                         job,
                         None,
                         false,
-                        (motion.direction as usize, usize::from(phase & 7)),
+                        (
+                            motion.direction as usize,
+                            if motion.speed == 0 {
+                                0
+                            } else {
+                                usize::from((255 - motion.remaining) / 32)
+                            },
+                        ),
                         at,
                     );
+                }
+                for &f in fighting.get(&n).into_iter().flatten() {
+                    let c = campaign.unwrap();
+                    if let Some(step) = art.fight(c.cast(f.owner), f) {
+                        let mut paint = settlement::Painter {
+                            color: c.color_slot(f.owner),
+                            node: n,
+                            cues: &mut self.cues,
+                            dst: &mut self.indexed,
+                            gfx: self.gfx,
+                            flags,
+                            phase,
+                        };
+                        paint.script(art, step, x, y);
+                    }
                 }
                 for &(job, d) in patrols.get(&n).into_iter().flatten() {
                     let mut paint = settlement::Painter {

@@ -284,6 +284,7 @@ fn unique_resident_general_keeps_id_and_all_sizes_obey_gold_floor() {
             let soldiers = roster(l, b.position);
             assert_eq!(soldiers.iter().sum::<usize>(), want);
             assert_eq!(l.occupation(b.flag, 0) as usize, want);
+            assert_eq!(l.garrison_inside(b, None), want);
             if want == 1 {
                 assert_eq!(soldiers, [1, 0, 0, 0, 0]);
             }

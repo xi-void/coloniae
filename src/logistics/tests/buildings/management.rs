@@ -338,7 +338,7 @@ fn dispatch_respects_transport_order_and_tools_held_for_the_porter() {
     }
     let mut l = run.logistics().unwrap().clone();
     assert!(l.manage(0, Manage::Transport(11, 0)));
-    l.process_transfers(run.network());
+    l.process_transfers(run.network(), true);
     let first = l.wares[&l.requests[0]].clone();
     assert_eq!(
         (first.source, first.target, first.material),
@@ -405,7 +405,7 @@ fn full_flags_and_outstanding_wares_do_not_freeze_personnel_exports() {
         assert!(l.manage(0, Manage::Storage(from, item, Export)));
     }
     for _ in 0..2 {
-        l.process_transfers(net);
+        l.process_transfers(net, true);
     }
     let id = l.depot.gate.unwrap();
     assert_eq!(l.workers[&id].duty, Duty::Transfer(to));

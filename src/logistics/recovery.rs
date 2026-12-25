@@ -3,6 +3,12 @@
 use super::*;
 use crate::world::Size;
 
+#[derive(Default, Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Evacuation {
+    pub hq_lost: bool,
+    pub searched: bool,
+}
+
 impl Logistics {
     pub fn can_demolish(&self, net: &Network, player: u8, position: Node) -> bool {
         // The headquarters is not a workplace. Gold omits its destroy button.
@@ -22,6 +28,13 @@ impl Logistics {
         if !self.can_demolish(net, player, position) {
             return false;
         }
+        let b = self.detach_workplace(net, position);
+        let f = b.flag;
+        self.destroy_workplace(net, b, f, position);
+        true
+    }
+
+    fn detach_workplace(&mut self, net: &mut Network, position: Node) -> Building {
         let f = self.works.at.remove(&position).unwrap();
         let b = self.works.buildings.remove(&f).unwrap();
         self.works.vacant.remove(&f);
@@ -37,6 +50,67 @@ impl Logistics {
         }
         self.shipyards.remove(&position);
         net.detach(position, f, b.kind.size() == Size::Large);
+        b
+    }
+
+    /// The building stock stays inside. Gate cargo belongs to the lost
+    /// flag, while deliveries still in transit stay with the old player.
+    pub(super) fn yield_post(&mut self, net: &mut Network, position: Node) -> Building {
+        let b = self.detach_workplace(net, position);
+        if let Some(id) = b.assigned {
+            self.dismiss(net, id);
+        }
+        self.cancel_deliveries(net, b.flag);
+        self.lose_junction(net, b.flag);
+        b
+    }
+
+    pub(super) fn lose_junction(&mut self, net: &mut Network, f: FlagId) {
+        // The entire queue leaves the graph here, without the individual
+        // pickups that normally update the waiting cost in take().
+        let slots = self.slots.remove(&f).unwrap_or_default();
+        self.load.waiting(f, 0).expect("empty junction");
+        for id in slots.into_iter().flatten() {
+            let v = self.wares.remove(&id).unwrap();
+            self.unassigned.remove(&id);
+            if let Some(by) = v.claimed_by {
+                self.workers.get_mut(&by).unwrap().pickup = None;
+            }
+            if v.to_building {
+                if let Some(b) = self.works.buildings.get_mut(&v.target) {
+                    b.inbound[v.material as usize] -= 1;
+                    self.works.index(v.target);
+                }
+            }
+            self.lost[v.material as usize] += 1;
+        }
+        // Explicit flag deliveries may also target a captured gate.
+        self.requests.retain(|id| {
+            if self.wares[id].target == f {
+                self.wares.remove(id);
+                false
+            } else {
+                true
+            }
+        });
+        let interrupted: Vec<_> = self
+            .wares
+            .iter()
+            .filter_map(|(&id, v)| (v.target == f).then_some(id))
+            .collect();
+        for id in interrupted {
+            self.wares.get_mut(&id).unwrap().to_building = true;
+            self.mark_unassigned(id);
+        }
+        let owner = self.depot.owner;
+        if net.draft().is_some() {
+            let _ = net.apply(owner, Edit::Cancel);
+        }
+        self.edit(net, owner, Edit::RemoveFlag(f))
+            .expect("detached entrance");
+    }
+
+    fn destroy_workplace(&mut self, net: &mut Network, b: Building, f: FlagId, position: Node) {
         // BUILDINGS::Remove skips ignition for an unfinished site.
         if b.stage == Stage::Ready {
             self.place_fire(net, position, crate::world::Remains::ignite(b.kind.size()));
@@ -64,32 +138,7 @@ impl Logistics {
             *total += count;
         }
         if let Some(store) = self.stores.remove(&f) {
-            for (total, &count) in self.lost.iter_mut().zip(store.stock.wares()) {
-                *total += u64::from(count);
-            }
-            // Workers already outside keep their jobs. A porter is the
-            // gate's transient actor, never an extra recruitable helper.
-            for w in self.workers.values_mut() {
-                if w.home == f {
-                    w.home = self.depot.flag;
-                    w.retry_revision = None;
-                    if w.porter() {
-                        w.duty = Duty::EvacuatingPorter;
-                    }
-                    if matches!(w.duty, Duty::Returning | Duty::EvacuatingPorter) {
-                        w.walk = None;
-                        w.path.clear();
-                    }
-                }
-                if w.duty == Duty::Transfer(f) {
-                    w.duty = Duty::Returning;
-                }
-            }
-            for job in Job::ALL {
-                for _ in 0..store.stock.workers[job as usize] {
-                    self.recover_field(net, position, job, Direction::SouthEast);
-                }
-            }
+            self.empty_store(f, position, store.stock, [0; 5]);
         }
         self.cancel_deliveries(net, f);
         // The campaign owns contested land and recalculates it from all
@@ -106,12 +155,67 @@ impl Logistics {
             for id in &self.works.garrisons {
                 let other = &self.works.buildings[id];
                 if other.staffed() {
-                    let delta = depot::extend(net, other.position, player, other.kind.radius());
+                    let delta =
+                        depot::extend(net, other.position, self.depot.owner, other.kind.radius());
                     self.depot.land = self.depot.land.saturating_add(delta);
                 }
             }
         }
-        true
+    }
+
+    pub(super) fn destroy_headquarters(&mut self, net: &mut Network) {
+        if !self.has_headquarters() {
+            return;
+        }
+        let (f, at) = (self.depot.flag, self.depot.position);
+        self.evacuation.hq_lost = true;
+        self.depot.logs.clear();
+        self.depot.gate = None;
+        self.depot.door_open = false;
+        self.clear_controls(f);
+        let stock = std::mem::take(&mut self.depot.stock);
+        let reserves = self.release_reserve();
+        net.remove_headquarters(at);
+        self.place_fire(net, at, crate::world::Remains::ignite(Size::Large));
+        self.empty_store(f, at, stock, reserves);
+        self.cancel_deliveries(net, f);
+        // Conquest removes the HQ junction even under overlapping claims.
+        // Ordinary store demolition still leaves a usable flag.
+        self.lose_junction(net, f);
+    }
+
+    fn empty_store(&mut self, f: FlagId, at: Node, stock: Inventory, reserves: [u8; 5]) {
+        // Reserved units still belong to inventory. A physical load has
+        // already been debited, even if its porter is just leaving the door.
+        for (total, &count) in self.lost.iter_mut().zip(stock.wares()) {
+            *total += u64::from(count);
+        }
+        let fallback = self.depots().next().map_or(self.depot.flag, |d| d.flag);
+        for w in self.workers.values_mut() {
+            if w.home == f {
+                w.home = fallback;
+                w.retry_revision = None;
+                if w.porter() {
+                    w.duty = Duty::EvacuatingPorter;
+                }
+                if matches!(w.duty, Duty::Returning | Duty::EvacuatingPorter) {
+                    w.walk = None;
+                    w.path.clear();
+                }
+            }
+            if w.duty == Duty::Transfer(f) {
+                w.duty = Duty::Returning;
+            }
+        }
+        for job in Job::ALL {
+            let held = Job::RANKS
+                .iter()
+                .position(|&rank| rank == job)
+                .map_or(0, |i| reserves[i]);
+            for _ in 0..usize::from(stock.workers[job as usize]) + usize::from(held) {
+                self.new_worker(fallback, at, job, Direction::SouthEast, Duty::Homeless(0));
+            }
+        }
     }
 
     fn cancel_deliveries(&mut self, net: &Network, removed: FlagId) {
@@ -218,9 +322,7 @@ impl Logistics {
             }
             // A porter can reclaim a load at its own entrance. Ordinary
             // output routing excludes that flag to avoid self-delivery.
-            let (to, next) = if (flag == self.depot.flag || self.stores.contains_key(&flag))
-                && self.accepts(flag, StockItem::Ware(m))
-            {
+            let (to, next) = if self.accepts(flag, StockItem::Ware(m)) {
                 (flag, None)
             } else {
                 let Some(to) = self.destination(net, flag, m) else {
@@ -373,9 +475,10 @@ impl Logistics {
 
     fn admits(&self, f: FlagId, job: Job) -> bool {
         // FindStore checks StopFigure. Export controls future redistribution.
-        !self
-            .management()
-            .policy(f, StockItem::Worker(job), Policy::Stop)
+        self.controls_store(f)
+            && !self
+                .management()
+                .policy(f, StockItem::Worker(job), Policy::Stop)
     }
 
     pub(super) fn return_depot(&self, net: &Network, f: FlagId, job: Job) -> Option<FlagId> {
@@ -384,13 +487,71 @@ impl Logistics {
 }
 
 impl Logistics {
+    // FIGURES::RunChaot decrements at a movement decision, never during
+    // interpolation. All settlements share one search opportunity.
+    pub(super) fn seek_shelter(
+        &mut self,
+        net: &mut Network,
+        w: &mut Worker,
+        timer: u8,
+        rng: &mut crate::sim::GameplayRng,
+    ) -> bool {
+        let remaining = match timer {
+            0 if Job::RANKS.contains(&w.job) => 254,
+            0 => 30 + (rng.draw() % 101) as u8,
+            1 => return false,
+            n => n,
+        };
+        if !std::mem::replace(&mut self.evacuation.searched, true)
+            && self.depots().any(|d| self.admits(d.flag, w.job))
+        {
+            if let Some((home, path)) =
+                forestry::trail_to(net, w.node, Some(forestry::MAX_WALK), |n| {
+                    let f = net.flag_at(n)?;
+                    self.admits(f, w.job).then_some(f)
+                })
+            {
+                w.home = home;
+                w.duty = Duty::Returning;
+                w.path = path;
+                return true;
+            }
+        }
+        // North-east first, then clockwise. The two shallow turns get
+        // six extra tickets each. Keep the draw in the gameplay stream.
+        let mut choices = [Direction::East; 18];
+        let mut len = 0;
+        for i in [5, 0, 1, 2, 3, 4] {
+            let d = Direction::ALL[i];
+            let to = net.base.world.neighbour(w.node, d);
+            if !net.queries().site(to).can_pass {
+                continue;
+            }
+            let weight = if matches!(i.abs_diff(w.facing as usize), 1 | 5) {
+                7
+            } else {
+                1
+            };
+            choices[len..len + weight].fill(d);
+            len += weight;
+        }
+        if len == 0 {
+            // Gold deletes a completely trapped figure without LeaveBones.
+            return false;
+        }
+        w.duty = Duty::Homeless(remaining - 1);
+        w.waiting = Some(Wait::Disconnected);
+        self.walk(net, w, choices[usize::from(rng.draw()) % len], false);
+        true
+    }
+
     /// Returns false only once this actor has physically passed a door.
     pub(super) fn walk_home(&mut self, net: &mut Network, w: &mut Worker) -> bool {
         if net.flag_at(w.node) == Some(w.home) {
             self.release(w);
         }
         let flag = net.flag_at(w.node);
-        if w.node == self.store(w.home).position {
+        if self.controls_store(w.home) && w.node == self.store(w.home).position {
             if let Some(id) = w.cargo {
                 // Only a load addressed to this store may enter its stock.
                 if !self.wares[&id].to_building || self.wares[&id].target != w.home {
@@ -428,6 +589,11 @@ impl Logistics {
                     w.waiting = Some(Wait::FullFlag);
                     return true;
                 }
+            }
+            if w.porter() && w.cargo.is_none() && self.depots().next().is_none() {
+                // Indoor porter tokens have no separate profession to recover.
+                self.release(w);
+                return false;
             }
             if !self.admits(w.home, w.job) {
                 if let Some(home) = self.return_depot(net, f, w.job) {

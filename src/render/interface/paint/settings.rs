@@ -242,14 +242,8 @@ impl Desk<'_> {
             View::Main => Some(rect(12, 166, 166, 12)),
             _ => None,
         };
-        if let (Some(r), Some(id)) = (tip, s.tip_for(win.view)) {
-            for y in r.1..r.1 + r.3 {
-                let start = y as usize * self.dst.stride() + r.0 as usize;
-                for p in &mut self.dst[start..start + r.2 as usize] {
-                    *p = self.gfx.panel_shade[*p as usize];
-                }
-            }
-            self.label(&art.labels[&id], r, false);
+        if let Some(r) = tip {
+            self.tip_line(r, run, false);
         }
     }
 

@@ -315,3 +315,8 @@ mod tests {
 
 #[cfg(test)]
 mod query_tests;
+
+/// Temporary casualties share the static fading class with felled trees and stubble.
+pub(crate) fn bones(word: u16) -> bool {
+    word & 0xfc00 == 0xd400 && matches!(word & 127, 47 | 48)
+}

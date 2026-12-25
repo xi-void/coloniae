@@ -1089,6 +1089,46 @@ outposts after HQ loss, dynamic leader decisions, tactical interception,
 seaborne expansion and end-screen behavior. These are [open M013 items](KNOWN_ISSUES.md).
 M014 routing and movement changes remain deferred.
 
+## Dispatch, visibility and military interaction
+
+This [playtesting pass](M013_PLAYTESTING.md) supersedes the earlier
+current-observer restriction, including fire and battle cues. The
+reported sequence 8 at tick 40,222 was unavailable. The copy of sequence
+12 at tick 49,396 reproduced both the long export gap and the blocked
+attack. The original slot was left untouched. Results do not establish
+an exact sequence 8 replay.
+
+| Check | Result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | Passed |
+| `cargo test --locked` | 247 passed, 89 installation or extended tests ignored |
+| `cargo test --release --locked --no-fail-fast -- --include-ignored --nocapture` | 336 passed, zero ignored. German installation, local SC-55 and both private regression variables supplied |
+| `cargo build --release --locked` | Passed. Native executable `target/release/settlers2-rs` |
+| German Gold 1.51 in DOSBox | The 166 × 12 Hauptauswahl field matched native pixels for all three occupation labels |
+| Release on isolated 1920 × 1080 X11 (Xvfb) | 854 × 480 fullscreen, sharp scaling. Verified warehouse transfers, shared hover, mouse-only attack controls and capture, save cancellation, successful save and restart. Silent mode. No physical panel assessment |
+| Roman II combined replay | Two departures at 49,397 and 49,417. Two attackers marched, losses went from zero to one. Restored at +32 and matched through +1,200 at 1×, 2× and 4× |
+| 100,000-tick congestion replay | Passed. Every step matched the recovered run |
+| 100,000-tick linked mills | 576 flags, 1,104 staffed roads, 1,212 peak workers, 46 completed sites, 1,170 deliveries, 424 flour in storage, 20 save round trips, zero wares stalled at the 2,400-tick threshold |
+
+The eight release examples completed, including all 19 campaign starts.
+The extended Roman II run reached 100,000 ticks with 28 ready AI buildings,
+51 workers, zero rejected sites and the game still running. In the separate
+100,000-tick *Der Ring* Free Play check the computer players had 40, 55
+and 61 buildings. Its native save round trip passed.
+
+Run the [verification commands](../README.md#verify) with the private
+fixture variables described in the playtest. On the X270, linked mills
+with seed 1234 measured tick p50/p95/p99 of 0.800/3.646/8.337 ms.
+Route samples measured 0.717/1.121/1.271 ms. Peak process memory was
+13,860 KiB. These timings include competing desktop and X11 work and
+are descriptive only. The regression checks are count and state based.
+
+A read-only review found no proprietary assets, saves, copied reference
+files or matching four-line source excerpts. The existing numeric lists
+were interface IDs and the synthetic XMI test. Slot 5 compared byte for
+byte with the working copy after testing. No fixtures or captures belong
+in the repository.
+
 ## Remaining M013 acceptance work
 
 * Play the ten Roman chapters and nine World maps interactively through
@@ -1106,3 +1146,68 @@ M014 routing and movement changes remain deferred.
   saves. Unreachable jobs and idle queues still require case-by-case
   diagnosis. No change to movement architecture or extension work is
   included in this milestone.
+
+## Conquest and authoritative map occupancy
+
+**25 December 2026.** See [M013 conquest](M013_CONQUEST.md) for the
+original evidence, reproduction steps, native frame comparisons, ownership
+checks, migration, combat and remaining acceptance work. Keep M013 open.
+
+| Check | Result |
+|---|---|
+| `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `git diff --check` | Passed |
+| `cargo test --locked` | 250 passed, 91 opt-in |
+| `cargo test --release --locked --no-fail-fast -- --include-ignored --nocapture` | 341 passed, zero ignored. 266 library, 47 desktop, 27 installation and one routing test. German Gold, local SoundFont and private soldier and dispatch fixtures supplied |
+| `cargo build --release --locked` | Passed. Ran `target/release/settlers2-rs` on isolated X11 at 854 × 480 fullscreen with sharp scaling |
+| `S2_LARGE_SOAK=1` congestion and linked mills release checks | Passed. At 100,000 ticks linked mills had 1,212 peak workers, 1,104 staffed roads, 1,170 deliveries and zero 2,400-tick stalls |
+| `S2_FREE_TICKS=100000` free settlement test | Der Ring had 36, 55 and 60 computer buildings. Restored and compared another 512 ticks |
+| `S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign` | Playing, no rejected scripted sites. Rival had 28 ready sites and 51 workers. Tick p50 13,533 ns and p95 90,276 ns in this run |
+| [Four-player Free Play combat](M013_CONQUEST.md#additional-free-play-checks) | Der Ring through tick 110,000. Six periods with active military orders and 62 successful checkpoint comparisons after restore |
+| [Roman II mouse capture and promotion](M013_CONQUEST.md#interactive-checks) | Loaded during coin delivery. All four later checkpoints matched through promotion to general. Verified withdrawal, replacement and another desktop reload at 61,954 |
+| Continued captured Roman II post | Another 100,000 ticks and 50 restore checks from the reconnected save at tick 57,270. Both generals, road and coin setting retained |
+
+Run the opt-in commands with `S2_DATA`, `S2_SOUNDFONT`,
+`S2_SOLDIER_SAVE` and `S2_DISPATCH_SAVE` pointing to external resources.
+These measurements used the local i5-6300U, sometimes with other builds
+running. They are observations, not performance targets.
+
+## Garrison pennants, evacuation and skeletons
+
+**25 December 2026.** See [M013 reconnaissance](M013_RECONNAISSANCE.md)
+for the occupation table, DOS comparisons, staged native assaults,
+save and replay checks, performance samples and remaining uncertainties.
+
+| Check | Result |
+|---|---|
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | Passed |
+| `cargo test --locked` | 258 passed, 94 opt-in |
+| `cargo test --release --locked --no-fail-fast -- --include-ignored --nocapture` | 352 passed, none ignored. 277 library, 47 desktop, 27 installation and one routing test. Same four external inputs as above |
+| `cargo build --release --locked` | Passed. Ran `target/release/settlers2-rs` on isolated X11 at 1920×1080 with `--silent --resolution 854x480 --fullscreen --scaling sharp --load` and a temporary checkpoint. Also checked 640×480, pause, scrolling and resume |
+| German Gold and DOSBox | All 72 count and animation phase combinations matched in the blue pennant comparison. Three of 197 samples required adjacent phases. Observed personnel leaving a demolished warehouse |
+| Native evacuation and combat | Restored the simulated attack during the escape and checked the loss ledger. Observed two eligible field deaths and a clear flag tile. The isolated 256-person test reached 211 distinct sampled skeleton tiles and a maximum tick time of 15.59 ms |
+
+The private comparison gallery stays outside the tree. Matched DOS
+captures of mass HQ and harbor evacuation and precise casualty timing
+are still outstanding. M013 remains open.
+
+## Follow-up · MISS201 saves and territorial survival
+
+The [save integrity report](M013_SAVE_INTEGRITY.md) records the first
+failing transition at tick 54,173 and the independent HQ attack at
+54,450. On the second branch seven occupied barracks and seven civilian
+buildings survived without storage. Another barracks fell separately at
+55,244. Free Play covers isolated posts, a protected road, construction,
+a warehouse or harbor and a second opponent. A staged DOSBox run
+confirmed hostile HQ fire, loss of the exposed gate and evacuation.
+Overlapping friendly cover at the HQ gate remains a documented exception.
+
+The report also covers national defender frames, the refusal cue,
+the fullscreen manual and automatic slot round trips, external inputs,
+repeatable stress runs and the release executable. These results supersede
+the earlier totals for this working tree. M013 remains open.
+
+Formatting, strict Clippy, 260 default tests and the release build passed.
+The release suite passed 357 tests with zero ignored, including the three
+private save regressions. The 256-person run peaked at 212 sampled
+skeleton tiles. All 19 short campaign sessions and the 100,000-tick
+Roman II, Free Play and large-economy runs passed.

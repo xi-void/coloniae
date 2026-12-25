@@ -247,67 +247,69 @@ impl Files {
             .reset(Info::read(path, snapshot).map_or(Interval::Off, |i| i.interval));
     }
 
-    fn save(&mut self, i: usize, run: &Replay<'_>, economy: bool) -> io::Result<()> {
+    fn save(&mut self, i: usize, run: &mut Replay<'_>, economy: bool) -> io::Result<()> {
         let path = self.path(i)?;
         let scenario = if economy {
             Scenario::Economy
         } else {
             Scenario::Settlement
         };
-        let snapshot = Save::capture(run, &self.map, scenario)?;
-        // Preflight before touching either the slot or its recovery copy.
-        let bytes = snapshot.encode()?;
-        Save::decode(&bytes)?.resume(run)?;
-        let info = Info {
-            number: self.count + 1,
-            interval: self.clock.interval,
-            fingerprint: crc32fast::hash(&bytes),
-        };
-        match std::fs::symlink_metadata(&path) {
-            Ok(meta) if !meta.is_file() => {
-                return Err(io::Error::other("refusing non-regular save target"))
-            }
-            Ok(_) => {
-                // Gold overwrites on release. Keep one previous manual save,
-                // and never replace damaged or incompatible files blindly.
-                let old = Save::read(&path)?;
-                let previous = Info::read(&path, &old);
-                if i == AUTO_SLOT {
-                    if previous.is_none() {
-                        return Err(io::Error::other(
-                            "unrecognized autosave, move it to a backup first",
-                        ));
-                    }
-                } else {
-                    let backup = path.with_extension("previous.s2rs");
-                    old.write(&backup, &self.root)?;
-                    if let Some(previous) = previous {
-                        previous.write(&backup)?;
+        let map = self.map.clone();
+        run.save_slot(&map, scenario, |snapshot, run| {
+            // Preflight before touching either the slot or its recovery copy.
+            let bytes = snapshot.encode()?;
+            Save::decode(&bytes)?.resume(run)?;
+            let info = Info {
+                number: self.count + 1,
+                interval: self.clock.interval,
+                fingerprint: crc32fast::hash(&bytes),
+            };
+            match std::fs::symlink_metadata(&path) {
+                Ok(meta) if !meta.is_file() => {
+                    return Err(io::Error::other("refusing non-regular save target"))
+                }
+                Ok(_) => {
+                    // Gold overwrites on release. Keep one previous manual save,
+                    // and never replace damaged or incompatible files blindly.
+                    let old = Save::read(&path)?;
+                    let previous = Info::read(&path, &old);
+                    if i == AUTO_SLOT {
+                        if previous.is_none() {
+                            return Err(io::Error::other(
+                                "unrecognized autosave, move it to a backup first",
+                            ));
+                        }
+                    } else {
+                        let backup = path.with_extension("previous.s2rs");
+                        old.write(&backup, &self.root)?;
+                        if let Some(previous) = previous {
+                            previous.write(&backup)?;
+                        }
                     }
                 }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-        let sum = snapshot.write(&path, &self.root)?;
-        self.saved_at = snapshot.tick();
-        self.clock.elapsed = 0;
-        self.count = info.number;
-        self.numbers[i] = info.number;
-        println!(
-            "Saved {} tick={} CRC32={sum:08x} #{}",
-            path.display(),
-            snapshot.tick(),
-            info.number
-        );
-        if let Err(e) = info.write(&path) {
-            eprintln!("Snapshot saved but slot metadata was not saved: {e}");
-        }
-        Ok(())
+            let sum = snapshot.write(&path, &self.root)?;
+            self.saved_at = snapshot.tick();
+            self.clock.elapsed = 0;
+            self.count = info.number;
+            self.numbers[i] = info.number;
+            println!(
+                "Saved {} tick={} CRC32={sum:08x} #{}",
+                path.display(),
+                snapshot.tick(),
+                info.number
+            );
+            if let Err(e) = info.write(&path) {
+                eprintln!("Snapshot saved but slot metadata was not saved: {e}");
+            }
+            Ok(())
+        })
     }
 
     // The host calls this exactly once after each completed logical step.
-    pub fn after_tick(&mut self, run: &Replay<'_>, economy: bool) -> io::Result<bool> {
+    pub fn after_tick(&mut self, run: &mut Replay<'_>, economy: bool) -> io::Result<bool> {
         if !self.clock.advance() {
             return Ok(false);
         }
@@ -504,7 +506,7 @@ mod tests {
         .unwrap();
         for _ in 0..481 {
             assert_eq!(run.step(), live.step());
-            assert!(!f.after_tick(&run, true).unwrap());
+            assert!(!f.after_tick(&mut run, true).unwrap());
         }
         f.action(&mut d, FileAction::Use(9), &mut run, true)
             .unwrap();
@@ -517,7 +519,7 @@ mod tests {
         );
         for i in 1..=14400 {
             assert_eq!(run.step(), live.step());
-            assert_eq!(f.after_tick(&run, true).unwrap(), i % 7200 == 0);
+            assert_eq!(f.after_tick(&mut run, true).unwrap(), i % 7200 == 0);
             if i % 7200 == 0 {
                 assert_eq!(Save::read(&auto).unwrap().tick(), 481 + i);
                 assert_eq!(f.saved_at, 481 + i);
@@ -585,17 +587,73 @@ mod tests {
         assert!(Info::read(&auto, &Save::read(&auto).unwrap()).is_none());
         f.clock.reset(Interval::Minutes15);
         f.clock.elapsed = 7199;
-        assert!(f.after_tick(&run, true).is_err());
+        assert!(f.after_tick(&mut run, true).is_err());
         assert_eq!(fs::read(&auto).unwrap(), first);
         fs::remove_file(auto.with_extension("s2rs.info")).unwrap();
-        assert!(f.save(AUTO_SLOT, &run, true).is_err());
+        assert!(f.save(AUTO_SLOT, &mut run, true).is_err());
         assert_eq!(fs::read(&auto).unwrap(), first);
         fs::write(&auto, b"damaged").unwrap();
         f.clock.reset(Interval::Minutes15);
         f.clock.elapsed = 7199;
-        assert!(f.after_tick(&run, true).is_err());
+        assert!(f.after_tick(&mut run, true).is_err());
         assert_eq!(fs::read(&auto).unwrap(), b"damaged");
         assert_eq!(before, run.checkpoint());
+        // A cancelled or failed save must leave the live notice, the
+        // reminder clock and unrelated mail intact. A successful manual
+        // slot or autosave must remove it from both copies immediately.
+        use settlers2_rs::{
+            logistics::Manage,
+            sim::replay::{Command, Stamp},
+        };
+        for (index, hour) in [(0, false), (AUTO_SLOT, true)] {
+            if index == AUTO_SLOT {
+                fs::remove_file(&auto).unwrap();
+            }
+            let now = run.simulation().ticks();
+            let stamp = Stamp {
+                tick: now + 1,
+                sequence: 99,
+            };
+            // The economy can already have unread production letters.
+            // Mark just those read so that fresh() isolates the new reminder.
+            let prior = run.logistics().unwrap().mailbox().serial();
+            run.schedule(
+                Stamp {
+                    sequence: 98,
+                    ..stamp
+                },
+                Command::Manage(Manage::ReadMail(prior)),
+            )
+            .unwrap();
+            run.schedule(stamp, Command::Manage(Manage::RemindSave { hour }))
+                .unwrap();
+            run.step();
+            assert!(run.logistics().unwrap().mailbox().fresh());
+            let due = f.saved_at;
+            let with_notice = run.checkpoint();
+            f.action(&mut d, FileAction::Cancel, &mut run, true)
+                .unwrap();
+            assert!(f.save(9, &mut run, true).is_err());
+            assert_eq!(f.saved_at, due);
+            assert!(run.checkpoint() == with_notice);
+            if index == AUTO_SLOT {
+                f.clock.reset(Interval::Minutes15);
+                f.clock.elapsed = 7199;
+                assert!(f.after_tick(&mut run, true).unwrap());
+            } else {
+                f.action(&mut d, FileAction::Use(index), &mut run, true)
+                    .unwrap();
+            }
+            assert_eq!(f.saved_at, now + 1);
+            assert!(!run.logistics().unwrap().mailbox().fresh());
+            let loaded = Save::read(&f.path(index).unwrap())
+                .unwrap()
+                .resume(&run)
+                .unwrap();
+            assert!(loaded.checkpoint() == run.checkpoint());
+            assert!(f.reminder(now + 14400).is_none());
+            assert!(f.reminder(now + 14401).is_some());
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 }

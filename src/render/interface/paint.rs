@@ -86,14 +86,11 @@ impl Interface {
             );
         }
         let hover = self.mouse.and_then(|p| self.desktop.hit(p));
-        let home = match (workers, run.campaign()) {
-            (Some(w), Some(c)) => w.national(flags, c.cast(0)),
-            _ => flags,
-        };
+
         for (z, pane) in self.desktop.stack.iter().enumerate() {
             let active = z + 1 == self.desktop.stack.len();
             match pane {
-                Pane::Context(m) => desk.menu(m, run, home, active, hover == Some(z)),
+                Pane::Context(m) => desk.menu(m, run, flags, workers, active, hover == Some(z)),
                 Pane::Settings(w) => desk.settings(w, run, active, flags, workers),
             }
         }

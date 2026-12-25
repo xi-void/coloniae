@@ -126,8 +126,12 @@ fn release_and_redistribute_generals_to_front_then_replace_from_training_store()
     conserved(l, &inputs);
     account(&run);
 
+    // Set both receiving policies first. The next open door may now
+    // dispatch before a later command can disable the training store.
     for f in [hq, rear] {
         order(&mut run, Storage(f, Person(General), Stop));
+    }
+    for f in [hq, rear] {
         order(&mut run, Storage(f, Person(General), Export));
     }
     wait_for(&mut run, |l| {

@@ -5,13 +5,93 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M013 · Captured posts and the computer player
+
+* **Confirmed native defect, corrected in current tests.** In Roman II,
+  attack the yellow barracks at (36,31) from an established frontier.
+  After occupation, press Space, click the house and its southeast flag,
+  then save and reload. The former claim-only transfer let the winner
+  found a new building over a surviving post. The winner should see a
+  barracks with its own gate. Every side must reject construction at the
+  house, gate and reserved footprint. See [capture tests](M013_CONQUEST.md).
+  Previously overlapping saves require separate recovery. Keep the original.
+* **Free Play defects corrected in regression tests.** On Der Ring, opposing
+  columns could block each other and a later dispatch could reach a gate
+  ahead of the only soldier allowed to fight. Save and restore also lost
+  computer demolition losses. See [the four-player reproduction](M013_CONQUEST.md#additional-free-play-checks)
+  for the two movement cases and the checkpoint comparison.
+* **Combat comparisons still open.** Verify paired timing, defender choice
+  during concurrent promotion, crossing traffic and door transitions in
+  matched DOS fights across the four nations.
+* **Garrison visibility corrected.** Previously a fortress with nine
+  residents appeared to have one. Compare a revealed enemy fortress
+  before and after sending seven soldiers. The stack should fall from
+  four pennants to two. Repeat with coins disabled and with different ranks.
+* **Storage destruction and skeletons corrected in native tests.** The
+  HQ used to disappear from view while its inventory survived. Destroy
+  the final store, watch for physical escape and wait for deaths. Check
+  that bones age, clear and never displace a flag. With another admitting
+  depot, follow the return walk. See [field checks](M013_RECONNAISSANCE.md).
+  The planner can now start from a surviving store. Matched DOS harbor
+  losses, reserved expedition cargo, individual escape paths and sustained
+  recovery from dispersed stores still need comparison.
+* **MISS201 save rejection corrected.** From a private copy at tick 53567,
+  send one strong soldier on the next tick to (39,17). A queued board at
+  the exposed woodcutter entrance previously left a stale routing count
+  at 54173. Save before and after the annexation, then load and continue.
+  The original refusal cue remains available on genuine errors.
+* **Defender uniforms corrected.** Verify the first step out of a Nubian
+  barracks through the entire gate exchange. Ordinary walking previously
+  selected the Roman body for every nation. See the [reproduction and
+  evidence](M013_SAVE_INTEGRITY.md).
+* **Confirmed computer planner limitation.** In a long Freies Spiel, log
+  building choices and blocked attempts after the initial economy is ready.
+  `Planner::think` in `src/logistics/campaign/computer.rs` revisits isolated
+  entrances first. Every 240 ticks it can consider new work if it has
+  boards and fewer than three unfinished sites. It subtracts existing
+  buildings from a short list (sawmill, two woodcutters, forester, quarry,
+  guardhouse, farm, well, mill, bakery, fishery), skipping forbidden types.
+  It then prefers Guardhouse, falling back to Barracks. This limits recovery
+  from shortages and adaptation to local resources and enemy pressure.
+  Schedule a dedicated AI development and verification pass with repeated
+  map, seed and leader combinations, disrupted supply and long games.
+  No planner changes are part of the conquest pass.
+
+## M013 · Dispatch and military interaction
+
+See the [reproduction steps and measurements](M013_PLAYTESTING.md).
+These are native results. Full DOS comparisons remain open.
+
+* **Personnel dispatch, intentional change.** On Roman II tick 49,396,
+  two generals at (17,47) left 20 ticks apart for (16,57), previously
+  96. Check acceptance, route, stock and the occupied entrance before
+  diagnosing a wait. The reported slot 5 number 8, tick 40,222,
+  CRC32 `030b8fa6`, was no longer present. Number 12 is a different
+  reproduction. Keep any archive and all test snapshots private.
+* **Exploration and attack, corrected in native play.** At (36,31) the
+  old current-observer requirement hid an explored garrison and prevented
+  a sortie. A mouse attack now leads to combat there. Unexplored land and
+  unmanned sites remain ineligible. Compare partial triangle edges, exact
+  source ordering and distant approaches with DOS. The minimap is still
+  unavailable.
+* **Military graphics and hover, corrected in native play.** Check zero,
+  one and two bars independently of coins. Hover on rows five to seven
+  with Hauptauswahl, Gebäude and Produktivität open. The Hauptauswahl
+  strip matches German DOS. Other receivers, national flag phase against
+  a synchronized DOS session and long text clipping need further comparison.
+* **Reminder lifetime, corrected in native play.** Save from Post,
+  cancel once, save successfully, then load. Only the obsolete reminders
+  go away. Successful autosaves do the same. Gold's delivered-letter
+  deletion rule remains uncertain.
+
 ## M013 · Economic reports, mail and Free Play
 
-- **Verified native limit.** In [Freies Spiel](M013_FREE_PLAY.md),
-  taking a headquarters can eliminate its owner while other buildings
-  remain. Compare a siege with a surviving outpost against the Gold
-  building-total check. Revisit AI economy planning, tactical response,
-  maritime expansion and national animations before claiming full parity.
+- **Premature elimination corrected.** Destroy the HQ in [Freies Spiel](M013_FREE_PLAY.md)
+  with occupied outposts and no other depot. Check their flags, claims and
+  protected civilian sites after reloading. The removed HQ gate disappears
+  even under overlapping claims by request. The precise DOS outcome for
+  that overlap, planner recovery, tactical responses and maritime expansion
+  remain open. See [survival tests](M013_SAVE_INTEGRITY.md).
 - **Observed, consistent with Gold's formula.** Start *Der Ring*, select
   **Mensch gegen Comp.** and **Besitz 3/4 des Landes**. A computer team
   holding three quarters of settled land can win at the first check.
@@ -435,5 +515,6 @@ reconnecting or restocking. See the [UI audit](M012_UI_AUDIT.md),
   pursuit, post-capture administration, sea commerce and recall after
   dispatch remain outside the verified behavior.
 - **Presentation.** Some developer diagnostics remain English. Harbor preparation and
-  overlapping tooltips are incomplete. New panels and field actions
+  complete DOS comparisons for shared information fields remain open.
+  New panels and field actions
   have partial DOS comparisons. See [the acceptance matrix](M012_VERIFICATION.md).

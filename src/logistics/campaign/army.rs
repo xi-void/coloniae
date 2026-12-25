@@ -1,7 +1,9 @@
 use super::*;
 use field::{path, road_path, Journey};
 use territory::distance;
+mod combat;
 mod free;
+pub(crate) use combat::{Combat, Fighter, Pose};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Battle {
@@ -16,7 +18,7 @@ pub struct Battle {
     next_attack: bool,
 }
 impl Battle {
-    /// Read-only presentation snapshot for the existing abstract encounter.
+    /// Authoritative health and the current striker.
     pub fn exchange(&self) -> (u8, u8, bool) {
         (self.attack_hp, self.defense_hp, self.next_attack)
     }
@@ -142,15 +144,7 @@ impl Posts {
     }
     fn select(&self, army: &Logistics, at: Node, strong: bool) -> Option<u8> {
         let extra = self.ranks.get(&at).map_or(&[][..], Vec::as_slice);
-        // A conquered post can be represented solely by occupying ranks.
-        let Some(b) = army.building_at(at) else {
-            return if strong {
-                extra.iter().max()
-            } else {
-                extra.iter().min()
-            }
-            .copied();
-        };
+        let b = army.building_at(at)?;
         let ranks = army.stationed(b, extra);
         let mut present = ranks.iter();
         if strong {
@@ -359,6 +353,24 @@ impl Logistics {
     pub(crate) fn local_ranks(&self, at: Node) -> &[u8] {
         self.local_posts.ranks.get(&at).map_or(&[], Vec::as_slice)
     }
+
+    /// Soldiers physically inside a military post, independent of rank.
+    /// Neither an assigned recruit in transit nor an order fills a place.
+    pub(crate) fn garrison_inside(&self, b: &Building, campaign: Option<&Campaign>) -> usize {
+        if b.stage != Stage::Ready || !b.staffed() || b.kind.garrison() == 0 {
+            return 0;
+        }
+        let resident = usize::from(
+            self.resident(b)
+                .is_some_and(|job| Job::RANKS.contains(&job)),
+        );
+        let at = b.position;
+        match campaign {
+            None => resident + self.local_ranks(at).len(),
+            Some(c) => (resident + c.reserves(at))
+                .saturating_sub(usize::from(c.combat.defender_outside(at))),
+        }
+    }
 }
 impl Military {
     pub fn valid(&self, w: &World, count: usize) -> bool {
@@ -386,9 +398,6 @@ impl Military {
                 .iter()
                 .all(|&(_, n, s)| side(s) && w.wrap(n) == n)
     }
-}
-fn strike(rng: &mut GameplayRng, a: u8, b: u8) -> bool {
-    rng.draw() % 131 < 70 + 10 * u16::from(a) && rng.draw() % 161 >= 70 + 10 * u16::from(b)
 }
 fn available(count: usize, range: i32, percent: u8) -> usize {
     if !(0..=42).contains(&range) {
@@ -450,12 +459,44 @@ impl Campaign {
     }
     pub fn enemy_post(&self, n: Node) -> bool {
         self.visible(n)
-            && self
-                .domain
-                .origins
-                .get(&n)
-                .is_some_and(|&(side, _)| side != 0 && (self.is_free() || !self.allied(0, side)))
+            && self.domain.origins.get(&n).is_some_and(|&(side, _)| {
+                side != 0
+                    && self.defeated & (1 << side) == 0
+                    && (self.is_free() || !self.allied(0, side))
+                    && self.military_target(n)
+            })
     }
+
+    // Influence also comes from harbors and colonies. MayAttack accepts
+    // only a manned garrison or HQ, including a post that changed hands.
+    fn military_target(&self, n: Node) -> bool {
+        self.opponents().any(|l| {
+            (l.has_headquarters() && l.depot.position == n)
+                || l.building_at(n).is_some_and(|b| {
+                    b.kind.garrison() > 0 && b.stage == Stage::Ready && b.staffed()
+                })
+        })
+    }
+
+    /// Reuse the occupation classifier, including capture and defeat.
+    /// Gather opposing posts only once per visible side in a frame.
+    pub(crate) fn flag_bands<'a>(
+        &'a self,
+        w: &'a World,
+        home: &'a Logistics,
+    ) -> impl FnMut(Node) -> u8 + 'a {
+        let mut sides = BTreeMap::new();
+        move |at| {
+            let Some(&(owner, _)) = self.domain.origins.get(&at) else {
+                return 0;
+            };
+            let enemies = sides
+                .entry(owner)
+                .or_insert_with(|| self.enemy_garrisons(home, owner));
+            threat(w, at, enemies)
+        }
+    }
+
     pub(super) fn launch(
         &mut self,
         net: &Network,
@@ -478,6 +519,17 @@ impl Campaign {
         }
         self.send(net, l, 0, target, count, strong)
     }
+    fn has_target(&self, home: &Logistics, side: u8, target: Node) -> bool {
+        let l = if side == 0 {
+            home
+        } else {
+            &self.rivals[side as usize - 1].economy
+        };
+        (l.has_headquarters() && l.depot.position == target)
+            || l.building_at(target)
+                .is_some_and(|b| b.kind.garrison() > 0 && b.stage == Stage::Ready)
+    }
+
     fn marches(
         &self,
         net: &Network,
@@ -498,8 +550,8 @@ impl Campaign {
         {
             return Err("Allied or inactive");
         }
-        if side == 0 && !self.seen(target) {
-            return Err("Outside sight");
+        if !self.has_target(l, other, target) || (side == 0 && !self.enemy_post(target)) {
+            return Err("No explored military target");
         }
         if self.military.battles.iter().any(|b| b.target == target) {
             return Err("Already under attack");
@@ -530,7 +582,16 @@ impl Campaign {
                 if count == 0 {
                     return None;
                 }
-                Some((n, count, path(net, n, target, 84, false)?))
+                let exit = w.neighbour(n, Direction::SouthEast);
+                let mut steps = path(
+                    net,
+                    exit,
+                    w.neighbour(target, Direction::SouthEast),
+                    84,
+                    false,
+                )?;
+                steps.push_front(exit);
+                Some((n, count, steps))
             })
             .collect();
         Ok((other, routes))
@@ -596,16 +657,15 @@ impl Campaign {
             if self.defeated & (1 << owner) != 0 {
                 continue;
             }
-            if owner != player {
-                result.push(l.depot.position);
-            } else if self.domain.captured.is_empty() {
+            if owner == player {
                 continue;
+            }
+            if l.has_headquarters() {
+                result.push(l.depot.position);
             }
             for f in &l.works.garrisons {
                 let at = l.works.buildings[f].position;
-                if self.domain.captured.get(&at).copied().unwrap_or(owner) != player {
-                    result.push(at);
-                }
+                result.push(at);
             }
         }
         result
@@ -644,7 +704,7 @@ impl Campaign {
         } else {
             &self.rivals[side as usize - 1].economy
         };
-        if army.depot.position == at {
+        if army.has_headquarters() && army.depot.position == at {
             return army.hq_defender();
         }
         self.military
@@ -666,7 +726,7 @@ impl Campaign {
         } else {
             &mut self.rivals[side as usize - 1].economy
         };
-        if army.depot.position == at {
+        if army.has_headquarters() && army.depot.position == at {
             army.hq_casualty(rank)
         } else {
             self.military.posts.take(army, at, rank);
@@ -684,12 +744,12 @@ impl Campaign {
         let target = std::iter::once(&*l)
             .chain(self.opponents())
             .find_map(|owner| {
-                let kind = if owner.depot.position == at {
+                let kind = if owner.has_headquarters() && owner.depot.position == at {
                     24
                 } else {
                     owner.building_at(at)?.kind as u8
                 };
-                Some((kind, owner.depot.owner))
+                Some((kind, self.builder(at, owner.depot.owner)))
             });
         if let Some((kind, builder)) = target {
             l.mailbox
@@ -697,26 +757,153 @@ impl Campaign {
         }
     }
 
-    fn conquer(&mut self, l: &mut Logistics, b: &Battle) {
+    pub(crate) fn builder(&self, at: Node, owner: u8) -> u8 {
+        self.combat.builders.get(&at).copied().unwrap_or(owner)
+    }
+
+    fn transfer_post(
+        &mut self,
+        net: &mut Network,
+        home: &mut Logistics,
+        at: Node,
+        old: u8,
+        new: u8,
+        rank: u8,
+    ) {
+        let posts = &mut self.military.posts;
+        let mut surrender = |view: &mut Network, l: &mut Logistics| {
+            posts.withdraw_post(view, l, at);
+            l.yield_post(view, at)
+        };
+        let mut b = if old == 0 {
+            surrender(net, home)
+        } else {
+            self.rivals[old as usize - 1].on_map(net, |v, l, _| surrender(v, l))
+        };
+        let occupy = |view: &mut Network, l: &mut Logistics| {
+            let f = view.captured_entrance(at, new, b.kind.size() == crate::world::Size::Large);
+            let id = l
+                .new_worker(
+                    l.depot.flag,
+                    at,
+                    Job::RANKS[rank as usize],
+                    Direction::NorthWest,
+                    Duty::Workplace(f, Task::Inside),
+                )
+                .id;
+            b.flag = f;
+            b.assigned = Some(id);
+            b.inbound = [0; 31];
+            b.blocked = None;
+            b.manned = true;
+            b.home = true;
+            b.training = 0;
+            b.fully_trained = false;
+            l.works.at.insert(at, f);
+            l.works.buildings.insert(f, b);
+            l.works.garrisons.insert(f);
+            l.works.index(f);
+        };
+        if new == 0 {
+            occupy(net, home)
+        } else {
+            self.rivals[new as usize - 1].on_map(net, |v, l, _| occupy(v, l));
+        }
+        self.combat.builders.entry(at).or_insert(old);
+        self.domain.captured.insert(at, new);
+        self.sync_occupancy(net, home);
+    }
+
+    /// v8 carried only a claim and the occupying ranks. Reconcile those
+    /// records before accepting new orders or exposing the restored map.
+    pub(super) fn restore_posts(
+        &mut self,
+        net: &mut Network,
+        home: &mut Logistics,
+    ) -> Result<(), &'static str> {
+        self.validate_encounters()?;
+        for (at, new) in self.domain.captured.clone() {
+            let old = std::iter::once(&*home)
+                .chain(self.opponents())
+                .find(|l| {
+                    l.building_at(at)
+                        .is_some_and(|b| b.kind.garrison() != 0 && b.stage == Stage::Ready)
+                })
+                .ok_or("missing captured post")?
+                .depot
+                .owner;
+            if old != new {
+                let view = if new == 0 {
+                    &net.state
+                } else {
+                    &self.rivals[new as usize - 1].topology
+                };
+                let gate = net.base.world.neighbour(at, Direction::SouthEast);
+                if self.combat.builders.contains_key(&at)
+                    || view.flag(gate).is_some()
+                    || view.has_road(gate)
+                    || view.has_road(at)
+                    || view.flag(at).is_some()
+                    || view.objects.get(&at) == Some(&0x4000)
+                {
+                    return Err("conflicting captured post");
+                }
+                let mut ranks = self.military.posts.ranks.remove(&at).unwrap_or_default();
+                let rank = ranks.pop().ok_or("missing occupier")?;
+                self.transfer_post(net, home, at, old, new, rank);
+                if !ranks.is_empty() {
+                    self.military.posts.ranks.insert(at, ranks);
+                }
+            }
+        }
+        if self.combat.builders.iter().any(|(n, &s)| {
+            s as usize >= self.spec.players() || !self.domain.captured.contains_key(n)
+        }) {
+            return Err("invalid original builder");
+        }
+        Ok(())
+    }
+
+    fn conquer(&mut self, net: &mut Network, l: &mut Logistics, b: &Battle) {
         use crate::logistics::mail::Notice;
         if b.defender == 0 {
             self.post_building(l, b.target, Notice::Lost);
         } else if b.attacker == 0 {
             self.post_building(l, b.target, Notice::Captured);
         }
-        if self.spec.actors[b.defender as usize].hq == Some(b.target) {
-            self.defeated |= 1 << b.defender;
+        let owner = b.defender;
+        let economy = if owner == 0 {
+            &*l
         } else {
-            self.domain.captured.insert(b.target, b.attacker);
+            &self.rivals[owner as usize - 1].economy
+        };
+        if economy.has_headquarters() && economy.depot.position == b.target {
+            if owner == 0 {
+                l.destroy_headquarters(net);
+            } else {
+                self.rivals[owner as usize - 1]
+                    .on_map(net, |view, army, _| army.destroy_headquarters(view));
+            }
+            self.share_fire(net, l, b.target, owner);
+            self.sync_occupancy(net, l);
+            self.recall(net, l, b);
+        } else {
+            self.transfer_post(net, l, b.target, b.defender, b.attacker, b.rank);
         }
-        self.military
-            .posts
-            .ranks
-            .entry(b.target)
-            .or_default()
-            .push(b.rank);
         self.signals += 1;
     }
+
+    fn recall(&mut self, net: &mut Network, home: &mut Logistics, b: &Battle) {
+        let recover = |v: &Network, l: &mut Logistics| {
+            l.recover_field(v, b.position(), Job::RANKS[b.rank as usize], b.facing())
+        };
+        if b.attacker == 0 {
+            recover(net, home)
+        } else {
+            self.rivals[b.attacker as usize - 1].on_map(net, |v, l, _| recover(v, l));
+        }
+    }
+
     fn respond(
         &mut self,
         net: &Network,
@@ -738,14 +925,15 @@ impl Campaign {
         sources.sort_unstable();
         let pct = l.management().military(2);
         for (_, n) in sources {
-            let at_hq = n == l.depot.position;
+            let at_hq = l.has_headquarters() && n == l.depot.position;
             if !at_hq && self.reserves(n) == 0 {
                 continue;
             }
             if rng.draw() % 101 > u16::from(pct) || pct == 0 {
                 continue;
             }
-            let Some(route) = path(net, n, b.position(), 42, false) else {
+            let gate = w.neighbour(n, Direction::SouthEast);
+            let Some(mut route) = path(net, gate, b.position(), 42, false) else {
                 continue;
             };
             let rank = if at_hq {
@@ -762,61 +950,10 @@ impl Campaign {
                 posts.take(l, n, rank);
                 rank
             };
+            route.push_front(gate);
             return Some((rank, Journey::new(n, route)));
         }
         None
-    }
-
-    /// Keep the rendezvous on a real tile and resolve one exchange per beat.
-    fn interception(
-        &mut self,
-        net: &Network,
-        l: &mut Logistics,
-        b: &mut Battle,
-        rng: &mut GameplayRng,
-    ) -> bool {
-        let w = net.base.world;
-        if b.defender != 0
-            || distance(w, b.position(), w.neighbour(b.target, Direction::SouthEast)) >= 10
-        {
-            return false;
-        }
-        if !self.alarms.0.contains_key(&b.target) {
-            let d = self.respond(net, l, b, rng);
-            self.alarms.0.insert(b.target, d);
-        }
-        let Some(Some((rank, trip))) = self.alarms.0.get_mut(&b.target) else {
-            return false;
-        };
-        if !trip.walk(w, 16) {
-            return true;
-        }
-        if b.defense_hp == 0 {
-            b.defense_hp = *rank + 3;
-            b.next_attack = true;
-        } else if b.next_attack {
-            if strike(rng, b.rank, *rank) {
-                b.defense_hp -= 1;
-                if b.defense_hp == 0 {
-                    self.military.fallen[0] += 1;
-                    self.alarms.0.insert(b.target, None);
-                    self.credit_win(l, b.attacker);
-                    return true;
-                }
-            }
-        } else if strike(rng, *rank, b.rank) {
-            b.attack_hp -= 1;
-            if b.attack_hp == 0 {
-                self.military.fallen[b.attacker as usize] += 1;
-                l.recover_field(net, trip.at, Job::RANKS[*rank as usize], trip.facing);
-                self.alarms.0.remove(&b.target);
-                self.credit_win(l, b.defender);
-                return true;
-            }
-        }
-        b.next_attack = !b.next_attack;
-        trip.wait = 15;
-        true
     }
 
     pub(super) fn war(
@@ -916,67 +1053,7 @@ impl Campaign {
                 }
             }
         }
-        // Each post has one melee. Other attackers march and wait their turn.
-        let mut engaged = BTreeSet::new();
-        for mut b in std::mem::take(&mut self.military.battles) {
-            let first = engaged.insert(b.target);
-            if first && self.interception(net, l, &mut b, rng) {
-                if b.attack_hp > 0 {
-                    self.military.battles.push(b)
-                }
-                continue;
-            }
-            if b.march.walk(w, 16) {
-                if self.domain.captured.get(&b.target) == Some(&b.attacker)
-                    || self.defeated & (1 << b.defender) != 0
-                {
-                    self.military
-                        .posts
-                        .ranks
-                        .entry(b.target)
-                        .or_default()
-                        .push(b.rank);
-                    continue;
-                }
-                if !first {
-                    self.military.battles.push(b);
-                    continue;
-                }
-                let Some(rank) = self.defender(l, b.defender, b.target) else {
-                    self.conquer(l, &b);
-                    continue;
-                };
-                if b.defense_hp == 0 {
-                    if b.defender == 0 {
-                        self.post_building(l, b.target, crate::logistics::mail::Notice::Attacked);
-                    }
-                    b.defense_hp = rank + 3;
-                    b.next_attack = true
-                } else if b.next_attack {
-                    if strike(rng, b.rank, rank) {
-                        b.defense_hp -= 1;
-                        if b.defense_hp == 0 {
-                            self.casualty(l, b.defender, b.target, rank);
-                            self.credit_win(l, b.attacker);
-                            if self.defender(l, b.defender, b.target).is_none() {
-                                self.conquer(l, &b);
-                                continue;
-                            }
-                        }
-                    }
-                } else if strike(rng, rank, b.rank) {
-                    b.attack_hp -= 1;
-                    if b.attack_hp == 0 {
-                        self.military.fallen[b.attacker as usize] += 1;
-                        self.credit_win(l, b.defender);
-                        continue;
-                    }
-                }
-                b.next_attack = !b.next_attack;
-                b.march.wait = 15;
-            }
-            self.military.battles.push(b);
-        }
+        self.engagements(net, l, rng);
         self.alarms.0.retain(|n, _| {
             self.military
                 .battles
@@ -995,7 +1072,7 @@ mod tests {
         assert_eq!(available(3, 14, 50), 0);
         assert_eq!(available(9, 43, 50), 0);
         let mut a = GameplayRng::new(0);
-        assert!(strike(&mut a, 0, 0));
+        assert!(matches!(combat::roll(&mut a, 0, 0), Pose::Hit));
         let mut b = GameplayRng::new(0);
         b.draw();
         b.draw();
@@ -1049,7 +1126,10 @@ fn garrisons_contest_frontiers_and_a_sortie_must_march_before_capture() {
         c.borders(net, l);
         assert!(c.armies().is_empty());
         assert_eq!(net.queries().owner(target), Some(0));
-        assert_eq!(c.reserves(target), 1);
+        assert_eq!(c.reserves(target), 0);
+        assert!(l.building_at(target).unwrap().staffed());
+        assert_eq!(c.defender(l, 0, target), Some(4));
+        assert!(c.rivals[0].economy.building_at(target).is_none());
         let letter = l.mailbox().letters.back().unwrap();
         assert_eq!(letter.notice, crate::logistics::mail::Notice::Captured);
         assert_eq!((letter.at, letter.builder), (Some(target), 1));
@@ -1079,6 +1159,8 @@ fn marching_into_a_defended_hq_resolves_casualties_and_records_a_winner() {
             for _ in 0..5000 {
                 c.war(net, l, 2, &mut rng);
                 if c.armies().is_empty() {
+                    c.borders(net, l);
+                    c.check_survivors(l);
                     break;
                 }
             }
@@ -1275,12 +1357,13 @@ fn capture_preserves_the_post_but_burns_lost_workplaces_on_both_maps() {
         l.works.buildings.get_mut(&gate).unwrap().stage = Stage::Ready;
         assert_eq!(net.queries().owner(site), Some(0));
         assert!(!c.lost_post(post));
-        c.domain.captured.insert(post, 1);
+        c.transfer_post(net, l, post, 0, 1, 2);
         c.borders(net, l);
         assert!(c.lost_post(post));
         assert_eq!(net.queries().owner(post), Some(1));
         assert_eq!(net.queries().object(post), 0x4000);
-        assert!(l.building_at(post).is_some());
+        assert!(l.building_at(post).is_none());
+        assert!(c.rivals[0].economy.building_at(post).unwrap().staffed());
         assert!(l.building_at(site).is_none());
         assert_eq!(net.queries().object(site), 0xdc05);
         assert_eq!(c.rivals[0].topology.objects.get(&site), Some(&0xdc05));
@@ -1330,7 +1413,11 @@ fn resident_and_reinforcements_share_promotion_defense_and_casualties() {
         l.works.garrisons.insert(f);
         l.works.vacant.remove(&f);
         c.military.posts.ranks.insert(at, vec![0, 2, 0]);
+        let inside =
+            |l: &Logistics, c: &Campaign| l.garrison_inside(l.building(f).unwrap(), Some(c));
+        assert_eq!(inside(l, c), 4);
         l.promote_garrisons(&mut c.military.posts.ranks);
+        assert_eq!(inside(l, c), 4);
         assert_eq!(
             l.stationed(l.building(f).unwrap(), c.ranks(at)),
             [1, 1, 0, 1, 1]
@@ -1339,6 +1426,7 @@ fn resident_and_reinforcements_share_promotion_defense_and_casualties() {
         c.casualty(l, 0, at, 4);
         assert!(!l.workers.contains_key(&id));
         assert!(l.building(f).unwrap().staffed());
+        assert_eq!(inside(l, c), 3);
         assert_eq!(c.defender(l, 0, at), Some(3));
         l.manage(0, Manage::Military(1, false));
         assert_eq!(c.defender(l, 0, at), Some(0));
@@ -1348,5 +1436,333 @@ fn resident_and_reinforcements_share_promotion_defense_and_casualties() {
             [0, 1, 0, 1, 0]
         );
         assert_eq!(c.casualties(0), Some(2));
+        assert_eq!(inside(l, c), 2);
     })
 }
+
+#[test]
+fn territorial_flags_follow_the_same_enemies_as_occupation() {
+    super::tests::synthetic(|net, l, c| {
+        let at = Node { x: 19, y: 14 };
+        let f = l.found_site(net, 0, at, BuildingKind::Fortress).unwrap();
+        let post = l.works.buildings.get_mut(&f).unwrap();
+        post.stage = Stage::Ready;
+        post.manned = true;
+        c.borders(net, l);
+        for (x, band) in [(34, 2), (39, 1), (44, 0), (34, 2)] {
+            c.rivals[0].economy.depot.position = Node { x, y: 14 };
+            assert_eq!(c.flag_bands(net.base.world, l)(at), band);
+        }
+        c.defeated = 2;
+        assert_eq!(c.flag_bands(net.base.world, l)(at), 0);
+    })
+}
+
+#[test]
+fn three_sides_share_a_single_footprint_across_recapture_and_fire() {
+    use Direction::*;
+    super::tests::settlements([12, 34, 53], |net, l, c| {
+        let at = Node { x: 18, y: 14 };
+        let f = l.found_site(net, 0, at, BuildingKind::Fortress).unwrap();
+        let gate = net.flag(f).unwrap().position;
+        let b = l.works.buildings.get_mut(&f).unwrap();
+        b.stage = Stage::Ready;
+        b.stock[Material::Coin as usize] = 2;
+        b.manned = true;
+        l.works.index(f);
+        assert!(l.manage(0, Manage::Coins(f, false)));
+        l.edit(net, 0, Edit::Begin(l.depot.flag, Kind::Land))
+            .unwrap();
+        for _ in 0..6 {
+            l.edit(net, 0, Edit::Step(East)).unwrap();
+        }
+        l.edit(net, 0, Edit::Begin(l.depot.flag, Kind::Land))
+            .unwrap();
+        for _ in 0..3 {
+            l.edit(net, 0, Edit::Step(West)).unwrap();
+        }
+        l.edit(net, 0, Edit::Finish).unwrap();
+        let other = net.flag(l.depot.flag).unwrap().exits[West as usize].unwrap();
+        c.borders(net, l);
+        for (old, new, rank) in [(0, 1, 3), (1, 0, 2), (0, 2, 4), (2, 0, 1)] {
+            if let Some(dead) = c.defender(l, old, at) {
+                c.casualty(l, old, at, dead);
+            }
+            c.transfer_post(net, l, at, old, new, rank);
+            c.borders(net, l);
+            assert!(net.road(other).is_some());
+            assert!(net.flag(f).is_none());
+            assert!(!l.manage(0, Manage::Coins(f, true)));
+            assert_eq!(c.builder(at, new), 0);
+            assert_eq!(c.defender(l, new, at), Some(rank));
+            let holder = std::iter::once(&*l)
+                .chain(c.opponents())
+                .nth(new as usize)
+                .unwrap();
+            assert_eq!(
+                holder.garrison_inside(holder.building_at(at).unwrap(), Some(c)),
+                1
+            );
+            assert_eq!(net.queries().owner(at), Some(new));
+            let verify = |view: &mut Network, army: &mut Logistics| {
+                let p = army.depot.owner;
+                assert_eq!(view.queries().object(at), 0x4000);
+                assert_eq!(view.queries().flag(gate).unwrap().owner, new);
+                assert_eq!(view.flag_at(gate).is_some(), p == new);
+                assert!(army.military_near(view, view.base.world.neighbour(at, East)));
+                for n in [
+                    at,
+                    gate,
+                    view.base.world.neighbour(at, NorthWest),
+                    view.base.world.neighbour(at, West),
+                    view.base.world.neighbour(at, NorthEast),
+                ] {
+                    let site = view.queries().site(n);
+                    assert!(
+                        site.road_blocked
+                            && !site.can_flag
+                            && !site.allows(crate::world::Size::Small)
+                    );
+                    assert!(army
+                        .found_site(view, p, n, BuildingKind::Woodcutter)
+                        .is_err());
+                    assert!(army.edit(view, p, Edit::Place(n)).is_err());
+                }
+                assert_eq!(army.building_at(at).is_some(), new == p);
+                if let Some(b) = army.building_at(at) {
+                    assert!(view.flag(b.flag).unwrap().exits.iter().all(Option::is_none));
+                    assert_eq!(b.stock[Material::Coin as usize], 2);
+                    assert_eq!(b.inbound, [0; 31]);
+                    assert!(army.management().coins(b.flag));
+                    let entrance = b.flag;
+                    army.edit(view, p, Edit::Begin(entrance, Kind::Land))
+                        .unwrap();
+                    assert!(army.edit(view, p, Edit::Step(NorthWest)).is_err());
+                    army.edit(view, p, Edit::Cancel).unwrap();
+                }
+            };
+            verify(net, l);
+            for r in &mut c.rivals {
+                r.on_map(net, |v, s, _| verify(v, s));
+            }
+        }
+        let id = l.building_at(at).unwrap().flag;
+        assert!(c.can_demolish(at) && l.demolish(net, 0, at));
+        c.removed(net, l, at, id);
+        assert_eq!(l.demolition_losses()[Material::Coin as usize], 2);
+        assert!(c.domain.captured.is_empty() && c.combat.builders.is_empty());
+        for tick in 1..=2400 {
+            if crate::world::Remains::read(net.queries().object(at)).is_some() {
+                assert!(net.queries().site(at).road_blocked);
+                assert!(l.plan_site(net, 0, at, BuildingKind::Woodcutter).is_err());
+            }
+            l.tick = tick;
+            l.decay(net);
+            for r in &mut c.rivals {
+                r.on_map(net, |v, s, _| {
+                    s.tick = tick;
+                    s.decay(v);
+                });
+            }
+        }
+        assert_eq!(net.queries().object(at), 0);
+        assert!(net.queries().site(at).allows(crate::world::Size::Small));
+    });
+}
+
+#[test]
+fn reconnected_post_buys_coins_and_reinforces_from_the_new_owner() {
+    super::tests::synthetic(|net, l, c| {
+        let at = Node { x: 18, y: 14 };
+        let f = l.found_site(net, 0, at, BuildingKind::Guardhouse).unwrap();
+        let b = l.works.buildings.get_mut(&f).unwrap();
+        b.stage = Stage::Ready;
+        b.manned = true;
+        c.borders(net, l);
+        c.transfer_post(net, l, at, 0, 1, 3);
+        c.borders(net, l);
+        c.casualty(l, 1, at, 3);
+        c.transfer_post(net, l, at, 1, 0, 0);
+        c.borders(net, l);
+        let id = l.building_at(at).unwrap().flag;
+        assert_ne!(id, f);
+        l.depot.stock.workers[Job::Helper as usize] = 6;
+        l.depot.stock.workers[Job::Private as usize] = 3;
+        let coin = Material::Coin as usize;
+        l.depot.stock.wares[coin] = 4;
+        assert!(l.manage(0, Manage::Coins(id, false)));
+        l.edit(net, 0, Edit::Begin(l.depot.flag, Kind::Land))
+            .unwrap();
+        for _ in 0..6 {
+            l.edit(net, 0, Edit::Step(Direction::East)).unwrap();
+        }
+        assert!(net
+            .route(l.depot.flag, id, Mode::Walk)
+            .unwrap()
+            .route
+            .is_some());
+        let mut rng = GameplayRng::new(1);
+        let mut carried = false;
+        for tick in 1..=6500 {
+            if tick == 500 {
+                assert_eq!(l.depot.stock.wares[coin], 4);
+                assert!(l.manage(0, Manage::Coins(id, true)));
+            }
+            let frame = tick as u16;
+            l.advance(net, tick, frame, &mut rng);
+            c.advance(net, l, tick, frame, &mut rng);
+            carried |= l.wares().any(|(_, v)| {
+                v.material == Material::Coin && matches!(v.location, Location::Carried(_))
+            });
+        }
+        assert!(carried && l.production_stats().promotions > 0);
+        assert_eq!(
+            l.garrison_inside(l.building(id).unwrap(), Some(c)),
+            1 + c.reserves(at)
+        );
+        assert!(c.reserves(at) > 0);
+        assert_eq!(
+            u64::from(l.depot.stock.wares[coin])
+                + u64::from(l.building(id).unwrap().stock[coin])
+                + l.production_stats().used[coin]
+                + l.wares()
+                    .filter(
+                        |(_, v)| v.material == Material::Coin && v.location != Location::Reserved
+                    )
+                    .count() as u64,
+            4
+        );
+    })
+}
+
+#[cfg(test)]
+fn enemy_fortress(test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign, Node, Node)) {
+    super::tests::synthetic(|net, l, c| {
+        let target = Node { x: 19, y: 14 };
+        let fort = Node { x: 27, y: 14 };
+        let f = l
+            .found_site(net, 0, target, BuildingKind::Guardhouse)
+            .unwrap();
+        let post = l.works.buildings.get_mut(&f).unwrap();
+        post.stage = Stage::Ready;
+        post.manned = true;
+        l.works.garrisons.insert(f);
+        c.rivals[0].on_map(net, |view, army, _| {
+            let f = army
+                .found_site(view, 1, fort, BuildingKind::Fortress)
+                .unwrap();
+            let id = army
+                .new_worker(
+                    army.depot.flag,
+                    fort,
+                    Job::Private,
+                    Direction::NorthWest,
+                    Duty::Workplace(f, Task::Inside),
+                )
+                .id;
+            let post = army.works.buildings.get_mut(&f).unwrap();
+            post.stage = Stage::Ready;
+            post.manned = true;
+            post.home = true;
+            post.assigned = Some(id);
+            army.works.garrisons.insert(f);
+            army.works.vacant.remove(&f);
+            army.works.index(f);
+            for _ in 0..2 {
+                army.manage(1, Manage::Military(3, true));
+            }
+        });
+        c.military.posts.ranks.insert(fort, vec![0; 8]);
+        c.borders(net, l);
+        test(net, l, c, fort, target);
+    });
+}
+
+#[test]
+fn enemy_fortress_counts_only_soldiers_left_inside_after_a_sortie() {
+    enemy_fortress(|net, l, c, fort, target| {
+        let inside = |c: &Campaign| {
+            let army = &c.rivals[0].economy;
+            army.garrison_inside(army.building_at(fort).unwrap(), Some(c))
+        };
+        assert_eq!(inside(c), 9);
+        c.send(net, l, 1, target, 7, true).unwrap();
+        assert_eq!(c.armies().len(), 7);
+        assert_eq!(inside(c), 2);
+    })
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn explored_enemy_pennants_show_depletion_without_exposing_rank() {
+    use crate::{
+        assets::{FlagSprites, Graphics, Workers},
+        render::{Camera, Renderer, Resolution},
+        sim::replay::Replay,
+    };
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let art = Workers::load(&root, &gfx, &flags).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    enemy_fortress(|net, l, c, fort, target| {
+        let army = &mut c.rivals[0].economy;
+        army.works.scripts = stock.scripts.clone();
+        let b = army.building_at(fort).unwrap();
+        let id = b.assigned.unwrap();
+        let flag = b.flag;
+        let (dx, dy) = art.sites[art.national(&flags, c.cast(1)).nation]
+            [BuildingKind::Fortress as usize]
+            .pennant;
+        let snap = |l: &Logistics, c: &Campaign, size: Resolution| {
+            let run = Replay::prepared(Network::from_queries(net.queries()), l.clone(), 1234)
+                .with_test_campaign(c.clone());
+            let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+            let cam = Camera::at_site(run.world(), run.network(), fort);
+            let before = run.checkpoint();
+            let pixels = scene.draw_settlement(cam, 0, &run, &flags, &art);
+            assert!(run.checkpoint() == before);
+            let (x, y) = size.center();
+            let w = size.size().0;
+            (y + dy - 6..y + dy + 14)
+                .flat_map(|row| {
+                    let left = row as usize * w + (x + dx - 3) as usize;
+                    pixels[left..left + 17].iter().copied()
+                })
+                .collect::<Vec<_>>()
+        };
+        let size = Resolution::VGA;
+        c.domain
+            .reveal(net, fields::nearby(net.base.world, fort, 10));
+        c.domain.seen.remove(&fort);
+        let hidden = snap(l, c, size);
+        c.domain.reveal(net, [fort]);
+        let full = snap(l, c, size);
+        assert_ne!(hidden, full);
+        assert_eq!(snap(l, c, Resolution::ALL[3]), full);
+        c.rivals[0].economy.workers.get_mut(&id).unwrap().job = Job::General;
+        c.military.posts.ranks.get_mut(&fort).unwrap().fill(4);
+        assert_eq!(snap(l, c, size), full);
+        assert!(c.rivals[0].economy.manage(1, Manage::Coins(flag, false)));
+        assert_eq!(snap(l, c, size), full);
+        let mut ally = c.clone();
+        Arc::make_mut(&mut ally.spec).actors[0].allies |= 2;
+        assert!(ally.allied(0, 1));
+        assert_eq!(snap(l, &ally, size), full);
+        c.send(net, l, 1, target, 7, true).unwrap();
+        let depleted = snap(l, c, size);
+        assert_ne!(depleted, full);
+        let owner_pixels = |pixels: &[u32]| {
+            pixels
+                .iter()
+                .filter(|v| gfx.palette[132..136].contains(v))
+                .count()
+        };
+        assert!(owner_pixels(&full) > owner_pixels(&depleted) && owner_pixels(&depleted) > 0);
+        c.domain.seen.remove(&fort);
+        assert_eq!(snap(l, c, size), hidden);
+    });
+}
+
+#[cfg(test)]
+mod evacuation_tests;

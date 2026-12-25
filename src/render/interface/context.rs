@@ -21,6 +21,7 @@ pub(super) enum Page {
     Reserve,
     Destroy(bool),
     Attack,
+    Watch(u8, u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,6 +33,8 @@ pub(super) enum Action {
     Mode(Policy),
     SelectAll(FlagId, bool),
     HouseLabels,
+    Observe,
+    Follow,
     Count(u8),
     Strong(bool),
     Confirm(Node, bool),
@@ -99,6 +102,7 @@ pub(super) struct Menu {
     pub strong: bool,
     pub strength: u8,
     pub available: u8,
+    follow: Option<(u8, crate::logistics::WorkerId)>,
     refreshed: u64,
     pub hover: bool,
     grip: Point,
@@ -167,6 +171,7 @@ impl Menu {
             strong: true,
             strength: 1,
             available: 0,
+            follow: None,
             refreshed: run.simulation().ticks(),
             restore: None,
             hover: false,
@@ -240,6 +245,7 @@ impl Menu {
         self.height = match requested {
             Some(Page::Destroy(remove)) => self.confirm(run, remove),
             Some(Page::Attack) => self.attack(run),
+            Some(Page::Watch(size, zoom)) => self.watch(size, zoom),
             Some(page @ (Page::Stock(_) | Page::Reserve | Page::Site | Page::Workshop)) => {
                 self.information(run, art, page)
             }
@@ -248,10 +254,80 @@ impl Menu {
         self.fit();
     }
     pub fn is_activity(&self) -> bool {
-        self.subject.is_none()
+        self.subject.is_none() && !matches!(self.page, Page::Watch(..))
+    }
+
+    fn watch(&mut self, size: u8, zoom: u8) -> i32 {
+        self.page = Page::Watch(size, zoom);
+        self.title = 158;
+        let (w, h) = [(262, 192), (302, 248), (342, 312)][usize::from(size)];
+        self.area.2 = w;
+        self.area.0 = self.area.0.clamp(0, self.size.w - w);
+        for (i, (icon, tip, action)) in [
+            (18, 206, Action::Page(Page::Watch(size, (zoom + 1) % 3))),
+            (25, 207, Action::Follow),
+            (89, 219, Action::Goto(self.node)),
+            (91, 0, Action::Page(Page::Watch((size + 1) % 3, zoom))),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.button(
+                Rect(w / 2 - 72 + i as i32 * 36, h - 50, 36, 36),
+                Icon::Io(icon),
+                tip,
+                action,
+            );
+        }
+        h
+    }
+
+    pub fn follow_next(&mut self, run: &Replay) {
+        use crate::logistics::{Duty, Task};
+        let center =
+            Camera::at_site(run.world(), run.network(), self.node).with_resolution(self.size);
+        let mut candidates = Vec::new();
+        for l in run
+            .logistics()
+            .into_iter()
+            .chain(run.campaign().into_iter().flat_map(|c| c.opponents()))
+        {
+            for w in l.workers() {
+                if matches!(w.duty, Duty::Workplace(_, Task::Inside | Task::Builder))
+                    || run.campaign().is_some_and(|c| !c.seen(w.node))
+                {
+                    continue;
+                }
+                let (x, y) = center.screen(run.world(), run.network(), w.node);
+                let key = (w.owner, w.id);
+                candidates.push((
+                    Some(key) == self.follow,
+                    (x - self.size.w / 2).abs() + (y - self.size.h / 2).abs(),
+                    key,
+                ));
+            }
+        }
+        self.follow = candidates.into_iter().min().map(|(_, _, key)| key);
     }
 
     pub fn refresh(&mut self, run: &Replay, art: &InterfaceArt) -> bool {
+        if let Some(key) = self.follow {
+            let at = run
+                .logistics()
+                .into_iter()
+                .chain(run.campaign().into_iter().flat_map(|c| c.opponents()))
+                .flat_map(|l| l.workers())
+                .find(|w| (w.owner, w.id) == key)
+                .map(|w| w.node);
+            if let Some(at) = at.filter(|n| run.campaign().is_none_or(|c| c.seen(*n))) {
+                if self.node != at {
+                    self.node = at;
+                    self.change(run, art, self.page);
+                }
+            } else {
+                self.follow = None;
+            }
+        }
         if self.subject.is_some() && self.subject != Subject::at(run, self.node) {
             return false;
         }
@@ -323,6 +399,12 @@ impl Menu {
             Icon::Tab(7, true),
             236,
             Action::Page(Page::Attack),
+        );
+        self.button(
+            Rect(47, 21, 36, 44),
+            Icon::Tab(18, false),
+            252,
+            Action::Page(Page::Display),
         );
         let n =
             run.campaign()
@@ -588,6 +670,10 @@ impl Menu {
         if net.road_at(n).is_some() {
             pages.push((Page::Dig, 1, 235));
         }
+        if run.campaign().is_some_and(|c| c.enemy_post(n)) {
+            pages.clear();
+            pages.push((Page::Attack, 7, 236));
+        }
         pages.push((Page::Display, 18, 252));
         let page = requested.unwrap_or(pages[0].0);
         self.page = page;
@@ -620,7 +706,9 @@ impl Menu {
                     if swim {
                         actions.push((77, 248, issue(Edit::Begin(id, Kind::Water))));
                     }
-                    if let Some(l) = economy.filter(|l| id != l.depot().flag) {
+                    if let Some(l) =
+                        economy.filter(|l| !l.has_headquarters() || id != l.depot().flag)
+                    {
                         let remove = if let Some(b) = l.building(id) {
                             if run.can_demolish(b.position) {
                                 Action::Confirm(b.position, true)
@@ -648,12 +736,14 @@ impl Menu {
                 }
             }
             Page::Display => actions.extend([
-                (90, 158, Action::Disabled),
+                (90, 158, Action::Observe),
                 (161, 257, Action::HouseLabels),
                 (
                     162,
                     258,
-                    economy.map_or(Action::Disabled, |l| Action::Goto(l.depot().position)),
+                    economy
+                        .and_then(|l| l.depots().next())
+                        .map_or(Action::Disabled, |d| Action::Goto(d.position)),
                 ),
             ]),
             _ => {}

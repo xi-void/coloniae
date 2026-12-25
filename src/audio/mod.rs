@@ -13,11 +13,7 @@ mod xmi;
 use config::Config;
 use mixer::Mixer;
 use output::Device;
-use settlers2_rs::{
-    render::{AudioSettings, Camera},
-    sim::replay::Replay,
-    world::Node,
-};
+use settlers2_rs::{render::AudioSettings, sim::replay::Replay, world::Node};
 use std::{
     fs::File,
     io::{self, Read},
@@ -51,7 +47,6 @@ pub(super) struct Audio {
     left: bool,
     mail_serial: u64,
     work: Vec<(Node, u8, u8)>,
-    battles: Vec<(Node, u8, u8, bool)>,
 }
 impl Audio {
     pub fn new(root: &Path, silent: bool) -> Self {
@@ -76,7 +71,6 @@ impl Audio {
             left: false,
             mail_serial: 0,
             work: Vec::new(),
-            battles: Vec::new(),
         };
         host.poll();
         host
@@ -158,7 +152,6 @@ impl Audio {
     }
     pub fn reset(&mut self, r: &Replay, restart: bool) {
         self.work.clear();
-        self.battles.clear();
         self.mail_serial = r.logistics().map_or(0, |l| l.mailbox().serial());
         self.update(self.controls(), restart);
     }
@@ -175,7 +168,7 @@ impl Audio {
             self.work.extend_from_slice(active);
         }
     }
-    pub fn campaign(&mut self, run: &Replay, camera: Camera) {
+    pub fn campaign(&mut self, run: &Replay) {
         // The host consumes the last new post cue once. Never replay a
         // saved letter, or let audio settings affect simulation decisions.
         if let Some(l) = run.logistics() {
@@ -184,41 +177,7 @@ impl Audio {
             }
             self.mail_serial = l.mailbox().serial();
         }
-        let Some(c) = run.campaign() else { return };
-        if self.device.is_none() || (self.battles.is_empty() && c.armies().is_empty()) {
-            return;
-        }
-        let visible = |at| {
-            let (x, y) = camera.screen(run.world(), run.network(), at);
-            c.visible(at) && camera.resolution().contains((x, y))
-        };
-        let mut cues = Vec::new();
-        for &(at, attack, defense, turn) in &self.battles {
-            if !visible(at) {
-                continue;
-            }
-            if let Some(b) = c.armies().iter().find(|b| b.target == at) {
-                let (a, d, t) = b.exchange();
-                if t != turn {
-                    cues.push(53);
-                }
-                if a < attack || d < defense {
-                    cues.push(if d == 0 { 54 } else { 55 })
-                }
-            } else if defense > 0 {
-                cues.push(54);
-            }
-        }
-        self.battles.clear();
-        for b in c.armies() {
-            let (a, d, t) = b.exchange();
-            if d != 0 {
-                self.battles.push((b.target, a, d, t));
-            }
-        }
-        for id in cues {
-            self.cue(id);
-        }
+        // Fight cues now come from the visible ROM_ANIM frames via poses().
     }
 }
 

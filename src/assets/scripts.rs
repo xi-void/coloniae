@@ -293,3 +293,83 @@ fn sound_instruction_is_cosmetic_and_takes_no_tick() {
     frames[0].sound = 0;
     assert_eq!(canonical, bincode::serialize(&frames).unwrap());
 }
+
+/// fightAnims is indexed by nation, rank and side. HITADD is an offset
+/// into a reaction script, not a standalone program counter.
+pub(super) struct Fights {
+    table: [[u16; 7]; 40],
+    sequences: BTreeMap<usize, Vec<PoseStep>>,
+}
+
+impl Fights {
+    pub(super) fn load(root: &Path, exe: &[u8]) -> Result<Self> {
+        let mut r = Reader(
+            exe.get(0x1cc290..)
+                .ok_or_else(|| invalid("missing fight table"))?,
+        );
+        let mut table = [[0; 7]; 40];
+        for row in &mut table {
+            for id in row {
+                *id = r.word()?;
+            }
+        }
+        let bytes = read(&root.join("DATA/ANIMDAT/ROM_ANIM.DAT"))?;
+        let mut data = Reader(&bytes);
+        data.tag(21111)?;
+        if usize::from(data.word()?) * 6 != data.0.len() {
+            return Err(invalid("invalid combat script length"));
+        }
+        let mut starts = std::collections::BTreeSet::from([805, 5566]);
+        for (i, row) in table.iter().enumerate() {
+            for k in [0, 2, 3, 4, 6] {
+                starts.insert(usize::from(row[k]));
+            }
+            for rank in 0..5 {
+                starts.insert(
+                    usize::from(row[5])
+                        + usize::from(table[i / 10 * 10 + rank * 2 + (1 - i % 2)][1]),
+                );
+            }
+        }
+        let mut sequences = BTreeMap::new();
+        for start in starts {
+            let steps = compile(data.0, start)?;
+            if steps.iter().any(|s| {
+                if s.figure {
+                    s.picture >> 8 >= 6 || !(22..=26).contains(&(s.picture as u8))
+                } else {
+                    s.picture >= 2600
+                }
+            }) {
+                return Err(invalid("invalid soldier frame"));
+            }
+            sequences.insert(start, steps);
+        }
+        Ok(Self { table, sequences })
+    }
+    pub(super) fn step(
+        &self,
+        nation: usize,
+        f: crate::logistics::campaign::Fighter,
+    ) -> Option<PoseStep> {
+        use crate::logistics::campaign::Pose;
+        let side = usize::from(f.right);
+        let row = self.table[nation * 10 + 2 * usize::from(f.rank) + side];
+        let start = match f.pose {
+            Pose::Ready => usize::from(row[6]),
+            Pose::Strike => usize::from(row[0]),
+            Pose::Parry => usize::from(row[2]),
+            Pose::Miss(alt) => usize::from(row[3 + usize::from(alt)]),
+            Pose::Hit => {
+                usize::from(row[5])
+                    + usize::from(
+                        self.table[nation * 10 + 2 * usize::from(f.enemy) + (1 - side)][1],
+                    )
+            }
+            Pose::Fall => [805, 5566][side],
+            _ => return None,
+        };
+        let seq = &self.sequences[&start];
+        Some(seq[usize::from(f.frame).min(seq.len() - 1)])
+    }
+}

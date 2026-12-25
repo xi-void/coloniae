@@ -62,7 +62,7 @@ The preservation target is recognizable gameplay, including economic constraints
 | D55 · demolition, revised in M013 | Release unfinished sites immediately. For completed buildings replace the old instant clearance with the Gold fire and ash countdown. Permit passage through ashes and hold construction, road placement and adjacent building clearance until the last visit. | Gold recalculates at final clearance, but a separate site refresh may ignore ash earlier. The explicit hold protects the site in the native on-demand queries. Verify both visit extremes, helper visibility, rebuilt sites, stock and worker recovery. |
 | D56 · depot decisions | Use available, unreserved local kits and safe arithmetic. Limit outstanding goods exports at a busy gate, avoid export loops, retain the M012 policy-derived page toggle only for previously stamped orders and keep previously sourced orders. | Compared with Gold, export cadence and the recipient of an interrupted load can change. Test competing kits, a stopped paid batch and blocked transfers. See [management](M012_MANAGEMENT.md). |
 | D57 · specialist orders | Resolve orders on a 16-frame pulse with stable IDs and command order within the flag queue. Gold ages and ranks mixed requests in a bounded pool. Reserve dig targets and filter unreachable candidates within a bounded field search. A lost flag terminates the job even during digging. Import simple signs with minimum size and a fresh lifetime. | Competing launches, candidate sequence and RNG consumption may differ from Gold. Check repeated orders, simultaneous surveys, lost routes and [migration](M012_EXPEDITIONS.md#compatibility). |
-| D58 · exploration | Remember terrain separately from live node sight. Hide current rivals, combat cues and target choices beyond observers. Configured games now follow Aufklärung. Keep direct sandbox starts open. | DOS uses partial triangle coverage. Check moved and overlapping scouts, departure, restored exploration and ongoing campaign discovery. |
+| D58 · exploration, revised in M013 | Retire the native current-observer requirement. Use permanent explored nodes for live detail and targeting. Respect Aufklärung and leave standalone sandbox maps open. | Gold stores triangle coverage. Check node-edge approximations, scout departure, ownership changes, restoration and [ordinary mouse attacks](M013_PLAYTESTING.md). |
 | D59 · military | Use validated per-post attack quotas, stable distance and node order, one melee per target and a fixed rendezvous for field defense. No stale-target attack. Soldiers in transit follow the existing journey model. | Native source order, alarms, pursuit and combat can differ. Tests cover quantity, preference, reserve protection, withdrawal and compulsory doorstep defense. |
 | D60 · player panels and navigation | The [construction correction](M012_CONSTRUCTION_WINDOWS.md) retired the hover counts, progress bar and automatic workplace transition. In the campaign register, aim twelve steps along the chosen heading, then use the existing reachable-port search. | Full site crops match the documented DOS samples including hover. Some controls are unavailable. The [fleet check](M012_VERIFICATION.md) verifies ship identity and landing cargo, leaving course choice and recall provisional. |
 | D61 · warehouse personnel | Gold checks flag capacity across both voluntary export turns in `INVENTORIES::SendOut`. Apply capacity and outstanding goods reservations only to goods exports. Keep a physical outbound worker and an independent inbound walk. Converting a local harbor builder leaves exactly one builder for embarkation. Ordinary Gold recruitment already ignores the eight-slot limit. | Workers can leave an exporting depot sooner. Goods still need a genuine slot. See [binary and source evidence](M012_DISPATCH_EVIDENCE.md) and [full-flag, concurrent return and save checks](M012_VERIFICATION.md). |
@@ -80,6 +80,88 @@ The preservation target is recognizable gameplay, including economic constraints
 | D73 · Export eligibility and recovery | Preserve D56 preflight. Pass over an unreachable or refused choice in the same warehouse turn. Exclude another exporting depot from deliberate personnel transfers to prevent cycles. Ordinary returns check only Stop. Gold can send first and seek a store later. On demolition prefer a reachable accepting depot immediately, otherwise keep the load in hand or on its flag until a new order. | Competition, dispatch time and the first recipient after demolition may differ. No freight bypasses the gate, carrier or flag. Test all items, all-refusing stores, cut roads, in-transit edits, the ninth blocked product, reserves and the [training route](M013_VERIFICATION.md#building-information-and-warehouse-management). |
 | D74 · Historical statistics | Use bounded 40-point series, wider interval counters and a shared settlement census at the end of each due tick. Keep the Gold periods and coarse cap. | Same-tick recruitment, projectiles or AI can move a count across one sample boundary. Import old sessions with no fabricated history. Check all four periods, mid-interval resume and screen independence in [the history tests](M013_HISTORY.md). |
 | D75 · Mail and saving | Keep location and image identity after demolition. Stamp read, delete and host save reminders. Restart the host interval only after successful replacement or load. | A failed write cannot silence a later reminder. A notice due after the autosave check appears at the next command boundary. Verify filter changes, held clicks, missing subjects and replay. See [Post](M013_MAIL.md). |
-| D76 · Single-player setup | Replace D50's single start with a validated roster and a recorded shuffle seed. Keep native installation and save validation. Reuse the campaign planner and omit the DOS memory estimate and second mouse. | Exact random permutations can differ from DOS. Losing the HQ can conclude a game earlier than the original last-building rule. Compare team boundaries, start identity and computer profiles after restoration. See [Freies Spiel](M013_FREE_PLAY.md). |
+| D76 · Single-player setup | Replace D50's single start with a validated roster and a recorded shuffle seed. Keep native installation and save validation. Reuse the campaign planner and omit the DOS memory estimate and second mouse. | Exact random permutations can differ from DOS. The M013 evacuation follow-up checks all three store kinds on loss. Compare team boundaries, start identity and computer profiles after restoration. See [Freies Spiel](M013_FREE_PLAY.md). |
+| D77 · Personnel exports | By request, check mixed and worker exports every four frames, skip unusable categories and favor the other category after a departure. Retain the single physical gate, D56 and D73. | Gold alternates on the 48-frame pass even when one category is empty. Competing orders and later economic outcomes can differ. Check the [departure measurements](M013_PLAYTESTING.md), simultaneous freight, stock and worker identity. |
+| D78 · Expired reminders | Remove save notices and pending warnings on a successful manual or automatic slot write, retaining unrelated letters and serials. | Gold resets warning timing before I/O. Deletion of delivered reminders was not established. Test cancellation, failed replacement, both intervals, immediate Post refresh and reload. |
 
 Missing systems are milestone gaps. Record a new entry before deliberately changing a gameplay rule. Include the observed issue, alternatives, expected player impact, a regression test and any uncertainty.
+
+## M013 · Conquest and engagement timing
+
+* **Corrected defect.** Claim-only conquest left the building and its
+  network in the losing economy. The owner now changes in the simulation,
+  and other economies see physical obstructions through a derived index.
+  The independent Rust data layout and new local identifiers are deliberate.
+  Keep stock and rank accounting separate from worker identity. The
+  marching orders still carry ranks and allocate a new workplace ID on
+  occupation. A continuous personal ID across a sortie remains unresolved.
+* **Deterministic interpretation.** Resolve one pair per target. Let
+  the first soldier reaching a free gate engage, preserving dispatch
+  order among the others. Retry a crossing obstruction after the
+  original 20 blocked checks using the current terrain search and
+  occupied approach vertices. Gold also checks for nearby opponents
+  during a march. Independent passing columns do not initiate all of
+  those spontaneous fights yet. Use 16 logical ticks per approach step, eight for readiness
+  and exchanges and twelve for a fall. The shorter reaction holds its last
+  frame and longer reactions end at the next attack. These choices follow
+  the current journey cadence and measured script lengths. The precise
+  Gold scheduling, facing changes and collision resolution need direct
+  comparison. Resolving the alternate miss in gameplay changes the draw
+  stream relative to the old abstract battle. Old replays can diverge.
+* **Presentation.** Crossing activity and staffing drive the installed
+  door overlay, alongside existing depot and production rules. Exact
+  frame thresholds remain open. Observation follows visible worker IDs.
+  Rank-only marches are visible but lack individual follow targets.
+  Fast playback may pass a sound-bearing frame between two renders.
+
+## M013 · Pennants and storage loss
+
+* **Presentation.** Use the stable entrance ID for the pennant phase of
+  a workplace and zero for the HQ. DOS uses its building pool index.
+  Frame order, relative phases and offsets agree. Absolute phases can
+  differ after creation or transfer. The host does not emulate DOS
+  low-memory frame reduction or torn scanlines.
+* **Evacuation.** Keep an inactive record for player identity after HQ
+  destruction. The physical building, gate service, stock and influence
+  are removed. A native reserve held outside the free stock is released
+  exactly once. Workers in physical transit retain identity and loads.
+  Gold's conversion of some carried-job forms to a base job can discard
+  a ware. Native cargo recovery retains the lot and never creates an
+  additional helper from a porter token. A stranded worker carrying a
+  load waits for recovery instead of dying with that lot unaccounted for.
+* **Routing and timing.** Use a bounded search for an admitting,
+  reachable gate rather than reproducing the nearer-island failure in
+  Gold. One shared search is allowed per 24-frame interval in stable
+  settlement and worker order. Draw the lifetime at the first idle
+  decision. Original pool traversal, time of the draw and initial facing
+  can produce different paths, survival and subsequent RNG outcomes.
+  Older replays involving displacement may diverge. Existing physical
+  return trips use the native road and recovery logic.
+* **Decay.** Use sparse scheduled row visits. The first visit is strictly
+  after placement. A same-frame DOS growth pass might count one visit
+  sooner. No independent cosmetic lifetime is introduced. See
+  [verification and scope](M013_RECONNAISSANCE.md).
+
+## HQ entrances and objectives
+
+**M013 decision.** A hostile HQ loss always removes its entrance and
+incident segments, including when a second garrison protects that tile.
+The explicit project requirement resolves an uncertain overlap case.
+The reconstructed land-release path tests ownership and border status.
+It does not establish unconditional flag removal in protected territory.
+Ordinary warehouse demolition still permits a separate flag to survive.
+Only cargo actually at a lost junction is charged there. Carried goods
+are handled by normal route recovery.
+
+**Evidence and limits.** The native claim solver uses strength and
+incumbency for equal influence. Gold replays nearby sources by occupation
+order. Close contested boundaries can differ. The native inactive-side
+bit is derived after territorial losses from remaining completed buildings.
+This is an engineering interpretation of the original building totals.
+The World campaign treats a lost human HQ as defeat and avoids granting
+a successor to a losing human when a computer wins. Exact notification
+timing and multiplayer elimination remain open. Roman objectives continue
+through the script. Existing valid saves retain their serialized state.
+Already demolished buildings cannot be reconstructed from past snapshots.
+See [evidence](ARCHAEOLOGY.md#m013--hq-loss-and-the-roman-ii-catapult)
+and [verification](M013_SAVE_INTEGRITY.md).

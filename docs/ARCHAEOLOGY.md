@@ -1184,3 +1184,252 @@ Normal to Sehr viel to Wenig. The other four selectors and leader changes
 also altered the setup screen. The GUI has no separate difficulty slider.
 The panel's memory estimate is DOS-specific. Long-term economic decisions
 and the exact timing of contested victory are still open comparisons.
+
+## M013 · Dispatch, sight, attacks and information fields
+
+Paths below are relative to the reconstructed German game. The
+[playtest report](M013_PLAYTESTING.md) separates original observations,
+native regression results and departures from Gold.
+
+### Personnel leaving storage
+
+**Verified in source, high confidence.** The building phase in
+`game/trans.cpp:1118–1119` reaches the store group in
+`game/buildings.cpp:1287–1291`. HQ reserve handling and explicit export
+have separate purposes. `game/inventory.cpp:488–536`,
+`INVENTORIES::SendOut`, checks home availability and the entrance flag,
+changes category even on a miss, then looks for a marked ware by priority
+or a stocked profession in job order. An empty category can cost an
+entire 48-frame pass. Two passes are 12 seconds at 8 Hz. Ordinary
+recruitment, warehouse export and garrison replacement have distinct
+entry points. See the [door audit](M012_DISPATCH_EVIDENCE.md) and D77.
+
+### Garrison marks and attack availability
+
+**Verified in source and installed graphics.** `game/garrison.cpp:223–290`
+ranks the nearest other player's garrison or HQ on the same continent.
+`game/mapdraw.cpp:430,675–680` uses that rank, signed national offsets and
+the low two game-time bits. `include/shapes.hpp` defines the base at 3150.
+The installed offset block begins at file offset `0x1c9998`. Runtime reads
+these values from the installation. The coin stop sign is independent.
+
+| Occupation row, in Gold order | Distance | Crossbars | Four-frame range |
+| --- | --- | --- | --- |
+| Landesinnere | 24 or more, or none | 0 | 3150–3153 |
+| Landesmitte | 18–23 | 1 | 3154–3157 |
+| Grenzgebiete | 0–17 | 2 | 3158–3161 |
+
+**Observed in DOSBox.** Under German Gold 1.51, hovering rows five
+through seven presented the three names above in Hauptauswahl. The
+supplied reference image shows the middle row. Grenzgebiete belongs
+to the last row. These observations verify the text. The flag mapping
+comes from the drawing code and installed art.
+
+**Verified in source.** `game/actwin.cpp:355–375,529` checks ownership,
+manning and `IsOccupied` (`game/buildings.cpp:2910`) and fills the attack
+page. `game/garrison.cpp:201,441,551` separates frontier range, available
+attackers and actual dispatch. A frontier point must be within the target
+type's radius. Sources need matching continent, distance at most 42 and
+at least two soldiers. Retain one defender. For distance d, multiply the
+remaining count by sortie percent and min(42, 55 − d), then divide by
+4200, dropping the fraction per source. Counting alone does not establish
+a traversable route. Native checks use full distances and an actual path.
+DOS ring ordering and interception remain open comparisons.
+
+### Exploration, shared text and saves
+
+* **Verified in source.** `game/owner.cpp:1254` accumulates per-player
+  triangle sight. `SetOwner` at line 588 also recognizes campaign contact
+  on land already marked SEEN. Compare `game/display.cpp:344`,
+  `game/gamewin.cpp:242`, `game/mapview.cpp:542,1111–1115` and
+  `game/minimap.cpp:119`. Aufklärung off selects MAPF_ALLSEEN. No
+  additional expiry check for formerly observed enemies was established.
+  Native node coverage remains an approximation of partial triangles.
+* **Verified in source and observed in DOSBox.** In
+  `game/desktop.cpp:1107–1166`, SetTip broadcasts a text ID and records
+  the owner. EndTip clears only the current owner's text. ShowTipText
+  visits the primary line and all registered lines. See control handling
+  in `game/controls.cpp:256,288,2551` and registrations in
+  `gamemenu.cpp:161`, `statswin.cpp:442,591,964`, `priowin.cpp:686`,
+  `actwin.cpp:767` and `bldwin.cpp:403,1200`. The latter also describes
+  a separate Gold help window. Its complete contents remain unverified.
+* **Verified timing, unresolved letter deletion.** `game/desktop.cpp:1029`
+  checks elapsed game time and the two warning flags. Both manual
+  (`game/gamemenu.cpp:993`) and automatic saves (1135) call
+  `game/gamefile.cpp:369` before the write result is known. Resetting
+  warning state does not establish removal of old letters. Native
+  cleanup on successful replacement is an explicit choice (D75, D78).
+
+## M013 · Physical conquest, combat scripts and observation
+
+**Verified in the reconstruction.** In `game/houseaimer.cpp` around
+78–105, entering a defeated military post leads to Capture, Arrive and
+adjustment. The HQ takes a separate removal path. In
+`game/buildings.cpp` around 2596, Capture clears old orders, changes
+administration and replaces the entrance flag on the same vertex. The
+building survives with its stock. Re-evaluate influence and the flags
+and routes on lost ground. The drawing path in `game/mapdraw.cpp`
+around 513 distinguishes the builder's architectural set from current
+control. A change to a land claim alone cannot represent this operation.
+
+**Verified in the reconstruction and local data.** `game/army.cpp`
+(FightRound and Roll around 211 and 295, fall and continuation paths
+around 636 and 780) separates ready, alternating blows, parries, misses,
+hit reactions and a fall. The two sides use distinct sequences. A hit
+uses the victim's nation, rank and side to find the reaction, then the
+striker's rank on the opposite side in that same national set to find
+the additive offset. The miss variant has a random choice. Resolve that
+choice once in the simulation. See `game/gametabs.cpp` around 628 and
+`include/romanim.hpp`. The installed German 1.51 S2.EXE at file offset
+`0x1cc290` holds 40 records of seven little-endian words, ordered by four
+nations, five ranks and two sides. The installed ROM_ANIM.DAT programs
+address ROM_BOBS.LST frames. The loader compiles reachable programs
+including both fall entries at runtime. A data probe found eight-step
+ready and attack sequences, a seven-step reaction, longer hit variants
+and twelve-step falls. The exact DOS transition frame for unequal
+program lengths remains uncertain.
+
+**Doors.** In `buildings.cpp` around 1490, MakeReady distinguishes
+workplaces awaiting occupation from depots and buildings without a
+regular worker. Production also changes some doors (around 1220).
+See `houseaimer.cpp`, `mapaimer.cpp` around 90 and `mapdraw.cpp` around
+624 and 1079 for crossings, the open overlay at base + 4 and offsets.
+A completed military house waiting for its first soldier can show an
+open door. The whole building class cannot be inferred from vacancy
+alone. Native crossing durations remain an approximation.
+
+**Attack window.** `game/actwin.cpp` around 529, 626, 637 and 1083
+places the conditional swords page before the always-present lens
+page. It uses the full strong/weak artwork (12 and 13). The lens
+opens display actions, including observation (90), the combined
+house-label option (161) and return home (162). See `desktop.cpp`
+around 1575 and 1824, `gamewin.cpp` around 719–833, `mapview.cpp`
+around 1829 and `clip.cpp` around 501. The supplied DOS attack capture
+confirms the adjacent lens, complete strong figure and light selection.
+Direct DOSBox inspection confirmed the observation pane and its controls.
+See [comparison limits and native evidence](M013_CONQUEST.md).
+
+**Blocked military approaches.** In `game/mapaimer.cpp` around 544–659,
+FIGURES::IsBlocked and RunMapAimer distinguish a waiting step from a
+failed route. A still-blocked movement retries the path at check 20.
+`game/army.cpp` around 550 and 611 also searches for adjacent enemies
+in SOLDIER::Wait and Meet. The native retry reuses terrain traversal
+for military approaches only. The original sweep and encounter behavior
+on two crossing routes is not fully reproduced. See
+[the Free Play reproducer](M013_CONQUEST.md#additional-free-play-checks).
+
+## M013 · Pennants, evacuation and bones
+
+### Verified in the reconstruction
+
+* In `game/mapdraw.cpp`, `DrawMapBuilding` (480–519, 609–622,
+  647–681) reaches the garrison shapes on a ready, manned military
+  building or HQ. A military post uses its current garrison count,
+  capped at four. A standard HQ uses four regardless of reserves or
+  stored ranks. The special mission HQ draws its own art and returns
+  early. See the building kinds in `game/buildings.cpp` (239–277).
+* The shape range starts at 3162. `game/flagpics.cpp`,
+  `game/gamefile.cpp` (235–248) and `include/shapes.hpp` distinguish it
+  from the three four-frame frontier classifications beginning at 3150.
+  Read the signed 16-bit flag coordinates at +10 and +12 in the
+  36-byte national building record in the local German executable
+  (`0x1c8718`, nation-major, 32 kinds per nation). At the building
+  anchor plus that offset, subtract two pixels from y. Add three pixels
+  and three phase units per successive pennant, top to bottom. Sample
+  the low three bits of building ID plus animation phase plus that
+  increment. Apply the current owner's four shades starting at palette
+  index 128 plus four times the colour slot (`include/player.hpp`).
+  Territory uses separate coordinates and the low two game-time bits.
+* `game/garrison.cpp` (167–188, 348–374, 586–611),
+  `game/houseaimer.cpp` (69–152), `game/army.cpp` (790–812, 953–995)
+  and `game/buildings.cpp` (2596–2644) distinguish orders, walking,
+  arrival, departure for combat and first occupation. Rank determines
+  neither stack height nor art. In particular a defender outside the
+  gate no longer contributes to the occupants inside.
+* `BUILDINGS::Evacuate`, `Clean` and `Remove` in
+  `game/buildings.cpp` (393–605) enumerate the stored figures by job
+  at the building position for a ready, manned store. The ordinary
+  departure queue does not serialize this escape. Inventory destruction
+  charges all stored wares, invalidates orders and removes the store.
+  Expelled garrison ranks and a builder inside a site have separate
+  branches. The HQ releases land. A harbor also forgets vessels, waits
+  and separately earmarked expedition supplies. `game/playerst.cpp`
+  (223) counts all three storage kinds.
+* `game/chaot.cpp` (100–275), `game/random.cpp` (76),
+  `include/figure.hpp` (79) and `game/trans.cpp` (1103–1121)
+  distinguish a new evacuee from conversion of a stranded figure.
+  Soldiers receive 254 decisions. Civilians receive 30 plus an inclusive
+  draw from 0 to 100. The figure decrements the counter before an idle
+  decision. At zero it leaves bones and dies. A completely trapped
+  figure with no passable neighbor instead dies directly. One shared
+  store search becomes available after every 24th figure pass. Gold
+  checks owner and job admission, selects by flat distance, then tries
+  a free path of at most 60 steps. A nearer island can mask a reachable
+  alternative. Otherwise, scan from northeast clockwise, weighting the
+  two directions adjacent to the current heading seven times each and
+  each other legal direction once. A step uses the height difference.
+* The two `LeaveBones` call sites are `game/army.cpp` (649–661,
+  after the fall animation) and `game/chaot.cpp` (220, timeout).
+  `game/owner.cpp` (41–45, 363–386, 1668–1672) uses the **static
+  fading map object** class only in an empty object slot. Flags occupy
+  that slot. Roads alone do not. Another death cannot refresh existing
+  remains. A flag or building replaces them. Road creation calls
+  `ClearDecor` in `game/trans.cpp` (393), which only removes eligible
+  decorations. No blocking or resource effect is added.
+* `include/map.hpp` (295–297) and `Grow` distinguish the low seven
+  picture bits from three age bits. Seven row visits decrement the age.
+  The eighth replaces picture 47 with 48 and resets its age. The next
+  eighth visit clears the object. `Grow` visits one of 256 rows per
+  game step, including rows beyond short maps. The first wait depends
+  on the row. `game/objpics.cpp` (75, 136) and `include/shapes.hpp`
+  select images 547/548 and possible shadows 647/648. All three installed
+  terrain lists supply both images and leave both shadow slots empty.
+
+### Observed in German Gold
+
+The supplied Roman fortress series shows 1, 2, 3, 4 and 9 swords in
+the inspection window. The corresponding stacks grow to four and stay
+there. Independent DOSBox captures also cover the intervening counts.
+A completed Lagerhaus in a disposable copy of *Der Fladen* showed
+12 helpers and two builders. Demolition produced flames and a group of
+figures leaving the building, with the road flag still standing.
+These observations do not establish the RNG stream, an individual
+survival guarantee or casualty timing. See [measurements and remaining
+questions](M013_RECONNAISSANCE.md).
+
+## M013 · HQ loss and the Roman II catapult
+
+* **Verified in the installed German data and reconstructed code.**
+  `DATA/MISSIONS/MIS_0001.RTX` requests Nubian HQ 24 at (44,11)
+  and catapult 31 at (41,16). `game/missions.cpp:213–221` dispatches
+  SET_HOUSE to NewBuilding. The script fixes a location. Subsequent
+  construction still uses the settlement. Events 20 and 21 inspect
+  exploration and ownership at (41,16). They show text 16 and enable
+  the catapult respectively. Occupation at (48,9) leads to the gateway
+  event chain 30, 99, 98. None requires a live launcher ID.
+* **Verified source behavior.** `game/houseaimer.cpp:87–97` distinguishes
+  capture of a garrison from removal of the enemy HQ.
+  `game/trans.cpp:827–836` and `game/buildings.cpp:393–605` lead to
+  evacuation, inventory loss and release of the HQ claim.
+  `game/owner.cpp:829–1015` collects exposed objects, preserves occupied
+  posts, spreads surviving influence in occupation order and prunes
+  flags, buildings and roads on foreign land or the frontier.
+  `game/trans.cpp:273–322` removes a flag's links. The land pass has
+  no test for road access to a store. A protected flag can outlive
+  its building, even without links. See the [HQ exception](DEVIATIONS.md#hq-entrances-and-objectives).
+* **Verified mode checks.** `game/trans.cpp:1121–1133` schedules Roman
+  events every 20 ticks and World or Free Play checks every 160.
+  `game/playerst.cpp:299–310,425–510` separates sites from completed
+  buildings. Domination sums non-allied opponents' building totals.
+  World checks opposing HQ counts. Neither test orders mass demolition.
+* **Verified presentation evidence.** `game/mapdraw.cpp:985–1048` indexes
+  job art by the figure owner's nation. Compare `game/gametabs.cpp`
+  and the installed JOBINFO records at file offset 0x1cb96c. Each
+  nation has 72 eight-byte records. The walking body and width come
+  from bytes one and two. The prior walking lookup always used the
+  first nation. The duel uses its own national fight sequence.
+* **Verified sound mapping.** `include/sound.hpp`, `game/gamefile.cpp:376`,
+  `game/gamemenu.cpp:980` and `game/sfx.cpp:18,112–123` associate
+  refusal 59 with original file-operation errors and map it to
+  SOUND.LST entry 109. The native preflight error is specific to this
+  engine. See [measurements and direct observations](M013_SAVE_INTEGRITY.md).

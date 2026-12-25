@@ -328,10 +328,10 @@ fn scout_sight_follows_actual_steps_and_exploration_outlasts_the_scout() {
         let mut rng = GameplayRng::new(0);
         let mut first = None;
         let mut visited = false;
+        let mut departed = false;
         for tick in 1..16000 {
             l.advance(n, tick, tick as u16, &mut rng);
             l.advance_field(n, Some(c), &mut rng);
-            c.refresh_visibility(n.base.world, l);
             let Some(actor) = l.expeditions().next() else {
                 if !l.field_orders.is_empty() {
                     continue;
@@ -339,11 +339,11 @@ fn scout_sight_follows_actual_steps_and_exploration_outlasts_the_scout() {
                 break;
             };
             if let Some(target) = first {
-                if c.visible(target) {
-                    assert!(territory::distance(n.base.world, actor.at, target) <= 4);
+                if territory::distance(n.base.world, actor.at, target) <= 4 {
+                    assert!(c.seen(target) && c.visible(target));
                     visited = true;
                 } else if visited {
-                    assert!(c.seen(target));
+                    departed = true;
                     break;
                 }
             } else if let Some(&target) = l.field.active[&actor.id].route.back() {
@@ -352,7 +352,7 @@ fn scout_sight_follows_actual_steps_and_exploration_outlasts_the_scout() {
             }
         }
         let target = first.unwrap();
-        assert!(visited && c.seen(target) && !c.visible(target));
+        assert!(visited && departed && c.seen(target) && c.visible(target));
     });
 }
 

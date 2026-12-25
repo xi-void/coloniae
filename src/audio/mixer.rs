@@ -323,3 +323,27 @@ fn installed_mail_cues_have_output() {
         assert!(block.iter().any(|&v| v != 0), "silent post cue {id}");
     }
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_refusal_is_one_bounded_voice() {
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut effects = Effects::load(&root).unwrap();
+    let sample = effects.samples[59].as_ref().unwrap();
+    eprintln!(
+        "Refusal: {} bytes, {} Hz, level {}, variation {}",
+        sample.data.len(),
+        sample.rate,
+        sample.level,
+        sample.variation
+    );
+    assert!(effects.start(59));
+    assert!(!effects.start(59));
+    assert_eq!(effects.voices.iter().flatten().count(), 1);
+    let mut out = vec![0; RATE as usize * 4];
+    effects.mix(&mut out, 127);
+    assert_eq!(effects.voices.iter().flatten().count(), 0);
+    let peak = out.iter().map(|s| s.unsigned_abs()).max().unwrap();
+    eprintln!("Refusal peak {peak}");
+    assert!((1..32767).contains(&peak));
+}

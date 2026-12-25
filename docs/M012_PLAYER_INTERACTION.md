@@ -72,8 +72,8 @@ exit needs no second click. [How dispatch works](M012_DISPATCH_EVIDENCE.md).
 The geologist samples around the flag and leaves temporary signs for iron
 ore, coal, gold, granite, groundwater or a dry or depleted site. There is
 no mineral selector. A scout must walk to reveal ground. A campaign retains
-explored terrain after observers leave and suppresses live enemy detail
-outside current sight. Free play retains its open map. See [field examples
+explored terrain and live enemy activity after observers leave. In Freies
+Spiel, Aufklärung controls whether exploration is required. See [field examples
 and sign lifetime](M012_EXPEDITIONS.md) for two precise survey locations on
 AKARTE07 and an exploration route in Roman I.
 

@@ -265,7 +265,9 @@ impl Graphics {
                 let offset = ((id >> 8) & 3) * 5 + (id & 7);
                 (532 + offset, 632 + offset)
             }
-            0xd400 if matches!(id & 127, 31 | 36 | 41) => (500 + (id & 127), 600 + (id & 127)),
+            0xd400 if matches!(id & 127, 31 | 36 | 41 | 47 | 48) => {
+                (500 + (id & 127), 600 + (id & 127))
+            }
             0xcc00 => {
                 let offset = ((id >> 8) & 3) * 6 + (id & 7);
                 (515 + offset, 615 + offset)

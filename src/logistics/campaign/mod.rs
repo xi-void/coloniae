@@ -15,7 +15,7 @@ use crate::{
     world::Layer,
 };
 pub use army::Battle;
-pub(crate) use army::{Alarms, Posts};
+pub(crate) use army::{Alarms, Fighter, Pose, Posts};
 use field::Party;
 pub use field::{FieldView, FieldWork};
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,8 @@ pub struct Campaign {
     military: army::Military,
     #[serde(skip)]
     pub(crate) alarms: Alarms,
+    #[serde(skip)]
+    pub(crate) combat: army::Combat,
     maritime: ships::Fleet,
     parties: Vec<Party>,
     signals: u64,
@@ -158,7 +160,7 @@ impl Campaign {
     pub fn opponents(&self) -> impl Iterator<Item = &Logistics> {
         self.rivals.iter().map(|r| &r.economy)
     }
-    pub(super) fn count_campaign_units(&self, home: &Logistics, side: u8, totals: &mut Overview) {
+    pub(super) fn count_campaign_units(&self, _home: &Logistics, side: u8, totals: &mut Overview) {
         if side == 0 {
             self.maritime.count_expeditions(totals);
             for (_, rank, _) in self.defenders() {
@@ -167,23 +169,6 @@ impl Campaign {
         }
         for b in self.armies().iter().filter(|b| b.attacker == side) {
             totals.add_rank(b.rank);
-        }
-        // A captured post can still live in its original economy. Attribute
-        // it once to its new owner, without transferring any stored goods.
-        for (&at, &owner) in &self.domain.captured {
-            let Some((former, b)) = std::iter::once(home)
-                .chain(self.opponents())
-                .find_map(|l| l.building_at(at).map(|b| (l.depot.owner, b)))
-            else {
-                continue;
-            };
-            if b.stage == Stage::Ready && owner != former {
-                if former == side {
-                    totals.buildings[b.kind as usize] -= 1;
-                } else if owner == side {
-                    totals.buildings[b.kind as usize] += 1;
-                }
-            }
         }
         for (at, ranks) in &self.military.posts.ranks {
             let owner = self
@@ -232,7 +217,10 @@ impl Campaign {
     pub(crate) fn rival_views(&self) -> impl Iterator<Item = (&Topology, &Logistics)> {
         self.rivals
             .iter()
-            .filter(|r| self.defeated & (1 << r.economy.depot.owner) == 0)
+            // Evacuees, surviving infrastructure and ruins outlive defeat.
+            .filter(|r| {
+                !r.economy.has_headquarters() || self.defeated & (1 << r.economy.depot.owner) == 0
+            })
             .map(|r| (&r.topology, &r.economy))
     }
     pub(crate) fn start<'a>(
@@ -317,6 +305,7 @@ impl Campaign {
             defeated: 0,
             domain: Default::default(),
             alarms: Alarms::default(),
+            combat: Default::default(),
             military: Default::default(),
             maritime: Default::default(),
             parties: vec![],
@@ -417,7 +406,8 @@ impl Campaign {
             merge_deposits(net, std::mem::take(&mut side.topology.resources))?;
         }
         self.migrate_field(net, l)?;
-        self.refresh_visibility(w, l);
+        self.restore_posts(net, l)?;
+        self.sync_occupancy(net, l);
         Ok(())
     }
     pub(crate) fn command(
@@ -442,6 +432,21 @@ impl Campaign {
         }
     }
 
+    // Gold counts finished buildings separately from sites. In particular,
+    // a disconnected garrison still projects land without a supply depot.
+    fn check_survivors(&mut self, home: &Logistics) {
+        for side in std::iter::once(home).chain(self.rivals.iter().map(|r| &r.economy)) {
+            if !side.has_headquarters() {
+                let bit = 1 << side.depot.owner;
+                if !side.stores.is_empty() || side.buildings().any(|b| b.stage == Stage::Ready) {
+                    self.defeated &= !bit;
+                } else {
+                    self.defeated |= bit;
+                }
+            }
+        }
+    }
+
     pub(crate) fn advance(
         &mut self,
         net: &mut Network,
@@ -450,10 +455,18 @@ impl Campaign {
         frame: u16,
         rng: &mut GameplayRng,
     ) {
-        for r in &mut self.rivals {
-            r.on_map(net, |view, economy, mind| {
+        self.check_survivors(l);
+        self.sync_occupancy(net, l);
+        for i in 0..self.rivals.len() {
+            let r = &mut self.rivals[i];
+            let rev = r.topology.generation();
+            let deaths = r.on_map(net, |view, economy, mind| {
                 let player = economy.depot.owner;
-                economy.advance(view, tick, frame, rng);
+                // Gold has one store search across all figures. Pass that
+                // opportunity through the roster and persist it only at home.
+                economy.evacuation.searched = l.evacuation.searched;
+                let deaths = economy.advance_economy(view, tick, frame, rng);
+                l.evacuation.searched = std::mem::take(&mut economy.evacuation.searched);
                 // TRANS calls a board every tenth tick. BLACK_BOARD::Tick
                 // runs its master agents only when the low three bits also
                 // equal this color slot, i.e. every fortieth tick.
@@ -462,12 +475,26 @@ impl Campaign {
                     .as_ref()
                     .and_then(|f| f.roster().nth(player as usize))
                     .map_or(player, |(s, _)| s);
-                if self.defeated & (1 << player) == 0 && tick % 40 == u64::from(slot) {
+                if economy.depots().next().is_some()
+                    && self.defeated & (1 << player) == 0
+                    && tick % 40 == u64::from(slot)
+                {
                     let initial = self.spec.actors[usize::from(player)].allies;
                     let allies = self.free.map_or(initial, |f| f.allies(player, initial));
                     mind.think(view, economy, &self.spec, allies);
                 }
+                deaths
             });
+            for at in deaths {
+                if r.topology.objects.get(&at).is_none_or(|&obj| obj == 0)
+                    && r.topology.flag(at).is_none()
+                {
+                    l.leave_bones(net, at);
+                }
+            }
+            if r.topology.generation() != rev {
+                self.sync_occupancy(net, l);
+            }
         }
         l.advance_field(net, Some(self), rng);
         if (frame + 4).is_multiple_of(32) {
@@ -483,14 +510,16 @@ impl Campaign {
         self.signals += self.maritime.advance(net, l, frame) as u64;
         for v in self.maritime.vessels.iter_mut() {
             if let Some((at, r)) = v.reveal() {
-                self.domain.seen.insert(at);
-                self.domain
-                    .seen
-                    .extend(fields::nearby(net.base.world, at, r));
-                self.domain.changed = true;
+                self.contacts |= self.domain.reveal(
+                    net,
+                    std::iter::once(at).chain(fields::nearby(net.base.world, at, r)),
+                );
             }
         }
         self.borders(net, l);
+        // Only now have exposed workplaces been removed and the surviving
+        // military sources had a chance to reclaim their surroundings.
+        self.check_survivors(l);
         if self.free.is_some() {
             self.check_free_goal(l, frame);
             return;
@@ -501,12 +530,18 @@ impl Campaign {
             }
             return;
         }
-        if self.defeated & 1 != 0 {
+        if self.defeated & 1 != 0 || (self.world_mode && !l.has_headquarters()) {
             self.outcome = ResultState::Defeat;
             return;
         }
         if self.world_mode {
-            if frame % 160 == 159 && (1..self.spec.players()).all(|i| self.defeated & (1 << i) != 0)
+            // TRANS uses CheckHQs exclusively on World maps. Roman chapters
+            // continue to use CheckEvents even when the last enemy HQ falls.
+            if frame % 160 == 159
+                && self.rivals.iter().all(|r| {
+                    !r.economy.has_headquarters()
+                        || self.defeated & (1 << r.economy.depot.owner) != 0
+                })
             {
                 self.outcome = ResultState::Victory;
                 self.unlock = self.spec.successors;

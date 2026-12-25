@@ -186,6 +186,7 @@ impl Logistics {
                 }
             }
             Duty::Returning | Duty::EvacuatingPorter => return self.walk_home(net, w),
+            Duty::Homeless(timer) => return self.seek_shelter(net, w, timer, rng),
         }
         true
     }

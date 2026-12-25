@@ -8,6 +8,17 @@ pub(super) fn path(
     limit: usize,
     sea: bool,
 ) -> Option<VecDeque<Node>> {
+    path_avoiding(net, from, to, limit, sea, |_| false)
+}
+
+pub(super) fn path_avoiding(
+    net: &Network,
+    from: Node,
+    to: Node,
+    limit: usize,
+    sea: bool,
+    occupied: impl Fn(Node) -> bool,
+) -> Option<VecDeque<Node>> {
     let w = net.base.world;
     if w.wrap(to) != to || w.wrap(from) != from {
         return None;
@@ -30,7 +41,7 @@ pub(super) fn path(
         }
         for d in Direction::ALL {
             let p = w.neighbour(n, d);
-            if parent.contains_key(&p) {
+            if parent.contains_key(&p) || (p != to && occupied(p)) {
                 continue;
             }
             if sea {
@@ -314,7 +325,7 @@ impl Logistics {
         // ACTIVITYWIN suppresses both controls on a ready depot's flag.
         // Old F5 replay orders can still target that flag through expedition.
         let flag = self.field_target(net, at, job)?;
-        if flag == self.depot.flag || self.stores.contains_key(&flag) {
+        if self.controls_store(flag) {
             return Err("Lagerfahne");
         }
         Ok(())
@@ -644,12 +655,7 @@ impl Logistics {
                 if w.job == Job::Scout {
                     let disk = std::iter::once(next).chain(fields::nearby(world, next, 4));
                     if let Some(c) = campaign {
-                        for n in disk {
-                            c.domain.seen.insert(n);
-                            if let Some(owner) = net.queries().owner(n) {
-                                c.contacts |= 1 << owner;
-                            }
-                        }
+                        c.contacts |= c.domain.reveal(net, disk);
                     } else {
                         self.works.revealed.extend(disk);
                     }

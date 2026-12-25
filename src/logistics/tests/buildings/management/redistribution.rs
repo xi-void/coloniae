@@ -80,8 +80,8 @@ fn every_stock_cell_controls_real_dispatch_without_export_loops() {
             assert!(l.manage(0, Manage::Storage(from, item, policy)));
         }
         let dispatch = |l: &mut Logistics| {
-            l.process_transfers(net);
-            l.process_transfers(net);
+            l.process_transfers(net, true);
+            l.process_transfers(net, true);
         };
         // Both refusal and two-way redistribution make this store
         // ineligible. A returnee, in contrast, checks only Stop.
@@ -183,7 +183,7 @@ fn eligible_wares_keep_transport_priority_then_inventory_order() {
         assert!(l.manage(0, Manage::Transport(first, 0)));
         assert_eq!(l.transport_rank(blocked), 0);
         assert!(l.manage(0, Manage::Storage(to, Goods(blocked), Stop)));
-        l.process_transfers(run.network());
+        l.process_transfers(run.network(), true);
         assert_eq!(l.requests.len(), 1);
         let v = &l.wares[&l.requests[0]];
         assert_eq!((v.source, v.target, v.material), (from, to, expected));
@@ -452,4 +452,62 @@ fn refused_fresh_production_fills_real_slots_and_resumes_after_admission() {
         conserved(l, &initial);
     }
     assert_eq!(run.checkpoint(), restored.checkpoint());
+}
+
+#[test]
+fn personnel_follow_the_free_door_and_alternate_with_real_freight() {
+    for cargo in [0, 4] {
+        let (mut w, rules) = flat();
+        let mut stock = supplied(Storehouse);
+        stock.inventory.workers[Job::General as usize] = 5;
+        stock.inventory.wares[Beer as usize] = cargo;
+        let mut run = single(&mut w, &rules, stock, Storehouse);
+        advance(&mut run, 6000);
+        let l = run.logistics().unwrap();
+        let (from, to) = (l.depot.flag, l.depot_at(SITE).unwrap().flag);
+        for item in [Goods(Beer), Person(Job::General)] {
+            order(&mut run, Manage::Storage(from, item, Export));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        let mut departures = Vec::new();
+        let mut mixed = false;
+        let mut twin = resume_copy(&run);
+        for _ in 0..1200 {
+            assert_eq!(run.step(), twin.step());
+            let l = run.logistics().unwrap();
+            let people: Vec<_> = l.workers().filter(|w| w.job == Job::General).collect();
+            assert_eq!(
+                people.len()
+                    + l.depots()
+                        .map(|d| d.stock.workers[Job::General as usize] as usize)
+                        .sum::<usize>(),
+                5
+            );
+            for w in people {
+                if ids.insert(w.id) {
+                    assert_eq!(w.duty, Duty::Transfer(to));
+                    assert_eq!(l.depot.gate, Some(w.id));
+                    departures.push(l.tick());
+                }
+            }
+            mixed |= ids.len() < 5
+                && !ids.is_empty()
+                && (1..cargo).contains(&l.depot.stock.wares[Beer as usize]);
+            conserved(l, &[(Beer, u64::from(cargo))]);
+        }
+        assert!(run.checkpoint() == twin.checkpoint());
+        assert_eq!(departures.len(), 5);
+        assert!(departures.windows(2).all(|p| p[1] - p[0] >= 19));
+        if cargo == 0 {
+            assert!(
+                departures.windows(2).all(|p| p[1] - p[0] == 20),
+                "{departures:?}"
+            );
+        } else {
+            assert!(mixed, "{departures:?}");
+        }
+        let end = run.logistics().unwrap().store(to);
+        assert_eq!(end.stock.workers[Job::General as usize], 5);
+        assert_eq!(end.stock.wares[Beer as usize], cargo);
+    }
 }

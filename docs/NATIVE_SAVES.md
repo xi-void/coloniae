@@ -113,8 +113,8 @@ snapshots keep their counts and zero reserve targets. Old campaigns with
 geologists migrate the active party into the common worker system on
 rebind. Preserve position and completed attempts without recruiting twice.
 Legacy signs start with minimum size and a fresh lifetime. Routes and waits
-can change on migration. Live observer disks are rebuilt from restored
-entities. See [field migration](M012_EXPEDITIONS.md#compatibility).
+can change on migration. M013 reads permanent exploration directly. The
+removed observer cache was never serialized. See [field migration](M012_EXPEDITIONS.md#compatibility).
 
 Only write v4 when required. An older executable cannot read v4. Keep an
 older slot or backup for rollback. Reading v1–v3 does not guarantee that
@@ -221,6 +221,13 @@ watermark. Pending read, delete or reminder commands require v8 even with
 empty graphs. Filter selection, clock since the last host save, mixer state,
 open windows and caches are transient.
 
+Slot writes use `Replay::save_slot`. Prepare a snapshot without obsolete
+30- and 60-minute notices or queued reminders. Apply that mailbox and
+pending queue to the running replay only after successful replacement.
+Never renumber letters or consume unrelated orders. Plain captures and
+backups preserve their original contents. Exploration alone does not require a change to v8.
+The legacy vessel reveal bit keeps its position in the record.
+
 Decode checks roster lengths, dates, scale bounds and productivity. Resume
 also checks the letter order, coordinates and message form. Free sessions
 require a valid chapter-zero roster, installation fingerprint, cast, options,
@@ -235,6 +242,33 @@ mailbox and allow historical plots to fill from the existing clock. Earlier
 production, letters and victories cannot be recovered. An older free sandbox
 retains its lone settlement. New records migrate the next explicit save to
 v8. Older executables cannot read this version.
+
+## Combat extension v9
+
+An active duel, blocked approach, retained original builder or nonzero
+opponent loss ledger selects v9. The extension adds the campaign's
+builder, duel and blocked approach maps and one loss ledger per opponent
+in settlement order. Validate the ledger count against the session.
+The human ledger remains in its existing interaction record. Earlier
+writers omitted computer losses, which cannot be inferred from remaining
+stock. A duel stores
+the defender rank, phase (including miss variant), elapsed ticks and field
+interception flag. The existing battle, journey, alarm and RNG fields still
+carry the participants, route, health, initiative and random stream.
+An ordinary march alone needs no additional record. Older readers cannot
+open v9. A save without extension state still uses the lowest applicable
+format. The renderer's fractional step and observation windows are ephemeral.
+
+On restore, check participants, durations, field trips, blocked checks and
+builder ownership. A queued retry keeps its target, current vertex and
+number of consecutive blocked checks.
+An old claim-only capture needs an actual garrison building and an occupying
+rank. Move the post into the correct settlement before play. Reject missing
+or conflicting records instead of granting free troops. This migration
+does not reconstruct an already overwritten building or promise identical
+future results for a battle begun under the old exchange timing.
+Rebuild foreign occupancy from the restored topologies and economies.
+No per-view cache is serialized. Preserve private backups of earlier saves.
 
 ## Validation and file replacement
 
@@ -322,3 +356,38 @@ rate triggers a title and terminal warning. `S2_TIMING=1` also prints ordinary
 samples and recent FPS. The alert threshold suppresses short sampling jitter.
 It never changes the playback rate or simulation. See [D38–D40](DEVIATIONS.md)
 for departures from Gold.
+
+## Evacuation extension v10
+
+A destroyed headquarters, a consumed shelter-search opportunity,
+a wandering figure or fading bones selects v10. The normal header,
+payload limit, CRC, canonical re-encoding and atomic replacement remain.
+The payload prefixes the appropriate v1–v9 body with three bytes in order.
+
+| Byte | Meaning |
+|---|---|
+| 0 | Inner layout number from 1 through 9 |
+| 1 | Bit per destroyed HQ in settlement order, human first |
+| 2 | Shared search used this interval, zero or one |
+
+The appended worker duty carries the remaining decision count. Zero
+means newly displaced, before the first decision. Job, identity, node,
+movement, orders, stock and RNG use the existing records. Static object
+words and row deadlines preserve fresh and aged bones. Reject stock or
+held soldiers in a destroyed HQ, impossible wandering timers, wandering
+with freight, a skeleton on a flag or an orphaned casualty deadline.
+Noncanonical flag bits fail the round trip. An older reader cannot open
+v10. With no extension state the writer still chooses the earlier layout.
+Legacy defeat records without a destruction event do not provide evidence
+of who was evacuated. Loading them does not synthesize a retrospective
+evacuation. See [verification](M013_RECONNAISSANCE.md).
+
+### M013 · Removed junctions and settlement survival
+
+Removing a flag must retire its routing queue count together with its
+physical lots. A mismatch fails preflight restoration before any slot
+replacement. The correction changes neither the format nor the validator.
+HQ absence does not imply defeat. A surviving disconnected post still
+projects territory, and a surviving store can accept evacuees. Earlier
+saves cannot recover structures already destroyed by the old elimination
+rule. See the [MISS201 regression and restoration checks](M013_SAVE_INTEGRITY.md).

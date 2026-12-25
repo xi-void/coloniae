@@ -90,11 +90,11 @@ impl Network<'_> {
 
     pub(crate) fn matches_settlement(
         &self,
-        home: FlagId,
+        home: Option<FlagId>,
         gates: impl Iterator<Item = FlagId>,
         roads: &BTreeSet<RoadId>,
     ) -> bool {
-        self.state.home == Some(home)
+        self.state.home == home
             && self.state.entrances.iter().copied().eq(gates)
             && self
                 .state

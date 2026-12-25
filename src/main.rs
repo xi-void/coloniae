@@ -599,7 +599,10 @@ fn session(
     let home = Camera::at(
         world,
         if let Some(l) = replay.logistics() {
-            replay.network().flag(l.depot().flag).unwrap().position
+            l.depots()
+                .next()
+                .and_then(|d| replay.network().flag(d.flag))
+                .map_or(l.depot().position, |j| j.position)
         } else {
             start
         },
@@ -885,8 +888,8 @@ fn session(
                     }
                     println!("{status}");
                 }
-                audio.campaign(&replay, camera);
-                match files.after_tick(&replay, economy) {
+                audio.campaign(&replay);
+                match files.after_tick(&mut replay, economy) {
                     Ok(true) => {
                         if let Some(d) = desktop.as_mut().and_then(|ui| ui.files.as_mut()) {
                             d.entries[AUTO_SLOT] = files.entry(AUTO_SLOT);
@@ -1186,6 +1189,7 @@ fn session(
         }
         // Two presentation-only color cycles, one step per nine nominal IRQs.
         let cycle = ((now - started).as_millis() / 150) as usize;
+        scene.military_substep(pacer.substep());
         let sim = replay.simulation();
         let frame = if let (Some(sprites), Some(art)) = (&sprites, &workers) {
             if let Some(ui) = &desktop {

@@ -78,6 +78,11 @@ impl Mailbox {
         self.serial
     }
 
+    pub(crate) fn saved(&mut self) {
+        self.letters
+            .retain(|m| !matches!(m.notice, Notice::SaveDue { .. }));
+    }
+
     pub fn fresh(&self) -> bool {
         self.letters
             .back()

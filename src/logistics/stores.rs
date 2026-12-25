@@ -35,23 +35,26 @@ impl Logistics {
     }
 
     pub fn depots(&self) -> impl Iterator<Item = &Depot> {
-        std::iter::once(&self.depot).chain(self.stores.values())
+        self.has_headquarters()
+            .then_some(&self.depot)
+            .into_iter()
+            .chain(self.stores.values())
     }
     pub fn depot_at(&self, n: Node) -> Option<&Depot> {
-        if self.depot.position == n {
+        if self.has_headquarters() && self.depot.position == n {
             return Some(&self.depot);
         }
         self.stores.get(self.works.at.get(&n)?)
     }
     pub(super) fn store(&self, f: FlagId) -> &Depot {
-        if f == self.depot.flag {
+        if f == self.depot.flag && !self.stores.contains_key(&f) {
             &self.depot
         } else {
             &self.stores[&f]
         }
     }
     pub(super) fn store_mut(&mut self, f: FlagId) -> &mut Depot {
-        if f == self.depot.flag {
+        if f == self.depot.flag && !self.stores.contains_key(&f) {
             &mut self.depot
         } else {
             self.stores.get_mut(&f).expect("permanent depot")
@@ -131,7 +134,7 @@ impl Logistics {
             .map(|(_, f)| f)
     }
     pub(super) fn replenish_stores(&mut self) {
-        let share = (usize::from(self.depot.land) / 200 / (1 + self.stores.len())) as u16;
+        let share = (usize::from(self.depot.land) / 200 / self.depots().count().max(1)) as u16;
         let percent = self.management().military(0);
         // A queued porter still owns the reserved units at its departure gate.
         // Count them once for the whole recruitment pulse.
@@ -143,7 +146,12 @@ impl Logistics {
                 held.entry(ware.source).or_default()[i] += 1;
             }
         }
-        for depot in std::iter::once(&mut self.depot).chain(self.stores.values_mut()) {
+        for depot in self
+            .has_headquarters()
+            .then_some(&mut self.depot)
+            .into_iter()
+            .chain(self.stores.values_mut())
+        {
             let reserved = held.get(&depot.flag).copied().unwrap_or_default();
             let complete = KIT
                 .into_iter()

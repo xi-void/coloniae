@@ -19,6 +19,8 @@ const DISPATCH: u16 = 5;
 const TRAFFIC: u16 = 6;
 const MANAGEMENT: u16 = 7;
 const OVERVIEW: u16 = 8;
+const COMBAT: u16 = 9;
+const EVACUATION: u16 = 10;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -155,6 +157,31 @@ impl Activity {
     }
 }
 
+impl Replay<'_> {
+    /// Apply a successful host save as one deterministic mailbox edit at
+    /// the current tick, including when paused. Plain checkpoints and
+    /// recovery copies must retain all their original letters.
+    pub fn save_slot<T>(
+        &mut self,
+        map: &str,
+        scenario: Scenario,
+        write: impl FnOnce(&Save, &Self) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let mut slot = Save::capture(self, map, scenario)?;
+        slot.logistics.mailbox.saved();
+        // The host can already have issued the warning for the next tick.
+        slot.pending
+            .retain(|_, cmd| !matches!(cmd, Command::Manage(Manage::RemindSave { .. })));
+        let result = write(&slot, self)?;
+        self.logistics
+            .as_mut()
+            .expect("captured settlement")
+            .mailbox = slot.logistics.mailbox;
+        self.pending = slot.pending;
+        Ok(result)
+    }
+}
+
 impl Save {
     pub fn capture(run: &Replay<'_>, map: &str, scenario: Scenario) -> io::Result<Self> {
         check_map(map)?;
@@ -280,70 +307,108 @@ impl Save {
                 )
             )
         });
-        let (version, payload) = if free.is_some()
-            || has_orders
-            || *post != Default::default()
-            || histories.iter().any(|h| !h.is_empty())
-        {
-            // Keep the entire v7 prefix and the same settlement order. Window
-            // selections and audio playback cursors belong to the desktop.
-            (
-                OVERVIEW,
-                codec()
-                    .serialize(&((traffic, rates), histories, post, free))
-                    .map_err(invalid)?,
-            )
-        } else if needs_management {
-            (
-                MANAGEMENT,
-                codec().serialize(&(traffic, rates)).map_err(invalid)?,
-            )
-        } else if activity.iter().any(|a| a != &Activity::default()) {
-            (TRAFFIC, codec().serialize(&traffic).map_err(invalid)?)
-        } else if !self.logistics.field_orders.is_empty() {
-            (
-                DISPATCH,
-                codec()
-                    .serialize(&(
-                        self,
-                        &self.campaign,
-                        extension,
-                        &self.logistics.field_orders,
-                    ))
-                    .map_err(invalid)?,
-            )
-        } else if extension != Interaction::default()
-            || self.pending.values().any(|c| c.interaction())
-            || self.logistics.workers().any(|w| {
-                matches!(
-                    w.duty,
-                    Duty::Transfer(_) | Duty::EvacuatingPorter | Duty::Expedition
+        // The interaction extension carries only the human loss ledger.
+        // Destroyed gate cargo and demolished buildings affect other sides too.
+        let (version, payload) =
+            if let Some(session) = self.campaign.as_ref().filter(|c| {
+                c.combat != Default::default() || c.opponents().any(|l| l.lost != [0; 31])
+            }) {
+                let losses: Vec<_> = session.opponents().map(|l| &l.lost).collect();
+                let extra = (&session.combat, losses);
+                (
+                    COMBAT,
+                    codec()
+                        .serialize(&(((traffic, rates), histories, post, free), extra))
+                        .map_err(invalid)?,
                 )
-            })
-        {
-            (
-                INTERACTION,
-                codec()
-                    .serialize(&(self, &self.campaign, extension))
-                    .map_err(invalid)?,
-            )
-        } else if self
-            .pending
-            .values()
-            .any(|c| matches!(c, Command::RoadTo { .. }))
-        {
-            (
-                PENDING_ROAD,
-                codec()
-                    .serialize(&(self, &self.campaign))
-                    .map_err(invalid)?,
-            )
-        } else if let Some(c) = &self.campaign {
-            (CAMPAIGN, codec().serialize(&(self, c)).map_err(invalid)?)
-        } else {
-            (VERSION, codec().serialize(self).map_err(invalid)?)
-        };
+            } else if free.is_some()
+                || has_orders
+                || *post != Default::default()
+                || histories.iter().any(|h| !h.is_empty())
+            {
+                // Keep the entire v7 prefix and the same settlement order. Window
+                // selections and audio playback cursors belong to the desktop.
+                (
+                    OVERVIEW,
+                    codec()
+                        .serialize(&((traffic, rates), histories, post, free))
+                        .map_err(invalid)?,
+                )
+            } else if needs_management {
+                (
+                    MANAGEMENT,
+                    codec().serialize(&(traffic, rates)).map_err(invalid)?,
+                )
+            } else if activity.iter().any(|a| a != &Activity::default()) {
+                (TRAFFIC, codec().serialize(&traffic).map_err(invalid)?)
+            } else if !self.logistics.field_orders.is_empty() {
+                (
+                    DISPATCH,
+                    codec()
+                        .serialize(&(
+                            self,
+                            &self.campaign,
+                            extension,
+                            &self.logistics.field_orders,
+                        ))
+                        .map_err(invalid)?,
+                )
+            } else if extension != Interaction::default()
+                || self.pending.values().any(|c| c.interaction())
+                || self.logistics.workers().any(|w| {
+                    matches!(
+                        w.duty,
+                        Duty::Transfer(_) | Duty::EvacuatingPorter | Duty::Expedition
+                    )
+                })
+            {
+                (
+                    INTERACTION,
+                    codec()
+                        .serialize(&(self, &self.campaign, extension))
+                        .map_err(invalid)?,
+                )
+            } else if self
+                .pending
+                .values()
+                .any(|c| matches!(c, Command::RoadTo { .. }))
+            {
+                (
+                    PENDING_ROAD,
+                    codec()
+                        .serialize(&(self, &self.campaign))
+                        .map_err(invalid)?,
+                )
+            } else if let Some(c) = &self.campaign {
+                (CAMPAIGN, codec().serialize(&(self, c)).map_err(invalid)?)
+            } else {
+                (VERSION, codec().serialize(self).map_err(invalid)?)
+            };
 
+        // Preserve the established codecs. The prefix identifies the inner
+        // layout, destroyed HQs in Activity order and the global search bit.
+        let mut destroyed = 0u8;
+        let searched = u8::from(self.logistics.evacuation.searched);
+        let mut fleeing = false;
+        for (i, (t, l)) in std::iter::once((&self.topology, &self.logistics))
+            .chain(self.campaign.iter().flat_map(|c| c.rival_states()))
+            .enumerate()
+        {
+            if i >= 7 {
+                return Err(invalid("too many player records"));
+            }
+            destroyed |= u8::from(l.evacuation.hq_lost) << i;
+            fleeing |= l.workers().any(|w| matches!(w.duty, Duty::Homeless(_)))
+                || t.objects.values().copied().any(crate::world::bones);
+        }
+        let (version, payload) = if destroyed != 0 || searched != 0 || fleeing {
+            let mut extended = Vec::with_capacity(3 + payload.len());
+            extended.extend([version as u8, destroyed, searched]);
+            extended.extend(payload);
+            (EVACUATION, extended)
+        } else {
+            (version, payload)
+        };
         let mut bytes = Vec::with_capacity(HEADER + payload.len());
         bytes.extend(MAGIC);
         bytes.extend(version.to_le_bytes());
@@ -368,9 +433,11 @@ impl Save {
                 | TRAFFIC
                 | MANAGEMENT
                 | OVERVIEW
+                | COMBAT
+                | EVACUATION
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 7"
+                "unsupported native save version {version}, expected 1 through 10"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -381,11 +448,24 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
-        let snapshot: Self = if version >= INTERACTION {
+        let (version, payload, destroyed, searched) = if version == EVACUATION {
+            let [inner, destroyed, searched, rest @ ..] = payload else {
+                return Err(invalid("truncated evacuation records"));
+            };
+            let inner = u16::from(*inner);
+            if !(VERSION..=COMBAT).contains(&inner) {
+                return Err(invalid("invalid inner save version"));
+            }
+            (inner, rest, *destroyed, *searched)
+        } else {
+            (version, payload, 0, 0)
+        };
+        let mut snapshot: Self = if version >= INTERACTION {
             let (mut base, session, extension): (Self, Option<Box<Campaign>>, Interaction) =
                 if version >= TRAFFIC {
                     // v1–v6 stored the live building counters but had no
                     // previous per-kind sample. Keep zero until the next scan.
+                    let mut combat = None;
                     let mut rates = Vec::<[u8; 32]>::new();
                     let mut histories = Vec::<crate::logistics::History>::new();
                     let mut post = crate::logistics::mail::Mailbox::default();
@@ -396,9 +476,15 @@ impl Save {
                         _,
                         _,
                         Vec<Activity>,
-                    ) = if version == OVERVIEW {
-                        let ((traffic, samples), rows, mailbox, session) =
-                            codec().deserialize(payload).map_err(invalid)?;
+                    ) = if version >= OVERVIEW {
+                        let ((traffic, samples), rows, mailbox, session) = if version == COMBAT {
+                            let (previous, extra) =
+                                codec().deserialize(payload).map_err(invalid)?;
+                            combat = Some(extra);
+                            previous
+                        } else {
+                            codec().deserialize(payload).map_err(invalid)?
+                        };
                         (rates, histories, post, free) = (samples, rows, mailbox, session);
                         traffic
                     } else if version == MANAGEMENT {
@@ -411,7 +497,20 @@ impl Save {
                     if version >= MANAGEMENT && rates.len() != activity.len() {
                         return Err(invalid("wrong number of productivity records"));
                     }
-                    if version == OVERVIEW && histories.len() != activity.len() {
+                    if let Some((extra, losses)) = combat {
+                        let losses: Vec<[u64; 31]> = losses;
+                        let session = campaign
+                            .as_mut()
+                            .ok_or_else(|| invalid("combat without campaign"))?;
+                        if losses.len() != session.opponents().count() {
+                            return Err(invalid("wrong number of rival loss records"));
+                        }
+                        session.combat = extra;
+                        for ((_, rival), lost) in session.rival_states_mut().zip(losses) {
+                            rival.lost = lost;
+                        }
+                    }
+                    if version >= OVERVIEW && histories.len() != activity.len() {
                         return Err(invalid("wrong number of history records"));
                     }
                     if let Some(f) = free {
@@ -493,6 +592,21 @@ impl Save {
         } else {
             codec().deserialize(payload).map_err(invalid)?
         };
+        for (i, l) in std::iter::once(&mut snapshot.logistics)
+            .chain(
+                snapshot
+                    .campaign
+                    .iter_mut()
+                    .flat_map(|c| c.rival_states_mut().map(|(_, l)| l)),
+            )
+            .enumerate()
+        {
+            if i >= 7 {
+                return Err(invalid("too many player records"));
+            }
+            l.evacuation.hq_lost = destroyed & (1 << i) != 0;
+            l.evacuation.searched = i == 0 && searched == 1;
+        }
         check_map(&snapshot.map)?;
         // Ordered maps must not hide duplicate keys or noncanonical entries.
         if snapshot.encode()? != bytes {
@@ -681,6 +795,57 @@ mod tests {
 
     fn base<'a>(w: &'a mut World, r: &'a WorldRules) -> Replay<'a> {
         Replay::with_hq(w, r, Node { x: 16, y: 16 }, stock(), 1234).unwrap()
+    }
+
+    #[test]
+    fn saving_only_expires_reminders_on_success_even_between_ticks() {
+        let mut world = World::new(32, 32).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut run = base(&mut world, &rules);
+        let l = run.logistics.as_mut().unwrap();
+        l.mailbox = crate::logistics::mail::Mailbox::fixture(l.depot().position);
+        let other = l.mailbox.clone();
+        let warning = |hour| Command::Manage(Manage::RemindSave { hour });
+        for (sequence, hour) in [false, true].into_iter().enumerate() {
+            run.schedule(
+                Stamp {
+                    tick: 1,
+                    sequence: sequence as u32,
+                },
+                warning(hour),
+            )
+            .unwrap();
+        }
+        run.step();
+        let due = Stamp {
+            tick: 2,
+            sequence: u32::MAX - 1,
+        };
+        run.schedule(due, warning(false)).unwrap();
+        let read = Stamp {
+            tick: 2,
+            sequence: 0,
+        };
+        run.schedule(read, Command::Manage(Manage::ReadMail(other.serial())))
+            .unwrap();
+        let before = run.checkpoint();
+        let map = "test.wld";
+        let mode = Scenario::Settlement;
+        let result: io::Result<()> =
+            run.save_slot(map, mode, |_, _| Err(io::Error::other("write failed")));
+        assert!(result.is_err() && run.checkpoint() == before);
+        let retained = run.logistics().unwrap().mailbox();
+        assert_eq!(retained.letters.len(), other.letters.len() + 2);
+        let last = retained.serial();
+        let bytes = run.save_slot(map, mode, |s, _| s.encode()).unwrap();
+        let mail = run.logistics().unwrap().mailbox();
+        assert_eq!(mail.letters, other.letters);
+        assert_eq!(mail.serial(), last);
+        assert!(run.scheduled(read) && !run.scheduled(due));
+        let mut loaded = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+        assert!(loaded.checkpoint() == run.checkpoint());
+        assert_eq!(run.step(), loaded.step());
+        assert_eq!(loaded.logistics().unwrap().mailbox().letters, other.letters);
     }
 
     #[test]

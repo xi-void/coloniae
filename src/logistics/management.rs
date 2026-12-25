@@ -194,8 +194,8 @@ impl Logistics {
         })
     }
 
-    fn controls_store(&self, f: FlagId) -> bool {
-        self.depot.flag == f || self.stores.contains_key(&f)
+    pub(super) fn controls_store(&self, f: FlagId) -> bool {
+        (self.has_headquarters() && self.depot.flag == f) || self.stores.contains_key(&f)
     }
 
     pub(super) fn clear_controls(&mut self, f: FlagId) {
@@ -339,6 +339,7 @@ impl Logistics {
                     Some(order.try_into().expect("fixed number of groups"));
             }
             Manage::ResetTransport => self.works.management.order = None,
+            Manage::Reserve(_, _) if !self.has_headquarters() => return false,
             Manage::Reserve(rank, up) => {
                 let i = rank as usize;
                 let m = &mut self.works.management;
@@ -384,6 +385,12 @@ impl Logistics {
                 .position(|&g| g == m.group())
                 .expect("validated permutation") as u8,
         }
+    }
+
+    pub(super) fn release_reserve(&mut self) -> [u8; 5] {
+        let management = &mut self.works.management;
+        management.wanted = [0; 5];
+        std::mem::take(&mut management.held)
     }
 
     pub(super) fn fill_reserve(&mut self) {
@@ -453,7 +460,7 @@ impl Logistics {
     }
 
     pub(super) fn accepts(&self, f: FlagId, item: StockItem) -> bool {
-        self.management().accepts(f, item)
+        self.controls_store(f) && self.management().accepts(f, item)
     }
 
     // Gold sends before looking for a destination. Native transfers check
@@ -516,36 +523,60 @@ impl Logistics {
         }
     }
 
-    /// INVENTORIES::SendOut alternates goods and workers while the door
-    /// is free. Reuse normal reservations, porters and return walks.
-    pub(super) fn process_transfers(&mut self, net: &Network) {
-        if self.management().storage.is_empty() {
-            return;
+    pub(super) fn freight_departed(&mut self, from: FlagId) {
+        if let Some(s) = self.works.management.storage.get_mut(&from) {
+            s.next_worker = s.export & WORKERS != 0;
         }
+    }
+
+    /// Keep a ready porter’s turn until the regular order phase actually
+    /// releases it. A blocked or empty goods queue cannot hold the door.
+    fn goods_turn(&mut self, net: &Network, from: FlagId, mask: u64) -> bool {
+        if self.full(from) {
+            return false;
+        }
+        self.export_ware(net, from, mask);
+        self.requests.iter().any(|id| {
+            let w = &self.wares[id];
+            w.source == from && net.freight(from, w.target, &self.load).is_some()
+        })
+    }
+
+    pub(super) fn process_transfers(&mut self, net: &Network, goods_due: bool) {
         let active: Vec<_> = self
             .management()
             .storage
             .iter()
-            .filter_map(|(&f, s)| (s.export != 0).then_some((f, s.export, s.next_worker)))
+            .filter_map(|(&f, s)| {
+                (s.export != 0 && (goods_due || s.export & WORKERS != 0)).then_some((
+                    f,
+                    s.export,
+                    s.next_worker,
+                ))
+            })
             .collect();
         for (from, mask, worker) in active {
             if self.store(from).gate.is_some() {
                 continue;
             }
-            self.works
-                .management
-                .storage
-                .get_mut(&from)
-                .unwrap()
-                .next_worker = !worker;
-            if worker {
-                let Some((job, to)) = self.worker_transfer(net, from, mask) else {
+            if !worker && self.goods_turn(net, from, mask) {
+                continue;
+            }
+            if mask & WORKERS != 0 {
+                if let Some((job, to)) = self.worker_transfer(net, from, mask) {
+                    let id = self.send_from(net, from, Duty::Transfer(to), None);
+                    self.workers.get_mut(&id).unwrap().job = job;
+                    self.store_mut(from).stock.workers[job as usize] -= 1;
+                    self.works
+                        .management
+                        .storage
+                        .get_mut(&from)
+                        .unwrap()
+                        .next_worker = false;
                     continue;
-                };
-                let id = self.send_from(net, from, Duty::Transfer(to), None);
-                self.workers.get_mut(&id).unwrap().job = job;
-                self.store_mut(from).stock.workers[job as usize] -= 1;
-            } else {
+                }
+            }
+            if worker {
                 self.export_ware(net, from, mask);
             }
         }

@@ -212,6 +212,10 @@ Keep this milestone focused on the original game.
 | Priority | Evidence required |
 |---|---|
 | [Economic reports](M013_HISTORY.md) | Compare Gold controls, production groups and 40-point periods. Check histories through replay and v7 import. |
+| [Playtesting corrections](M013_PLAYTESTING.md) | Check warehouse departures against gate availability, all three flag groups, permanent exploration, mouse attacks, shared information fields and reminder cleanup across restore. Keep the missing original fixture and exact Gold comparisons open. |
+| [Save integrity and territorial survival](M013_SAVE_INTEGRITY.md) | Required for M013. Reproduce the loaded entrance loss, restore combat, evacuation and ashes, retain isolated garrisons and their protected economies after HQ loss, and continue the Roman gateway objective. Check replacement depots, Free Play and national defender art. |
+| [Military conquest and combat](M013_CONQUEST.md) | Keep one physical footprint across all economies. Verify recapture, road disconnection and reconnection, real supplies, combat restore, observation controls and separate HQ defeat. Track the [computer planner](KNOWN_ISSUES.md#m013--captured-posts-and-the-computer-player) for its own later review. |
+| [Garrison strength and evacuation](M013_RECONNAISSANCE.md) | Compare pennants with actual occupants. Verify storage loss, walking survivors, casualties at flags and restoration during both skeleton stages. |
 | [Player mail](M013_MAIL.md) | Verify senders, silence during temporary shortages, filtering, cue selection, camera, retention and restore. Verify the emergency program before enabling its sender. |
 | [Freies Spiel](M013_FREE_PLAY.md) | Exercise supported maps, human seat, leader profiles, stock, starts, sight, alliances and both goals. Revisit HQ loss and full AI decisions against DOS. |
 | Automatic traffic upgrades | Count successful enlistments and pickups net of decay. Change land surfaces and ordinary flags at 100. Verify one human and one physical donkey, busy and empty stores, splits, interruption, conservation and restored service. See [Gold evidence](M012_ROAD_USAGE.md). |

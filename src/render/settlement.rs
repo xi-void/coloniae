@@ -2,6 +2,11 @@ use super::{blit, FlagSprites, Graphics, Vertex, Workers, HEIGHT_SCALE, STEP_X, 
 use crate::logistics::{Building, Duty, Job, Logistics, Material, Stage, Task, Worker};
 use crate::roads::Network;
 
+pub(super) struct Garrison {
+    pub inside: usize,
+    pub band: u8,
+}
+
 pub(super) struct Painter<'a> {
     pub color: u8,
     pub dst: &'a mut super::Surface,
@@ -45,17 +50,31 @@ impl Painter<'_> {
                 }
             }
         }
-        let (dx, dy) = art.sites[self.flags.nation][24].pennant;
-        for i in 0..4 {
-            let frame = (usize::from(self.phase) + 3 * i) % 8;
-            super::blit_color(
-                self.dst,
-                self.gfx.shape(3162 + frame).unwrap(),
-                x + dx,
-                y + dy - 2 + 3 * i as i32,
-                &self.gfx.shadow,
-                self.color,
-            );
+        // A standard HQ always flies four, regardless of stores and reserves.
+        self.pennants((x, y), art.sites[self.flags.nation][24].pennant, 0, 4);
+    }
+
+    // Gold DrawMapBuilding uses the building record number for Phase. Native
+    // workplaces use their entrance ID, as for the other building cycles.
+    pub(super) fn pennants(
+        &mut self,
+        (x, y): (i32, i32),
+        (dx, dy): (i32, i32),
+        offset: u8,
+        inside: usize,
+    ) {
+        for i in 0..inside.min(4) {
+            let frame = (usize::from(self.phase) + usize::from(offset) + 3 * i) & 7;
+            if let Some(flag) = self.gfx.shape(3162 + frame) {
+                super::blit_color(
+                    self.dst,
+                    flag,
+                    x + dx,
+                    y + dy - 2 + 3 * i as i32,
+                    &self.gfx.shadow,
+                    self.color,
+                );
+            }
         }
     }
     fn pair(&mut self, slot: usize, x: i32, y: i32, pct: usize) {
@@ -85,7 +104,29 @@ impl Painter<'_> {
             self.pair(460 + if producing { 5 * cycle } else { 0 }, x, y, 100);
         }
     }
-    pub fn site(&mut self, l: &Logistics, b: &Building, art: &Workers, x: i32, y: i32) {
+    // Gold uses the low two game-time bits here, not the garrison pennant phase.
+    pub(super) fn territorial_flag(
+        &mut self,
+        (dx, dy): (i32, i32),
+        (x, y): (i32, i32),
+        band: u8,
+        tick: u64,
+    ) {
+        let slot = 3150 + 4 * usize::from(band) + (tick as usize & 3);
+        if let Some(flag) = self.gfx.shape(slot) {
+            super::blit_color(self.dst, flag, x + dx, y + dy, &self.gfx.shadow, self.color);
+        }
+    }
+
+    pub fn site(
+        &mut self,
+        l: &Logistics,
+        b: &Building,
+        art: &Workers,
+        (x, y): (i32, i32),
+        garrison: Option<Garrison>,
+        crossing: bool,
+    ) {
         let number = l.picture(b.kind);
         let base = 250 + 5 * number;
         let anchors = &art.sites[self.flags.nation][b.kind as usize];
@@ -120,50 +161,61 @@ impl Painter<'_> {
                 let producing = b.staffed() && b.started.is_some();
                 let offset = usize::from(b.flag.phase());
                 self.production_effects(b.kind, anchors.smoke, producing, offset, (x, y));
-                let mut draw = |shape: Option<&crate::assets::Shape>, (dx, dy): (i32, i32)| {
+                let shadow = &self.gfx.shadow;
+                let color = self.color;
+                let draw = |dst: &mut super::Surface,
+                            shape: Option<&crate::assets::Shape>,
+                            (dx, dy): (i32, i32)| {
                     if let Some(s) = shape {
-                        super::blit_color(
-                            self.dst,
-                            s,
-                            x + dx,
-                            y + dy,
-                            &self.gfx.shadow,
-                            self.color,
-                        );
+                        super::blit_color(dst, s, x + dx, y + dy, shadow, color);
                     }
                 };
                 match b.kind {
                     Harbor => draw(
+                        self.dst,
                         self.flags
                             .shape(500 + 5 * ((phase + usize::from(b.flag.phase())) & 7)),
                         (0, 0),
                     ),
                     Storehouse => {}
-                    Catapult => draw(art.work.get(1776).and_then(Option::as_ref), (-7, -18)),
+                    Catapult => draw(
+                        self.dst,
+                        art.work.get(1776).and_then(Option::as_ref),
+                        (-7, -18),
+                    ),
                     DonkeyBreeder => {
                         for i in 0..usize::from(b.productivity / 26) {
                             let frame = art.stable_frames[((l.tick() as usize + 15 * i) / 2) % 40];
-                            draw(self.gfx.shape(2180 + usize::from(frame)), art.stable[i]);
+                            draw(
+                                self.dst,
+                                self.gfx.shape(2180 + usize::from(frame)),
+                                art.stable[i],
+                            );
                         }
-                    }
-                    k if k.garrison() > 0 && b.staffed() => {
-                        let site = &art.sites[self.flags.nation][k as usize];
-                        draw(
-                            self.gfx
-                                .shape(3162 + ((phase + usize::from(b.flag.phase())) & 7)),
-                            (site.pennant.0, site.pennant.1 - 2),
-                        );
-                        draw(self.gfx.shape(3150 + (phase & 3)), site.threat);
                     }
                     _ => {}
                 }
-                if l.depot_at(b.position).is_some_and(|d| d.door_open()) {
-                    draw(self.flags.shape(base + 4), (0, 0));
+                let open = match b.kind {
+                    Harbor | Storehouse => l.depot_at(b.position).is_some_and(|d| d.door_open()),
+                    Catapult => false,
+                    _ => {
+                        crossing
+                            || !b.staffed()
+                            || (producing
+                                && matches!(b.kind, PigFarm | DonkeyBreeder | Mill | Bakery))
+                    }
+                };
+                if open {
+                    draw(self.dst, self.flags.shape(base + 4), (0, 0));
+                }
+                if let Some(post) = garrison {
+                    self.pennants((x, y), anchors.pennant, b.flag.phase(), post.inside);
+                    self.territorial_flag(anchors.threat, (x, y), post.band, l.tick());
                 }
                 // Gold uses the same stopped state for ordinary production
                 // and garrison coin orders. Read the actual economic switch.
                 if !l.management().ordering(b.flag) {
-                    draw(self.gfx.shape(46), anchors.sign);
+                    draw(self.dst, self.gfx.shape(46), anchors.sign);
                 }
                 if let Some(step) = l.production_pose(b) {
                     self.script(art, step, x, y)
@@ -229,7 +281,7 @@ impl Painter<'_> {
             }
         }
     }
-    fn script(&mut self, art: &Workers, step: crate::assets::PoseStep, x: i32, y: i32) {
+    pub(super) fn script(&mut self, art: &Workers, step: crate::assets::PoseStep, x: i32, y: i32) {
         if step.sound != 0 && self.dst.size.contains((x, y)) {
             self.cues.push((self.node, step.sound, step.phase));
         }
@@ -250,12 +302,13 @@ impl Painter<'_> {
                     9 => (Job::Baker, None),
                     13 => (Job::PigBreeder, None),
                     71 => (Job::Helper, Some(Material::Water)),
+                    rank @ 22..=26 => (Job::RANKS[usize::from(rank - 22)], None),
                     _ => (Job::Woodcutter, None),
                 };
                 self.figure(art, job, load, false, (dir, usize::from(step.phase)), at)
             }
         } else if let Some(Some(s)) = art.work.get(usize::from(step.picture)) {
-            blit(self.dst, s, at.0, at.1, &self.gfx.shadow);
+            super::blit_color(self.dst, s, at.0, at.1, &self.gfx.shadow, self.color);
         }
     }
     pub(super) fn figure(
@@ -281,7 +334,7 @@ impl Painter<'_> {
             }
             return;
         }
-        let pose = art.pose(job, material, fat, dir, frame);
+        let pose = art.pose(self.flags.nation, job, material, fat, dir, frame);
         for shape in [
             self.gfx.shape(900 + dir * 8 + frame).unwrap(),
             &pose.back,
@@ -318,7 +371,7 @@ impl Painter<'_> {
         (mut x, mut y): (i32, i32),
     ) -> (i32, i32) {
         let door = |n| {
-            if n == l.depot().position {
+            if l.has_headquarters() && n == l.depot().position {
                 Some(art.sites[self.flags.nation][24].door)
             } else {
                 l.building_at(n)

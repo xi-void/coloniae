@@ -300,7 +300,7 @@ impl Campaign {
                     .sum();
                 total > 0 && area * 4 >= total * 3
             } else {
-                // Every live native economy has a headquarters.
+                // Domination counts opposing completed buildings, including isolated posts.
                 alive & !team == 0
             };
             if done {
@@ -434,6 +434,56 @@ mod tests {
             assert_eq!(run.step(), restored.step());
         }
         assert_eq!(run.checkpoint(), restored.checkpoint());
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn free_occupation_keeps_rival_losses_in_the_first_frontier_battle() {
+        let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let f = FreeConfig {
+            active: 0b1111,
+            goal: 2,
+            stock: Stock::High,
+            explore: false,
+            ..Default::default()
+        };
+        let rules = WorldRules::load(&root).unwrap();
+        let start = GoldStart::load(&root, Stock::Normal).unwrap();
+        let mut map = Map::load(&root.join(RING)).unwrap();
+        let mut run = Replay::mission(
+            &mut map.world,
+            &rules,
+            f.mission(&root, RING).unwrap(),
+            start,
+            1234,
+        )
+        .unwrap();
+        let mut peak = 0;
+        let mut twin = None;
+        for tick in 1..=20000 {
+            let events = run.step();
+            if let Some(copy) = &mut twin {
+                let copy: &mut Replay = copy;
+                assert_eq!(copy.step(), events);
+            }
+            peak = peak.max(run.campaign().unwrap().armies().len());
+            if tick == 16543 {
+                let session = run.campaign().unwrap();
+                assert!(session
+                    .opponents()
+                    .any(|l| l.demolition_losses().iter().any(|&v| v != 0)));
+                let bytes = Save::capture(&run, RING, Scenario::Settlement)
+                    .unwrap()
+                    .encode()
+                    .unwrap();
+                assert_eq!(&bytes[8..10], &9u16.to_le_bytes());
+                let restored = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+                assert!(restored.checkpoint() == run.checkpoint());
+                twin = Some(restored);
+            }
+        }
+        assert!(peak >= 3);
+        assert!(twin.unwrap().checkpoint() == run.checkpoint());
     }
 
     #[test]

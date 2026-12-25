@@ -383,8 +383,8 @@ impl Interface {
                 Key::C => self.house_names = !self.house_names,
                 Key::S => self.house_status = !self.house_status,
                 Key::H => {
-                    if let Some(l) = run.logistics() {
-                        self.goto(run, camera, l.depot().position);
+                    if let Some(depot) = run.logistics().and_then(|l| l.depots().next()) {
+                        self.goto(run, camera, depot.position);
                     }
                 }
                 Key::B => {
@@ -431,12 +431,10 @@ impl Interface {
                 return;
             }
         }
-        if let Some(Pane::Context(m)) = self
-            .desktop
-            .stack
-            .iter_mut()
-            .find(|pane| pane.context().is_some_and(|m| m.node == n))
-        {
+        if let Some(Pane::Context(m)) = self.desktop.stack.iter_mut().find(|pane| {
+            pane.context()
+                .is_some_and(|m| m.node == n && !matches!(m.page, Page::Watch(..)))
+        }) {
             if m.folded {
                 m.fold();
                 self.desktop.rolled = true;
@@ -604,6 +602,15 @@ impl Interface {
             } else {
                 target?
             };
+            let views = self
+                .desktop
+                .stack
+                .iter()
+                .filter(|w| {
+                    w.context()
+                        .is_some_and(|m| matches!(m.page, Page::Watch(..)))
+                })
+                .count();
             let Pane::Context(m) = &mut self.desktop.stack[i] else {
                 unreachable!()
             };
@@ -622,6 +629,19 @@ impl Interface {
                         flag, workers, m.mode, m.all_on,
                     )));
                 }
+                Action::Observe => {
+                    if views >= 2 {
+                        self.dismiss();
+                        return None;
+                    }
+                    m.area.0 = if views == 0 { 0 } else { self.size.w - 262 };
+                    m.area.1 = 0;
+                    m.change(run, &self.art, Page::Watch(0, 1));
+                    if run.network().queries().object(m.node) != 0x4000 {
+                        m.follow_next(run);
+                    }
+                }
+                Action::Follow => m.follow_next(run),
                 Action::HouseLabels => {
                     let show = !(self.house_names || self.house_status);
                     self.house_names = show;
@@ -722,7 +742,9 @@ impl Interface {
                     .any(|r| y + r.y == p.1 && (x + r.x..x + r.x + r.len as i32).contains(&p.0))
             };
             let hq = l.depot().position;
-            if net.flag_at(n).is_none() && (drafting || (l.building_at(n).is_none() && n != hq)) {
+            if net.flag_at(n).is_none()
+                && (drafting || (l.building_at(n).is_none() && (!l.has_headquarters() || n != hq)))
+            {
                 let sw = world.neighbour(n, Direction::SouthWest);
                 let se = world.neighbour(n, Direction::SouthEast);
                 let south = world.neighbour(sw, Direction::SouthEast);
@@ -752,7 +774,10 @@ impl Interface {
                 });
                 if let Some(node) = foreground {
                     n = node;
-                } else if !drafting && flags.shape(250).is_some_and(|s| hit(hq, s)) {
+                } else if !drafting
+                    && l.has_headquarters()
+                    && flags.shape(250).is_some_and(|s| hit(hq, s))
+                {
                     n = hq;
                 }
             }

@@ -90,7 +90,12 @@ fn fortress_occupation_matches_across_playback_speeds_and_reload() {
         let mut cues = Vec::new();
         let c = run.campaign().unwrap();
         assert_eq!(c.reinforcements().count(), 12);
+        let inside = |r: &Replay| {
+            let l = r.logistics().unwrap();
+            posts.map(|n| l.garrison_inside(l.building_at(n).unwrap(), r.campaign()))
+        };
         assert_eq!(posts.map(|n| c.reserves(n)), [2, 2]);
+        assert_eq!(inside(&run), [3, 3]);
         for _ in 0..192 / speed {
             for _ in 0..clock.advance(TICK * speed) {
                 run.step();
@@ -103,6 +108,9 @@ fn fortress_occupation_matches_across_playback_speeds_and_reload() {
                     let copy = Save::decode(&bytes).unwrap().resume(&base).unwrap();
                     assert!(copy.checkpoint() == run.checkpoint());
                     run = copy;
+                }
+                if elapsed == 1 || elapsed == 9 {
+                    assert_eq!(inside(&run), [4, 4]);
                 }
                 if elapsed <= 16 {
                     let c = run.campaign().unwrap();
@@ -146,9 +154,136 @@ fn fortress_occupation_matches_across_playback_speeds_and_reload() {
         let c = run.campaign().unwrap();
         assert_eq!(c.reinforcements().count(), 0);
         assert_eq!(posts.map(|n| c.reserves(n)), [8, 8]);
+        assert_eq!(inside(&run), [9, 9]);
         assert_eq!(run.simulation().ticks(), save.tick() + 192);
         let end = run.checkpoint();
         assert!(reference.as_ref().is_none_or(|first| *first == end));
         reference = Some(end);
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn national_territorial_flags_use_the_installed_offsets_and_four_tick_cycles() {
+    use crate::logistics::BuildingKind::*;
+    let root = root();
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let exe = std::fs::read(root.join("S2.EXE")).unwrap();
+    let mut actual = Surface::new(Resolution::VGA, 0);
+    let mut expected = Surface::new(Resolution::VGA, 0);
+    assert_eq!(workers.sites.len(), 4);
+    for (nation, sites) in workers.sites.iter().enumerate() {
+        for (i, k) in [Barracks, Guardhouse, Watchtower, Fortress]
+            .into_iter()
+            .enumerate()
+        {
+            let ix = 0x1c9998 + nation * 8 + i * 2;
+            let (dx, dy) = (i32::from(exe[ix] as i8), i32::from(exe[ix + 1] as i8));
+            for (band, first) in [(0, 3150), (1, 3154), (2, 3158)] {
+                for tick in 0..8 {
+                    actual.fill(57);
+                    expected.fill(57);
+                    let mut p = settlement::Painter {
+                        color: 1,
+                        dst: &mut actual,
+                        node: Node::default(),
+                        cues: &mut vec![],
+                        gfx: &gfx,
+                        flags: &flags,
+                        phase: 5,
+                    };
+                    p.territorial_flag(sites[k as usize].threat, (120, 150), band, tick);
+                    blit_color(
+                        &mut expected,
+                        gfx.shape(first + tick as usize % 4).unwrap(),
+                        120 + dx,
+                        150 + dy,
+                        &gfx.shadow,
+                        1,
+                    );
+                    assert!(actual == expected && actual.iter().any(|&v| v != 57));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn garrison_stacks_use_national_anchors_owner_shades_and_staggered_frames() {
+    let root = root();
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let exe = std::fs::read(root.join("S2.EXE")).unwrap();
+    let signed = |i| i32::from(i16::from_le_bytes([exe[i], exe[i + 1]]));
+    let size = Resolution { w: 32, h: 32 };
+    let mut actual = Surface::new(size, 57);
+    let mut expected = Surface::new(size, 57);
+    for (nation, sites) in workers.sites.iter().enumerate() {
+        for (kind, max) in [(24, 4), (25, 2), (26, 3), (27, 6), (28, 9)] {
+            let at = 0x1c8718 + (nation * 32 + kind) * 36 + 10;
+            // Put the first flag at (7,10) regardless of nation.
+            let origin = (7 - signed(at), 12 - signed(at + 2));
+            let offset = if kind == 24 { 0 } else { 5 };
+            for color in 0..7 {
+                for phase in 0..8 {
+                    for inside in 0..=max {
+                        actual.fill(57);
+                        expected.fill(57);
+                        let mut painter = settlement::Painter {
+                            color,
+                            dst: &mut actual,
+                            node: Node::default(),
+                            cues: &mut vec![],
+                            gfx: &gfx,
+                            flags: &flags,
+                            phase,
+                        };
+                        painter.pennants(origin, sites[kind].pennant, offset, inside);
+                        for (y, delta) in [(10, 0), (13, 3), (16, 6), (19, 1)]
+                            .into_iter()
+                            .take(inside)
+                        {
+                            let frame = usize::from((phase + offset + delta) % 8);
+                            blit(
+                                &mut expected,
+                                gfx.shape(3162 + frame).unwrap(),
+                                7,
+                                y,
+                                &gfx.shadow,
+                            );
+                        }
+                        for px in expected.iter_mut().filter(|v| (128..132).contains(*v)) {
+                            *px += 4 * color;
+                        }
+                        assert!(actual==expected, "nation {nation}, type {kind}, color {color}, phase {phase}, inside {inside}");
+                        assert_eq!(actual.iter().any(|&v| v != 57), inside > 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn fading_skeletons_use_original_static_images_and_optional_masks() {
+    for set in 0..3 {
+        let gfx = Graphics::load(&root(), set).unwrap();
+        for variant in [47, 48] {
+            for phase in [0, 1, 7] {
+                let (shadow, image) = gfx.scenery(0xd780 | variant, phase).unwrap();
+                assert!(std::ptr::eq(
+                    image.unwrap(),
+                    gfx.shape(500 + usize::from(variant)).unwrap()
+                ));
+                // Gold requests the shadow slots, which are empty on all three sets.
+                assert!(gfx.shape(600 + usize::from(variant)).is_none());
+                assert!(shadow.is_none());
+            }
+        }
     }
 }

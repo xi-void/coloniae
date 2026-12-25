@@ -105,9 +105,9 @@ impl Overview {
         self.workers[Job::RANKS[rank as usize] as usize] += 1;
     }
 
-    fn count(home: &Logistics, l: &Logistics, session: Option<&Campaign>) -> Self {
+    pub(super) fn count(home: &Logistics, l: &Logistics, session: Option<&Campaign>) -> Self {
         let mut totals = Self::default();
-        totals.buildings[HQ] = 1;
+        totals.buildings[HQ] = u32::from(l.has_headquarters());
         for d in l.depots() {
             for (n, &amount) in totals.wares.iter_mut().zip(d.stock.wares()) {
                 *n += u32::from(amount);

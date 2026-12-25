@@ -4,6 +4,7 @@ use crate::logistics::{Job, Material};
 use std::path::Path;
 
 pub struct Workers {
+    fights: super::scripts::Fights,
     pub(crate) sites: Vec<Vec<SiteArt>>,
     nations: Vec<FlagSprites>,
     cast: [u8; 12],
@@ -11,7 +12,7 @@ pub struct Workers {
     pub(crate) stable_frames: [u8; 40],
     pub(crate) pack_offsets: [(i32, i32); 48],
     pub(crate) animals: Vec<AnimalArt>,
-    professions: [(usize, bool); 30],
+    professions: [[(usize, bool); 30]; 4],
     output: std::collections::BTreeMap<(usize, usize), (usize, bool)>,
     jobs: std::collections::BTreeMap<usize, Vec<Pose>>,
     loads: Vec<Vec<Pose>>,
@@ -77,6 +78,14 @@ pub(crate) struct Pose {
 }
 
 impl Workers {
+    pub(crate) fn fight(
+        &self,
+        cast: u8,
+        f: crate::logistics::campaign::Fighter,
+    ) -> Option<super::PoseStep> {
+        let nation = *self.cast.get(usize::from(cast))?;
+        self.fights.step(usize::from(nation), f)
+    }
     pub(crate) fn national<'a>(&'a self, roman: &'a FlagSprites, cast: u8) -> &'a FlagSprites {
         match self
             .cast
@@ -91,7 +100,7 @@ impl Workers {
     pub fn load(root: &Path, gfx: &Graphics, flags: &FlagSprites) -> Result<Self> {
         if [0, 250, 251, 254].iter().any(|&i| flags.shape(i).is_none())
             || (900..948)
-                .chain(3162..3170)
+                .chain(3150..3170)
                 .chain(2222..=2224)
                 .any(|i| gfx.shape(i).is_none())
         {
@@ -104,7 +113,13 @@ impl Workers {
         crate::world::WorldRules::parse(&exe)?;
         let row = |i: usize| &exe[0x1cb96c + i * 8..][..8];
         let body = |i: usize| (usize::from(row(i)[1]), row(i)[2] != 0);
-        let professions = std::array::from_fn(body);
+        // JOBINFO is nation-major. In particular, the five military ranks
+        // walk in distinct uniforms before switching to the fight archive.
+        if exe.len() < 0x1cb96c + 4 * 72 * 8 {
+            return Err(invalid("truncated national job records"));
+        }
+        let professions: [[_; 30]; 4] =
+            std::array::from_fn(|nation| std::array::from_fn(|i| body(nation * 72 + i)));
         let mut output = std::collections::BTreeMap::new();
         // JOBS.BOB output poses distinguish a miner carrying stone from a
         // quarry worker. The metalworker also needs the shared tool poses.
@@ -121,6 +136,7 @@ impl Workers {
         }
         let bodies: std::collections::BTreeSet<_> = professions
             .iter()
+            .flatten()
             .chain(output.values())
             .map(|&(i, _)| i)
             .collect();
@@ -185,6 +201,7 @@ impl Workers {
             return Err(invalid("missing national headquarters"));
         }
         Ok(Self {
+            fights: super::scripts::Fights::load(root, &exe)?,
             cast,
             nations,
             pack_offsets,
@@ -214,6 +231,7 @@ impl Workers {
     }
     pub(crate) fn pose(
         &self,
+        nation: usize,
         job: Job,
         cargo: Option<Material>,
         fat: bool,
@@ -226,7 +244,7 @@ impl Workers {
         } else {
             let (body, wide) = cargo
                 .and_then(|m| self.output.get(&(i, m as usize)).copied())
-                .unwrap_or(self.professions[i]);
+                .unwrap_or(self.professions[nation][i]);
             (
                 &self.jobs[&body],
                 if job == Job::Helper { fat } else { wide },
@@ -329,5 +347,24 @@ mod tests {
             assert!(expand(&row, data, 0).is_err());
         }
         assert!(decode(&[246, 1, 245, 1, 255, 255], 0).is_err());
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_soldier_uniforms_cover_all_nations_ranks_and_steps() {
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let art = Workers::load(&root, &gfx, &flags).unwrap();
+    assert_eq!(art.national(&flags, 9).nation, 3);
+    for nation in 0..4 {
+        for (rank, job) in Job::RANKS.into_iter().enumerate() {
+            let body = 30 + nation * 6 + rank;
+            for step in 0..48 {
+                let pose = art.pose(nation, job, None, false, step / 8, step % 8);
+                assert!(std::ptr::eq(pose, &art.jobs[&body][step]));
+            }
+        }
     }
 }

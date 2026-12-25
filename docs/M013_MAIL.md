@@ -51,8 +51,11 @@ It checks after the autosave attempt. Changing a preference or failing to write
 cannot postpone a reminder. At each threshold the host stamps a separate mail
 command for the following logical step. A recording must include this command
 like a read or delete. A headless replay never polls a directory or infers whether
-a disk write succeeded. Letters and pending commands survive saving. The host
-starts a fresh reminder interval on load. The button opens Save and writes
+a disk write succeeded. At a successful manual or automatic slot boundary
+remove only save reminders and their pending commands, including from the
+snapshot. Keep other mail, read progress and serials. To reproduce a host
+session with saves, apply the same successful boundaries. Plain replay
+captures keep all mail. The host starts a fresh interval on load. The button opens Save and writes
 nothing until the player chooses a slot. Gold clears its timer before the
 actual file write. The native reset happens only on successful replacement.
 

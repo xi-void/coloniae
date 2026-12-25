@@ -148,6 +148,12 @@ impl<'a> Replay<'a> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_test_campaign(mut self, campaign: Campaign) -> Self {
+        self.campaign = Some(Box::new(campaign));
+        self
+    }
+
     /// Initial setting only. Existing snapshots supply their own reserve targets.
     pub fn initialize_reserve(&mut self) {
         if let Some(l) = &mut self.logistics {

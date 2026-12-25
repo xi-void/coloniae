@@ -592,19 +592,21 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     let mut progress = Vec::new();
     let mut chain = Vec::new();
     let mut board = None;
+    // The ready sites at 1149 and 2637 have open doors. At 3213 a
+    // worker crosses a doorway. Other timber checkpoints stay unchanged.
     let frames = [
         (21, 0x7815ca1755c5a60eu64),
         (480, 0xb56d296251dba77fu64),
         (810, 0x69cd4af9e3bf32d2u64),
-        (1149, 0x1baab640f7c66ba7u64),
+        (1149, 0x431ffaac252c0f27u64),
         (1430, 0xed3d5d8d05ce7029u64),
         (1435, 0xda86a983a16ca439u64),
         (1700, 0xca0bee7715cd19e3u64),
         (2204, 0x1144d33a80186f57u64),
-        (2637, 0x2a3eb8785ca61deeu64),
+        (2637, 0x6bdec6e5497210dau64),
         (2900, 0x6d84a402806c7469u64),
         (3117, 0x8ddff3007dfe3321u64),
-        (3213, 0x804a9bcf67bbfc2cu64),
+        (3213, 0x4a75a9a005a00238u64),
         (3360, 0x206df67c6d022403u64),
     ];
     for t in 1..=3360 {
@@ -1012,9 +1014,9 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             if t >= 15000 {
                 assert!(a.logistics().unwrap().mailbox().fresh());
                 let expected = if t == 15000 {
-                    0xa0f6ac12defc0581
+                    0xac972e8afb909f3c
                 } else {
-                    0x6bc956b0d7cd70a9
+                    0x543c31889d125c0d
                 };
                 assert_eq!(pixel_hash(frame), expected);
             }
@@ -1033,11 +1035,11 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
         hashes,
         [
             0x34e81c310f3bd1f2,
-            // The mill, chimney effects and traffic now follow production
-            // and physical use. These are native frame locks, not DOS captures.
-            0x2ebe5e4db1c4c5f4,
-            0x358c622bccd1f454,
-            0x117b929facbfed8d
+            // These native frames include the active production doors in
+            // addition to mill, chimney and traffic effects.
+            0x44af6066f08ca038,
+            0x680d7ccfec90581d,
+            0x89f854eef967d141
         ]
     );
     let l = a.logistics().unwrap();
@@ -2291,4 +2293,171 @@ fn all_game_desktops_keep_ui_controls_centered_and_accessible() {
         assert!(run.checkpoint() == initial);
     }
     assert!(hashes.windows(2).all(|a| a[0] == a[1]), "{hashes:?}");
+}
+
+#[test]
+#[ignore = "requires German Gold and a private copy of Roman II at tick 49396"]
+fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
+    use settlers2_rs::{
+        logistics::{campaign::Order, BuildingKind, GoldStart, Job, Stock},
+        sim::replay::{save::Save, Outcome},
+    };
+    let Some(path) = std::env::var_os("S2_DISPATCH_SAVE") else {
+        eprintln!("Set S2_DISPATCH_SAVE to the private M013 Roman II dispatch checkpoint");
+        return;
+    };
+    let dir = root();
+    let save = Save::read(std::path::Path::new(&path)).unwrap();
+    let mut map = Map::load(&dir.join(save.map())).unwrap();
+    let rules = WorldRules::load(&dir).unwrap();
+    let base = Replay::mission(
+        &mut map.world,
+        &rules,
+        save.mission_base(&dir).unwrap().unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let targets = [
+        Node { x: 28, y: 22 },
+        Node { x: 33, y: 27 },
+        Node { x: 36, y: 31 },
+    ];
+    let troops = |run: &Replay| {
+        run.overview().workers[Job::Private as usize..=Job::General as usize]
+            .iter()
+            .sum::<u32>()
+    };
+    for (strong, wins) in [(false, 2), (true, 3)] {
+        let mut run = Save::read(std::path::Path::new(&path))
+            .unwrap()
+            .resume(&base)
+            .unwrap();
+        let initial = troops(&run);
+        let houses = run.overview().buildings[BuildingKind::Barracks as usize];
+        for (i, target) in targets.into_iter().enumerate() {
+            run.schedule(
+                Stamp {
+                    tick: save.tick() + 1,
+                    sequence: i as u32,
+                },
+                Command::Campaign(Order::Sortie(target, 1, strong)),
+            )
+            .unwrap();
+        }
+        let mut resumed = None;
+        for dt in 1..=1200 {
+            let events = run.step();
+            if dt == 1 {
+                assert_eq!(events.len(), 3);
+                assert!(events
+                    .iter()
+                    .all(|e| matches!(e.outcome, Outcome::Campaign(Ok(())))));
+                assert_eq!(run.campaign().unwrap().armies().len(), 3);
+            }
+            if let Some(copy) = &mut resumed {
+                let copy: &mut Replay = copy;
+                assert_eq!(events, copy.step());
+            }
+            if dt % 11 == 0 && !run.campaign().unwrap().armies().is_empty() {
+                let bytes = Save::capture(&run, save.map(), save.scenario())
+                    .unwrap()
+                    .encode()
+                    .unwrap();
+                let copy = Save::decode(&bytes).unwrap().resume(&base).unwrap();
+                assert!(run.checkpoint() == copy.checkpoint());
+                resumed = Some(copy);
+            }
+        }
+        assert!(run.checkpoint() == resumed.unwrap().checkpoint());
+        let c = run.campaign().unwrap();
+        assert!(c.armies().is_empty());
+        assert_eq!(c.casualties(1), Some(wins));
+        assert_eq!(c.casualties(0), Some(3 - wins));
+        assert_eq!(troops(&run) + 3 - wins, initial);
+        assert_eq!(
+            run.overview().buildings[BuildingKind::Barracks as usize],
+            houses + wins
+        );
+        for n in targets {
+            let local = run.logistics().unwrap().building_at(n);
+            let former = c.opponents().next().unwrap().building_at(n);
+            assert_ne!(local.is_some(), former.is_some());
+            assert!(run.network().queries().site(n).road_blocked);
+            if let Some(post) = local {
+                let gate = run.network().flag(post.flag).unwrap();
+                assert_eq!(gate.flag.owner, 0);
+                assert!(gate.exits.iter().all(Option::is_none));
+            }
+        }
+
+        if strong {
+            // Connect the same pair of flags used during the X11 playthrough.
+            // With troops divided across three posts the last one receives
+            // a private, so this also exercises real coin demand.
+            use settlers2_rs::logistics::{Location, Material};
+            let post = targets[2];
+            let flag = run.logistics().unwrap().building_at(post).unwrap().flag;
+            let at = run.network().flag(flag).unwrap().position;
+            for (i, cmd) in [
+                Command::BeginLand { player: 0, at },
+                Command::RoadTo {
+                    player: 0,
+                    at: Node { x: 26, y: 40 },
+                },
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                run.schedule(
+                    Stamp {
+                        tick: save.tick() + 1201,
+                        sequence: i as u32,
+                    },
+                    cmd,
+                )
+                .unwrap();
+            }
+            let mut ranks = std::collections::BTreeSet::new();
+            let mut carried = false;
+            for tick in 1201..=15000 {
+                let events = run.step();
+                if tick == 1201 {
+                    assert_eq!(events.len(), 2);
+                    assert!(events
+                        .iter()
+                        .all(|e| matches!(e.outcome, Outcome::Build(Ok(_)))));
+                }
+                let l = run.logistics().unwrap();
+                let c = run.campaign().unwrap();
+                ranks.extend(c.ranks(post).iter().copied());
+                if !carried
+                    && l.wares().any(|(_, v)| {
+                        v.target == flag
+                            && v.material == Material::Coin
+                            && matches!(v.location, Location::Carried(_))
+                    })
+                {
+                    carried = true;
+                    let bytes = Save::capture(&run, save.map(), save.scenario())
+                        .unwrap()
+                        .encode()
+                        .unwrap();
+                    let copy = Save::decode(&bytes).unwrap().resume(&base).unwrap();
+                    assert!(copy.checkpoint() == run.checkpoint());
+                    run = copy;
+                }
+            }
+            assert!(carried);
+            assert_eq!(ranks.into_iter().collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+            assert_eq!(run.campaign().unwrap().ranks(post), &[4]);
+            assert!(run
+                .network()
+                .flag(flag)
+                .unwrap()
+                .exits
+                .iter()
+                .any(Option::is_some));
+        }
+    }
 }

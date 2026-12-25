@@ -26,6 +26,10 @@ pub struct Pacer {
 }
 
 impl Pacer {
+    /// Completed fraction of one logical interval for host interpolation.
+    pub fn substep(&self) -> u8 {
+        (self.pending.as_nanos().saturating_mul(16) / TICK.as_nanos()).min(15) as u8
+    }
     pub fn accrue(&mut self, elapsed: Duration) {
         self.pending = self.pending.saturating_add(elapsed);
     }

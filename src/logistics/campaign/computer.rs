@@ -17,7 +17,6 @@ impl Planner {
         }
         self.reconsider = l.tick + 240;
         let owner = l.depot.owner;
-        let hq = l.depot.position;
         // A mission may already have requested a group of isolated houses.
         let isolated: Vec<_> = l
             .buildings()
@@ -36,9 +35,16 @@ impl Planner {
                 }
             }
         }
-        if l.buildings().filter(|b| b.stage != Stage::Ready).count() >= 3
-            || l.depot.stock.boards() == 0
-        {
+        // Preserve the usual HQ plan. After conquest start from a real
+        // supply of boards, in stable depot order.
+        let Some(center) = l
+            .depots()
+            .find(|d| (!l.has_headquarters() || d.flag == l.depot.flag) && d.stock.boards() != 0)
+            .map(|d| d.position)
+        else {
+            return;
+        };
+        if l.buildings().filter(|b| b.stage != Stage::Ready).count() >= 3 {
             return;
         }
         let mut plan = [
@@ -64,7 +70,7 @@ impl Planner {
         }
         let w = net.base.world;
         self.attempts += 1;
-        let mut centers = vec![hq];
+        let mut centers = vec![center];
         centers.extend(
             l.buildings()
                 .filter(|b| b.kind.garrison() != 0 && b.staffed())
@@ -98,7 +104,7 @@ impl Planner {
                     .iter()
                     .map(|&g| distance(w, n, g))
                     .min()
-                    .unwrap_or(-distance(w, n, hq))
+                    .unwrap_or(-distance(w, n, center))
             } else {
                 distance(w, n, anchor)
             };
@@ -161,7 +167,13 @@ fn road(net: &Network, l: &Logistics, to: Node, house: Node) -> Option<(FlagId, 
     let mut queue = VecDeque::new();
     let mut seen = BTreeSet::new();
     for (id, n) in net.junctions() {
-        if n != to && (id == l.depot.flag || net.flag(id)?.exits.iter().any(Option::is_some)) {
+        if n != to
+            && ((if l.has_headquarters() {
+                id == l.depot.flag
+            } else {
+                l.controls_store(id)
+            }) || net.flag(id)?.exits.iter().any(Option::is_some))
+        {
             queue.push_back((id, n, vec![]));
             seen.insert(n);
         }

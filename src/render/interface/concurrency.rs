@@ -836,3 +836,317 @@ fn mail_toolbar_filter_camera_read_and_delete() {
         Some(HostRequest::Files(FileMode::Save))
     );
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn occupation_tips_reach_all_exposed_receivers_and_clear_together() {
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let hq = map.start.unwrap();
+    let run = Replay::with_hq(
+        &mut map.world,
+        gfx.rules(),
+        hq,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let size = Resolution::ALL[3];
+    let mut mouse = Mouse {
+        ui: Interface::with_resolution(InterfaceArt::load(&dir, &gfx).unwrap(), size),
+        camera: Camera::at(run.world(), hq).with_resolution(size),
+        flags: &flags,
+    };
+    let before = run.checkpoint();
+    for (view, x) in [
+        (View::Main, 0),
+        (View::Buildings, 195),
+        (View::Productivity, 390),
+        (View::Military, 645),
+    ] {
+        mouse.ui.desktop.toggle(view, &mouse.ui.art);
+        let r = mouse.area();
+        mouse.drag(&run, (r.0 + 70, r.1 + 10), (x + 70, 10));
+        assert_eq!(mouse.area().0, x);
+    }
+    let mut renderer = Renderer::with_resolution(run.world(), &gfx, size);
+    let mut sample = |mouse: &mut Mouse, p| {
+        assert_eq!(mouse.press(&run, p, false, false), None);
+        let pixels = renderer.draw_play(mouse.camera, 0, &run, &flags, &workers, &mouse.ui);
+        [(12, 166, 166, 12), (207, 336, 163, 12), (402, 340, 222, 16)].map(|(x, y, w, h)| {
+            fingerprint((y..y + h).flat_map(|row| {
+                let start = row * 854 + x;
+                pixels[start..start + w].iter().copied()
+            }))
+        })
+    };
+    let bare = sample(&mut mouse, (830, 350));
+    let mut previous = bare;
+    // Main tip band measured under DOSBox Gold 1.51 at (237,287), 166x12.
+    for (row, expected) in [
+        (4, 0xfba01428f7b588d1),
+        (5, 0xd38a4a0e9e245a7d),
+        (6, 0x5eb0ae4f2ca224b5),
+    ] {
+        let over = sample(&mut mouse, (645 + 135, 35 + 32 * row));
+        assert_eq!(over[0], expected);
+        assert!(over.iter().zip(previous).all(|(&a, b)| a != b));
+        assert_eq!(sample(&mut mouse, (645 + 25, 35 + 32 * row)), over);
+        previous = over;
+    }
+    assert_eq!(sample(&mut mouse, (830, 350)), bare);
+    // Exposed main field must stop showing military help under a covering title.
+    mouse.select(&run, (390 + 236, 9)); // roll up before moving its title
+    mouse.drag(&run, (460, 10), (664, 195));
+    assert_eq!(sample(&mut mouse, (780, 195))[0], bare[0]);
+    assert!(run.checkpoint() == before);
+}
+
+#[test]
+#[ignore = "requires German Gold and a private copy of the M013 dispatch checkpoint"]
+fn explored_barracks_mouse_sortie_and_general_transfers_across_speeds() {
+    use crate::{
+        logistics::{campaign::Order, Duty, Job, Policy, StockItem},
+        sim::{Pacer, TICK},
+    };
+    let Some(file) = std::env::var_os("S2_DISPATCH_SAVE") else {
+        eprintln!("Set S2_DISPATCH_SAVE to a private copy of the M013 Roman II dispatch fixture");
+        return;
+    };
+    let dir = root();
+    let read = || Save::read(std::path::Path::new(&file)).unwrap();
+    let save = read();
+    let mut map = Map::load(&dir.join(save.map())).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let base = Replay::mission(
+        &mut map.world,
+        gfx.rules(),
+        save.mission_base(&dir).unwrap().unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let size = Resolution::ALL[3];
+    let target = Node { x: 36, y: 31 };
+    let art = Workers::load(&dir, &gfx, &flags).unwrap();
+    let mut renderer = Renderer::with_resolution(base.world(), &gfx, size);
+    let mut reference = None;
+    for speed in [1, 2, 4] {
+        let mut run = read().resume(&base).unwrap();
+        let mut mouse = Mouse {
+            ui: Interface::with_resolution(InterfaceArt::load(&dir, &gfx).unwrap(), size),
+            camera: Camera::at(run.world(), target).with_resolution(size),
+            flags: &flags,
+        };
+        let army = run.campaign().unwrap();
+        assert!(army.enemy_post(target));
+        assert!(!army.enemy_post(Node { x: 33, y: 36 })); // Unstaffed barracks.
+        assert!(!army.enemy_post(Node { x: 44, y: 11 })); // Unexplored HQ.
+        mouse.at(&run, target);
+        let page = mouse.ui.menu().unwrap();
+        assert!(page.page == Page::Attack && page.available == 10);
+        assert!(mouse.choose(&run, Action::Page(Page::Display)).is_none());
+        assert!(mouse.ui.menu().unwrap().page == Page::Display);
+        let before = run.checkpoint();
+        assert!(mouse.choose(&run, Action::Observe).is_none());
+        for (size, zoom) in [(0, 1), (0, 2), (1, 2), (2, 2), (2, 0)] {
+            if (size, zoom) != (0, 1) {
+                assert!(mouse
+                    .choose(&run, Action::Page(Page::Watch(size, zoom)))
+                    .is_none());
+            }
+            let m = mouse.ui.menu().unwrap();
+            assert!(m.page == Page::Watch(size, zoom) && m.node == target);
+            renderer.draw_play(mouse.camera, 0, &run, &flags, &art, &mouse.ui);
+        }
+        mouse.close(&run, (125, 80));
+        assert!(mouse.ui.menu().is_none() && run.checkpoint() == before);
+        mouse.at(&run, target);
+        assert!(mouse.choose(&run, Action::Page(Page::Display)).is_none());
+        assert!(mouse.choose(&run, Action::Page(Page::Attack)).is_none());
+        assert!(mouse.ui.menu().unwrap().page == Page::Attack);
+        assert!(mouse.choose(&run, Action::Count(2)).is_none());
+        assert!(mouse.choose(&run, Action::Strong(false)).is_none());
+        assert!(!mouse.ui.menu().unwrap().strong);
+        assert!(mouse.choose(&run, Action::Strong(true)).is_none());
+        let attack = Command::Campaign(Order::Sortie(target, 2, true));
+        assert_eq!(mouse.choose(&run, Action::Issue(attack)), Some(attack));
+        let l = run.logistics().unwrap();
+        let from = l.depot_at(Node { x: 17, y: 47 }).unwrap().flag;
+        let to = l.depot_at(Node { x: 16, y: 57 }).unwrap().flag;
+        let item = StockItem::Worker(Job::General);
+        for (i, cmd) in [
+            Command::Manage(Manage::Storage(to, item, Policy::Stop)),
+            Command::Manage(Manage::Storage(from, item, Policy::Export)),
+            attack,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            run.schedule(
+                Stamp {
+                    tick: save.tick() + 1,
+                    sequence: i as u32,
+                },
+                cmd,
+            )
+            .unwrap();
+        }
+        let mut pacer = Pacer::default();
+        let mut sent = std::collections::BTreeMap::new();
+        let mut marched = false;
+        let mut twin = None;
+        let losses = army_losses(&run);
+        let mut phases = std::collections::BTreeSet::new();
+        let mut saved_fight = false;
+        let mut frames = std::collections::BTreeSet::new();
+        let mut cues = std::collections::BTreeSet::new();
+        for _ in 0..1200 / speed {
+            for _ in 0..pacer.advance(TICK * speed) {
+                let step = run.step();
+                if let Some(copy) = &mut twin {
+                    let copy: &mut Replay = copy;
+                    assert_eq!(step, copy.step());
+                }
+                let tick = run.simulation().ticks();
+                let c = run.campaign().unwrap();
+                if tick == save.tick() + 1 {
+                    assert_eq!(c.armies().iter().filter(|a| a.target == target).count(), 2);
+                }
+                marched |= c.armies().iter().any(|a| {
+                    a.target == target && a.position() != a.origin && a.position() != target
+                });
+                for w in run.logistics().unwrap().workers().filter(|w| {
+                    w.job == Job::General && w.home == from && w.duty == Duty::Transfer(to)
+                }) {
+                    sent.entry(w.id).or_insert(tick);
+                }
+                let mut fighting = false;
+                c.military_scene(
+                    run.world(),
+                    |_, _, _, _| {},
+                    |_, actor| {
+                        fighting = true;
+                        phases.insert(format!("{:?}", actor.pose));
+                    },
+                );
+                if fighting && speed == 1 {
+                    let before = run.checkpoint();
+                    let pixels = renderer.draw_settlement(mouse.camera, 0, &run, &flags, &art);
+                    let (x, y) = mouse.camera.screen(
+                        run.world(),
+                        run.network(),
+                        run.world().neighbour(target, Direction::SouthEast),
+                    );
+                    frames.insert(fingerprint((y - 28..y + 8).flat_map(|j| {
+                        let start = (j * size.w + x) as usize;
+                        pixels[start - 24..start + 24].iter().copied()
+                    })));
+                    cues.extend(renderer.cues().iter().map(|&(_, sound, _)| sound));
+                    assert!(before == run.checkpoint());
+                }
+                if tick == save.tick() + 32 || (fighting && !saved_fight) {
+                    if fighting {
+                        saved_fight = true;
+                    }
+                    if let Some(other) = &twin {
+                        assert!(other.checkpoint() == run.checkpoint());
+                    }
+                    let bytes = Save::capture(&run, save.map(), save.scenario())
+                        .unwrap()
+                        .encode()
+                        .unwrap();
+                    twin = Some(Save::decode(&bytes).unwrap().resume(&base).unwrap());
+                }
+            }
+        }
+        let departures: Vec<_> = sent.into_values().collect();
+        eprintln!(
+            "{speed}x departures {departures:?}, casualties {losses} -> {}",
+            army_losses(&run)
+        );
+        assert_eq!(departures.len(), 2);
+        assert_eq!(departures[1] - departures[0], 20);
+        assert!(marched && army_losses(&run) > losses);
+        if speed == 1 {
+            eprintln!("{} distinct gate frames, cues {cues:?}", frames.len());
+            assert!(frames.len() > 12 && cues.contains(&53) && cues.contains(&54));
+        }
+        eprintln!(
+            "phases {phases:?}, home post {:?}, enemy post {:?}",
+            run.logistics().unwrap().building_at(target).map(|p| p.kind),
+            run.campaign()
+                .unwrap()
+                .opponents()
+                .next()
+                .unwrap()
+                .building_at(target)
+                .map(|p| p.kind)
+        );
+        assert!(
+            saved_fight
+                && ["Ready", "Strike", "Hit", "Fall"]
+                    .iter()
+                    .all(|s| phases.contains(*s))
+        );
+        let post = run.logistics().unwrap().building_at(target).unwrap();
+        assert!(post.staffed() && run.can_demolish(target));
+        assert!(run
+            .campaign()
+            .unwrap()
+            .opponents()
+            .all(|l| l.building_at(target).is_none()));
+        let net = run.network();
+        assert_eq!(net.queries().object(target), 0x4000);
+        assert!(!net.queries().site(target).can_flag);
+        let gate = net.flag(post.flag).unwrap();
+        assert_eq!(gate.flag.owner, 0);
+        assert!(gate.exits.iter().all(Option::is_none));
+        mouse.at(&run, target);
+        assert!(mouse.ui.menu().unwrap().page == Page::Workshop);
+        let after = Save::capture(&run, save.map(), save.scenario())
+            .unwrap()
+            .encode()
+            .unwrap();
+        let mut restored = Save::decode(&after).unwrap().resume(&base).unwrap();
+        assert!(restored.checkpoint() == run.checkpoint());
+        assert!(restored.can_demolish(target));
+        restored
+            .schedule(
+                Stamp {
+                    tick: restored.simulation().ticks() + 1,
+                    sequence: 0,
+                },
+                Command::Found {
+                    player: 0,
+                    at: target,
+                    kind: crate::logistics::BuildingKind::Fortress,
+                },
+            )
+            .unwrap();
+        assert!(matches!(
+            restored.step()[0].outcome,
+            crate::sim::replay::Outcome::Found(Err(_))
+        ));
+        assert_eq!(
+            restored
+                .logistics()
+                .unwrap()
+                .building_at(target)
+                .unwrap()
+                .flag,
+            post.flag
+        );
+        assert!(run.checkpoint() == twin.unwrap().checkpoint());
+        assert!(reference.get_or_insert_with(|| run.checkpoint()) == &run.checkpoint());
+    }
+    fn army_losses(run: &Replay) -> u32 {
+        (0..=1)
+            .map(|p| run.campaign().unwrap().casualties(p).unwrap())
+            .sum()
+    }
+}

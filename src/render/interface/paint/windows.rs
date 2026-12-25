@@ -1,8 +1,64 @@
-use super::super::context::{stock_pos, NAMES};
+use super::super::context::{stock_pos, HOUSE};
 use super::*;
 use crate::logistics::{Job, Material, Policy, StockItem};
 
-impl Desk<'_> {
+impl<'a> Desk<'a> {
+    // DESKTOP::ShowTipText broadcasts one owner's text to every registered
+    // field. Resolve against the stack before painting any of the receivers.
+    pub(super) fn shared_tip(&self, run: &Replay) -> Option<&'a [u8]> {
+        let ui = self.ui;
+        let p = ui.mouse.filter(|_| {
+            !ui.right
+                && ui.files.is_none()
+                && !ui.show_winner(run)
+                && !run.campaign().is_some_and(|c| c.diary().is_some())
+        })?;
+        let i = ui.desktop.hit(p)?;
+        if ui.left && i + 1 != ui.desktop.stack.len() {
+            return None;
+        }
+        let id = match &ui.desktop.stack[i] {
+            Pane::Settings(win) if !win.folded => {
+                let id = ui.desktop.tip_for(win.view)?;
+                if matches!(win.view, View::Buildings | View::Productivity)
+                    && BuildingKind::ALL
+                        .into_iter()
+                        .any(|k| id == HOUSE + k as usize && !statistics::available(run, k))
+                {
+                    return None;
+                }
+                id
+            }
+            Pane::Context(m) if !m.folded => {
+                m.buttons
+                    .iter()
+                    .rev()
+                    .find(|b| {
+                        let r = m.absolute(b.rect);
+                        if matches!(b.icon, Icon::Cell) {
+                            // BLDWIN's stock help rectangles differ from click targets.
+                            r.offset(4, -1, r.2, r.3).contains(p)
+                        } else {
+                            m.hover && r.contains(p)
+                        }
+                    })?
+                    .tip
+            }
+            _ => return None,
+        };
+        (id != 0)
+            .then(|| ui.art.labels.get(&id))
+            .flatten()
+            .map(Vec::as_slice)
+    }
+
+    pub(super) fn tip_line(&mut self, r: Rect, run: &Replay, fixed: bool) {
+        if let Some(text) = self.shared_tip(run) {
+            self.tint(r, &self.gfx.panel_shade);
+            self.draw_caption(text, r, false, None, fixed.then_some(1), None);
+        }
+    }
+
     pub(super) fn tint(&mut self, Rect(x, y, w, h): Rect, map: &[u8; 256]) {
         for row in y..y + h {
             let start = row as usize * self.dst.stride() + x as usize;
@@ -66,12 +122,17 @@ impl Desk<'_> {
         &mut self,
         m: &Menu,
         run: &Replay,
-        flags: &FlagSprites,
+        roman: &FlagSprites,
+        workers: Option<&crate::assets::Workers>,
         active: bool,
         under_mouse: bool,
     ) {
         let l = run.logistics().unwrap();
         let art = &self.ui.art;
+        let flags = match (workers, run.campaign()) {
+            (Some(w), Some(c)) => w.national(roman, c.cast(c.builder(m.node, 0))),
+            _ => roman,
+        };
         let Rect(x, y, w, h) = m.area;
         self.frame(
             m.area,
@@ -111,9 +172,33 @@ impl Desk<'_> {
         if m.folded {
             return;
         }
-        let mut tip = None;
         let content = m.area.offset(11, 21, w - 22, h - 33);
         match m.page {
+            Page::Watch(_, zoom) => {
+                if let Some(workers) = workers {
+                    // VIEWWIN has its own camera. Render only the central
+                    // source rectangle and double it once per zoom level.
+                    let scale = 1 << zoom;
+                    let area = m.area.offset(11, 21, w - 22, h - 32);
+                    let size = Resolution {
+                        w: area.2 / scale,
+                        h: area.3 / scale,
+                    };
+                    let mut view =
+                        crate::render::Renderer::with_resolution(run.world(), self.gfx, size);
+                    let camera =
+                        Camera::at_site(run.world(), run.network(), m.node).with_resolution(size);
+                    view.draw_settlement(camera, 0, run, roman, workers);
+                    let stride = self.dst.stride();
+                    for dy in 0..area.3 {
+                        let dest = (area.1 + dy) as usize * stride + area.0 as usize;
+                        for dx in 0..area.2 {
+                            self.dst[dest + dx as usize] =
+                                view.indexed[((dy / scale) * size.w + dx / scale) as usize];
+                        }
+                    }
+                }
+            }
             Page::Attack => {
                 self.tab_space(m, 21);
                 if m.available == 0 {
@@ -208,9 +293,6 @@ impl Desk<'_> {
                         false,
                         Some((cx + 13, cy + 15, if value > 0 { 1 } else { 136 })),
                     );
-                    if cursor.is_some_and(|p| m.area.offset(15 + dx, 21 + dy, 28, 40).contains(p)) {
-                        tip = Some(NAMES + if workers { 120 + key } else { key });
-                    }
                 }
             }
             Page::Site | Page::Workshop => {
@@ -251,11 +333,8 @@ impl Desk<'_> {
             let over = cursor.is_some_and(|p| r.contains(p)) && m.hover;
             let disabled = b.action == Action::Disabled;
             let selected = matches!(b.action, Action::Strong(strong) if m.strong == strong);
-            let down = selected || (over && !disabled && m.pressed == Some(b.action));
+            let down = over && !disabled && m.pressed == Some(b.action);
             let hover = over && !disabled && m.pressed.is_none() && !self.ui.left;
-            if over && !matches!(b.icon, Icon::Cell) {
-                tip = Some(b.tip);
-            }
             match b.icon {
                 Icon::Tab(id, active) => {
                     self.bevel(r, if active { 2 } else { 1 }, down, hover);
@@ -284,12 +363,18 @@ impl Desk<'_> {
                         down,
                         hover,
                     );
-                    if (id == 193 && m.mode == Policy::Export)
+                    if selected
+                        || (id == 193 && m.mode == Policy::Export)
                         || (id == 194 && m.mode == Policy::Stop)
                     {
                         self.selected_button(r);
                     }
-                    self.sprite(&art.icons[&id], r.center());
+                    let icon = if id == 12 && m.page == Page::Attack {
+                        &art.sprites["iocon_012"]
+                    } else {
+                        &art.icons[&id]
+                    };
+                    self.sprite(icon, r.center());
                 }
                 Icon::House(id) => {
                     if hover {
@@ -309,20 +394,13 @@ impl Desk<'_> {
                 self.tint(r, &self.gfx.panel_shade);
             }
         }
-        if let Some(text) = tip.and_then(|label| art.labels.get(&label)) {
-            let r = match m.page {
-                Page::Stock(_) | Page::Reserve => m.area.offset(12, 305, w - 24, 24),
-                Page::Site | Page::Workshop | Page::Destroy(_) => return,
-                _ => m.area.offset(11, h - 31, w - 22, 14),
-            };
-            self.tint(r, &self.gfx.panel_shade);
-            if matches!(m.page, Page::Stock(_) | Page::Reserve) {
-                // BLDWIN sets PANEL_NOFIT on the store's shared tip line.
-                self.draw_caption(text, r, false, None, Some(1), None);
-            } else {
-                self.label(text, r, false);
-            }
-        }
+        let fixed = matches!(m.page, Page::Stock(_) | Page::Reserve);
+        let r = match m.page {
+            Page::Stock(_) | Page::Reserve => m.area.offset(12, 305, w - 24, 24),
+            Page::Site | Page::Workshop | Page::Destroy(_) | Page::Watch(..) => return,
+            _ => m.area.offset(11, h - 31, w - 22, 14),
+        };
+        self.tip_line(r, run, fixed);
     }
 
     fn garrison(&mut self, area: Rect, b: &crate::logistics::Building, ranks: [usize; 5]) {

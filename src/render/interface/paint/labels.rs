@@ -27,7 +27,7 @@ impl Interface {
         let building = l.building_at(node);
         let kind = if let Some(b) = building {
             b.kind as usize
-        } else if node == l.depot().position {
+        } else if l.has_headquarters() && node == l.depot().position {
             super::super::context::HQ
         } else {
             return;

@@ -73,6 +73,16 @@ impl Logistics {
         let w = net.base.world;
         let inside = |&n: &Node| w.wrap(n) == n;
         let works = &self.works;
+        if !self.has_headquarters()
+            && (self.depot.stock != Inventory::default()
+                || !self.depot.logs.is_empty()
+                || self.depot.gate.is_some()
+                || self.depot.door_open
+                || !net.state.objects.contains_key(&self.depot.position)
+                || (0..5).any(|rank| self.management().reserve(rank).0 != 0))
+        {
+            return Err("invalid destroyed headquarters");
+        }
         if !self.history.valid(tick) {
             return Err("invalid economic statistics");
         }
@@ -89,7 +99,7 @@ impl Logistics {
             return Err("invalid logistics clock or ID counter");
         }
         if !net.matches_settlement(
-            self.depot.flag,
+            self.has_headquarters().then_some(self.depot.flag),
             works.buildings.keys().copied(),
             &self.staff.keys().copied().collect(),
         ) || !self.needed.iter().copied().eq(self
@@ -195,9 +205,7 @@ impl Logistics {
                     .state
                     .objects
                     .get(&n)
-                    .copied()
-                    .and_then(Remains::read)
-                    .is_some()
+                    .is_some_and(|&word| Remains::read(word).is_some() || crate::world::bones(word))
                     && (due != Self::next_visit(n, tick) || !pending.insert(n))
                 {
                     return Err("invalid destruction deadline");
@@ -205,6 +213,9 @@ impl Logistics {
             }
         }
         for (&n, &word) in &net.state.objects {
+            if crate::world::bones(word) && (!pending.contains(&n) || net.flag_at(n).is_some()) {
+                return Err("invalid fading casualty");
+            }
             let Some(remains) = Remains::read(word) else {
                 continue;
             };
@@ -256,6 +267,22 @@ impl Logistics {
                 return Err("invalid worker, cargo or motion reference");
             }
             match a.duty {
+                Duty::Homeless(timer)
+                    if a.cargo.is_some()
+                        || a.pickup.is_some()
+                        || a.walk.is_some()
+                        || !a.path.is_empty()
+                        || a.entering.is_some()
+                        || a.retry_revision.is_some()
+                        || timer
+                            > if Job::RANKS.contains(&a.job) {
+                                253
+                            } else {
+                                129
+                            } =>
+                {
+                    return Err("invalid wandering figure");
+                }
                 Duty::Recruit(r) | Duty::Serve(r) => {
                     if !(match a.job {
                         Job::Donkey => self.donkeys.get(&r) == Some(&id),
@@ -318,7 +345,9 @@ impl Logistics {
                 {
                     return Err("missing porter load")
                 }
-                Duty::Transfer(f) if !self.depot_id(f) => return Err("missing transfer depot"),
+                Duty::Transfer(f) if !self.controls_store(f) => {
+                    return Err("missing transfer depot")
+                }
                 _ => {}
             }
         }
@@ -332,7 +361,10 @@ impl Logistics {
         let mut inbound = BTreeMap::<FlagId, [u8; 31]>::new();
         for &id in &self.requests {
             let v = self.wares.get(&id).ok_or("missing reserved ware")?;
-            if !seen.insert(id) || v.location != Location::Reserved || !self.depot_id(v.source) {
+            if !seen.insert(id)
+                || v.location != Location::Reserved
+                || !self.controls_store(v.source)
+            {
                 return Err("invalid reservation");
             }
             let count = held.entry((v.source, v.material)).or_default();
@@ -409,7 +441,7 @@ impl Logistics {
                 }
                 continue;
             }
-            if v.to_building && !self.depot_id(v.target) {
+            if v.to_building && !self.controls_store(v.target) {
                 if self.building(v.target).is_none() {
                     return Err("missing ware recipient");
                 }

@@ -111,6 +111,8 @@ pub enum Duty {
     Expedition,
     Transfer(FlagId),
     EvacuatingPorter,
+    /// Gold's off-road search. Zero means the initial lifetime has yet to be drawn.
+    Homeless(u8),
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,6 +173,8 @@ pub struct Counts {
 pub struct Logistics {
     #[serde(skip)]
     pub(crate) mailbox: mail::Mailbox,
+    #[serde(skip)]
+    pub(crate) evacuation: recovery::Evacuation,
     // M012 save extension. Keep pre-M012 bincode layout intact.
     #[serde(skip)]
     pub(crate) field: campaign::FieldWork,
@@ -258,6 +262,7 @@ impl Logistics {
             network,
             Self {
                 mailbox: Default::default(),
+                evacuation: Default::default(),
                 field: Default::default(),
                 field_orders: VecDeque::new(),
                 lost: [0; 31],
@@ -290,6 +295,9 @@ impl Logistics {
                 dispatch_wait: None,
             },
         )
+    }
+    pub fn has_headquarters(&self) -> bool {
+        !self.evacuation.hq_lost
     }
     pub fn depot(&self) -> &Depot {
         &self.depot
@@ -385,7 +393,7 @@ impl Logistics {
     }
 
     pub(crate) fn protects(&self, id: FlagId) -> bool {
-        id == self.depot.flag
+        (self.has_headquarters() && id == self.depot.flag)
             || self.building(id).is_some()
             || self.slots.contains_key(&id)
             || self.wares.values().any(|b| b.target == id)
@@ -471,7 +479,27 @@ impl Logistics {
         frame: u16,
         rng: &mut crate::sim::GameplayRng,
     ) {
+        // TRANS resets the shared search after the figure pass on frames
+        // divisible by 24. Reopen it before the following pass, including wrap.
+        if frame % 24 == 1 {
+            self.evacuation.searched = false;
+        }
+        let deaths = self.advance_economy(net, tick, frame, rng);
+        for at in deaths {
+            self.leave_bones(net, at);
+        }
+    }
+
+    // Opponents share the primary terrain's fading objects.
+    fn advance_economy(
+        &mut self,
+        net: &mut Network,
+        tick: u64,
+        frame: u16,
+        rng: &mut crate::sim::GameplayRng,
+    ) -> Vec<Node> {
         self.tick = tick;
+        let mut deaths = Vec::new();
         // Process by persistent figure ID. Spawns from this tick's later
         // order phase first move on the following tick.
         let mut active = std::mem::take(&mut self.workers);
@@ -485,6 +513,20 @@ impl Logistics {
             }
             w.retry_revision = None;
             let keep = self.advance_worker(net, w, rng);
+            if !keep && w.duty == Duty::Homeless(1) {
+                deaths.push(w.node);
+            }
+            if keep
+                && w.waiting == Some(Wait::Disconnected)
+                && w.duty == Duty::Returning
+                && w.cargo.is_none()
+                && w.motion.is_none()
+            {
+                self.release(w);
+                w.walk = None;
+                w.path.clear();
+                w.duty = Duty::Homeless(0);
+            }
             if w.waiting == Some(Wait::Disconnected)
                 && matches!(
                     w.duty,
@@ -509,6 +551,11 @@ impl Logistics {
         if (frame + 2).is_multiple_of(48) {
             self.production(net, rng, (frame + 2).is_multiple_of(960));
         }
+        // Auslagern is gate-limited. Recheck active depots every half
+        // second, after the usual recruitment and freight order phase.
+        if (frame + 2).is_multiple_of(4) {
+            self.process_transfers(net, (frame + 2).is_multiple_of(48));
+        }
         if (frame + 1).is_multiple_of(400) {
             self.works.sample_productivity();
         }
@@ -527,6 +574,7 @@ impl Logistics {
         if self.depot.owner == 0 && (frame + 7).is_multiple_of(8) {
             self.repopulate(net, rng);
         }
+        deaths
     }
 
     fn send_from(
@@ -696,6 +744,7 @@ impl Logistics {
         let source = self.wares[&id].source;
         let material = self.wares[&id].material;
         let porter = self.send_from(net, source, Duty::Porter, Some(id));
+        self.freight_departed(source);
         self.store_mut(source).stock.wares[material as usize] -= 1;
         let tree = if material == Material::Log {
             self.store_mut(source).logs.pop_front().flatten()

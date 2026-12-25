@@ -204,12 +204,18 @@ impl<'a> Queries<'a> {
     pub(crate) fn flag(self, n: Node) -> Option<Flag> {
         let n = self.world.wrap(n);
         self.topology
-            .and_then(|t| t.flag(n))
+            .and_then(|t| t.flag(n).or_else(|| t.foreign.flags.get(&n).copied()))
             .or_else(|| self.flags?.get(&n).copied())
     }
 
     pub fn object(self, n: Node) -> u16 {
         let n = self.world.wrap(n);
+        if self
+            .topology
+            .is_some_and(|t| t.foreign.buildings.contains(&n))
+        {
+            return 0x4000;
+        }
         if let Some(&v) = self.topology.and_then(|t| t.objects.get(&n)) {
             return v;
         }
@@ -235,11 +241,20 @@ impl<'a> Queries<'a> {
             .unwrap()
     }
 
+    // The scenario import bakes HQ stubs and three footprint bits into
+    // the immutable sheet. A destroyed HQ leaves an explicit overlay.
+    pub(crate) fn former_hq(self, n: Node) -> bool {
+        let n = self.world.wrap(n);
+        self.world.get(Layer::Roads, n) == 0x44
+            && self.world.object(n) == 0x4000
+            && self.topology.is_some_and(|t| t.objects.contains_key(&n))
+    }
+
     pub fn has_road(self, n: Node) -> bool {
-        self.world.get(Layer::Roads, n) != 0
-            || self
-                .topology
-                .is_some_and(|t| t.has_road(self.world.wrap(n)))
+        (self.world.get(Layer::Roads, n) != 0 && !self.former_hq(n))
+            || self.topology.is_some_and(|t| {
+                t.has_road(self.world.wrap(n)) || t.foreign.roads.contains(&self.world.wrap(n))
+            })
     }
 
     /// Uncontested military occupation is an overlay on the imported sheet.
@@ -270,10 +285,14 @@ impl<'a> Queries<'a> {
     }
 
     fn marked(self, n: Node) -> bool {
-        self.world.get(Layer::Sites, n) & 0x80 != 0
-            || self
-                .topology
-                .is_some_and(|t| t.footprints.contains(&self.world.wrap(n)))
+        (self.world.get(Layer::Sites, n) & 0x80 != 0
+            && ![Direction::East, Direction::SouthEast, Direction::SouthWest]
+                .into_iter()
+                .any(|d| self.former_hq(self.world.neighbour(n, d))))
+            || self.topology.is_some_and(|t| {
+                t.footprints.contains(&self.world.wrap(n))
+                    || t.foreign.footprints.contains(&self.world.wrap(n))
+            })
     }
 
     pub fn terrain(self, n: Node) -> Terrain {
@@ -323,7 +342,11 @@ impl<'a> Queries<'a> {
     }
 
     fn entrance(self, n: Node) -> bool {
-        if self.border(n) {
+        if self.border(n)
+            || self
+                .topology
+                .is_some_and(|t| t.foreign.flags.contains_key(&n) || t.foreign.roads.contains(&n))
+        {
             return false;
         }
         if let Some(flag) = self.flag(n) {
@@ -337,7 +360,11 @@ impl<'a> Queries<'a> {
         let w = self.world;
         let terrain = self.terrain(n);
         let occupancy = self.occupancy(n, terrain);
-        let can_flag = occupancy == Occupancy::Clear && !self.near_flag(n);
+        let can_flag = occupancy == Occupancy::Clear
+            && !self.near_flag(n)
+            && !self
+                .topology
+                .is_some_and(|t| t.foreign.roads.contains(&w.wrap(n)));
         let mut site = Site {
             size: if can_flag { Size::Flag } else { Size::None },
             can_flag,

@@ -314,7 +314,9 @@ impl Logistics {
     }
     pub(crate) fn military_near(&self, net: &Network, n: Node) -> bool {
         super::fields::nearby(net.base.world, n, 4).any(|p| {
-            p == self.depot.position || self.building_at(p).is_some_and(|b| b.kind.garrison() > 0)
+            net.state.foreign.military.contains(&p)
+                || (self.has_headquarters() && p == self.depot.position)
+                || self.building_at(p).is_some_and(|b| b.kind.garrison() > 0)
         })
     }
     /// Shared by the activity menu and the authoritative command path.
@@ -350,7 +352,7 @@ impl Logistics {
         }
         if net.draft().is_some()
             || self.works.at.contains_key(&n)
-            || n == self.depot.position
+            || (self.has_headquarters() && n == self.depot.position)
             || self
                 .workers()
                 .any(|w| w.node == n || w.motion.is_some_and(|s| s.from == n))
@@ -376,7 +378,7 @@ impl Logistics {
                 || j.flag.landing
                 || j.exits[Direction::NorthWest as usize].is_some()
                 || self.works.buildings.contains_key(&id)
-                || id == self.depot.flag
+                || (self.has_headquarters() && id == self.depot.flag)
             {
                 return Err(SiteError::Occupied);
             }
@@ -529,7 +531,7 @@ impl Logistics {
     // Both direct and reserved deliveries occupy one unit of the same
     // capacity. A store has ordinary construction inputs until it opens.
     pub(super) fn record_inbound(&mut self, target: FlagId, m: Material) {
-        if target != self.depot.flag && !self.stores.contains_key(&target) {
+        if !self.controls_store(target) {
             self.works.buildings.get_mut(&target).unwrap().inbound[m as usize] += 1;
             self.works.index(target);
         }
@@ -602,7 +604,7 @@ impl Logistics {
         let ware = self.wares.remove(&id).unwrap();
         assert_eq!(ware.target, f);
         let i = ware.material as usize;
-        if f == self.depot.flag || self.stores.contains_key(&f) {
+        if self.controls_store(f) {
             self.store_mut(f).stock.wares[i] += 1;
             self.works.production.stored[i] += 1;
             let stats = &mut self.works.stats;
@@ -640,7 +642,7 @@ impl Logistics {
         self.works.stats.route_checks += 1;
         net.customer(from, &self.load, |f| {
             self.works.stats.demand_checks += 1;
-            let depot = if f == self.depot.flag {
+            let depot = if !self.evacuation.hq_lost && f == self.depot.flag {
                 Some(&self.depot)
             } else {
                 self.stores.get(&f)
@@ -918,7 +920,6 @@ impl Logistics {
                 self.count_start(f);
             }
         }
-        self.process_transfers(net);
     }
 
     fn count_start(&mut self, f: FlagId) {

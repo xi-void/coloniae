@@ -4,7 +4,7 @@ use super::super::settings::Window;
 use super::*;
 use crate::logistics::{BuildingKind, History};
 
-fn available(run: &Replay, kind: BuildingKind) -> bool {
+pub(super) fn available(run: &Replay, kind: BuildingKind) -> bool {
     run.campaign()
         .is_none_or(|c| c.is_free() || c.permits(kind))
 }
@@ -43,7 +43,6 @@ impl Desk<'_> {
                 &mut cache.as_mut().expect("populated above").1
             }));
         }
-        let mut show_tip = true;
         win.buttons(art, |part, r, icon, _| {
             let (down, over) = s.state(view, part);
             if let Part::Inspect(i) = part {
@@ -81,9 +80,6 @@ impl Desk<'_> {
                     }
                 } else {
                     self.sprite(&art.icons[&170], center);
-                    if over || down {
-                        show_tip = false;
-                    }
                 }
                 if view == Buildings {
                     let totals = totals.as_deref().expect("overview window");
@@ -132,9 +128,8 @@ impl Desk<'_> {
                 _ => self.sprite(&art.icons[&icon], r.center()),
             }
         });
-        if let (Some(rect), Some(id), true) = (tip, s.tip_for(view), show_tip) {
-            self.tint(rect, &self.gfx.panel_shade);
-            self.label(&art.labels[&id], rect, false);
+        if let Some(rect) = tip {
+            self.tip_line(rect, run, false);
         }
         true
     }

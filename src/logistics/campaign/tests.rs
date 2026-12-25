@@ -194,6 +194,13 @@ fn second_mission_computer_builds_and_delivers_across_restore() {
 }
 
 pub(super) fn synthetic(test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign)) {
+    settlements([12, 34], test)
+}
+
+pub(super) fn settlements<const N: usize>(
+    actors: [i32; N],
+    test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign),
+) {
     use crate::{assets::mission::Start, world::Ground};
     let mut world = World::new(64, 48).unwrap();
     let mut rules = WorldRules::uniform_fixture(Ground::Meadow);
@@ -210,7 +217,7 @@ pub(super) fn synthetic(test: impl FnOnce(&mut Network, &mut Logistics, &mut Cam
         world_map: "synthetic".into(),
         enabled: u32::MAX,
         successors: 2,
-        actors: [12, 34]
+        actors: actors
             .map(|x| Start {
                 hq: Some(Node { x, y: 14 }),
                 ..Default::default()
@@ -226,6 +233,26 @@ pub(super) fn synthetic(test: impl FnOnce(&mut Network, &mut Logistics, &mut Cam
     };
     let (mut n, mut l, mut c) = Campaign::start(&mut world, &rules, spec, stock).unwrap();
     test(&mut n, &mut l, &mut c)
+}
+
+#[test]
+fn first_contact_works_in_either_order_without_a_current_observer() {
+    synthetic(|net, l, c| {
+        let at = c.rivals[0].economy.depot.position;
+        c.contacts = 0;
+        assert!(!c.seen(at));
+        l.works.revealed.insert(at);
+        c.borders(net, l);
+        assert!(c.encountered(1) && c.visible(at));
+        // Recreate the same claim after its land has already been seen.
+        c.defeated = 2;
+        c.borders(net, l);
+        assert_eq!(net.queries().owner(at), None);
+        c.contacts = 0;
+        c.defeated = 0;
+        c.borders(net, l);
+        assert!(c.encountered(1) && c.visible(at));
+    });
 }
 
 #[test]

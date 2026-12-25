@@ -30,7 +30,9 @@ For a quick comparison, click each of the five rules once, starting with the def
 
 **Intentional engineering deviations.** A new random game receives one host-provided seed at selection. A separate instance of the deterministic generator performs the swaps. Saves retain the seed and options. Loading validates the installed header, cast and profile data against the session fingerprint and rebinds fixed rival military settings. Actual winner and alliance changes survive restoration separately from the initial request. Existing single-settlement saves retain their original scope. The native single-player build omits DOS memory accounting and the second physical mouse player.
 
-**Unresolved uncertainty.** The shared campaign engine models elimination through HQ defeat. Gold checks remaining buildings, so losing a headquarters with outlying buildings can produce different results. A player eliminated in the native engine can no longer order the economy. Target scanning uses deterministic native map order. The existing economic planner, dynamic AI moods, settlement recovery, tactical interception and maritime expansion do not yet have end-to-end equivalence with every Gold master agent. Equivalent opening inventories and working independent economies do not imply identical long-run AI decisions. Exact end-panel visual alignment and continued play after elimination still need direct DOS comparisons.
+**M013 follow-up.** [Territorial survival](M013_SAVE_INTEGRITY.md) supersedes the earlier HQ defeat rule. Domination checks opposing completed buildings after territorial losses. Isolated occupied posts remain active.
+
+**Unresolved uncertainty.** Target scanning uses deterministic native map order. The existing economic planner, dynamic AI moods, settlement recovery, tactical interception and maritime expansion do not yet have end-to-end equivalence with every Gold master agent. Equivalent opening inventories and working independent economies do not imply identical long-run AI decisions. Exact end-panel visual alignment and continued play after elimination still need direct DOS comparisons.
 
 ## Secondary engineering comparison
 

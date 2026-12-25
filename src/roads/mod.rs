@@ -139,6 +139,9 @@ impl Draft {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Topology {
+    // Derived from the other settlements. Foreign IDs never enter local routing.
+    #[serde(skip)]
+    pub(crate) foreign: OccupancyIndex,
     #[serde(skip)]
     pub(crate) usage: RoadUse,
     pub(crate) objects: BTreeMap<Node, u16>,
@@ -161,7 +164,35 @@ pub(crate) struct Topology {
     draft: Option<Draft>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct OccupancyIndex {
+    pub(crate) revisions: Vec<u64>,
+    pub(crate) buildings: BTreeSet<Node>,
+    pub(crate) footprints: BTreeSet<Node>,
+    pub(crate) flags: BTreeMap<Node, Flag>,
+    pub(crate) roads: BTreeSet<Node>,
+    pub(crate) military: BTreeSet<Node>,
+}
+
 impl Topology {
+    pub(crate) fn generation(&self) -> u64 {
+        self.revision
+    }
+
+    pub(crate) fn project_into(&self, other: &mut Self) {
+        let index = &mut other.foreign;
+        index.buildings.extend(
+            self.objects
+                .iter()
+                .filter_map(|(&n, &v)| (v == 0x4000).then_some(n)),
+        );
+        index.footprints.extend(&self.footprints);
+        index
+            .flags
+            .extend(self.flags.values().map(|j| (j.position, j.flag)));
+        index.roads.extend(self.interiors.keys());
+    }
+
     pub(crate) fn road_byte_inner(&self, n: Node, mut byte: u8) -> u8 {
         if self.objects.get(&n) == Some(&0x4000) {
             return 0x44;
@@ -251,6 +282,12 @@ impl Topology {
         (road, age)
     }
 
+    pub(crate) fn clear_fading(&mut self, n: Node) {
+        if self.objects.get(&n).is_some_and(|v| v & 0xfc00 == 0xd400) {
+            self.objects.insert(n, 0);
+        }
+    }
+
     fn insert_flag(&mut self, n: Node, flag: Flag) -> FlagId {
         let id = FlagId(self.next_flag);
         self.next_flag += 1;
@@ -264,6 +301,7 @@ impl Topology {
             },
         );
         self.cleared.insert(n);
+        self.clear_fading(n);
         if let Some(&(road, i)) = self.interiors.get(&n) {
             let (mut first, age) = self.unlink(road);
             let second = Segment {
@@ -298,6 +336,19 @@ pub struct Network<'a> {
 }
 
 impl<'a> Network<'a> {
+    pub(crate) fn captured_entrance(&mut self, site: Node, owner: u8, large: bool) -> FlagId {
+        let gate = self.base.world.neighbour(site, Direction::SouthEast);
+        let id = self.state.insert_flag(
+            gate,
+            Flag {
+                owner,
+                landing: false,
+            },
+        );
+        self.attach(site, id, large);
+        id
+    }
+
     pub(crate) fn attach(&mut self, site: Node, flag: FlagId, large: bool) {
         if large {
             for d in [Direction::West, Direction::NorthWest, Direction::NorthEast] {
@@ -323,6 +374,12 @@ impl<'a> Network<'a> {
         }
         self.state.objects.insert(site, 0);
         self.state.entrances.remove(&flag);
+        self.state.revision += 1;
+    }
+
+    pub(crate) fn remove_headquarters(&mut self, at: Node) {
+        self.state.home = None;
+        self.set_object(at, 0);
         self.state.revision += 1;
     }
 
@@ -382,6 +439,9 @@ impl<'a> Network<'a> {
     pub fn draft(&self) -> Option<&Draft> {
         self.state.draft.as_ref()
     }
+    pub(crate) fn segments(&self) -> impl Iterator<Item = (RoadId, &Segment)> {
+        self.state.roads.iter().map(|(&id, r)| (id, r))
+    }
     pub(crate) fn junctions(&self) -> impl Iterator<Item = (FlagId, Node)> + '_ {
         self.state.flags.iter().map(|(&id, j)| (id, j.position))
     }
@@ -423,7 +483,11 @@ impl<'a> Network<'a> {
     /// Use the newest surviving segment for a shared node's surface.
     pub fn road_byte(&self, n: Node) -> u8 {
         let n = self.base.world.wrap(n);
-        let byte = self.base.world.get(Layer::Roads, n);
+        let byte = if self.queries().former_hq(n) {
+            0
+        } else {
+            self.base.world.get(Layer::Roads, n)
+        };
         self.state.road_byte_inner(n, byte)
     }
 
@@ -617,7 +681,10 @@ impl<'a> Network<'a> {
             if self.owned(player, id)?.exits[d.opposite() as usize].is_some() {
                 return Err(Error::Occupied);
             }
-        } else if self.base.flag(to).is_some() {
+        } else if self.state.foreign.roads.contains(&to)
+            || self.state.foreign.flags.contains_key(&to)
+            || self.base.flag(to).is_some()
+        {
             return Err(Error::Occupied);
         }
         if self.road_at(to).is_some() {

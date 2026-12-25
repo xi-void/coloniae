@@ -51,13 +51,11 @@ A new flag at the old coordinate cannot claim the earlier assignment.
 The site selected for digging is rechecked at arrival and before marking.
 Concurrent expeditions reserve different destinations while heading there.
 
-Exploration and current observers are separate. Permanent exploration
-continues to drive terrain and mission triggers. Live observation disks
-include friendly posts, occupied lookouts, scouts and ships. Overlapping
-disks are counted, so one scout leaving does not erase another observer's
-view. Changed disks update the live index. The index is derived again on
-load. In a standalone settlement the pre-existing open map remains open.
-Scouts still record physical exploration separately from their destination.
+M012 originally counted overlapping disks of current observers.
+[M013](M013_PLAYTESTING.md) retired that restriction. Friendly posts,
+occupied lookouts, scouts and ships extend permanent exploration. Revealed
+land keeps showing live activity after departure and reload. Standalone
+settlements retain their open map. Planned destinations reveal nothing.
 
 ### Compatibility
 
@@ -92,9 +90,7 @@ not match the historical simulation tick for tick.
   Contradictory resource and terrain combinations show an empty sign instead
   of treating raw ore bits as a valid picture index.
 * Gold stores partial triangle sight. Native exploration uses nodes and
-  the existing partial-face approximation. Restricting live enemy detail
-  to current observers is a native safeguard. Ship live sight uses three
-  nodes even where the existing landing reveal remembers six. Exact fog
+  the existing partial-face approximation. Exact fog
   boundaries, national animations, cue timing at higher playback rates
   and matched off-road DOS movement remain unverified. Campaign
   discovery flags and nearby duplicate suppression do not constitute a

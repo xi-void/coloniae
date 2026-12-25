@@ -123,7 +123,18 @@ impl Logistics {
     // every map. Queue only occupied nodes. A pre-existing stump deadline
     // for the same node must not decrement a replacement fire twice.
     pub(super) fn place_fire(&mut self, net: &mut Network, n: Node, fire: Remains) {
-        net.set_object(n, fire.word());
+        self.fading_object(net, n, fire.word());
+    }
+
+    pub(super) fn leave_bones(&mut self, net: &mut Network, n: Node) {
+        let q = net.queries();
+        if q.object(n) == 0 && q.flag(n).is_none() {
+            self.fading_object(net, n, 0xd400 | 0x380 | 47);
+        }
+    }
+
+    fn fading_object(&mut self, net: &mut Network, n: Node, word: u16) {
+        net.set_object(n, word);
         let next = Self::next_visit(n, self.tick);
         let bucket = self.works.decaying.entry(next).or_default();
         bucket.retain(|&at| at != n);
@@ -141,10 +152,12 @@ impl Logistics {
             let next = if let Some(stage) = Remains::read(obj) {
                 stage.next().map_or(0, Remains::word)
             } else if obj & 0xfc00 == 0xd400 {
-                if obj & 0x380 == 0 {
-                    0
-                } else {
+                if obj & 0x380 != 0 {
                     obj - 0x80
+                } else if obj & 127 == 47 {
+                    0xd400 | 0x380 | 48
+                } else {
+                    0
                 }
             } else {
                 continue;

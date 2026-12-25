@@ -464,11 +464,11 @@ surface. These boundaries apply equally to startup, free play and campaigns.
   worker owns movement. Its expedition record owns the requested flag,
   phase and remaining attempt count. Targets are reserved locally and
   validated again before use. Signs have a row-based expiry. The actual
-  resource is sampled at work completion. `territory.rs` separates permanent
-  exploration from counted live sight. It compares current observer
-  positions and updates changed disks. Enemy rendering, battle audio and
-  targeting use current sight. Scout steps can change exploration. Rendering
-  a scout cannot reveal anything.
+  resource is sampled at work completion. In `territory.rs` a permanent
+  explored set gates terrain, live activity, audio and player targeting.
+  First contact is checked on reveal and when ownership changes on an
+  explored node. Free Play can expose the whole map without filling that
+  set. Scout movement can reveal terrain. Painting the scout cannot.
 * **Military.** A resident, extra ranks and inbound journeys are distinct.
   Campaign and standalone garrisons use the same `Posts` code. A standalone
   settlement uses interior occupation. Check demand on an occupation
@@ -481,12 +481,11 @@ surface. These boundaries apply equally to startup, free play and campaigns.
   A restored save supplies its own values. The
   [v5 extension](NATIVE_SAVES.md#pending-specialist-requests-v5) preserves
   accepted specialist requests before departure. The [v4 extension](NATIVE_SAVES.md#player-interaction-extension-v4)
-  keeps transient UI, rendered poses, capture state and the derived live
-  sight index outside the file. Rebind scripts and reconstruct observers
-  before the first frame.
+  keeps transient UI, rendered poses and pointer capture outside the file.
+  Rebind scripts on load and use the saved exploration immediately.
 * **Costs.** Long rescue searches are triggered by interruption or a retry
   opportunity. Searches for signs and scout goals start on phase changes.
-  The observer list still visits buildings to find lookouts. A large
+  Ownership changes revisit the affected influence disks. A large
   simultaneous evacuation can repeat overland searches. Compass orders
   scan the map for port sites on demand. The [stress results](M012_VERIFICATION.md)
   measure ordinary economics separately from these costs.
@@ -553,7 +552,7 @@ remains future work.
   Site, road and helper queries read the same object. Capture retains
   the post and tests previously exposed workplaces when land changes.
   The campaign mirrors remains at otherwise unoccupied nodes. Dynamic
-  flames, smoke and sound require live sight. Pausing or redrawing cannot
+  flames, smoke and sound require explored ground. Pausing or redrawing cannot
   change the countdown.
 * **Stop sign.** Read the same management predicate used to admit orders.
   Installed national building offsets place map sprite 46. There is no
@@ -611,9 +610,12 @@ order from changing its interpretation. The original `StoragePage`
 variant remains readable for already scheduled commands. The simulation
 owns both policy masks and validates the store again on execution.
 
-The 48-frame warehouse pass considers eligible stock in transport or
-profession order. Goods go through ordinary reservations, gate and flag
-capacity. A walking transfer uses the existing return and admission
+Goods-only exports retain the 48-frame pass. With personnel export enabled,
+check the door every four frames. Use profession order, alternating with
+reachable freight when both categories are ready. Keep a pending freight
+turn until a porter leaves. A missing or blocked category cannot consume
+an otherwise usable departure. Recruitment and porter orders retain their
+16-frame phase. Goods use ordinary reservations, gate and flag capacity. A walking transfer uses the existing return and admission
 rules. The reserve is separate. Refused output can occupy one of the
 eight flag slots. An ordered set of its ware IDs allows the 80-frame
 transport pass to retry physical, unaddressed loads without scanning
@@ -638,7 +640,10 @@ submit facts with stable positions and picture identifiers. A letter
 survives demolition. The desktop holds the filter and selected serial.
 Read and delete are ordered inputs. The host tracks unsaved ticks after
 the autosave check. A due reminder enters the next tick as a command
-using a sequence distinct from placement and diary inputs. The mixer
+using a sequence distinct from placement and diary inputs. A successful
+slot write publishes the same removal of save notices and queued reminders
+in memory and on disk. Checkpoints, backups and failed writes retain them.
+The mixer
 tracks the last heard serial independently and resets on restore.
 UI activity never changes production rates, battle decisions or game RNG.
 
@@ -739,7 +744,12 @@ with no fixed slot budget for inspections.
 * **Picking.** Search the same clipped logical rectangles in reverse
   order, including blank areas. A left press raises its target and a
   pressed control keeps the gesture until release or cancellation.
-  Only the exposed window can hover. A right press cancels pending
+  Only the exposed control can supply hover text. Each eligible information
+  field reads that same control through the desktop hit test. Painting uses
+  the receiver's text rectangle, font and tint and holds no global text after
+  pointer exit. The military map flag reads the occupation classifier using
+  opposing posts collected once per side per frame. See the [M013 playtest](M013_PLAYTESTING.md).
+  A right press cancels pending
   controls and dismisses one hit window. Only uncovered terrain can
   start map scrolling. The title grip and frame positions are in
   logical pixels. The X11 viewport already converts host coordinates
@@ -760,3 +770,78 @@ with no fixed slot budget for inspections.
 
 See [the Gold handlers](ARCHAEOLOGY.md#desktop-and-window-management)
 and [verification](M013_VERIFICATION.md#concurrent-windows).
+
+## M013 · One physical map across settlements
+
+Each economy owns its flag and road IDs. A land claim grants no right to
+reuse another settlement's ID or to ignore its infrastructure. Campaign
+occupancy synchronizes sparse projections of the other settlements'
+building nodes, reserved vertices, entrances, road interiors and military
+locations. Topology generations invalidate these projections. Rebuild
+before subsequent computer decisions, after transfers and frontier
+changes, and after restore. A foreign building takes precedence over
+a local cleared-object record. The same Queries and site planning rules
+serve helpers, menus, road drafts and simulation commands. Route searches
+can enter only the local transport graph.
+
+A surviving post moves between the real building, staffing and management
+indexes. Retire the losing gate, interrupt its traffic and register a new
+gate before exposing the post. Keep its original builder separately for
+art and correspondence. The new settlement must construct a link before
+it can supply the garrison. Burning and ruin state still use the destruction
+path. A claim-only record from an older save is migration input.
+
+A battle owns its journey and health. A single active pair at a target
+owns a timed exchange. Use the first arrival at a gate and preserve
+the order of the remaining column. Keep an active pair or called
+interceptor bound to the same attacker. When two different approaches
+block each other, retry the military route around occupied vertices
+after 20 consecutive blocked checks. Persist those checks. The host
+samples journeys and timed poses, interpolates a fraction of a tick
+and resolves the national animation resources locally. The observation
+window renders a clipped, independent camera. Neither the second view
+nor display refresh generates simulation orders, draws gameplay randomness
+or advances the fight. See [save boundaries](NATIVE_SAVES.md#combat-extension-v9)
+and [verification](M013_CONQUEST.md).
+
+## M013 · Visible strength and the last depot
+
+`Logistics::garrison_inside` reads the stationed resident and arrived
+ranks once. A gate defender temporarily held on the native roster is
+excluded during its outdoor poses. The field response is accounted for
+separately. The map pass uses existing visibility, national building
+art and current owner colour for each side. Rendering adds no order,
+RNG draw, persistent count or simulation scan.
+
+The first depot record retains player identity, economic totals and the
+original map anchor after its physical building is gone. Use
+`has_headquarters`, `depots`, `depot_at` and `controls_store` for live
+destinations. An inactive HQ has zero stock, reserve and gate activity.
+Loss of the last store ends replenishment. Each occupied post still
+projects influence, even without roads. Collect the remaining sources,
+rebuild claims, then remove newly exposed infrastructure. Only after that
+pass can the loss of the last completed building retire a side. Evacuees
+continue to advance. A live warehouse or harbor can receive personnel
+and anchor the computer planner in place of the HQ. Roman event graphs,
+World HQ checks and Free Play goals have separate completion conditions.
+
+Capture removes the HQ entrance and its incident links. Ordinary demolition
+can leave a valid independent junction. When losing a junction, discard
+its routing wait count in the same operation as removing its cargo slots.
+A snapshot must already satisfy the per-side load invariants when the
+tick ends. See [save integrity](M013_SAVE_INTEGRITY.md).
+
+`empty_store` accounts for resident stock once. Outstanding requests
+are still part of that stock. Flag lots and carried loads have already
+left it. Cancel their invalid destinations, release stale claims and
+keep the physical lots for redirection. A porter token cannot add a
+helper. A displaced worker without a load can enter `Duty::Homeless`.
+Use the movement fraction, job and decision counter on that worker.
+The main economy passes the shared search opportunity through the
+ordered rivals. A successful search hands a path to ordinary walking
+and door entry. The map owns a single fading object and a scheduled
+row visit per death location. Rival deaths submit locations to the
+primary map. Occupied locations stay unchanged.
+
+See [save v10](NATIVE_SAVES.md#evacuation-extension-v10) and the
+[M013 field checks](M013_RECONNAISSANCE.md).
