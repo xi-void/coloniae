@@ -230,7 +230,9 @@ fn independent_work_and_sample_clocks_survive_save_and_resume() {
             l.works.starting_rates[Mill as usize],
         )
     };
-    while run.simulation().frame() < 398 {
+    // Current runs acquire a graph sample before the first rate update.
+    // Start with a genuine v1 checkpoint while neither has occurred.
+    while run.simulation().frame() < 170 {
         run.step();
     }
     assert_eq!(rates(&run), (40, 0));
@@ -250,7 +252,7 @@ fn independent_work_and_sample_clocks_survive_save_and_resume() {
         assert_eq!(rates(&run), expected);
         assert_eq!(run.checkpoint(), resumed.checkpoint());
         let bytes = snapshot(&run);
-        assert_eq!(bytes[8], 7);
+        assert_eq!(bytes[8], 8);
         resumed = Save::decode(&bytes).unwrap().resume(&run).unwrap();
         assert_eq!(run.checkpoint(), resumed.checkpoint());
     }

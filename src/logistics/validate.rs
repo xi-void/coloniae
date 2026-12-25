@@ -73,6 +73,12 @@ impl Logistics {
         let w = net.base.world;
         let inside = |&n: &Node| w.wrap(n) == n;
         let works = &self.works;
+        if !self.history.valid(tick) {
+            return Err("invalid economic statistics");
+        }
+        if !self.mailbox.valid(tick, w) {
+            return Err("invalid mailbox");
+        }
         if self.tick != tick
             || self.phase > 3
             || self.lost.iter().any(|&count| count > i64::MAX as u64)

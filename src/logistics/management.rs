@@ -33,6 +33,11 @@ pub enum Manage {
     /// Gold's per-window "all" button sends an explicit value on each press.
     /// Append to retain the discriminants of previously saved commands.
     SetStoragePage(FlagId, bool, Policy, bool),
+    DeleteMail(u64),
+    ReadMail(u64),
+    RemindSave {
+        hour: bool,
+    },
 }
 
 impl Manage {
@@ -114,6 +119,10 @@ impl Default for Management {
 }
 
 impl Management {
+    pub(super) fn computer_mood(&mut self, settings: [u8; 7]) {
+        self.military = settings;
+    }
+
     pub fn producing(&self, f: FlagId) -> bool {
         !self.stopped.contains(&f)
     }
@@ -244,6 +253,18 @@ impl Logistics {
             return false;
         }
         match order {
+            Manage::DeleteMail(id) => return self.mailbox.delete(id),
+            Manage::ReadMail(id) => return self.mailbox.read(id),
+            Manage::RemindSave { hour } => {
+                self.mailbox.post(
+                    self.tick,
+                    super::mail::Notice::SaveDue { hour },
+                    None,
+                    None,
+                    0,
+                );
+                return true;
+            }
             Manage::Production(f, on) | Manage::Coins(f, on) => {
                 let coins = matches!(order, Manage::Coins(..));
                 if !self.controls_building(f, coins) {

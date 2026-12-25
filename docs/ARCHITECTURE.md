@@ -621,6 +621,46 @@ every flag. Failed flag/material searches are shared within that pass.
 A successful assignment updates inbound demand before considering the
 next load. Rebuild the ID set from the authoritative records on load.
 
+### Economic history, notices and unscripted sessions
+
+`Replay::step` samples [settlement history](M013_HISTORY.md) after the
+economic work for the tick. Production increments counters at the producer.
+The 180-tick sample consumes the partial counters. Coarser samples reuse
+the previous scale and share one census for the general values. No chart
+owns a timer. The stock and building reports share a desktop cache keyed
+by completed tick. Loading replaces that desktop even at an equal tick.
+At rest, a graph reads at most 40 rows per displayed series. Sampling
+and displaying totals visit settlement records without walking every
+terrain node.
+
+`Logistics` owns the human player's [mailbox](M013_MAIL.md). Producers
+submit facts with stable positions and picture identifiers. A letter
+survives demolition. The desktop holds the filter and selected serial.
+Read and delete are ordered inputs. The host tracks unsaved ticks after
+the autosave check. A due reminder enters the next tick as a command
+using a sequence distinct from placement and diary inputs. The mixer
+tracks the last heard serial independently and resets on restore.
+UI activity never changes production rates, battle decisions or game RNG.
+
+`FreeConfig` separates [single-player setup](M013_FREE_PLAY.md) from
+campaign progression. `assets/free.rs` validates the installed map,
+leaders and computer profiles and creates the roster. A dedicated seeded
+shuffle fixes starts before the first tick. The campaign engine shares
+its independent economies, ownership, vision, warfare and fleet handling
+with these sessions. Chapter events, diaries and unlocks stay out of this
+branch. Leader settings are rebound from fingerprinted data on restore.
+See [v8](NATIVE_SAVES.md#statistics-post-and-free-play-v8) for persisted
+records and checks.
+
+**Secondary engineering comparison.** The [Widelands assessment](M013_HISTORY.md#widelands-engineering-comparison)
+covers sampling commands, event counters, timed message deduplication,
+economy request generations and bounded AI turns. A shared census is
+useful when multiple reports are due. A whole-map sweep, unbounded
+series and generic timeout-based suppression would either cost more or
+merge independent Gold events. Reconsider scheduling changes only with
+tick profiles and equivalent replay results. No external code, timing
+policy, art or balance data has been imported.
+
 ### M014 · Pathfinding, Worker Movement and Logistics Optimization
 
 **Proposed.** Take M013's verified simulation, movement and campaigns as

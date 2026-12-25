@@ -18,6 +18,7 @@ const INTERACTION: u16 = 4;
 const DISPATCH: u16 = 5;
 const TRAFFIC: u16 = 6;
 const MANAGEMENT: u16 = 7;
+const OVERVIEW: u16 = 8;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -186,6 +187,7 @@ impl Save {
     pub fn mission(&self) -> Option<(bool, u8)> {
         self.campaign
             .as_ref()
+            .filter(|c| !c.is_free())
             .map(|c| (c.world_mode(), c.chapter()))
     }
     /// Reconstruct the campaign base before applying the snapshot. A legacy
@@ -196,6 +198,9 @@ impl Save {
         let Some(campaign) = self.campaign.as_deref() else {
             return Ok(None);
         };
+        if let Some(free) = &campaign.free {
+            return free.mission(root, &self.map).map(Some);
+        }
         if campaign.world_mode() {
             return Mission::world(root, campaign.chapter()).map(Some);
         }
@@ -258,7 +263,37 @@ impl Save {
                         .flat_map(|c| c.rival_states().map(|(_, l)| l)),
                 )
                 .any(|l| l.wares().any(|(_, w)| w.target == FlagId::UNASSIGNED));
-        let (version, payload) = if needs_management {
+        let free = self.campaign.as_ref().and_then(|c| c.free);
+        let histories: Vec<_> = std::iter::once(&self.logistics.history)
+            .chain(
+                self.campaign
+                    .iter()
+                    .flat_map(|c| c.rival_states().map(|(_, l)| &l.history)),
+            )
+            .collect();
+        let post = &self.logistics.mailbox;
+        let has_orders = self.pending.values().any(|cmd| {
+            matches!(
+                cmd,
+                Command::Manage(
+                    Manage::DeleteMail(_) | Manage::ReadMail(_) | Manage::RemindSave { .. }
+                )
+            )
+        });
+        let (version, payload) = if free.is_some()
+            || has_orders
+            || *post != Default::default()
+            || histories.iter().any(|h| !h.is_empty())
+        {
+            // Keep the entire v7 prefix and the same settlement order. Window
+            // selections and audio playback cursors belong to the desktop.
+            (
+                OVERVIEW,
+                codec()
+                    .serialize(&((traffic, rates), histories, post, free))
+                    .map_err(invalid)?,
+            )
+        } else if needs_management {
             (
                 MANAGEMENT,
                 codec().serialize(&(traffic, rates)).map_err(invalid)?,
@@ -325,7 +360,14 @@ impl Save {
         let version = u16::from_le_bytes([bytes[8], bytes[9]]);
         if !matches!(
             version,
-            VERSION | CAMPAIGN | PENDING_ROAD | INTERACTION | DISPATCH | TRAFFIC | MANAGEMENT
+            VERSION
+                | CAMPAIGN
+                | PENDING_ROAD
+                | INTERACTION
+                | DISPATCH
+                | TRAFFIC
+                | MANAGEMENT
+                | OVERVIEW
         ) {
             return Err(invalid(format!(
                 "unsupported native save version {version}, expected 1 through 7"
@@ -345,22 +387,48 @@ impl Save {
                     // v1–v6 stored the live building counters but had no
                     // previous per-kind sample. Keep zero until the next scan.
                     let mut rates = Vec::<[u8; 32]>::new();
+                    let mut histories = Vec::<crate::logistics::History>::new();
+                    let mut post = crate::logistics::mail::Mailbox::default();
+                    let mut free = None::<crate::logistics::campaign::FreeConfig>;
                     let (mut base, mut campaign, interaction, queue, activity): (
                         Self,
                         Option<Box<Campaign>>,
                         _,
                         _,
                         Vec<Activity>,
-                    ) = if version == MANAGEMENT {
+                    ) = if version == OVERVIEW {
+                        let ((traffic, samples), rows, mailbox, session) =
+                            codec().deserialize(payload).map_err(invalid)?;
+                        (rates, histories, post, free) = (samples, rows, mailbox, session);
+                        traffic
+                    } else if version == MANAGEMENT {
                         let (traffic, samples) = codec().deserialize(payload).map_err(invalid)?;
                         rates = samples;
                         traffic
                     } else {
                         codec().deserialize(payload).map_err(invalid)?
                     };
-                    if version == MANAGEMENT && rates.len() != activity.len() {
+                    if version >= MANAGEMENT && rates.len() != activity.len() {
                         return Err(invalid("wrong number of productivity records"));
                     }
+                    if version == OVERVIEW && histories.len() != activity.len() {
+                        return Err(invalid("wrong number of history records"));
+                    }
+                    if let Some(f) = free {
+                        let c = campaign
+                            .as_mut()
+                            .ok_or_else(|| invalid("free game missing session"))?;
+                        if !f.valid()
+                            || c.chapter() != 0
+                            || c.world_mode()
+                            || f.players() != c.opponents().count() + 1
+                        {
+                            return Err(invalid("invalid free game roster"));
+                        }
+                        c.free = Some(f);
+                    }
+                    base.logistics.mailbox = post;
+                    let mut histories = histories.into_iter();
                     let mut rates = rates.into_iter();
                     let mut records = activity.into_iter();
                     for (t, l) in std::iter::once((&mut base.topology, &mut base.logistics))
@@ -370,6 +438,12 @@ impl Save {
                             .next()
                             .ok_or_else(|| invalid("missing road and wildlife records"))?
                             .apply(t, l);
+                        if let Some(h) = histories.next() {
+                            if !h.valid(l.tick()) {
+                                return Err(invalid("invalid economic statistics"));
+                            }
+                            l.history = h;
+                        }
                         if let Some(sample) = rates.next() {
                             l.works.starting_rates = sample;
                             if !l.works.valid_rates() {
@@ -645,6 +719,33 @@ mod tests {
         assert_eq!(&bytes[8..10], &MANAGEMENT.to_le_bytes());
         let restored = Save::decode(&bytes).unwrap().resume(&run).unwrap();
         assert_eq!(restored.checkpoint(), run.checkpoint());
+    }
+
+    #[test]
+    fn history_from_a_later_checkpoint_cannot_precede_its_first_boundary() {
+        let mut world = World::new(32, 32).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut run = base(&mut world, &rules);
+        let mut early = Save::capture(&run, "test.wld", Scenario::Settlement).unwrap();
+        for _ in 0..179 {
+            run.step();
+        }
+        let now = Save::capture(&run, "test.wld", Scenario::Settlement).unwrap();
+        let bytes = now.encode().unwrap();
+        assert_eq!(&bytes[8..10], &OVERVIEW.to_le_bytes());
+        assert_eq!(
+            Save::decode(&bytes)
+                .unwrap()
+                .resume(&run)
+                .unwrap()
+                .checkpoint(),
+            run.checkpoint()
+        );
+        early.logistics.history = now.logistics.history;
+        let err = Save::decode(&early.encode().unwrap())
+            .err()
+            .expect("future observations");
+        assert_eq!(err.to_string(), "invalid economic statistics");
     }
 
     #[test]

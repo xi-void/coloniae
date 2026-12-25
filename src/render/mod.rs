@@ -159,6 +159,14 @@ impl<'a> Renderer<'a> {
         self.cues.clear();
         let economy = session.and_then(|(r, a)| r.logistics().map(|l| (l, a)));
         let campaign = session.and_then(|(r, _)| r.campaign());
+        let installed = construction;
+        let construction = installed.map(|(net, roman)| {
+            let home = match (campaign.filter(|c| c.is_free()), economy) {
+                (Some(c), Some((_, art))) => art.national(roman, c.cast(0)),
+                _ => roman,
+            };
+            (net, home)
+        });
         let rivals: Vec<_> = campaign.into_iter().flat_map(|c| c.rival_views()).collect();
         let grades = construction.map(|(net, _)| net.grades());
         if grades.map_or(!self.grades.is_empty(), |new| new != &self.grades) {
@@ -262,6 +270,7 @@ impl<'a> Renderer<'a> {
             let object = if let Some((net, sprites)) = construction {
                 if let Some((l, workers)) = economy {
                     let mut paint = settlement::Painter {
+                        color: 0,
                         node: n,
                         cues: &mut self.cues,
                         dst: &mut self.indexed,
@@ -290,7 +299,8 @@ impl<'a> Renderer<'a> {
                     }
                     for &(top, side) in rivals {
                         let cast = campaign.unwrap().cast(side.depot().owner);
-                        paint.flags = workers.national(sprites, cast);
+                        paint.flags = workers.national(installed.unwrap().1, cast);
+                        paint.color = campaign.unwrap().color_slot(side.depot().owner);
                         if n == side.depot().position {
                             paint.headquarters(x, y, side, workers)
                         } else if let Some(b) = side.building_at(n) {
@@ -301,7 +311,7 @@ impl<'a> Renderer<'a> {
                                 .flags
                                 .frames(flag.landing, top.improved_flag(n), phase)
                             {
-                                blit_color(paint.dst, s, x, y, &self.gfx.shadow, flag.owner)
+                                blit_color(paint.dst, s, x, y, &self.gfx.shadow, paint.color)
                             }
                         }
                     }
@@ -317,6 +327,7 @@ impl<'a> Renderer<'a> {
                     }
                     if let Some((l, _)) = economy {
                         let mut paint = settlement::Painter {
+                            color: 0,
                             node: n,
                             cues: &mut self.cues,
                             dst: &mut self.indexed,
@@ -390,6 +401,7 @@ impl<'a> Renderer<'a> {
                 (campaign.filter(|_| live), construction, economy)
             {
                 let mut paint = settlement::Painter {
+                    color: 0,
                     node: n,
                     cues: &mut self.cues,
                     dst: &mut self.indexed,
@@ -399,7 +411,9 @@ impl<'a> Renderer<'a> {
                 };
                 if let Some(here) = visitors.get(&n) {
                     for &(side, w) in here {
-                        paint.flags = art.national(flags, c.cast(side.depot().owner));
+                        paint.flags =
+                            art.national(installed.unwrap().1, c.cast(side.depot().owner));
+                        paint.color = c.color_slot(side.depot().owner);
                         paint.worker(net, side, w, art, x, y)
                     }
                 }
@@ -464,11 +478,15 @@ impl<'a> Renderer<'a> {
                     } else if let Some(&(_, side)) =
                         rivals.iter().find(|(_, s)| s.depot().owner == owner)
                     {
-                        (side, art.national(flags, campaign.unwrap().cast(owner)))
+                        (
+                            side,
+                            art.national(installed.unwrap().1, campaign.unwrap().cast(owner)),
+                        )
                     } else {
                         continue;
                     };
                     let mut paint = settlement::Painter {
+                        color: campaign.map_or(owner, |c| c.color_slot(owner)),
                         node: n,
                         cues: &mut self.cues,
                         dst: &mut self.indexed,
@@ -488,6 +506,7 @@ impl<'a> Renderer<'a> {
                 }
                 for &(job, d) in patrols.get(&n).into_iter().flatten() {
                     let mut paint = settlement::Painter {
+                        color: 0,
                         node: n,
                         cues: &mut self.cues,
                         dst: &mut self.indexed,
@@ -509,6 +528,7 @@ impl<'a> Renderer<'a> {
                 (construction, economy, actors.get(&n))
             {
                 let mut paint = settlement::Painter {
+                    color: 0,
                     node: n,
                     cues: &mut self.cues,
                     dst: &mut self.indexed,
@@ -521,8 +541,15 @@ impl<'a> Renderer<'a> {
                 }
             }
         }
-        if let (Some(ui), Some((_, flags)), Some((run, _))) = (ui, construction, session) {
-            ui.draw(&mut self.indexed, self.gfx, camera, run, flags);
+        if let (Some(ui), Some((_, flags)), Some((run, workers))) = (ui, installed, session) {
+            ui.draw(
+                &mut self.indexed,
+                self.gfx,
+                camera,
+                run,
+                flags,
+                Some(workers),
+            );
         }
         let mut colors = self.gfx.palette;
         colors[240..248].rotate_left(palette_step % 8);

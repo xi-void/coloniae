@@ -2,6 +2,9 @@
 pub mod campaign;
 mod economy;
 mod fields;
+mod history;
+pub use history::{History, Overview, StatRow};
+pub mod mail;
 mod management;
 mod recovery;
 pub use management::{Manage, Management, Policy, StockItem};
@@ -166,6 +169,8 @@ pub struct Counts {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Logistics {
+    #[serde(skip)]
+    pub(crate) mailbox: mail::Mailbox,
     // M012 save extension. Keep pre-M012 bincode layout intact.
     #[serde(skip)]
     pub(crate) field: campaign::FieldWork,
@@ -175,6 +180,8 @@ pub struct Logistics {
     pub(crate) lost: [u64; 31],
     #[serde(skip)]
     pub(crate) local_posts: campaign::Posts,
+    #[serde(skip)]
+    pub(crate) history: History,
     pub(crate) works: Works,
     #[serde(skip)]
     disabled: u32,
@@ -250,10 +257,12 @@ impl Logistics {
         (
             network,
             Self {
+                mailbox: Default::default(),
                 field: Default::default(),
                 field_orders: VecDeque::new(),
                 lost: [0; 31],
                 local_posts: Default::default(),
+                history: History::default(),
                 disabled: 0,
                 contest: false,
                 shipyards: Default::default(),

@@ -9,6 +9,8 @@ impl Desk<'_> {
         win: &super::super::settings::Window,
         run: &Replay,
         active: bool,
+        flags: &FlagSprites,
+        workers: Option<&crate::assets::Workers>,
     ) {
         let l = run.logistics().expect("game desktop");
         let s = &self.ui.desktop;
@@ -20,7 +22,20 @@ impl Desk<'_> {
             win.area,
             if matches!(win.view, View::Help(_) | View::Document(_)) {
                 "back_01"
-            } else if matches!(win.view, View::Options | View::Midi | View::Cd | View::Quit) {
+            } else if matches!(
+                win.view,
+                View::Options
+                    | View::Midi
+                    | View::Cd
+                    | View::Quit
+                    | View::Post
+                    | View::Mission
+                    | View::General
+                    | View::Buildings
+                    | View::Inventory
+                    | View::Production
+                    | View::Productivity
+            ) {
                 "patter01"
             } else {
                 "back_05"
@@ -50,10 +65,23 @@ impl Desk<'_> {
         if win.folded {
             return;
         }
+        if self.statistics(win, run) {
+            return;
+        }
         let order = (win.view == View::Transport).then(|| l.transport_order());
         let vessel = run.campaign().and_then(|c| c.ships().get(win.page));
         win.buttons(art, |part, r, icon, _| {
             let (down, hover) = s.state(win.view, part);
+            if part == Part::CloseMission {
+                self.gold_button(r, down, hover);
+                self.button_label(&art.labels[&144], r, down);
+                return;
+            }
+            if win.view == View::Post && icon == 12 {
+                self.gold_button(r, down, hover);
+                self.sprite(&art.sprites["iocon_012"], r.center());
+                return;
+            }
             if let Part::Control(action) = part {
                 self.option_button(action, r, icon, down, hover);
                 return;
@@ -81,8 +109,7 @@ impl Desk<'_> {
                     return;
                 }
             }
-            let disabled = matches!(part, Part::Menu(3..=7))
-                || matches!(part, Part::Ship(_)) && vessel.is_none();
+            let disabled = matches!(part, Part::Ship(_)) && vessel.is_none();
             self.gold_button(r, down && !disabled, hover && !disabled);
             self.sprite(&art.icons[&icon], r.center());
             if disabled {
@@ -90,6 +117,8 @@ impl Desk<'_> {
             }
         });
         match win.view {
+            View::Post => self.draw_post(win, run, flags, workers),
+            View::Mission => self.mission_hint(win, run),
             View::Military => {
                 for i in 0..7 {
                     self.bar(
@@ -201,6 +230,11 @@ impl Desk<'_> {
                 }
             }
             View::Cd => self.label(&art.labels[&315], rect(31, 27, 160, 20), false),
+            View::General
+            | View::Production
+            | View::Buildings
+            | View::Inventory
+            | View::Productivity => unreachable!(),
             View::Main | View::Midi | View::Quit => {}
         }
         let tip = match win.view {
@@ -251,7 +285,7 @@ impl Desk<'_> {
         self.button_label(&art.labels[&id], r, down);
     }
 
-    fn gold_button(&mut self, r: Rect, down: bool, hover: bool) {
+    pub(super) fn gold_button(&mut self, r: Rect, down: bool, hover: bool) {
         self.bevel(r, 0, down, hover);
     }
     pub(super) fn bevel(&mut self, r: Rect, look: usize, down: bool, hover: bool) {

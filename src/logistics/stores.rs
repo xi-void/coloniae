@@ -162,6 +162,10 @@ impl Logistics {
 
     pub(super) fn open_store(&mut self, f: FlagId, builder: WorkerId) {
         let b = self.works.buildings.get_mut(&f).unwrap();
+        if self.depot.owner == 0 {
+            self.mailbox
+                .building(self.tick, mail::Notice::StoreReady, b);
+        }
         b.manned = true;
         b.home = true;
         self.stores.insert(

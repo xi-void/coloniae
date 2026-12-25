@@ -111,6 +111,8 @@ fn promotions_require_a_real_private_and_coins() {
         let b = l.building_at(SITE).unwrap();
         assert_eq!(l.resident(b), Some(Job::General), "{k:?}: {b:?}");
         assert_eq!(l.production_stats().promotions, 4);
+        assert_eq!(l.mailbox().serial(), 1);
+        assert_eq!(l.mailbox().letters[0].notice, mail::Notice::Occupied);
         assert!(l.sight_at(SITE));
         let expanded = Node { x: 27, y: 16 };
         assert_eq!(run.world().owner(expanded), None);
@@ -140,6 +142,8 @@ fn scout_reveals_from_the_lookout_and_artillery_preserves_ammunition() {
         if k == Lookout {
             assert!(l.sight_at(Node { x: 4, y: 16 }));
             assert_eq!(l.resident(b), Some(Job::Scout));
+            assert_eq!(l.mailbox().serial(), 1);
+            assert_eq!(l.mailbox().letters[0].notice, mail::Notice::Lookout);
         } else {
             assert_eq!(b.blocked, Some(Blocker::NoTarget));
             assert_eq!(b.stock[Stone as usize], 4);
@@ -202,6 +206,8 @@ fn forester_grows_usable_timber_and_quarry_depletes_exactly() {
     assert_eq!(l.production_stats().quarried, 2);
     assert_eq!(run.network().queries().object(TARGET), 0);
     assert!(l.building_at(SITE).unwrap().exhausted);
+    assert_eq!(l.mailbox().serial(), 1);
+    assert_eq!(l.mailbox().letters[0].notice, mail::Notice::NoStone);
     conserved(l, &[(Stone, 12), (Board, 12)]);
     let (mut w, r) = flat();
     set(&mut w, TARGET, 0xc420);

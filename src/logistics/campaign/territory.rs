@@ -51,7 +51,7 @@ impl Campaign {
     }
 
     pub fn visible(&self, n: Node) -> bool {
-        self.seen(n) && self.domain.live.contains_key(&n)
+        self.open_world() || (self.seen(n) && self.domain.live.contains_key(&n))
     }
 
     pub(super) fn refresh_visibility(&mut self, w: &World, home: &Logistics) {
@@ -296,6 +296,27 @@ impl Campaign {
             let mut land = [0u16; 7];
             for &(owner, _) in field.values() {
                 land[owner as usize] = land[owner as usize].saturating_add(1)
+            }
+            // Attribute newly lost cells only to an actual spread by
+            // that foreign post. Removing one's own outpost is silent.
+            if land[0] < home.depot.land && !self.domain.origins.is_empty() {
+                for (&at, &(owner, radius)) in &origins {
+                    if owner == 0
+                        || self
+                            .domain
+                            .origins
+                            .get(&at)
+                            .is_some_and(|old| old.0 == 0 || old.0 == owner)
+                    {
+                        continue;
+                    }
+                    if fields::nearby(w, at, usize::from(radius)).any(|p| {
+                        field.get(&p).is_some_and(|v| v.0 == owner)
+                            && net.queries().owner(p) == Some(0)
+                    }) {
+                        self.post_building(home, at, crate::logistics::mail::Notice::LostLand);
+                    }
+                }
             }
             home.depot.land = land[0];
             for rival in &mut self.rivals {

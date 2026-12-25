@@ -576,6 +576,18 @@ impl Priority {
     }
 }
 impl Priorities {
+    pub(super) fn computer_items(&mut self, items: &[[u8; 5]; 6]) {
+        for (group, values) in PriorityGroup::GOODS.into_iter().zip(items) {
+            for (&row, &value) in group.rows().iter().zip(values) {
+                if row == SiteBoards {
+                    self.boards = value;
+                } else if self.get(row) != Some(value) {
+                    self.overrides.insert(row, value);
+                }
+            }
+        }
+    }
+
     pub(crate) fn new(tools: [u8; 12], base: [u8; 32], rank: [u8; 31]) -> Self {
         Self {
             tools,

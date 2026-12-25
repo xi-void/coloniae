@@ -15,10 +15,13 @@ impl BuildingKind {
         self.shows_productivity() && self != Shipyard
     }
 
+    /// The chart includes the shipyard and omits two flagged kinds.
+    pub fn in_productivity_chart(self) -> bool {
+        self.shows_productivity() && !matches!(self, DonkeyBreeder | Smelter)
+    }
+
     fn sampled_productivity(self) -> bool {
-        // Two flagged kinds have no statKinds row. Their player samples
-        // stay at zero, even when individual sites have produced goods.
-        self.in_statistics() && !matches!(self, DonkeyBreeder | Smelter)
+        self.in_statistics() && self.in_productivity_chart()
     }
 }
 

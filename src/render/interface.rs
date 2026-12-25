@@ -5,6 +5,7 @@ pub use files::{
 };
 mod paint;
 pub use paint::startup::{StartAction, StartScreen, Startup};
+mod mail;
 mod options;
 mod settings;
 use super::{Camera, FlagSprites, Resolution, Surface};
@@ -173,6 +174,7 @@ pub struct Interface {
     paused: bool,
     rate: Option<u32>,
     diary_down: Option<bool>,
+    winner_closed: bool,
     pub files: Option<FileDialog>,
     desktop: Desktop,
 }
@@ -204,6 +206,7 @@ impl Interface {
             paused: false,
             rate: None,
             diary_down: None,
+            winner_closed: false,
             files: None,
         }
     }
@@ -228,14 +231,46 @@ impl Interface {
         right: bool,
         won: bool,
     ) -> Option<bool> {
-        self.desktop.cancel_press();
-        self.mouse = point;
-        self.scroll = None;
-        self.warp = None;
         let over = Self::diary_controls(self.size, won)
             .into_iter()
             .find(|&(r, g)| (!g || won) && point.is_some_and(|p| r.contains(p)))
             .map(|(_, gate)| gate);
+        self.prompt_input(point, left, right, over)
+    }
+    pub fn show_winner(&self, run: &Replay) -> bool {
+        !self.winner_closed && run.campaign().and_then(|c| c.winner()).is_some()
+    }
+    pub fn close_winner(&mut self) {
+        self.winner_closed = true;
+        self.diary_down = None;
+    }
+    fn winner_controls(size: Resolution) -> [(Rect, bool); 2] {
+        let (x, y) = (size.w / 2 - 120, size.h / 2 - 120);
+        [
+            (Rect(x + 50, y + 170, 140, 22), false),
+            (Rect(x + 50, y + 194, 140, 22), true),
+        ]
+    }
+    pub fn winner_input(&mut self, point: Option<Point>, left: bool, right: bool) -> Option<bool> {
+        let close = Rect(self.size.w / 2 - 119, self.size.h / 2 - 119, 15, 15);
+        let over = Self::winner_controls(self.size)
+            .into_iter()
+            .chain([(close, false)])
+            .find(|(r, _)| point.is_some_and(|p| r.contains(p)))
+            .map(|(_, end)| end);
+        self.prompt_input(point, left, right, over)
+    }
+    fn prompt_input(
+        &mut self,
+        point: Option<Point>,
+        left: bool,
+        right: bool,
+        over: Option<bool>,
+    ) -> Option<bool> {
+        self.desktop.cancel_press();
+        self.mouse = point;
+        self.scroll = None;
+        self.warp = None;
         let action = if left && !self.left {
             self.diary_down = over;
             None
@@ -269,6 +304,8 @@ impl Interface {
         net.draft().filter(|_| !self.cancel_pending)
     }
     pub fn after_load(&mut self) {
+        self.winner_closed = false;
+        self.diary_down = None;
         self.back = None;
         self.origin_click = OriginClick::default();
         self.cancel_pending = false;
@@ -418,6 +455,7 @@ impl Interface {
     }
 
     fn refresh_target(&mut self, run: &Replay, target: Option<usize>) -> bool {
+        self.refresh_post(run);
         let mut removed_target = false;
         let mut index = 0;
         self.desktop.stack.retain_mut(|w| {
@@ -647,6 +685,9 @@ impl Interface {
             .desktop
             .sample(&self.art, mouse, hit, click, release, left)
         {
+            if let Some(button) = self.desktop.post.action.take() {
+                return self.post_action(button, run, camera, self.paused);
+            }
             if let Some(i) = self.desktop.ship.take() {
                 return self.ship_action(run, camera, i);
             }

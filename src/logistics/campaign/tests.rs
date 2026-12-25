@@ -341,6 +341,17 @@ fn shipyard_consumes_thirteen_boards_before_a_builder_can_found_a_port() {
         }
         assert!(crossings > 1);
         assert!(c.ships()[0].landed());
+        use crate::logistics::mail::Notice;
+        let mail = l
+            .mailbox()
+            .letters
+            .iter()
+            .map(|m| m.notice)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            mail,
+            [Notice::ShipBuilt, Notice::ExpeditionReady, Notice::Landed]
+        );
         assert!(c.command(Order::Land(1), net, l).is_err());
         c.command(Order::Land(0), net, l).unwrap();
         assert!(c.command(Order::Found, net, l).is_err());
@@ -475,4 +486,34 @@ fn map_starts_precede_scripted_hqs_and_old_campaigns_keep_their_roster() {
             assert!(run.checkpoint() == twin.checkpoint());
         }
     }
+}
+
+#[test]
+fn mail_enemy_spread_reports_real_human_loss_once() {
+    synthetic(|net, l, c| {
+        c.borders(net, l);
+        let before = l.depot.land;
+        let target = Node { x: 27, y: 14 };
+        let rival = &mut c.rivals[0];
+        let mut view = Network {
+            base: net.base,
+            state: std::mem::take(&mut rival.topology),
+        };
+        let f = rival
+            .economy
+            .found_site(&mut view, 1, target, BuildingKind::Guardhouse)
+            .unwrap();
+        rival.topology = view.state;
+        let other = rival.economy.works.buildings.get_mut(&f).unwrap();
+        other.stage = Stage::Ready;
+        other.manned = true;
+        c.borders(net, l);
+        assert!(l.depot.land < before);
+        c.borders(net, l);
+        assert_eq!(l.mailbox().serial(), 1);
+        let letter = l.mailbox().letters[0];
+        assert_eq!(letter.notice, crate::logistics::mail::Notice::LostLand);
+        assert_eq!((letter.at, letter.builder), (Some(target), 1));
+        assert!(c.rivals[0].economy.mailbox().letters.is_empty());
+    })
 }

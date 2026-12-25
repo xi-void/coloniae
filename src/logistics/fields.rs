@@ -235,6 +235,9 @@ impl Logistics {
         if candidates.is_empty() {
             match work {
                 Fish(_) | Quarry => {
+                    if self.depot.owner == 0 && !b.exhausted {
+                        self.mailbox.exhausted(self.tick, b);
+                    }
                     b.mark_exhausted();
                     return;
                 }
@@ -444,6 +447,7 @@ impl Logistics {
         if let Some(m) = cargo {
             self.make_cargo(w, m, None, f);
             self.works.production.produced[m as usize] += 1;
+            self.history.output(m);
         }
         w.duty = Duty::Workplace(f, Task::Haul);
     }

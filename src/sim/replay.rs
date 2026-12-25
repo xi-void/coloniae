@@ -356,11 +356,7 @@ impl<'a> Replay<'a> {
                 Command::Manage(order) => Outcome::Campaign(
                     self.logistics
                         .as_mut()
-                        .filter(|_| {
-                            self.campaign.as_ref().is_none_or(|c| {
-                                c.result() != crate::logistics::campaign::ResultState::Defeat
-                            })
-                        })
+                        .filter(|_| self.campaign.as_ref().is_none_or(|c| !c.halted()))
                         .is_some_and(|l| {
                             if matches!(order, Manage::Military(4..=6, _) | Manage::ResetMilitary) {
                                 previous_occupation
@@ -427,6 +423,7 @@ impl<'a> Replay<'a> {
                 logistics.advance_field(&mut self.network, None, &mut self.sim.gameplay);
             }
             self.network.state.usage.decay(self.sim.frame());
+            logistics.sample_history(self.campaign.as_deref_mut(), self.sim.frame());
         }
         applied
     }

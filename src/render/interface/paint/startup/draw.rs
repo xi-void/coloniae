@@ -121,7 +121,7 @@ impl Startup {
                 let count = self.maps[self.chosen.0]
                     .get(self.chosen.1)
                     .map_or(0, |m| m.players);
-                d.players(count, &picture.disabled);
+                d.players(count, &self.free);
             }
             Maps => d.picker(&self.picker, &self.maps[self.picker.group]),
             Options => {
@@ -179,6 +179,18 @@ impl Startup {
                     |focus| focus == action,
                 );
             let down = hover && self.pressed == Some(action);
+            if let Action::Participate(i) = action {
+                let icon = if self.free.active & (1 << i) != 0 {
+                    14
+                } else {
+                    22
+                };
+                d.bevel(rect, look, down, hover);
+                let (x, y) = rect.center();
+                let shift = i32::from(down);
+                d.sprite(&art.icons[&icon], (x + shift, y + shift));
+                continue;
+            }
             let title;
             let name = if label == 0 {
                 title = self.maps[self.chosen.0]
@@ -212,7 +224,7 @@ impl Startup {
 }
 
 impl Desk<'_> {
-    fn players(&mut self, count: u8, disabled: &[u8; 256]) {
+    fn players(&mut self, count: u8, config: &FreeConfig) {
         let art = &self.ui.art;
         let text = |id| art.labels[&id].as_slice();
         for (id, x, w) in [(350, 100, 150), (351, 230, 130), (352, 440, 100)] {
@@ -226,18 +238,12 @@ impl Desk<'_> {
             }
             let name = String::from_utf8_lossy(text(349)).replace("%ld", &(i + 1).to_string());
             self.label(name.as_bytes(), Rect(50, y, 100, 20), false);
-            let check = Rect(155, y, 40, 20);
-            self.bevel(check, 0, false, false);
-            self.sprite(&art.icons[&if i == 0 { 14 } else { 22 }], (175, y + 10));
-            if i == 0 {
-                for (id, x, w) in [(250, 230, 130), (170, 440, 100)] {
-                    let r = Rect(x, y, w, 20);
-                    self.bevel(r, 0, false, false);
-                    self.button_label(text(65536 + id), r, false);
+            if config.active & (1 << i) != 0 {
+                let face = &art.portraits[config.leaders[i as usize] as usize];
+                self.sprite(face, (393 + 10 * i32::from(i & 1), y + 9));
+                if i >= 2 {
+                    self.label(text(65536 + 172), Rect(440, y, 100, 20), false);
                 }
-                self.sprite(&art.sprites["cast_30"], (393, y + 9));
-            } else {
-                self.tint(check, disabled);
             }
         }
         for (i, id) in [357, 429, 384, 425, 423, 424].into_iter().enumerate() {

@@ -7,9 +7,16 @@ use crate::sim::replay::Command;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum View {
     Main,
+    General,
+    Production,
+    Buildings,
+    Inventory,
+    Productivity,
     Military,
     Transport,
     Fleet,
+    Post,
+    Mission,
     Goods,
     Tools,
     Help(usize),
@@ -30,9 +37,17 @@ pub(super) enum Part {
     Title,
     Tab(usize),
     Menu(usize),
+    Period(usize),
+    Metric(usize),
+    Product(usize),
+    ClearGraph,
+    InventoryPage,
+    Inspect(usize),
     Step(usize, bool),
     Shift(u8),
     Ship(u8),
+    CloseMission,
+    PostButton(super::mail::PostAction),
     Reset,
     Info,
     Panel,
@@ -64,9 +79,16 @@ impl Window {
             Document(_) => 172,
             Quit => 190,
             Main => 175,
+            General => 185,
+            Production => 178,
+            Buildings => 142,
+            Inventory => 148,
+            Productivity => 147,
             Military => 176,
             Transport => 189,
             Fleet => 187,
+            Post => 179,
+            Mission => 180,
             Goods => 174,
             Tools => 184,
             Help(_) => 183,
@@ -93,6 +115,17 @@ impl Window {
             return;
         }
         if self.option_buttons(&mut add) {
+            return;
+        }
+        if self.view == Post {
+            self.post_buttons(add);
+            return;
+        }
+        if self.view == Mission {
+            add(CloseMission, self.rect(200, 250, 100, 20), 0, 144);
+            return;
+        }
+        if self.statistics_buttons(art, &mut add) {
             return;
         }
         if self.view == Military {
@@ -248,6 +281,100 @@ impl Window {
             543,
         );
     }
+    fn statistics_buttons(
+        &self,
+        art: &InterfaceArt,
+        add: &mut impl FnMut(Part, Rect, u8, usize),
+    ) -> bool {
+        use super::context::{stock_pos, HOUSE, NAMES};
+        match self.view {
+            General | Production => {
+                let general = self.view == General;
+                let (x, y, w) = if general {
+                    (51, 288, 43)
+                } else {
+                    (82, 264, 36)
+                };
+                for i in 0..4 {
+                    add(
+                        Period(i),
+                        self.rect(x + (w + 2) * i as i32, y, w, 28),
+                        0,
+                        310 + i,
+                    );
+                }
+                if general {
+                    for (i, id) in (149..=155).chain([199]).enumerate() {
+                        add(
+                            Metric(i),
+                            self.rect(18 + 27 * i as i32, 250, 26, 30),
+                            id,
+                            520 + i,
+                        );
+                    }
+                } else {
+                    for i in 0..14 {
+                        add(
+                            Product(i),
+                            self.rect(18 + (i % 7) as i32 * 31, 193 + (i / 7) as i32 * 35, 30, 30),
+                            0,
+                            NAMES + 180 + i,
+                        );
+                    }
+                    add(ClearGraph, self.rect(50, 264, 30, 28), 88, 146);
+                }
+                add(Info, self.rect(18, self.area.3 - 48, 30, 32), 3, 504);
+            }
+            Buildings => {
+                for (i, &kind) in art.charts.houses.iter().rev().enumerate() {
+                    let r = self.rect(
+                        18 + (3 - i as i32 / 8) * 40,
+                        20 + (i as i32 % 8) * 39,
+                        32,
+                        32,
+                    );
+                    add(Inspect(i), r, 0, HOUSE + kind as usize);
+                }
+                add(Info, self.rect(18, 302, 30, 32), 3, 504);
+            }
+            Productivity => {
+                for (i, &kind) in art.charts.producers.iter().enumerate() {
+                    let r = self.rect(
+                        15 + (i as i32 / 10) * 110,
+                        18 + (i as i32 % 10) * 32,
+                        103,
+                        32,
+                    );
+                    add(Inspect(i), r, 0, HOUSE + kind as usize);
+                }
+            }
+            Inventory => {
+                add(Info, self.rect(16, 323, 30, 32), 3, 504);
+                add(InventoryPage, self.rect(50, 323, 64, 32), 66, 502);
+                let mut cell = |i, tip| {
+                    let (dx, dy) = stock_pos(i);
+                    add(
+                        Inspect(i),
+                        self.rect(15 + dx, 21 + dy, 28, 40),
+                        0,
+                        NAMES + tip,
+                    );
+                };
+                if self.page == 0 {
+                    for i in 0..art.wares.len() {
+                        cell(i, i);
+                    }
+                } else {
+                    for (i, &(key, _)) in art.jobs.iter().enumerate() {
+                        cell(i, 120 + key);
+                    }
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn hit(&self, p: Point, art: &InterfaceArt) -> Option<(Part, usize)> {
         let w = self.area.2;
         for (part, r) in [
@@ -306,6 +433,23 @@ impl Pane {
     }
 }
 
+pub(super) struct Graphs {
+    pub period: [usize; 2],
+    pub metric: usize,
+    pub products: u16,
+    pub totals: std::cell::RefCell<Option<(u64, crate::logistics::Overview)>>,
+}
+impl Default for Graphs {
+    fn default() -> Self {
+        Self {
+            period: [1; 2],
+            metric: 0,
+            products: 1,
+            totals: Default::default(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Desktop {
     pub size: Resolution,
@@ -316,8 +460,10 @@ pub(super) struct Desktop {
     passive: bool,
     pub tip: Option<usize>,
     drag: Point,
-    positions: [Option<Point>; 13],
+    positions: [Option<Point>; 20],
     pub ship: Option<u8>,
+    pub graphs: Graphs,
+    pub post: super::mail::Post,
     pub audio: AudioSettings,
     pub request: Option<HostRequest>,
     pub rolled: bool,
@@ -345,6 +491,13 @@ impl Desktop {
             Military => 10,
             Transport => 11,
             Fleet => 12,
+            General => 13,
+            Production => 14,
+            Buildings => 15,
+            Inventory => 16,
+            Productivity => 17,
+            Post => 18,
+            Mission => 19,
         }
     }
     pub fn front(&self) -> Option<&Window> {
@@ -434,9 +587,16 @@ impl Desktop {
             Document(_) => (440, 400),
             Quit => (240, 100),
             Main => (190, 238),
+            General => (252, 336),
+            Production => (252, 310),
+            Buildings => (187, 370),
+            Inventory => (167, 370),
+            Productivity => (246, 376),
             Military => (168, 298),
             Transport => (166, 333),
             Fleet => (252, 238),
+            Post => (252, 284),
+            Mission => (500, 300),
             Goods => (226, 256),
             Tools => (166, 432),
             Help(t) => (
@@ -445,7 +605,7 @@ impl Desktop {
             ),
         };
         let (x, y) = self.positions[slot].unwrap_or((
-            (self.size.w - w) / 2,
+            self.size.w / 2 - w / 2,
             match view {
                 Help(t) if t >= 2 => 20,
                 Help(_) => (self.size.h - 100) / 2,
@@ -504,6 +664,8 @@ impl Desktop {
             if let Some(i) = index {
                 let win = self.stack[i].settings()?;
                 win.hit(p, art).map(|(part, tip)| (win.view, part, tip))
+            } else if !self.modal() && panel(self.size, 3).contains(p) {
+                Some((Post, Panel, 0))
             } else if !self.modal() && panel(self.size, 1).contains(p) {
                 Some((Main, Panel, 0))
             } else {
@@ -516,7 +678,10 @@ impl Desktop {
             self.tip = hit.and_then(|(_, _, tip)| (tip != 0).then_some(tip));
         }
         if click {
-            if self.hover == Some((Main, Panel)) {
+            if matches!(self.hover, Some((Post, PostButton(_)))) {
+                self.post.press();
+            }
+            if matches!(self.hover, Some((Main | Post, Panel))) {
                 self.pressed = self.hover;
                 return Some(None);
             }
@@ -545,6 +710,10 @@ impl Desktop {
                 self.tip = None;
                 self.passive = !matches!(part, Roll | Close | Title);
                 if part == Panel {
+                    if view == Post {
+                        self.post.action = Some(super::mail::PostAction::Toggle);
+                        return Some(None);
+                    }
                     self.toggle(Main, art);
                     return Some(None);
                 }
@@ -553,7 +722,7 @@ impl Desktop {
                 };
 
                 match part {
-                    Close => {
+                    Close | CloseMission => {
                         self.dismiss();
                     }
                     Roll => {
@@ -564,10 +733,21 @@ impl Desktop {
                     Control(action) => self.option(action, art),
                     Menu(0) => self.toggle(Goods, art),
                     Menu(1) => self.toggle(Transport, art),
+                    Menu(3) => self.toggle(General, art),
+                    Menu(4) => self.toggle(Production, art),
+                    Menu(5) => self.toggle(Buildings, art),
+                    Menu(6) => self.toggle(Inventory, art),
+                    Menu(7) => self.toggle(Productivity, art),
+                    Period(i) => self.graphs.period[usize::from(view == Production)] = i,
+                    Metric(i) => self.graphs.metric = i,
+                    Product(i) => self.graphs.products ^= 1 << i,
+                    ClearGraph => self.graphs.products = 0,
+                    InventoryPage => win.page ^= 1,
                     Menu(8) => self.toggle(Military, art),
                     Menu(9) => self.toggle(Fleet, art),
                     Menu(2) => self.toggle(Tools, art),
                     Ship(i) => self.ship = Some(i),
+                    PostButton(button) => self.post.release(button),
                     Step(i, up) if view == Military => {
                         return Some(Some(Command::Manage(Manage::Military(i as u8, up))))
                     }
@@ -606,6 +786,11 @@ impl Desktop {
                     }
                     Info => self.toggle(
                         Help(match view {
+                            Post => 37,
+                            Production => 34,
+                            General => 35,
+                            Buildings => 36,
+                            Inventory => 38,
                             Transport => art.help.len() - 3,
                             Military => art.help.len() - 2,
                             Fleet => art.help.len() - 1,

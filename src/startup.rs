@@ -19,6 +19,7 @@ pub struct Session {
     pub economy: bool,
     pub map_file: Option<PathBuf>,
     pub stock: Option<Stock>,
+    pub free: Option<settlers2_rs::logistics::campaign::FreeConfig>,
 }
 
 pub enum Exit {
@@ -165,10 +166,18 @@ fn selection(action: StartAction, files: &Files) -> Result<Session> {
     let mut launch = Session::default();
     match action {
         StartAction::Campaign(world, n) => launch.chapter = Some((world, n)),
-        StartAction::Play(path, stock) => {
+        StartAction::Play(path, mut config) => {
+            if config.randomized() {
+                // Resolve this single host input once. From here on replay
+                // and restore use only the seed in the selected options.
+                use std::io::Read;
+                let mut seed = [0; 4];
+                std::fs::File::open("/dev/urandom")?.read_exact(&mut seed)?;
+                config = config.with_seed(u32::from_le_bytes(seed));
+            }
             launch.hq = true;
             launch.map_file = Some(path);
-            launch.stock = Some(stock);
+            launch.free = Some(config);
         }
         StartAction::Slot(i) => launch.load_path = Some(files.path(i)?),
         StartAction::Resume => {
@@ -246,7 +255,11 @@ fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation()
         assert_eq!(choice.chapter, chapter);
         assert!(choice.hq || chapter.is_some());
         assert!(choice.load_path.is_none() && !choice.economy && !choice.demo && !choice.timber);
-        let spec = mission(&root, choice.chapter).unwrap();
+        let spec = if let Some(config) = choice.free {
+            Some(config.mission(&root, path).unwrap())
+        } else {
+            mission(&root, choice.chapter).unwrap()
+        };
         let selected = choice
             .map_file
             .or_else(|| spec.as_ref().map(|m| PathBuf::from(m.path())))
@@ -259,7 +272,11 @@ fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation()
             &root,
             &mut b,
             &rules,
-            mission(&root, chapter).unwrap(),
+            if let Some(config) = choice.free {
+                Some(config.mission(&root, path).unwrap())
+            } else {
+                mission(&root, chapter).unwrap()
+            },
             None,
         )
         .unwrap();

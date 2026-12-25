@@ -1,4 +1,5 @@
 //! Read-only adapters. No asset paths or game data are compiled into the binary.
+mod free;
 mod graphics;
 pub(crate) mod mission;
 pub use mission::Mission;

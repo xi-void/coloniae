@@ -150,6 +150,13 @@ fn helper_and_tool_leave_once_and_surveys_resume_in_every_phase() {
     assert_eq!(l.depot.stock.workers[Job::Geologist as usize], 1);
     assert_eq!(attempts, 15);
     assert_eq!(l.field.signs.len() + occupied, 15);
+    assert!(!l.mailbox().letters.is_empty());
+    assert!(l.mailbox().letters.len() < l.field.signs.len());
+    assert!(l
+        .mailbox()
+        .letters
+        .iter()
+        .all(|m| m.notice == crate::logistics::mail::Notice::Found(4)));
     let (&n, s) = l.field.signs.iter().max_by_key(|(_, s)| s.expires).unwrap();
     let expires = s.expires;
     assert_eq!(l.signs_at(n), Some((4, 0)));
@@ -269,6 +276,7 @@ fn scouts_share_no_targets_and_never_see_a_goal_before_walking() {
     assert!(run.checkpoint() == resume_run.checkpoint());
     let l = run.logistics().unwrap();
     assert!(both_out);
+    assert!(l.mailbox().letters.is_empty());
     assert!(l
         .works
         .revealed

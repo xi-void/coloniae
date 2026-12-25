@@ -5,6 +5,30 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M013 · Economic reports, mail and Free Play
+
+- **Verified native limit.** In [Freies Spiel](M013_FREE_PLAY.md),
+  taking a headquarters can eliminate its owner while other buildings
+  remain. Compare a siege with a surviving outpost against the Gold
+  building-total check. Revisit AI economy planning, tactical response,
+  maritime expansion and national animations before claiming full parity.
+- **Observed, consistent with Gold's formula.** Start *Der Ring*, select
+  **Mensch gegen Comp.** and **Besitz 3/4 des Landes**. A computer team
+  holding three quarters of settled land can win at the first check.
+  This can look like an immediate defeat. Continue with **Spiel fortfahren**
+  or choose a different objective when testing independent economies.
+- **Missing dependency.** The economy filter has no emergency-program
+  notices until the Gold board and stone reservation mechanism is present.
+  Do not substitute generic low-stock messages. Compare actual border
+  changes, multiple losses in one tick and shipyard rejection timing.
+  The empty Post window has a DOS pixel comparison. Populated letters
+  and reminder layout still need matched original frames.
+- **History and presentation.** Old saves have no graph samples or mail.
+  New samples begin at the next boundary. Blank early intervals are
+  expected. Exact Gold sampling order within a tick, long-run holdings,
+  sprite palette phases and all multi-player line overlaps need matched
+  playthroughs. See [the comparison](M013_VERIFICATION.md#statistics-post-and-free-play).
+
 ## Display and construction windows
 
 [Display verification](DISPLAY_VERIFICATION.md) covers six game resolutions.
@@ -161,8 +185,7 @@ The corrected button backgrounds and log marks now have installed pixel
 tests. Exact percentages during ship construction, after extended output
 blocking and immediately after importing an older save can differ. The
 first point of divergence in a matched long production run is unknown.
-The S key provides status on the map. Separate statistics windows remain
-outside this correction.
+S provides status on the map. M now opens the [economic reports](M013_HISTORY.md).
 
 ### L05 Blocked first choice and refused output
 
@@ -350,7 +373,7 @@ These are separate from the playtest reports above.
   validation on start. Choose another scenario. The menu remains usable.
   Preserve the [alignment evidence](M002_VERIFICATION.md) before changing
   the loader.
-- The [M010 screen guide](M010_STARTUP.md) lists disabled player setup,
+- The [M010 screen guide](M010_STARTUP.md) records the earlier player setup restrictions,
   Intro and Credits, smaller game windows that scale the existing scene,
   incomplete DOS comparisons and the limits of older campaign profiles.
   See L01 above for the M012 recovery checks.
@@ -406,11 +429,11 @@ reconnecting or restocking. See the [UI audit](M012_UI_AUDIT.md),
   evacuate many people at once. DOS fire and evacuation timing are open.
 - **Scouting and surveying.** Exact Gold triangle sight, target selection
   in congested areas and sign lifetimes on migrated saves are approximate.
-  Free play still starts with an open map. Discovery mail is incomplete.
+  Freies Spiel now obeys Aufklärung. See [Post](M013_MAIL.md) for survey and lookout letters.
 - **Combat and ships.** Interception uses a stationary meeting point.
   The compass chooses a reachable port using a directional aim. Exact
   pursuit, post-capture administration, sea commerce and recall after
   dispatch remain outside the verified behavior.
 - **Presentation.** Some developer diagnostics remain English. Harbor preparation and
-  overlapping tooltips are incomplete. Statistical pages are inactive. New panels and field actions
+  overlapping tooltips are incomplete. New panels and field actions
   have partial DOS comparisons. See [the acceptance matrix](M012_VERIFICATION.md).

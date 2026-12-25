@@ -981,6 +981,13 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
     let mut scene = Renderer::new(w, &g);
     let home = Camera::at(w, Node { x: 13, y: 52 });
     let mut hashes = Vec::new();
+    let mut empty_post = Vec::new();
+    let post = || {
+        (HEIGHT - 36..HEIGHT - 2).map(|row| {
+            let first = row * WIDTH + WIDTH / 2 + 37;
+            first..first + 37
+        })
+    };
     for t in 1..=50_000 {
         let changes = a.step();
         assert_eq!(changes, b.step());
@@ -996,7 +1003,26 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
         if matches!(t, 1 | 6500 | 15000 | 50000) {
             let frame = scene.draw_play(home, 3, &a, &flags, &workers, &ui);
             assert!(frame == Renderer::new(w, &g).draw_play(home, 3, &a, &flags, &workers, &ui));
-            hashes.push(pixel_hash(frame));
+            // The late frames now include depletion letters. Lock the
+            // complete new frame and also compare the original scene with
+            // just the fourth toolbar button restored to its empty state.
+            if t == 1 {
+                empty_post = post().map(|r| frame[r].to_vec()).collect();
+            }
+            if t >= 15000 {
+                assert!(a.logistics().unwrap().mailbox().fresh());
+                let expected = if t == 15000 {
+                    0xa0f6ac12defc0581
+                } else {
+                    0x6bc956b0d7cd70a9
+                };
+                assert_eq!(pixel_hash(frame), expected);
+            }
+            let mut original = frame.to_vec();
+            for (r, empty) in post().zip(&empty_post) {
+                original[r].copy_from_slice(empty);
+            }
+            hashes.push(pixel_hash(&original));
             assert!(
                 a.checkpoint() == b.checkpoint(),
                 "rendering changed tick {t}"
@@ -1269,7 +1295,9 @@ fn gold_distribution_tabs_buttons_and_non_interactive_bars() {
             0xc06fe071d3f982fa,
             0xdce71779695aa82f,
             0x575c60daac49bffd,
-            0xcf54b8095edbafa8,
+            // Hauptauswahl with five live reports and the pointer on
+            // Werkzeuge. The following tools panel is unchanged.
+            0xbc7310f25c57346f,
             0x1171bcedf4ff34d6
         ]
     );
@@ -1946,7 +1974,8 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
                 .unwrap()
                 .encode()
                 .unwrap();
-            assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 6);
+            // By now all four history scales have begun sampling.
+            assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 8);
             twin = Some(Save::decode(&bytes).unwrap().resume(&run).unwrap());
         }
     }

@@ -1,0 +1,590 @@
+//! Freies Spiel uses the shared world and rival planners without a script.
+use super::*;
+
+/// Menu slots keep their colors when another computer is turned off.
+/// The human, if assigned to row two, is swapped into the first slot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct FreeConfig {
+    pub(crate) leaders: [u8; 7],
+    pub(crate) active: u8,
+    pub(crate) human: Option<u8>,
+    pub(crate) alliances: u8,
+    pub(crate) goal: u8,
+    pub(crate) explore: bool,
+    pub(crate) shuffle: Option<u32>,
+    pub(crate) stock: Stock,
+    // In single player only the human can initiate an attack on an ally.
+    // The initial teams are equivalence classes. Unally therefore always
+    // removes the human from their entire team, leaving its other links.
+    seceded: bool,
+    winners: u8,
+}
+
+impl Default for FreeConfig {
+    fn default() -> Self {
+        Self {
+            leaders: std::array::from_fn(|i| i as u8),
+            active: 0,
+            human: Some(0),
+            alliances: 0,
+            goal: 0,
+            explore: true,
+            shuffle: None,
+            stock: Stock::Normal,
+            seceded: false,
+            winners: 0,
+        }
+    }
+}
+
+impl FreeConfig {
+    pub fn stock(&self) -> Stock {
+        self.stock
+    }
+    pub(super) fn allies(&self, player: u8, initial: u8) -> u8 {
+        if !self.seceded {
+            initial
+        } else if player == 0 {
+            0
+        } else {
+            initial & !1
+        }
+    }
+    pub fn randomized(&self) -> bool {
+        self.shuffle.is_some()
+    }
+    pub fn with_seed(mut self, seed: u32) -> Self {
+        self.shuffle = self.shuffle.map(|_| seed);
+        self
+    }
+    pub fn players(&self) -> usize {
+        self.active.count_ones() as usize
+    }
+    pub(crate) fn initial(self) -> Self {
+        Self {
+            seceded: false,
+            winners: 0,
+            ..self
+        }
+    }
+
+    pub(crate) fn reset_roster(&mut self, count: u8) {
+        self.active = (1 << count) - 1;
+        self.human = Some(0);
+        self.leaders = std::array::from_fn(|i| i as u8);
+        for i in 1..count {
+            self.select(i, self.leaders[i as usize]);
+        }
+    }
+
+    fn select(&mut self, slot: u8, first: u8) {
+        let next = (0..12)
+            .map(|d| (first + d) % 12)
+            .find(|&c| {
+                self.leaders
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &v)| self.active & (1 << i) == 0 || c != v)
+            })
+            .expect("seven players share twelve portraits");
+        self.leaders[slot as usize] = next;
+    }
+
+    pub(crate) fn cycle(&mut self, slot: u8) {
+        self.select(slot, self.leaders[slot as usize] + 1);
+    }
+
+    pub(crate) fn toggle(&mut self, slot: u8) {
+        if self.active & (1 << slot) == 0 {
+            self.select(slot, self.leaders[slot as usize]);
+        } else if self.human == Some(slot) {
+            self.human = None;
+        }
+        self.active ^= 1 << slot;
+    }
+
+    pub(crate) fn valid(&self) -> bool {
+        let Some(human @ 0..=1) = self.human else {
+            return false;
+        };
+        let mut used = 0u16;
+        if self.active & (1 << human) == 0
+            || self.active > 127
+            || self.goal > 2
+            || self.alliances > 2
+            || self.seceded && self.alliances != 2
+            || self.winners != 0 && (self.goal == 0 || self.winners >> self.players() != 0)
+        {
+            return false;
+        }
+        for (i, &id) in self.leaders.iter().enumerate() {
+            if id >= 12 {
+                return false;
+            }
+            if self.active & (1 << i) != 0 {
+                if used & (1 << id) != 0 {
+                    return false;
+                }
+                used |= 1 << id;
+            }
+        }
+        true
+    }
+
+    pub(crate) fn roster(&self) -> impl Iterator<Item = (u8, u8)> + '_ {
+        (0u8..7).filter_map(|slot| {
+            let source = if slot < 2 && self.human == Some(1) {
+                1 - slot
+            } else {
+                slot
+            };
+            (self.active & (1 << source) != 0).then_some((slot, self.leaders[source as usize]))
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ComputerPolicy {
+    pub items: [[u8; 5]; 6],
+    pub tools: [u8; 12],
+    pub mood: [u8; 7],
+    pub attack_tick: u16,
+    pub attack_tries: u16,
+    pub min_threat: u8,
+    pub min_attackers: u8,
+    pub max_soldiers: u8,
+    pub attack_chance: u8,
+    pub strong_chance: u8,
+    pub own_bonus: u16,
+    pub values: [u16; 11],
+    pub bonus: [i16; 4],
+    pub hq_tick: u16,
+    pub hq_min: u8,
+}
+
+impl ComputerPolicy {
+    pub(super) fn apply(&self, l: &mut Logistics) {
+        l.works.priorities.tools = self.tools;
+        l.works.priorities.computer_items(&self.items);
+        l.works.management.computer_mood(self.mood);
+    }
+}
+
+impl Campaign {
+    pub fn is_free(&self) -> bool {
+        self.free.is_some()
+    }
+    pub(crate) fn winner(&self) -> Option<u8> {
+        let winners = self.free?.winners;
+        (winners != 0).then(|| winners.trailing_zeros() as u8)
+    }
+    pub(crate) fn won(&self, player: u8) -> bool {
+        self.free
+            .is_some_and(|f| player < 7 && f.winners & (1 << player) != 0)
+    }
+    /// Losing a territorial race still allows Weiter. An eliminated
+    /// economy cannot issue new orders.
+    pub fn halted(&self) -> bool {
+        if self.is_free() {
+            self.defeated & 1 != 0
+        } else {
+            self.result() == ResultState::Defeat
+        }
+    }
+    pub(crate) fn open_world(&self) -> bool {
+        self.free.is_some_and(|f| !f.explore)
+    }
+    pub(crate) fn color_slot(&self, owner: u8) -> u8 {
+        self.free
+            .as_ref()
+            .and_then(|f| f.roster().nth(owner as usize))
+            .map_or(owner, |(slot, _)| slot)
+    }
+    pub(crate) fn allied(&self, player: u8, other: u8) -> bool {
+        self.spec.actors.get(player as usize).is_some_and(|p| {
+            other < 7
+                && self.free.map_or(p.allies, |f| f.allies(player, p.allies)) & (1 << other) != 0
+        })
+    }
+    pub(super) fn validate_free(&self, base: &Self) -> Result<(), &'static str> {
+        if self.free.map(FreeConfig::initial) != base.free.map(FreeConfig::initial) {
+            return Err("free game settings differ");
+        }
+        if let Some(f) = self.free {
+            if f.seceded && base.spec.actors[0].allies == 0 {
+                return Err("no free-game treaty to break");
+            }
+            if let Some(p) = self.winner() {
+                let team = base
+                    .spec
+                    .actors
+                    .get(p as usize)
+                    .ok_or("missing winner")?
+                    .allies
+                    | 1 << p;
+                let now = if f.seceded {
+                    if p == 0 {
+                        1
+                    } else {
+                        team & !1
+                    }
+                } else {
+                    team
+                };
+                if f.winners != team && f.winners != now {
+                    return Err("invalid free-game team");
+                }
+            }
+            if !f.valid()
+                || self.rivals.len() + 1 != f.players()
+                || self.world_mode
+                || self.chapter != 0
+                || self.unlock != 0
+                || self.diary.is_some()
+                || !self.counts.is_empty()
+                || self.active.iter().any(Option::is_some)
+                || self.outcome != self.free_result(f.winners)
+            {
+                return Err("invalid free game result");
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn break_treaty(&mut self) {
+        if let Some(f) = &mut self.free {
+            f.seceded = true;
+        }
+    }
+    fn free_result(&self, winners: u8) -> ResultState {
+        if winners & 1 != 0 {
+            ResultState::Victory
+        } else if winners != 0 || self.defeated & 1 != 0 {
+            ResultState::Defeat
+        } else {
+            ResultState::Playing
+        }
+    }
+
+    pub(super) fn check_free_goal(&mut self, l: &Logistics, frame: u16) {
+        let f = self.free.unwrap();
+        if f.winners != 0 {
+            return;
+        }
+        if self.defeated & 1 != 0 {
+            self.outcome = ResultState::Defeat;
+        }
+        if f.goal == 0 || frame % 160 != 159 {
+            return;
+        }
+        let mut land = [0u32; 7];
+        let mut alive = 0u8;
+        for economy in std::iter::once(l).chain(self.opponents()) {
+            let p = economy.depot.owner;
+            if self.defeated & (1 << p) == 0 {
+                alive |= 1 << p;
+                land[p as usize] = u32::from(economy.depot.land);
+            }
+        }
+        let total: u32 = land.iter().sum();
+        for (i, player) in self.spec.actors.iter().enumerate() {
+            if alive & (1 << i) == 0 {
+                continue;
+            }
+            let team = f.allies(i as u8, player.allies) | (1 << i);
+            let done = if f.goal == 1 {
+                let area: u32 = land
+                    .iter()
+                    .enumerate()
+                    .filter(|(p, _)| team & (1 << p) != 0)
+                    .map(|(_, n)| n)
+                    .sum();
+                total > 0 && area * 4 >= total * 3
+            } else {
+                // Every live native economy has a headquarters.
+                alive & !team == 0
+            };
+            if done {
+                self.free.as_mut().unwrap().winners = team;
+                self.outcome = self.free_result(team);
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        assets::Map,
+        sim::replay::{
+            save::{Save, Scenario},
+            Replay,
+        },
+    };
+    use std::path::PathBuf;
+
+    const RING: &str = "DATA/MAPS4/KARTE01.WLD";
+
+    #[test]
+    fn free_roster_retains_colors_with_gaps_and_swaps_the_human() {
+        let mut f = FreeConfig::default();
+        f.reset_roster(4);
+        assert_eq!(
+            f.roster().collect::<Vec<_>>(),
+            [(0, 0), (1, 4), (2, 5), (3, 6)]
+        );
+        f.toggle(2);
+        f.human = Some(1);
+        assert_eq!(f.roster().collect::<Vec<_>>(), [(0, 4), (1, 0), (3, 6)]);
+        assert!(f.valid());
+        f.toggle(1);
+        assert!(!f.valid());
+        f.toggle(1);
+        f.human = Some(1);
+        f.leaders[1] = 0;
+        assert!(!f.valid());
+        f.reset_roster(7);
+        for i in 0..7 {
+            for _ in 0..12 {
+                f.cycle(i);
+                assert!(f.valid());
+            }
+        }
+        assert!(!FreeConfig { active: 255, ..f }.valid());
+        assert!(!FreeConfig { goal: 3, ..f }.valid());
+        assert!(!FreeConfig { winners: 1, ..f }.valid());
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn free_settlements_resume_and_develop() {
+        let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let mut f = FreeConfig {
+            alliances: 1,
+            goal: 2,
+            stock: Stock::High,
+            explore: false,
+            shuffle: Some(42),
+            ..Default::default()
+        };
+        f.reset_roster(4);
+        f.cycle(0);
+        let rules = WorldRules::load(&root).unwrap();
+        let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+        let high = GoldStart::load(&root, Stock::High).unwrap();
+        let mut a = Map::load(&root.join(RING)).unwrap();
+        let mut b = Map::load(&root.join(RING)).unwrap();
+        let spec = f.mission(&root, RING).unwrap();
+        let fixed = FreeConfig { shuffle: None, ..f }
+            .mission(&root, RING)
+            .unwrap();
+        for (actor, i) in spec.actors.iter().zip([2, 3, 1, 0]) {
+            assert_eq!(actor.hq, fixed.actors[i].hq);
+        }
+        let mut run = Replay::mission(&mut a.world, &rules, spec, stock.clone(), 1234).unwrap();
+        let c = run.campaign().unwrap();
+        assert!(c.is_free() && !c.world_mode() && c.diary().is_none());
+        assert_eq!((c.cast(0), c.cast(1), c.opponents().count()), (1, 4, 3));
+        assert!(c.allied(1, 2) && !c.allied(0, 1));
+        for l in std::iter::once(run.logistics().unwrap()).chain(c.opponents()) {
+            assert!(c.visible(l.depot.position));
+            assert_eq!(l.depot.stock, high.inventory);
+        }
+        let ticks = std::env::var("S2_FREE_TICKS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(5000u64);
+        for _ in 0..ticks {
+            run.step();
+        }
+        for l in run.campaign().unwrap().opponents() {
+            eprintln!(
+                "Der Ring player {} tick {} buildings {} workers {} wares {}",
+                l.depot.owner,
+                l.tick,
+                l.buildings().count(),
+                l.workers().count(),
+                l.wares().count()
+            );
+            assert!(l.buildings().count() > 0);
+        }
+        let bytes = Save::capture(&run, RING, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        let save = Save::decode(&bytes).unwrap();
+        assert_eq!(&bytes[8..10], &8u16.to_le_bytes());
+        assert_eq!(save.mission(), None);
+        let base = Replay::mission(
+            &mut b.world,
+            &rules,
+            save.mission_base(&root).unwrap().unwrap(),
+            stock,
+            1234,
+        )
+        .unwrap();
+        let mut restored = save.resume(&base).unwrap();
+        assert!(
+            run.campaign() == restored.campaign(),
+            "campaign state differs on restore"
+        );
+        assert_eq!(run.checkpoint(), restored.checkpoint());
+        for _ in 0..512 {
+            assert_eq!(run.step(), restored.step());
+        }
+        assert_eq!(run.checkpoint(), restored.checkpoint());
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn free_supported_original_scenarios_start_at_every_configured_hq() {
+        let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let rules = WorldRules::load(&root).unwrap();
+        let start = GoldStart::load(&root, Stock::Normal).unwrap();
+        for dir in ["DATA/MAPS3", "DATA/MAPS4"] {
+            let mut paths = std::fs::read_dir(root.join(dir))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect::<Vec<_>>();
+            paths.sort();
+            for path in paths
+                .into_iter()
+                .filter(|p| p.extension().is_some_and(|ext| ext == "WLD"))
+            {
+                let p = path.strip_prefix(&root).unwrap().to_str().unwrap();
+                let mut map = match Map::load(&path) {
+                    // Preserve the M002 fail-closed policy for Das Dreieck.
+                    Err(e)
+                        if p == "DATA/MAPS3/AKARTE08.WLD"
+                            && e.to_string().contains("shifted map layout") =>
+                    {
+                        continue
+                    }
+                    other => other.unwrap(),
+                };
+                let mut f = FreeConfig::default();
+                f.reset_roster(std::fs::read(&path).unwrap()[35]);
+                let spec = f.mission(&root, p).unwrap();
+                let mut run = Replay::mission(&mut map.world, &rules, spec, start.clone(), 1234)
+                    .unwrap_or_else(|e| panic!("{p} failed to place: {e}"));
+                assert_eq!(run.campaign().unwrap().opponents().count() + 1, f.players());
+                for _ in 0..8 {
+                    run.step();
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn free_domination_records_the_winning_team_across_restart() {
+        let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let rules = WorldRules::load(&root).unwrap();
+        let start = GoldStart::load(&root, Stock::Normal).unwrap();
+        let mut f = FreeConfig {
+            alliances: 2,
+            goal: 2,
+            stock: Stock::Low,
+            ..Default::default()
+        };
+        f.reset_roster(4);
+        f.toggle(2);
+        f.leaders[0] = 3;
+        f.leaders[3] = 5;
+        let mut a = Map::load(&root.join(RING)).unwrap();
+        let mut b = Map::load(&root.join(RING)).unwrap();
+        let mut run = Replay::mission(
+            &mut a.world,
+            &rules,
+            f.mission(&root, RING).unwrap(),
+            start.clone(),
+            1234,
+        )
+        .unwrap();
+        assert_eq!(
+            run.logistics().unwrap().depot.stock,
+            GoldStart::load(&root, Stock::Low).unwrap().inventory
+        );
+        let c = run.campaign().unwrap();
+        assert_eq!(c.color_slot(2), 3);
+        assert!(c.allied(0, 1) && c.allied(1, 2));
+        let mut broken = c.clone();
+        broken.break_treaty();
+        assert!(!broken.allied(0, 1) && !broken.allied(2, 0) && broken.allied(1, 2));
+        assert!(broken.validate_free(c).is_ok());
+        assert!(c.validate_free(&broken).is_ok());
+        for _ in 0..158 {
+            run.step();
+        }
+        let c = run.campaign().unwrap();
+        assert!((0..3).all(|p| c.won(p)));
+        assert_eq!(c.result(), ResultState::Victory);
+        assert_eq!(c.unlocked(), 0);
+        let bytes = Save::capture(&run, RING, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        let save = Save::decode(&bytes).unwrap();
+        let base = Replay::mission(
+            &mut b.world,
+            &rules,
+            save.mission_base(&root).unwrap().unwrap(),
+            start,
+            1234,
+        )
+        .unwrap();
+        let restored = save.resume(&base).unwrap();
+        assert_eq!(run.checkpoint(), restored.checkpoint());
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn free_limits_victory_and_defeat_use_configured_alliances() {
+        let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let rules = WorldRules::load(&root).unwrap();
+        let start = GoldStart::load(&root, Stock::Normal).unwrap();
+        for (file, players) in [
+            ("DATA/MAPS3/AKARTE01.WLD", 2),
+            ("DATA/MAPS3/AKARTE10.WLD", 7),
+            (RING, 4),
+        ] {
+            let mut f = FreeConfig {
+                goal: 1,
+                alliances: 1,
+                ..Default::default()
+            };
+            f.reset_roster(players);
+            let mut map = Map::load(&root.join(file)).unwrap();
+            let (_, mut l, mut c) = Campaign::start(
+                &mut map.world,
+                &rules,
+                f.mission(&root, file).unwrap(),
+                start.clone(),
+            )
+            .unwrap();
+            assert_eq!(c.opponents().count(), usize::from(players - 1));
+            assert!(!c.visible(c.rivals[0].economy.depot.position));
+            l.depot.land = 100;
+            for r in &mut c.rivals {
+                r.economy.depot.land = 100;
+            }
+            c.check_free_goal(&l, 158);
+            assert_eq!(c.result(), ResultState::Playing);
+            c.check_free_goal(&l, 159);
+            if players >= 4 {
+                assert_eq!((c.winner(), c.result()), (Some(1), ResultState::Defeat));
+            } else {
+                assert_eq!(c.winner(), None);
+                l.depot.land = 300;
+                c.check_free_goal(&l, 319);
+                assert_eq!((c.winner(), c.result()), (Some(0), ResultState::Victory));
+            }
+            assert_eq!(c.unlocked(), 0);
+            if players < 7 {
+                f.reset_roster(players + 1);
+                assert!(f.mission(&root, file).is_err());
+            }
+        }
+    }
+}

@@ -601,11 +601,15 @@ impl Logistics {
         if kind == 5 {
             return false;
         }
+        let first = !fields::nearby(net.base.world, n, 4)
+            .any(|p| self.field.signs.get(&p).is_some_and(|s| s.kind == kind));
+        if first && self.depot.owner == 0 {
+            self.mailbox
+                .located(self.tick, crate::logistics::mail::Notice::Found(kind), n);
+        }
         if let Some(c) = campaign {
             c.found.insert(resource & 0xf8);
-            if !fields::nearby(net.base.world, n, 4)
-                .any(|p| self.field.signs.get(&p).is_some_and(|s| s.kind == kind))
-            {
+            if first {
                 c.signals += 1;
             }
         }

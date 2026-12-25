@@ -210,6 +210,32 @@ the existing checksum, canonical encoding, input limits and atomic write
 path. Keep a backup for older builds. Policy and recovery changes can
 alter later decisions even when the initial snapshot is identical.
 
+## Statistics, Post and free play v8
+
+The writer retains the v7 body including every settlement's productivity
+rates, then adds a history vector in the same human-first order, the
+human mailbox and an optional free-game configuration. The history includes
+unrolled production and melee wins. Mail retains event time, serial, location
+and picture identity, even after the subject is gone. It stores a read
+watermark. Pending read, delete or reminder commands require v8 even with
+empty graphs. Filter selection, clock since the last host save, mixer state,
+open windows and caches are transient.
+
+Decode checks roster lengths, dates, scale bounds and productivity. Resume
+also checks the letter order, coordinates and message form. Free sessions
+require a valid chapter-zero roster, installation fingerprint, cast, options,
+winner mask and alliance state. Recreate starts with the recorded shuffle
+seed. Rebind the military setting of each computer from its verified profile
+before checking continuation. No campaign profile is read or advanced for a
+free-game result.
+
+Keep the earliest sufficient envelope for a session without these records.
+Load v1–v7 without rewriting a slot. Preserve v7 rates, start with an empty
+mailbox and allow historical plots to fill from the existing clock. Earlier
+production, letters and victories cannot be recovered. An older free sandbox
+retains its lone settlement. New records migrate the next explicit save to
+v8. Older executables cannot read this version.
+
 ## Validation and file replacement
 
 1. Limit reads to a regular file and at most one byte past the maximum.

@@ -1,0 +1,129 @@
+//! Gold post uses installed German strings and the ordinary world sprites.
+use super::super::settings::Window;
+use super::*;
+use crate::logistics::mail::Notice;
+
+impl Desk<'_> {
+    pub(super) fn draw_post(
+        &mut self,
+        win: &Window,
+        run: &Replay,
+        flags: &FlagSprites,
+        workers: Option<&crate::assets::Workers>,
+    ) {
+        use Notice::*;
+        let art = &self.ui.art;
+        let r = win.rect(11, 69, 230, 162);
+        self.sprite(&art.sprites["iobob_00"], r.center());
+        let mail = run.logistics().expect("game desktop").mailbox();
+        let Some((m, pos, count)) = self.ui.desktop.post.current(mail) else {
+            self.draw_caption(&art.labels[&469], r, false, None, Some(26), None);
+            return;
+        };
+        let id = match m.notice {
+            Occupied => 462,
+            Found(_) => 463,
+            Enabled => 477,
+            StoreReady => 480,
+            NoOre => 481,
+            DryWell => 482,
+            NoShore => 483,
+            ShipBuilt => 484,
+            Captured => 486,
+            Lost => 487,
+            NoFish => 488,
+            NoStone => 489,
+            ExpeditionReady => 490,
+            Landed => 491,
+            Lookout => 492,
+            LostLand => 494,
+            Hit => 495,
+            Attacked => 470,
+            SaveDue { hour } => 473 + usize::from(hour),
+        };
+        let text = &art.labels[&id];
+        if let Found(resource) = m.notice {
+            let resource = &art.labels[&(464 + usize::from(resource))];
+            let message = [
+                resource.as_slice(),
+                text.strip_prefix(b"%s").unwrap_or(text),
+            ]
+            .concat();
+            self.draw_caption(&message, r, false, None, Some(26), None);
+        } else if matches!(m.notice, SaveDue { .. }) {
+            let extra = text.iter().filter(|&&b| b == b'@').count() as i32;
+            self.post_lines(r, text, (r.3 - 11) / 2 + 1 - extra * 11 / 2);
+        } else if let Some(kind) = m.building {
+            let slot = 250 + 5 * art.catalogue[usize::from(kind)].picture;
+            let nation = match (workers, run.campaign()) {
+                (Some(w), Some(c)) if usize::from(m.builder) <= c.opponents().count() => {
+                    w.national(flags, c.cast(m.builder))
+                }
+                _ => flags,
+            };
+            for i in [slot + 1, slot] {
+                if let Some(shape) = nation.shape(i) {
+                    self.sprite(shape, (r.0 + 115, r.1 + 127));
+                }
+            }
+            self.post_lines(r, text, 25);
+            if m.notice == Enabled {
+                self.post_lines(r, &art.labels[&(65536 + 50 + usize::from(kind))], 45);
+            }
+        } else {
+            if let Some(shape) = &self.gfx.boats[12] {
+                self.sprite(shape, (r.0 + 116, r.1 + 97));
+            }
+            self.post_lines(r, text, 100);
+        }
+        let seconds = m.tick / 8;
+        let header = String::from_utf8_lossy(&art.labels[&476])
+            .replacen("%ld", &pos.to_string(), 1)
+            .replacen("%ld", &count.to_string(), 1)
+            .replacen("%ld", &(seconds / 3600).to_string(), 1)
+            .replacen("%2.2ld", &format!("{:02}", seconds / 60 % 60), 1)
+            .replacen("%2.2ld", &format!("{:02}", seconds % 60), 1);
+        self.draw_caption(
+            header.as_bytes(),
+            Rect(r.0, r.1 + 149, r.2, 9),
+            true,
+            None,
+            Some(19),
+            None,
+        );
+    }
+
+    fn post_lines(&mut self, r: Rect, text: &[u8], y: i32) {
+        for (index, row) in text.split(|&v| v == b'@').enumerate() {
+            let width = settings::text_width(&self.ui.art.font, row);
+            let right = r.0 + (r.2 - width) / 2 + width;
+            let position = (right, r.1 + y + index as i32 * 11, 26);
+            self.draw_caption(row, r, false, Some(position), None, None);
+        }
+    }
+
+    pub(super) fn mission_hint(&mut self, win: &Window, run: &Replay) {
+        let Some((_, hint)) = run.campaign().and_then(|c| c.briefing()) else {
+            return;
+        };
+        let art = &self.ui.art;
+        let (x, y) = (win.area.0, win.area.1);
+        self.sprite(&art.sprites["cast_14"], (x + 434, y + 222));
+        for (i, line) in diary_lines(hint, b"", 460 / 8 - 4)
+            .iter()
+            .take(250 / 14 - 1)
+            .enumerate()
+        {
+            for (j, &ch) in line.iter().enumerate() {
+                if let Some((advance, glyph)) = ch
+                    .checked_sub(32)
+                    .and_then(|id| art.font.get(id as usize))
+                    .and_then(Option::as_ref)
+                {
+                    let left = x + 20 + 8 * j as i32 + (8 - advance) / 2;
+                    self.clipped_sprite(glyph, win.area, (left, y + 30 + 14 * i as i32), 1);
+                }
+            }
+        }
+    }
+}

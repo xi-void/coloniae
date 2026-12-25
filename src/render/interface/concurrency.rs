@@ -564,3 +564,275 @@ fn stock_press_captures_once_and_all_switch_is_local_to_the_window() {
     });
     assert_eq!(fingerprint(log_pixels), 0x21c12f7fc1ddb9d9);
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn hauptauswahl_statistics_share_windows_but_never_change_the_settlement() {
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let g = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &g, &flags).unwrap();
+    let hq = map.start.unwrap();
+    let mut run = Replay::with_hq(
+        &mut map.world,
+        g.rules(),
+        hq,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    schedule_timber(&mut run).unwrap();
+    for _ in 0..3400 {
+        run.step();
+    }
+    let before = run.checkpoint();
+    let snapshot = |r: &Replay| {
+        Save::capture(
+            r,
+            "DATA/MAPS/MISS200.WLD",
+            crate::sim::replay::save::Scenario::Settlement,
+        )
+        .unwrap()
+        .encode()
+        .unwrap()
+    };
+    let saved = snapshot(&run);
+    for size in Resolution::ALL {
+        let mut mouse = Mouse {
+            ui: Interface::with_resolution(InterfaceArt::load(&dir, &g).unwrap(), size),
+            camera: Camera::at(run.world(), hq).with_resolution(size),
+            flags: &flags,
+        };
+        let mut renderer = Renderer::with_resolution(run.world(), &g, size);
+        let mut draw = |mouse: &Mouse| {
+            renderer
+                .draw_play(mouse.camera, 0, &run, &flags, &workers, &mouse.ui)
+                .to_vec()
+        };
+        mouse.ui.toggle_main();
+        let main = mouse.area();
+        for (dx, dy, view, w, h) in [
+            (32, 92, View::General, 252, 336),
+            (74, 92, View::Production, 252, 310),
+            (116, 92, View::Buildings, 187, 370),
+            (158, 92, View::Inventory, 167, 370),
+            (39, 140, View::Productivity, 246, 376),
+        ] {
+            mouse.select(&run, (main.0 + dx, main.1 + dy));
+            assert_eq!(mouse.ui.desktop.front().unwrap().view, view);
+            let Rect(x, y, width, height) = mouse.area();
+            assert_eq!(
+                (x, y, width, height),
+                (size.w / 2 - w / 2, (size.h - h) / 2, w, h)
+            );
+            let original = draw(&mouse);
+            // German Gold 1.51 at 640 × 480, fixed control groups
+            // outside the changing plot, counts and portraits.
+            if size == Resolution::VGA {
+                let check = |x, y, w, h, expected| {
+                    let rgb = (y..y + h).flat_map(|row: i32| {
+                        let start = (row * size.w + x) as usize;
+                        original[start..start + w].iter().copied()
+                    });
+                    assert_eq!(fingerprint(rgb), expected, "{view:?} at {x},{y}");
+                };
+                match view {
+                    View::General => {
+                        check(212, 322, 215, 30, 0xf1b5a97ebb89aaca);
+                        check(212, 360, 211, 28, 0xb7a155ce594d50ab);
+                        check(277, 170, 82, 20, 0x749a776c6646279f);
+                    }
+                    View::Production => check(245, 349, 186, 28, 0xf473eb944a8bcd2c),
+                    View::Inventory => check(253, 378, 98, 32, 0x16b0b7809a1cdfff),
+                    _ => {}
+                }
+            }
+            let mut select = |dx, dy| mouse.select(&run, (x + dx, y + dy));
+            match view {
+                View::General => {
+                    for i in 0..8 {
+                        select(28 + i * 27, 265);
+                    }
+                    for i in 0..4 {
+                        select(71 + i * 45, 302);
+                    }
+                    assert_eq!(mouse.ui.desktop.graphs.metric, 7);
+                    assert_eq!(mouse.ui.desktop.graphs.period, [3, 1]);
+                    assert_ne!(original, draw(&mouse));
+                }
+                View::Production => {
+                    select(62, 280);
+                    for i in 0..14 {
+                        select(30 + i % 7 * 31, 207 + i / 7 * 35);
+                    }
+                    for i in 0..4 {
+                        select(98 + i * 38, 280);
+                    }
+                    assert_eq!(mouse.ui.desktop.graphs.period, [3, 3]);
+                    assert_eq!(mouse.ui.desktop.graphs.products, (1 << 14) - 1);
+                    assert_ne!(original, draw(&mouse));
+                }
+                View::Inventory => {
+                    select(83, 340);
+                    assert_eq!(mouse.ui.desktop.front().unwrap().page, 1);
+                    assert_ne!(original, draw(&mouse));
+                }
+                View::Buildings | View::Productivity => {
+                    // ICON and TIPAREA are read-only, not navigation buttons.
+                    select(29, 34);
+                    assert_eq!(mouse.ui.desktop.stack.len(), 2);
+                }
+                _ => unreachable!(),
+            }
+            if view != View::Productivity {
+                let info_y = match view {
+                    View::Buildings => 310,
+                    View::Inventory => 334,
+                    _ => h - 32,
+                };
+                mouse.select(&run, (x + 31, y + info_y));
+                assert!(matches!(
+                    mouse.ui.desktop.front().unwrap().view,
+                    View::Help(_)
+                ));
+                draw(&mouse);
+                let help = mouse.area();
+                mouse.close(&run, help.center());
+            }
+            mouse.close(&run, (x + 46, y + 8));
+            assert_eq!(mouse.ui.desktop.front().unwrap().view, View::Main);
+        }
+        let totals = mouse.ui.desktop.graphs.totals.borrow();
+        assert_eq!(totals.as_ref().unwrap().1, run.overview());
+        assert!(before == run.checkpoint());
+        assert_eq!(saved, snapshot(&run));
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn mail_toolbar_filter_camera_read_and_delete() {
+    use crate::logistics::{mail::Mailbox, Logistics};
+    use minifb::Key;
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let g = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let hq = map.start.unwrap();
+    let (n, mut l) = Logistics::found(
+        &mut map.world,
+        g.rules(),
+        hq,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+    )
+    .unwrap();
+    l.mailbox = Mailbox::fixture(Node { x: 4, y: 7 });
+    let mut run = Replay::prepared(n, l, 1234);
+    let initial = run.checkpoint();
+    let size = Resolution::VGA;
+    let camera = Camera::at(run.world(), hq).with_resolution(size);
+    let mut mouse = Mouse {
+        ui: Interface::with_resolution(InterfaceArt::load(&dir, &g).unwrap(), size),
+        camera,
+        flags: &flags,
+    };
+    mouse.ui.post_key(Key::N, true, &run, &mut mouse.camera);
+    assert!(mouse.ui.desktop.stack.is_empty());
+    mouse.select(&run, panel(size, 3).center());
+    let Rect(x, y, w, h) = mouse.area();
+    assert_eq!((w, h), (252, 284));
+    assert_eq!(
+        mouse.ui.read_post(&run),
+        Some(Command::Manage(Manage::ReadMail(3)))
+    );
+    assert!(mouse.ui.read_post(&run).is_none());
+    let selected = |m: &Mouse| {
+        m.ui.desktop
+            .post
+            .current(run.logistics().unwrap().mailbox())
+            .map(|(m, i, n)| (m.id, i, n))
+    };
+    assert_eq!(selected(&mouse), Some((3, 3, 3)));
+    let draw = |m: &Mouse| {
+        let mut frame = Surface::new(size, 0);
+        m.ui.draw(&mut frame, &g, m.camera, &run, &flags, None);
+        frame
+    };
+    let latest = draw(&mouse);
+    mouse.select(&run, (x + 90, y + 250));
+    assert_eq!(selected(&mouse), Some((2, 2, 3)));
+    assert!(latest != draw(&mouse));
+    mouse.select(&run, (x + 201, y + 250));
+    assert_eq!(camera, mouse.camera);
+    mouse.select(&run, (x + 67, y + 37));
+    assert_eq!(selected(&mouse), None);
+    let empty = draw(&mouse);
+    assert!(latest != empty);
+    // FNV-1a over the RGB words of the 230 × 162 empty scroll, derived
+    // from German DOS Gold at 640 × 480 with the pointer outside.
+    let mut hash = 0xcbf29ce484222325u64;
+    for row in y + 69..y + 231 {
+        for col in x + 11..x + 241 {
+            let i = empty[row as usize * empty.stride() + col as usize];
+            hash = (hash ^ u64::from(g.palette[usize::from(i)])).wrapping_mul(0x100000001b3);
+        }
+    }
+    assert_eq!(hash, 0xec7d15d95ddb241c);
+    mouse.select(&run, (x + 103, y + 37));
+    assert_eq!(selected(&mouse), Some((1, 1, 1)));
+    assert!(draw(&mouse) != empty);
+    mouse.select(&run, (x + 201, y + 250));
+    assert_ne!(camera, mouse.camera);
+    assert_eq!(
+        mouse.click(&run, (x + 225, y + 250)),
+        Some(Command::Manage(Manage::DeleteMail(1)))
+    );
+    mouse.close(&run, (x + 14, y + 88));
+    assert!(mouse.ui.desktop.stack.is_empty());
+    mouse
+        .ui
+        .post_key(Key::NumPad4, false, &run, &mut mouse.camera);
+    assert_eq!(selected(&mouse), Some((3, 3, 3)));
+    let delete = (x + 225, y + 250);
+    assert_eq!(mouse.press(&run, delete, true, false), None);
+    mouse
+        .ui
+        .post_key(Key::NumPadMinus, false, &run, &mut mouse.camera);
+    assert_eq!(selected(&mouse), Some((2, 2, 3)));
+    assert_eq!(mouse.press(&run, delete, false, false), None);
+    let command = mouse
+        .ui
+        .post_key(Key::Delete, false, &run, &mut mouse.camera);
+    assert_eq!(command, Some(Some(Command::Manage(Manage::DeleteMail(2)))));
+    mouse.ui.post_key(Key::N, false, &run, &mut mouse.camera);
+    assert!(mouse.ui.desktop.stack.is_empty());
+    assert_eq!(run.checkpoint(), initial);
+    let stamp = crate::sim::replay::Stamp {
+        tick: 1,
+        sequence: u32::MAX - 1,
+    };
+    run.schedule(stamp, Command::Manage(Manage::RemindSave { hour: false }))
+        .unwrap();
+    let pending = Save::capture(
+        &run,
+        "DATA/MAPS/MISS200.WLD",
+        crate::sim::replay::save::Scenario::Settlement,
+    )
+    .unwrap()
+    .encode()
+    .unwrap();
+    let mut resumed = Save::decode(&pending).unwrap().resume(&run).unwrap();
+    assert_eq!(run.step(), resumed.step());
+    assert_eq!(run.checkpoint(), resumed.checkpoint());
+    mouse.ui.post_key(Key::N, false, &run, &mut mouse.camera);
+    let mut frame = Surface::new(size, 0);
+    mouse
+        .ui
+        .draw(&mut frame, &g, mouse.camera, &run, &flags, None);
+    mouse.select(&run, (x + 201, y + 250));
+    assert_eq!(
+        mouse.ui.host_request(),
+        Some(HostRequest::Files(FileMode::Save))
+    );
+}

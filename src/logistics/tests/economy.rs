@@ -115,6 +115,10 @@ fn single_deposit_meals_tools_and_exhaustion() {
             ),
             (1, 1, 1)
         );
+        assert_eq!(l.mailbox().serial(), 1);
+        assert_eq!(l.mailbox().letters[0].notice, mail::Notice::NoOre);
+        assert_eq!(l.mailbox().letters[0].building, Some(k as u8));
+        assert_eq!(l.mailbox().letters[0].at, Some(site));
         assert_eq!(run.network().queries().resource(site), ore);
         assert_eq!(run.world().get(Layer::Resources, site), ore | 1);
         conserved(
@@ -153,6 +157,7 @@ fn missing_food_or_miner_preserves_ore() {
         );
         assert_eq!(run.network().queries().resource(site), 0x4b);
         assert_eq!(l.production_stats().extracted, 0);
+        assert_eq!(l.mailbox().serial(), 0);
     }
 }
 
@@ -191,6 +196,8 @@ fn fishing_uses_the_shore_and_cannot_borrow_from_the_resource_tag() {
     assert_eq!(run.network().queries().resource(spot), 0x80);
     assert_eq!(l.production_stats().stored[Fish as usize], 1);
     assert!(l.buildings().next().unwrap().exhausted);
+    assert_eq!(l.mailbox().serial(), 1);
+    assert_eq!(l.mailbox().letters[0].notice, mail::Notice::NoFish);
     conserved(l, &[(Fish, 0), (Rod, 1)]);
 }
 
@@ -282,6 +289,7 @@ fn smelter_requires_both_inputs_and_well_does_not_drain() {
     run_for(&mut run, 6000);
     let l = run.logistics().unwrap();
     assert!(l.production_stats().stored[Water as usize] > 3);
+    assert_eq!(l.mailbox().serial(), 0);
     assert_eq!(run.network().queries().resource(site), 0x21);
     conserved(l, &[(Water, 0)]);
 }
@@ -441,4 +449,61 @@ fn reset_is_scoped_to_the_selected_page_and_owner() {
         run.logistics().unwrap().priorities().get(Tool(Axe)),
         Some(10)
     );
+}
+
+#[test]
+fn mail_dry_well_retained_across_demolition_and_restoration() {
+    let (mut w, r) = flat();
+    let mut run = one_site(&mut w, &r, fixture(8, 2), BuildingKind::Well);
+    run_for(&mut run, 6000);
+    let at = DEST.adjacent(NorthWest);
+    let m = run.logistics().unwrap().mailbox();
+    assert_eq!(m.serial(), 1);
+    assert_eq!(m.letters[0].notice, mail::Notice::DryWell);
+    assert_eq!(m.letters[0].at, Some(at));
+    assert!(m.fresh());
+    let saved = m.clone();
+    run = resume_copy(&run);
+    assert_eq!(run.logistics().unwrap().mailbox(), &saved);
+    run_for(&mut run, 1500);
+    assert_eq!(run.logistics().unwrap().mailbox(), &saved);
+    let when = run.simulation().ticks() + 1;
+    run.schedule(
+        Stamp {
+            tick: when,
+            sequence: 0,
+        },
+        Command::Manage(Manage::ReadMail(1)),
+    )
+    .unwrap();
+    let mut twin = resume_copy(&run);
+    assert_eq!(run.step(), twin.step());
+    assert_eq!(run.checkpoint(), twin.checkpoint());
+    assert!(!run.logistics().unwrap().mailbox().fresh());
+    let id = run.logistics().unwrap().building_at(at).unwrap().flag;
+    send(
+        &mut run,
+        Command::Demolish {
+            at,
+            entrance: id,
+            remove_flag: false,
+        },
+    );
+    assert!(run.logistics().unwrap().building_at(at).is_none());
+    run = resume_copy(&run);
+    assert_eq!(run.logistics().unwrap().mailbox().letters, saved.letters);
+    let when = run.simulation().ticks() + 1;
+    run.schedule(
+        Stamp {
+            tick: when,
+            sequence: 1,
+        },
+        Command::Manage(Manage::DeleteMail(1)),
+    )
+    .unwrap();
+    let mut twin = resume_copy(&run);
+    assert_eq!(run.step(), twin.step());
+    assert_eq!(run.checkpoint(), twin.checkpoint());
+    assert!(run.logistics().unwrap().mailbox().letters.is_empty());
+    assert_eq!(resume_copy(&run).logistics().unwrap().mailbox().serial(), 1);
 }

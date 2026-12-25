@@ -49,7 +49,7 @@ pub(super) struct Audio {
     silent: bool,
     check: Instant,
     left: bool,
-    signals: u64,
+    mail_serial: u64,
     work: Vec<(Node, u8, u8)>,
     battles: Vec<(Node, u8, u8, bool)>,
 }
@@ -74,7 +74,7 @@ impl Audio {
             silent,
             check: Instant::now(),
             left: false,
-            signals: 0,
+            mail_serial: 0,
             work: Vec::new(),
             battles: Vec::new(),
         };
@@ -159,7 +159,7 @@ impl Audio {
     pub fn reset(&mut self, r: &Replay, restart: bool) {
         self.work.clear();
         self.battles.clear();
-        self.signals = r.campaign().map_or(0, |c| c.signals());
+        self.mail_serial = r.logistics().map_or(0, |l| l.mailbox().serial());
         self.update(self.controls(), restart);
     }
     pub fn poses(&mut self, active: &[(Node, u8, u8)], paused: bool) {
@@ -176,11 +176,15 @@ impl Audio {
         }
     }
     pub fn campaign(&mut self, run: &Replay, camera: Camera) {
-        let Some(c) = run.campaign() else { return };
-        if c.signals() > self.signals {
-            self.cue(64);
+        // The host consumes the last new post cue once. Never replay a
+        // saved letter, or let audio settings affect simulation decisions.
+        if let Some(l) = run.logistics() {
+            if let Some(cue) = l.mailbox().sound_since(self.mail_serial) {
+                self.cue(cue);
+            }
+            self.mail_serial = l.mailbox().serial();
         }
-        self.signals = c.signals();
+        let Some(c) = run.campaign() else { return };
         if self.device.is_none() || (self.battles.is_empty() && c.armies().is_empty()) {
             return;
         }

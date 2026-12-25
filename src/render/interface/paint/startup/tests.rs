@@ -9,6 +9,83 @@ fn click(menu: &mut Startup, x: i32, y: i32) -> Option<StartAction> {
 }
 
 #[test]
+#[ignore = "requires German Gold game files"]
+fn free_mouse_setup_switches_player_slot_leaders_stock_rules_and_start() {
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut m = Startup::load(&root).unwrap();
+    m.key(Key::Space);
+    click(&mut m, 120, 270);
+    let pristine = m.draw().to_vec();
+    assert_eq!(m.free.players(), 4);
+    click(&mut m, 170, 160);
+    assert_eq!(m.free.players(), 3);
+    assert_eq!(m.hit((250, 160)), None);
+    click(&mut m, 170, 160);
+    assert_eq!(m.free.players(), 4);
+    click(&mut m, 260, 130);
+    assert_eq!(m.free.leaders[1], 7);
+    click(&mut m, 480, 100);
+    assert_eq!(click(&mut m, 100, 423), None);
+    click(&mut m, 480, 130);
+    assert_eq!(m.free.human, Some(1));
+    for (x, y) in [(120, 390), (300, 350), (300, 390), (470, 350), (470, 390)] {
+        click(&mut m, x, y);
+    }
+    assert_eq!(
+        (m.free.alliances, m.free.goal, m.free.stock),
+        (1, 1, Stock::High)
+    );
+    assert!(!m.free.explore && m.free.randomized());
+    assert_ne!(m.draw(), pristine);
+    let expected = StartAction::Play("DATA/MAPS4/KARTE01.WLD".into(), m.free);
+    assert_eq!(click(&mut m, 100, 423), Some(expected));
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn free_der_ring_player_rows_and_controls_match_german_dos() {
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut m = Startup::load(&root).unwrap();
+    m.key(Key::Space);
+    click(&mut m, 120, 270);
+    // CRC over RGB rows from DOSBox Gold V1.51. Avoid moving hand
+    // position and the historical DOS memory estimate.
+    for (cycle, (players, controls)) in [
+        (0xe17d5277, 0x70d496b2),
+        (0xe17d5277, 0xfd69076f),
+        (0xb028d75d, 0x806d7d1c),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if cycle != 0 {
+            for (x, y) in [(120, 390), (300, 350), (300, 390)] {
+                click(&mut m, x, y);
+            }
+        }
+        if cycle == 1 {
+            for y in [350, 390] {
+                click(&mut m, 470, y);
+            }
+        }
+        if cycle == 2 {
+            for y in [130, 190] {
+                click(&mut m, 260, y);
+            }
+        }
+        m.input(Some((120, 270)), false, false);
+        let frame = m.draw();
+        for (start, end, expected) in [(0, 219, players), (318, 435, controls)] {
+            let mut crc = crc32fast::Hasher::new();
+            for pixel in &frame[start * 640..end * 640] {
+                crc.update(&pixel.to_be_bytes()[1..]);
+            }
+            assert_eq!(crc.finalize(), expected, "cycle {cycle}, y={start}");
+        }
+    }
+}
+
+#[test]
 fn scroll_track_has_a_bounded_last_page_even_with_empty_categories() {
     assert_eq!(scroll_top(270, 0), 0);
     for range in [1, 6, 9, 83, 4084] {
@@ -172,10 +249,9 @@ fn installed_menu_pages_unlocks_selection_modal_errors_and_return() {
     click(&mut m, 249, 145);
     click(&mut m, 370, 248);
     click(&mut m, 300, 390);
-    assert_eq!(
-        click(&mut m, 100, 423),
-        Some(Play("DATA/MAPS4/KARTE02.WLD".into(), Stock::High))
-    );
+    assert_eq!(m.free.stock, Stock::High);
+    let expected = Play("DATA/MAPS4/KARTE02.WLD".into(), m.free);
+    assert_eq!(click(&mut m, 100, 423), Some(expected));
     m.returned(None);
     assert_eq!(m.screen(), Main);
     assert_eq!(m.key(Key::Escape), Some(Quit));

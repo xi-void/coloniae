@@ -20,6 +20,7 @@ pub struct Files {
     map: String,
     current_map: PathBuf,
     clock: AutoClock,
+    saved_at: u64,
     numbers: [u64; ENTRY_COUNT],
     count: u64,
 }
@@ -136,6 +137,7 @@ impl Files {
             current_map: map.into(),
             dir,
             clock: AutoClock::default(),
+            saved_at: 0,
             numbers: [0; ENTRY_COUNT],
             count: 0,
         };
@@ -228,7 +230,19 @@ impl Files {
         )
     }
 
+    // Called after the autosave check, once per completed tick. A failed
+    // write or an interval change cannot restart the reminder clock.
+    pub fn reminder(&self, tick: u64) -> Option<settlers2_rs::logistics::Manage> {
+        let hour = match tick.checked_sub(self.saved_at)? {
+            14_400 => false,
+            28_800 => true,
+            _ => return None,
+        };
+        Some(settlers2_rs::logistics::Manage::RemindSave { hour })
+    }
+
     pub fn restore_interval(&mut self, path: &Path, snapshot: &Save) {
+        self.saved_at = snapshot.tick();
         self.clock
             .reset(Info::read(path, snapshot).map_or(Interval::Off, |i| i.interval));
     }
@@ -276,6 +290,7 @@ impl Files {
             Err(e) => return Err(e),
         }
         let sum = snapshot.write(&path, &self.root)?;
+        self.saved_at = snapshot.tick();
         self.clock.elapsed = 0;
         self.count = info.number;
         self.numbers[i] = info.number;
@@ -334,6 +349,7 @@ impl Files {
                     path.display(),
                     candidate.simulation().ticks()
                 );
+                self.saved_at = candidate.simulation().ticks();
                 *run = candidate;
                 self.clock.reset(info.map_or(Interval::Off, |i| i.interval));
                 Ok(ResultAction::Loaded(scenario))
@@ -364,6 +380,24 @@ pub fn message(error: &io::Error) -> String {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn unsaved_time_uses_game_ticks_and_is_independent_of_autosave_preferences() {
+        use settlers2_rs::logistics::Manage;
+        let mut f = Files::in_dir(Path::new("root"), Path::new("map.wld"), None);
+        f.saved_at = 111;
+        f.clock.reset(Interval::Minutes15);
+        let events: Vec<_> = (0..60_000)
+            .filter_map(|t| f.reminder(t).map(|m| (t, m)))
+            .collect();
+        assert_eq!(
+            events,
+            vec![
+                (14_511, Manage::RemindSave { hour: false }),
+                (28_911, Manage::RemindSave { hour: true })
+            ]
+        );
+    }
 
     #[test]
     fn labels_use_the_write_number_gold_glyphs_and_whole_simulated_minutes() {
@@ -475,6 +509,7 @@ mod tests {
         f.action(&mut d, FileAction::Use(9), &mut run, true)
             .unwrap();
         let first = fs::read(&manual).unwrap();
+        assert_eq!(f.saved_at, 481);
         assert_eq!(f.clock.elapsed, 0);
         assert_eq!(
             f.entry(9),
@@ -485,6 +520,7 @@ mod tests {
             assert_eq!(f.after_tick(&run, true).unwrap(), i % 7200 == 0);
             if i % 7200 == 0 {
                 assert_eq!(Save::read(&auto).unwrap().tick(), 481 + i);
+                assert_eq!(f.saved_at, 481 + i);
                 assert_eq!(
                     Save::read(&auto)
                         .unwrap()
@@ -507,6 +543,7 @@ mod tests {
             ResultAction::Loaded(Scenario::Economy)
         ));
         assert_eq!(before, run.checkpoint());
+        assert_eq!(f.saved_at, run.simulation().ticks());
         assert_eq!(f.clock.interval, Interval::Minutes15);
         assert_eq!(f.clock.elapsed, 0);
         let mut d = f.open(FileMode::Save);

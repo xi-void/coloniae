@@ -10,7 +10,7 @@ pub(super) struct Planner {
     attempts: u64,
 }
 impl Planner {
-    pub fn think(&mut self, net: &mut Network, l: &mut Logistics, spec: &Mission) {
+    pub fn think(&mut self, net: &mut Network, l: &mut Logistics, spec: &Mission, allies: u8) {
         use BuildingKind::*;
         if l.tick < self.reconsider {
             return;
@@ -77,11 +77,7 @@ impl Planner {
             .actors
             .iter()
             .enumerate()
-            .filter(|&(i, p)| {
-                i != owner as usize
-                    && spec.actors[owner as usize].allies & (1 << i) == 0
-                    && p.hq.is_some()
-            })
+            .filter(|&(i, p)| i != owner as usize && allies & (1 << i) == 0 && p.hq.is_some())
             .filter_map(|(_, p)| p.hq)
             .collect();
         let anchor = centers[self.attempts as usize % centers.len()];

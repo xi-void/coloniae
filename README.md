@@ -14,7 +14,10 @@ At minimum defensive strength the strongest soldiers leave first. For
 an inland fortress, two presses of the fifth minus take the target from
 70% to 60% to 50% (six, five, four). Soldiers walk back to a reachable
 store. See the [military checks](docs/M013_VERIFICATION.md#military-occupation-and-selection).
-A full campaign playthrough and several visual comparisons remain open.
+Use **M** for [economic reports](#statistics-and-mail), **N** for
+[Post](docs/M013_MAIL.md) and **Freies Spiel** for a [custom match against
+computer opponents](docs/M013_FREE_PLAY.md). A full campaign playthrough
+and several visual comparisons remain open.
 
 **M012 adds [settlement controls, scouts and geologists](docs/M012_PLAYER_INTERACTION.md).**
 Click a connected field flag to send specialists. Repeated orders wait
@@ -51,12 +54,12 @@ artwork, labels, fonts and work animations.
 **M009 adds [campaign play](#campaign-play).** The ten Roman missions use
 the German scripts and diary. Nine World Campaign maps use the installed
 chapter records. Players can survey, contest borders and launch expeditions.
-Campaign AI, combat and naval orders are still partial. Free play and
-`--play` retain one settlement, open terrain and land-based harbor trade.
+Campaign AI, combat and naval orders are still partial. The direct
+`--play` sandbox retains one settlement, open terrain and land-based
+harbor trade. Use the main menu to configure opponents.
 Use interior occupation to send more soldiers to staffed garrisons. See
 [building evidence](docs/M008_BUILDINGS.md) and [known issues](docs/KNOWN_ISSUES.md)
-for outstanding limits, including stationary mill sails, missing production
-smoke and wildlife that stays in place.
+for outstanding limits and the results of the animation corrections.
 
 For graphics, the target is the original German Gold presentation, including its
 integer arithmetic and animation timing. For simulation, we preserve gameplay
@@ -253,8 +256,15 @@ to focus an available entry and **Enter** to confirm. On the chapter list,
 **Esc** cancels the choice. Winning II opens III, then each victory
 through IX opens the next chapter.
 
-Free play starts one Roman settlement. Additional player slots, teams,
-victory conditions, fog and random starts are unavailable. **Intro** and
+In **Freies Spiel**, enable players with **Im Spiel?**, change **Anführer**
+and use **Modus** to select the human seat. Each computer's leader determines
+its nation and AI parameters. Choose **Spielziel**, **Aufklärung**,
+**Bündnisse**, **Waren im Lager** and **Anfangsposition** before starting.
+For a first match on *Der Ring*, leave **Kein Spielziel** while learning
+the controls. Three allied computers together can already own three quarters
+of the settled land at the first check. See [settings and limits](docs/M013_FREE_PLAY.md).
+
+**Intro** and
 **Credits** are disabled. The original viewer remains available through
 `--viewer` or `--map FILE` alone. See [the screen guide](docs/M010_STARTUP.md)
 for reference details, limits and map validation.
@@ -343,7 +353,8 @@ Waiting scout and geologist orders use [v5](docs/NATIVE_SAVES.md#pending-special
 Traffic or wildlife uses [v6](docs/NATIVE_SAVES.md#traffic-and-wildlife-v6).
 Historical productivity samples, a pending page-wide command or cargo
 awaiting a destination use [v7](docs/NATIVE_SAVES.md#management-and-productivity-v7).
-This build reads v1–v7. Keep an older backup to play again on an earlier build.
+[Version 8](docs/NATIVE_SAVES.md#statistics-post-and-free-play-v8) adds
+the historical charts, Post and configured free games. This build reads v1–v8. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -469,6 +480,33 @@ a rolled-up inspection. Right-click a window to close it or use **Escape**
 to dismiss the front window. Saving leaves the desktop in place. Loading
 starts with a fresh desktop. See [the M013 checks](docs/M013_VERIFICATION.md#concurrent-windows).
 
+### Statistics and mail
+
+Open **Hauptauswahl** with **M** or the second toolbar button. Each
+report opens independently. Drag the title to compare reports side by
+side. Right-click a window to close it. **C** and **S** still control
+the map overlays.
+
+| Position | Report and controls |
+| --- | --- |
+| Middle row, first | **Statistik** compares players. Choose one of eight metrics and a time span. |
+| Middle row, second | **Warenproduktion** plots production. Toggle any combination of the 14 groups. The bin clears the selection. |
+| Middle row, third | **Gebäude** shows finished buildings and construction sites per kind. Hover over the icons for names. |
+| Middle row, fourth | **Inventur** shows total goods. Use the book for the personnel page and again to return. |
+| Bottom row, first | **Produktivität** compares the current rates of the 20 Gold production categories. |
+
+Graphs cover **15 min, 1 h, 4 h or 16 h** of simulated time, newest on
+the right. Sampling continues while all windows are closed. A new game
+needs 179 ticks for the first point on the shortest scale. See
+[what the charts count](docs/M013_HISTORY.md).
+
+Press **N**, keypad **4** or the fourth toolbar button for **Post**.
+Use the five filters and arrows, keypad **−/+** to step, **G** or
+**Enter** to visit the event, **B** to return and **Delete** to discard
+the selected letter. Find depletion reports in the last filter. A save
+reminder offers the original button to open Save. See [Post and event
+conditions](docs/M013_MAIL.md).
+
 ### Distribution and tools
 
 Press **M** or click the second bottom button. Choose the
@@ -483,12 +521,11 @@ up at top right, or close it at top left, with right click or with **Escape**.
 Food priorities apply to all three meals. Delivery also depends on local
 stock and travel cost. Tool weights are relative. Set them all to zero to
 hold production until you enable a tool. The distribution settings include
-the new workplaces. Other main-menu
-icons are visible but their windows are outside this milestone.
+the new workplaces. Economic reports use the same stack of windows.
 
 Keep `DATA/TXT/ONGAME.GER`, `DATA/TXT/NAMES.GER` and the German help files
-`DATA/ONLINE/HELP0000.GER` through `HELP0031.GER`, `HELP1005.GER` and
-`HELP1006.GER` in the installation.
+`DATA/ONLINE/HELP0000.GER` through `HELP0031.GER` and `HELP1001.GER` through
+`HELP1010.GER` in the installation.
 
 ## Build with the mouse
 
@@ -497,7 +534,7 @@ Keep `DATA/TXT/ONGAME.GER`, `DATA/TXT/NAMES.GER` and the German help files
 ```
 
 `--hq` opens the same desktop. **Space** or the third bottom button toggles
-**Bauhilfe**. The map and post icons are decoration for now.
+**Bauhilfe**. The fourth button opens Post. The map icon is still inactive.
 **V** cycles the [five speeds](#simulation-speed). The clock symbol shows
 accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and diagnostics.
 
@@ -666,6 +703,7 @@ cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocap
 S2_LARGE_SOAK=1 cargo test --release --locked --lib congestion_soak -- --nocapture
 S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
 cargo run --release --locked --example campaign
+S2_FREE_TICKS=100000 cargo test --release --locked --lib free_settlements_resume_and_develop -- --ignored --nocapture
 S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
 ```
 
@@ -688,7 +726,7 @@ S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example camp
 | [M011 · native build](docs/M011_VERIFICATION.md) | Options, German documentation, FM and SoundFont synthesis, native effects and configuration |
 | [M012 · native build](docs/M012_VERIFICATION.md) | Player controls, demolition, physical recovery, expeditions and management |
 | [Display · verified](docs/DISPLAY_VERIFICATION.md) | Six logical game resolutions, resizable windows and fullscreen with shared pointer mapping |
-| [M013 · in progress](docs/M013_VERIFICATION.md) | Automatic road upgrades, donkey service and vanilla campaign, wildlife and presentation checks |
+| [M013 · in progress](docs/M013_VERIFICATION.md) | Automatic road upgrades, donkey service, wildlife, reports, mail and configurable single-player games. Campaign acceptance remains open |
 | [M014 · planned](docs/PATHFINDING_AND_MOVEMENT.md) | Pathfinding, Worker Movement and Logistics Optimization |
 | [M015 · proposed](docs/MILESTONES.md#future-extension-work) | Content definitions and profiles |
 | [M016 · proposed](docs/MILESTONES.md#future-extension-work) | Economy and presentation extensions |

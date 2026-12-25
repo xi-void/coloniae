@@ -293,6 +293,7 @@ impl Logistics {
                     self.works.buildings.get_mut(&f).unwrap().cutting = None;
                     self.works.stats.felled += 1;
                     self.works.production.produced[Material::Log as usize] += 1;
+                    self.history.output(Material::Log);
                     self.make_cargo(w, Material::Log, Some(tree), f);
                     w.duty = next(Task::Haul);
                 }
@@ -312,6 +313,13 @@ impl Logistics {
                 let b = self.works.buildings.get_mut(&f).unwrap();
                 // Only an ordered worker takes the last per-kind sample.
                 // Returning after a job or delivery preserves the site's rate.
+                if !b.manned && self.depot.owner == 0 {
+                    if b.kind.garrison() > 0 {
+                        self.mailbox.building(self.tick, mail::Notice::Occupied, b);
+                    } else if b.kind == BuildingKind::Lookout {
+                        self.mailbox.building(self.tick, mail::Notice::Lookout, b);
+                    }
+                }
                 if !b.manned && b.kind.in_statistics() {
                     b.productivity = self.works.starting_rates[b.kind as usize];
                 }

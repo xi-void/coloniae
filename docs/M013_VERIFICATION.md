@@ -1,8 +1,8 @@
 # M013 · Vanilla fidelity, stability and refinement
 
-**24 December 2026 · Native release candidate, campaign acceptance open.**
-See [building information and warehouse management](#building-information-and-warehouse-management)
-for the latest checks, [military occupation](#military-occupation-and-selection)
+**25 December 2026 · Native release candidate, campaign acceptance open.**
+See [statistics, Post and Free Play](#statistics-post-and-free-play) for the latest checks,
+[building information and warehouse management](#building-information-and-warehouse-management), [military occupation](#military-occupation-and-selection)
 and [concurrent windows](#concurrent-windows) for the earlier passes.
 The automatic upgrade and donkey cycle is playable. The [roadmap](MILESTONES.md#m013--vanilla-fidelity-stability-and-refinement)
 also requires end-to-end interactive campaign runs. Opening every map,
@@ -939,6 +939,155 @@ The local review covered 155 project files outside build output and local
 metadata. It found no embedded assets, save files, credentials, matching
 reference files or matching four-line source excerpts after whitespace
 normalization. Keep the comparison images and private sessions external.
+
+## Statistics, Post and Free Play
+
+**25 December 2026 · M013 remains open.** See the [report controls](../README.md#statistics-and-mail),
+[history and Widelands analysis](M013_HISTORY.md), [event matrix](M013_MAIL.md)
+and [Freies Spiel guide](M013_FREE_PLAY.md). The reference installation and
+private saves were read only. DOSBox ran against a separate working copy.
+The source tree contains neither the screenshots nor the saved test games.
+
+### What changed
+
+- **Hauptauswahl.** M opens the selector. Its four middle icons and
+  bottom-left icon now open Statistik, Warenproduktion, Gebäude, Inventur
+  and Produktivität. The book in Inventur shows people. All five windows
+  share the existing window stack and use the original installed graphics.
+- **Post.** N, keypad 4 and the fourth toolbar button open the queue.
+  Depletion, exploration, stores, military, naval and permission letters
+  follow producer events. The help, filter, arrows, jump, save offer and
+  delete controls act on the displayed letter. A read command acknowledges
+  through a specific serial. A held click cannot delete a different letter.
+- **Freies Spiel.** Configure one human, computer leaders and five match
+  rules after choosing the map. A session uses the normal economic, combat
+  and observation code without chapter events, diaries or unlocks.
+  Difficulty comes from the chosen leader. The first long resume test
+  exposed a computer military setting missing after decode. Rebinding
+  the installed leader profile fixed the mismatch.
+- **Saves.** [The v8 extension](NATIVE_SAVES.md#statistics-post-and-free-play-v8)
+  keeps every player's chart rows, partial counters, message state and
+  optional free session. The v7 per-kind productivity values still load.
+  Older saves start accumulating new graphs from their existing tick.
+  A checksummed observation from the future is rejected.
+
+### Independent visual checks
+
+The direct comparison used German V1.51 in DOSBox 0.74-3, 50,000 cycles
+and 640 × 480. The native executable ran under X11 on a separate Xvfb
+screen. The *Der Ring* controls used the same selections. The Roman II
+sessions used different saves. Compare the panel geometry and stable
+controls separately from dynamic counts, graph data and the map behind them.
+Pixel counts are RGB comparisons of the indicated regions with the pointer
+outside. No DOS screenshot is required to run the regression tests.
+
+| Region | Result |
+| --- | --- |
+| Der Ring at default, after all five rules and after leader and rule edits | Zero differences in x 0–639, y 0–218 and 318–434 for each pair. The cursor and DOS memory estimate are outside these rectangles. |
+| Hauptauswahl, 190 × 238 | All 45,220 pixels matched. |
+| Empty Post, 252 × 284 | All 71,568 pixels matched. The test fingerprints the inner scroll independently. |
+| Statistik | All pixels matched for the 215 × 30 metric control strip, 211 × 28 periods, 66 × 58 player strip and 82 × 20 title sample. |
+| Warenproduktion | The 186 × 28 period strip matched. 31 of 15,190 group-control pixels differed. Palette phase and item drawing are not fully isolated. |
+| Inventur, goods and people | The 98 × 32 control sample matched on both pages. Stock, people and building counts differed between settlements. |
+| Gebäude and Produktivität | Verified geometry, icons, locked states, hover areas and live values in native tests. Numeric and bar parity at equal DOS state remains unverified. |
+
+Comparison corrected the patterned background, the chart title baseline
+and centering of odd-width panels. The ordinary building and economy
+frame checks still compare the previous full scene with the empty Post
+button restored **only inside the test**. Separate checks verify exactly
+when that button changes, and whole-frame hashes include populated mail
+at ticks 15,000 and 50,000. The selector fixture now includes the active
+report icons. Existing road cancellation still uses earlier envelopes
+before samples exist and preserves v8 samples after 500 ticks.
+
+### Acceptance runs
+
+1. **Reports.** Exercise all six resolutions, open the five reports,
+   switch all four periods, all metrics, production groups and both
+   stock pages, open help, dismiss and compare the original checkpoint
+   and save bytes. On AKARTE07 advance 23,039 ticks through 128, 32, 8
+   and 2 boundaries. The production oracle compares physical lifetime
+   increments, including an incomplete period across a restart.
+2. **Depletion.** Start AKARTE07 with normal stock, seed 1234 and
+   `schedule_economy`. The first empty mine was iron at (8,56), tick
+   10,605. Coal at (6,54) followed at 33,069. A 50,000-tick headless
+   snapshot resumed identically. In the release UI the player could open
+   both letters, visit both locations and inspect production and rates.
+   Other controlled tests exhaust all four mine types, a fishery, a
+   quarry and a well. Missing labor and food leave the source untouched.
+   The installed mixer produced nonzero samples for cues 60 and 64.
+   X11 automation used silent playback. Speaker output was not assessed.
+   In another interactive 16× run, the 30-minute letter displayed
+   0:30:00. Clicking its save button and the first row wrote tick 16,092.
+   An automated clock test also checks the 60-minute threshold.
+3. **Desktop.** In 640 × 480 use M, the five report icons, the book, N
+   and right-click. Start *Der Ring* by mouse. In 854 × 480 fullscreen
+   on a 1920 × 1080 X11 screen, change all five rules, change two leaders,
+   launch, inspect four participants, accelerate and pause. Save via the
+   first row at tick 794, restart with the snapshot and check the same
+   roster and graph. The three-computers alliance also reached the land
+   threshold at the initial check in a separate run. A controlled mailbox
+   allowed filtering, jumping to a coal discovery and deleting it. A real
+   v7 AKARTE07 checkpoint opened independently at tick 31,480 in 640 × 480
+   fullscreen. These virtual X11 checks do not measure physical panel latency.
+4. **Free games.** Start all 29 supported installed maps with their HQs.
+   Keep the existing AKARTE08 shifted-layer rejection. Check color gaps,
+   valid human seats, shuffled and fixed positions, fog, starting inventory,
+   allied attacks, victory and loss. Team tests use controlled ownership
+   and capture fixtures. No long-run campaign victory is inferred.
+5. **Parallel economies in one simulation thread.** Use the [long test](../README.md#verify)
+   with `S2_FREE_TICKS=100000`. At tick 100,000, three AI economies on
+   *Der Ring* had 40, 55 and 61 buildings, 81, 114 and 128 active workers
+   and 6, 2 and 4 ware records. An independent world restored the checkpoint
+   and matched every subsequent result for 512 steps and the final state.
+   These are counts of active records, not lifetime production.
+
+### Release and regression results
+
+Debian Linux x86_64 on an i5-6300U, Rust and Cargo 1.100.1, with the
+German installation, external SC-55 bank and a private copy of the soldier
+fixture. The tests used isolated configuration and save directories.
+
+| Command or scenario | Observed result |
+| --- | --- |
+| `cargo fmt --check` and `cargo clippy --all-targets --locked -- -D warnings` | Passed |
+| `cargo test --locked` | 243 regular checks passed |
+| `cargo test --locked -- --ignored` | 86 passed with local inputs |
+| `cargo test --release --locked -- --include-ignored --nocapture` | All 329 passed in one run. 255 library, 47 application, 26 installation and one independent routing check. |
+| `cargo build --release --locked` | Native executable `target/release/settlers2-rs`. SHA-256 `d7e7810055d8bfc81565843572ac29c7d987abb722e248c159ba2cbdcf47541a`. The final rebuild matched the X11 binary byte for byte. |
+| [Release examples](../README.md#verify) | Baseline, routing, replay, viewport, delivery, timber, economy and campaign passed. The replay example completed 1,163,520 steps and 3,490,560 commands. |
+| AKARTE07 economy example, seed 1234 | 12 buildings, 838 deliveries and 26 returned tools by tick 50,000. No 2,400-tick stall at the final observation. Median, p95 and p99 tick times were 1,551, 11,893 and 39,647 ns. |
+| All campaigns and extended chapter II | 19 short starts. MISS201 at 100,000 ticks remained in play with 28 completed AI buildings and 51 active workers. |
+| Interactive AKARTE07 on Xvfb at 640 × 480, `S2_TIMING=1` | 15,800 ticks across 41 complete 16× intervals in 123.432 s, about 128 ticks/s. No debt at reported boundaries. This is a sample under concurrent build load. |
+
+Both extended `S2_LARGE_SOAK=1` cases passed at 100,000 ticks. The
+congestion test recovered specialists and drained freight. The linked
+mill test staffed 1,104 roads, peaked at 1,212 workers and completed
+46 of 100 sites. It recorded 104 exchanges, 1,170 deliveries and 424
+stored flour, matching the prior M013 throughput counts. At the final
+check 21 requests remained queued and no ware met the 2,400-tick stall
+threshold. Twenty save checks ran. The last snapshot measured 397,693
+bytes. Tick p50, p95 and p99 were 427,190, 1,494,290 and 2,537,514 ns.
+Peak process memory was 13,680 KiB. These measurements describe this run.
+They set no performance target.
+
+The release contains no original archives, external source, SoundFonts
+or private scenarios. A working-tree review excluded build directories,
+checked file types and links, screened credentials and compared file
+digests and normalized source excerpts with the local references. The
+long numeric sequences were interface resource IDs and a pre-existing
+synthetic XMI test. Publication still requires license review.
+Keep installation-dependent screenshots and original files private.
+
+### Outstanding comparisons
+
+The emergency reserve sender depends on the missing board and stone
+program. No ordinary woodcutter or scout exhaustion letter was established.
+Compare populated DOS letters, exact border-loss batching, the first point
+of chart divergence and animation phases. Confirm elimination with standing
+outposts after HQ loss, dynamic leader decisions, tactical interception,
+seaborne expansion and end-screen behavior. These are [open M013 items](KNOWN_ISSUES.md).
+M014 routing and movement changes remain deferred.
 
 ## Remaining M013 acceptance work
 

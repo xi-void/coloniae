@@ -21,6 +21,8 @@ pub(crate) struct CatalogueEntry {
 }
 
 pub struct InterfaceArt {
+    pub(crate) charts: Charts,
+    pub(crate) portraits: Vec<Shape>,
     pub(crate) cast_width: i32,
     pub(crate) catalogue: Vec<CatalogueEntry>,
     pub(crate) sprites: BTreeMap<&'static str, Shape>,
@@ -38,6 +40,47 @@ pub struct InterfaceArt {
     pub(crate) buildings: Vec<Option<Shape>>,
     pub(crate) wares: [usize; 31],
     pub(crate) jobs: [(usize, usize); 30],
+}
+
+/// Layout and color selectors in the German 1.51 data segment.
+/// Read the edition's own rows, alongside the existing job order.
+pub(crate) struct Charts {
+    pub houses: Vec<crate::logistics::BuildingKind>,
+    pub producers: Vec<crate::logistics::BuildingKind>,
+    pub groups: [(usize, u8); 14],
+}
+
+impl Charts {
+    fn read(exe: &[u8]) -> Result<Self> {
+        use crate::logistics::BuildingKind;
+        let order = |start: usize, n: usize| -> Result<Vec<BuildingKind>> {
+            let mut list = Vec::with_capacity(n);
+            for &id in &exe[start..start + n] {
+                let kind = BuildingKind::ALL
+                    .into_iter()
+                    .find(|k| *k as u8 == id && !list.contains(k))
+                    .ok_or_else(|| invalid("invalid statistics building order"))?;
+                list.push(kind);
+            }
+            Ok(list)
+        };
+        let houses = order(0x1ce094, 31)?;
+        let producers = order(0x1cb480, 20)?;
+        let mut groups = [(0, 0); 14];
+        for (i, g) in groups.iter_mut().enumerate() {
+            let base = 0x1cb554 + 13 * i;
+            let good = usize::from(Reader(&exe[base..]).word()?);
+            if good >= 31 {
+                return Err(invalid("invalid graph product"));
+            }
+            *g = (good, exe[base + 2]);
+        }
+        Ok(Self {
+            houses,
+            producers,
+            groups,
+        })
+    }
 }
 
 struct Archive {
@@ -149,7 +192,7 @@ fn bitmap(r: &mut Reader<'_>, glyph: bool) -> Result<(i32, Shape)> {
 impl InterfaceArt {
     pub(crate) fn load_startup(&mut self, root: &Path) -> Result<()> {
         let io = Archive::load(root, "DATA/IO/IO")?;
-        for id in ["iobob_03", "iobob_04", "cast_30"] {
+        for id in ["iobob_03", "iobob_04"] {
             self.sprites.insert(id, io.sprite(id)?);
         }
         for id in [14, 22] {
@@ -160,9 +203,9 @@ impl InterfaceArt {
         let names = read(&root.join("DATA/TXT/NAMES.GER"))?;
         let people = texts_from(&names, 300)?;
         for id in (341..=357)
-            .chain([359, 382, 383, 384, 385, 389, 390, 391, 393])
+            .chain([359, 382, 383, 384, 385, 386, 387, 389, 390, 391, 393])
             .chain(394..=409)
-            .chain([419, 420, 422, 423, 424, 425, 426, 427, 428, 429, 430])
+            .chain(418..=432)
             .chain(573..=583)
             .chain(212..=214)
         {
@@ -172,7 +215,7 @@ impl InterfaceArt {
             }
             self.labels.insert(id, text.to_vec());
         }
-        for id in [170, 250] {
+        for id in [170, 172].into_iter().chain(250..262) {
             self.labels.insert(65536 + id, people[id].to_vec());
         }
         Ok(())
@@ -207,9 +250,17 @@ impl InterfaceArt {
             return Err(invalid("oversized diary portrait"));
         }
         sprites.insert("cast_01", cast);
+        sprites.insert("cast_14", io.sprite("cast_14")?);
+        sprites.insert("iobob_00", io.sprite("iobob_00")?);
+        // Post uses the full military figure. The options icon below
+        // is separately cropped for its much smaller button.
+        sprites.insert("iocon_012", io.sprite("iocon_012")?);
         sprites.insert("iocon_300", io.sprite("iocon_300")?);
         sprites.insert("iocon_301", io.sprite("iocon_301")?);
         let mut icons = BTreeMap::new();
+        for id in [10, 41, 88, 156, 171, 172] {
+            icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
+        }
         for id in [12, 14, 15, 16, 20, 21, 22, 29, 30, 61, 96, 97, 98, 99] {
             icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
         }
@@ -222,6 +273,9 @@ impl InterfaceArt {
         ] {
             icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
         }
+        for id in (149..=155).chain([88, 170, 199]) {
+            icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
+        }
         // The small options settler overhangs its 16-pixel ICON. Gold clips
         // this sprite at the control, before drawing the adjacent label.
         icons
@@ -231,6 +285,12 @@ impl InterfaceArt {
             .retain(|span| (-8..8).contains(&span.y));
         let buildings = shapes::pictures(&read(&root.join("DATA/MBOB/ROM_ICON.LST"))?, 50)?;
         let exe = read(&root.join("S2.EXE"))?;
+        let portraits = (0..12)
+            .map(|id| {
+                let (_, _, name) = super::free::cast_record(&exe, id)?;
+                io.sprite(name)
+            })
+            .collect::<Result<Vec<_>>>()?;
         crate::world::WorldRules::parse(&exe)?;
         let texts = read(&root.join("DATA/TXT/ONGAME.GER"))?;
         let names = read(&root.join("DATA/TXT/NAMES.GER"))?;
@@ -267,10 +327,22 @@ impl InterfaceArt {
         ] {
             label(id)?;
         }
+        for id in [179]
+            .into_iter()
+            .chain(450..=454)
+            .chain(456..=470)
+            .chain(473..=474)
+            .chain(476..=495)
+        {
+            label(id)?;
+        }
         for id in (261..=272)
+            .chain(561..=565)
             .chain(544..=551)
             .chain(510..=519)
-            .chain(528..=542)
+            .chain(520..=542)
+            .chain(310..=313)
+            .chain([146, 178])
             .chain([176, 189, 197, 236, 500, 501])
             .chain(65716..65730)
         {
@@ -350,6 +422,9 @@ impl InterfaceArt {
             });
             help.push(help_lines(root, id as u16)?);
         }
+        for topic in [1001, 1003, 1008, 1007, 1010] {
+            help.push(help_lines(root, topic)?);
+        }
         help.push(help_lines(root, 1009)?);
         help.push(help_lines(root, 1002)?);
         help.push(help_lines(root, 1004)?);
@@ -404,6 +479,7 @@ impl InterfaceArt {
             }
         });
         Ok(Self {
+            portraits,
             garrisons,
             catalogue,
             sprites,
@@ -424,6 +500,7 @@ impl InterfaceArt {
             font: desk.font("font11")?,
             large: desk.font("font14")?,
             numbers: desk.font("font09")?,
+            charts: Charts::read(&exe)?,
         })
     }
 }

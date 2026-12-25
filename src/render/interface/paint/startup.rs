@@ -2,7 +2,7 @@
 //! It owns navigation only. A selection leaves via a typed host request.
 use super::*;
 use crate::assets::startup::{Atlas, Picture};
-use crate::logistics::Stock;
+use crate::logistics::{campaign::FreeConfig, Stock};
 use std::{
     collections::BTreeMap,
     io,
@@ -27,7 +27,7 @@ pub enum StartScreen {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartAction {
     Campaign(bool, u8),
-    Play(PathBuf, Stock),
+    Play(PathBuf, FreeConfig),
     Resume,
     Load,
     Slot(usize),
@@ -41,6 +41,13 @@ enum Action {
     Chapter(u8),
     SetSize(usize),
     Supplies,
+    Participate(u8),
+    Leader(u8),
+    Mode(u8),
+    Teams,
+    Goal,
+    Explore,
+    Positions,
     Group(usize),
     Row(usize),
     Scroll(i32),
@@ -90,7 +97,7 @@ pub struct Startup {
     initial: usize,
     chosen: (usize, usize),
     picker: Picker,
-    stock: Stock,
+    free: FreeConfig,
     resolution: usize,
     pressed: Option<Action>,
     keyboard: Option<Action>,
@@ -135,7 +142,7 @@ impl Startup {
             initial,
             chosen: (2, initial),
             picker: Picker::default(),
-            stock: Stock::Normal,
+            free: FreeConfig::default(),
             resolution: 2,
             pressed: None,
             keyboard: None,
@@ -168,6 +175,7 @@ impl Startup {
     fn go(&mut self, page: StartScreen) {
         if self.page == StartScreen::Main && page == StartScreen::Free {
             self.chosen = (2, self.initial);
+            self.reset_roster();
         }
         self.page = page;
         self.keyboard = None;
@@ -181,6 +189,12 @@ impl Startup {
                 top: row.saturating_sub(14),
             };
         }
+    }
+    fn reset_roster(&mut self) {
+        let count = self.maps[self.chosen.0]
+            .get(self.chosen.1)
+            .map_or(0, |m| m.players);
+        self.free.reset_roster(count);
     }
     pub fn returned(&mut self, win: Option<(bool, u8)>) {
         self.ui.files = None;
@@ -281,23 +295,60 @@ impl Startup {
             }
             Free => {
                 let map = self.maps[self.chosen.0].get(self.chosen.1);
+                for i in 0..map.map_or(0, |m| m.players) {
+                    let y = 90 + 30 * i32::from(i);
+                    add(Rect(155, y, 40, 20), 0, 0, Participate(i));
+                    if self.free.active & (1 << i) != 0 {
+                        add(
+                            Rect(230, y, 130, 20),
+                            65536 + 250 + usize::from(self.free.leaders[i as usize]),
+                            0,
+                            Leader(i),
+                        );
+                        if i < 2 {
+                            let id = if self.free.human == Some(i) { 170 } else { 172 };
+                            add(Rect(440, y, 100, 20), 65536 + id, 0, Mode(i));
+                        }
+                    }
+                }
                 add(Rect(40, 340, 170, 20), 0, 0, Go(Maps));
-                add(Rect(40, 380, 170, 20), 430, 0, Disabled);
-                add(Rect(230, 340, 170, 20), 385, 0, Disabled);
-                let label = match self.stock {
+                add(
+                    Rect(40, 380, 170, 20),
+                    430 + usize::from(self.free.alliances),
+                    0,
+                    Teams,
+                );
+                add(
+                    Rect(230, 340, 170, 20),
+                    385 + usize::from(self.free.goal),
+                    0,
+                    Goal,
+                );
+                let label = match self.free.stock {
                     Stock::Low => 426,
                     Stock::Normal => 427,
                     Stock::High => 428,
                 };
                 add(Rect(230, 380, 170, 20), label, 0, Supplies);
-                add(Rect(420, 340, 170, 20), 419, 0, Disabled);
-                add(Rect(420, 380, 170, 20), 420, 0, Disabled);
                 add(
-                    Rect(40, 414, 170, 20),
-                    353,
-                    3,
-                    if map.is_some() { Start } else { Disabled },
+                    Rect(420, 340, 170, 20),
+                    if self.free.explore { 418 } else { 419 },
+                    0,
+                    Explore,
                 );
+                add(
+                    Rect(420, 380, 170, 20),
+                    if self.free.shuffle.is_some() {
+                        421
+                    } else {
+                        420
+                    },
+                    0,
+                    Positions,
+                );
+                if map.is_some() && self.free.valid() {
+                    add(Rect(40, 414, 170, 20), 353, 3, Start);
+                }
                 add(Rect(420, 414, 170, 20), 354, 1, Go(Main));
             }
             Maps => {
@@ -381,7 +432,8 @@ impl Startup {
                 return match self.page {
                     Free => self.maps[self.chosen.0]
                         .get(self.chosen.1)
-                        .map(|map| StartAction::Play(map.path.clone(), self.stock)),
+                        .filter(|_| self.free.valid())
+                        .map(|map| StartAction::Play(map.path.clone(), self.free)),
                     Roman => Some(StartAction::Campaign(false, self.roman)),
                     World => Some(StartAction::Campaign(true, self.world)),
                     _ => None,
@@ -395,8 +447,18 @@ impl Startup {
                 self.resolution = i;
                 self.go(Options)
             }
+            Participate(i) => self.free.toggle(i),
+            Leader(i) => self.free.cycle(i),
+            Mode(i) => {
+                // Single-player builds skip Gold's second physical mouse.
+                self.free.human = (self.free.human != Some(i)).then_some(i);
+            }
+            Teams => self.free.alliances = (self.free.alliances + 1) % 3,
+            Goal => self.free.goal = (self.free.goal + 1) % 3,
+            Explore => self.free.explore = !self.free.explore,
+            Positions => self.free.shuffle = self.free.shuffle.is_none().then_some(1234),
             Supplies => {
-                self.stock = match self.stock {
+                self.free.stock = match self.free.stock {
                     Stock::Low => Stock::Normal,
                     Stock::Normal => Stock::High,
                     Stock::High => Stock::Low,
@@ -420,6 +482,7 @@ impl Startup {
             Scroll(delta) => self.select(self.picker.row.saturating_add_signed(delta as isize)),
             Accept if !self.entries().is_empty() => {
                 self.chosen = (self.picker.group, self.picker.row);
+                self.reset_roster();
                 self.go(Free);
             }
             Accept | Disabled => {}

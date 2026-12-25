@@ -906,6 +906,7 @@ impl Logistics {
                 b.step = 0;
                 b.blocked = None;
                 self.works.production.produced[product as usize] += 1;
+                self.history.output(product);
                 if b.kind == Sawmill {
                     self.works.stats.sawn += 1;
                     if lot.tree.is_some() {
@@ -956,6 +957,9 @@ impl Logistics {
         }
         if kind.size() == Size::Mine || kind == BuildingKind::Well {
             if !super::fields::extract(net, b.position, kind, rng) {
+                if self.depot.owner == 0 && !b.exhausted {
+                    self.mailbox.exhausted(self.tick, b);
+                }
                 b.mark_exhausted();
                 self.works.index(f);
                 return;

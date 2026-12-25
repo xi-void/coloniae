@@ -2,6 +2,9 @@
 mod army;
 mod computer;
 mod field;
+mod free;
+pub(crate) use free::ComputerPolicy;
+pub use free::FreeConfig;
 mod ships;
 mod territory;
 use super::*;
@@ -91,6 +94,8 @@ fn merge_deposits(net: &mut Network, old: BTreeMap<Node, u8>) -> Result<(), &'st
 pub struct Campaign {
     #[serde(skip)]
     spec: Arc<Mission>,
+    #[serde(skip)]
+    pub(crate) free: Option<FreeConfig>,
     chapter: u8,
     world_mode: bool,
     fingerprint: u32,
@@ -153,6 +158,47 @@ impl Campaign {
     pub fn opponents(&self) -> impl Iterator<Item = &Logistics> {
         self.rivals.iter().map(|r| &r.economy)
     }
+    pub(super) fn count_campaign_units(&self, home: &Logistics, side: u8, totals: &mut Overview) {
+        if side == 0 {
+            self.maritime.count_expeditions(totals);
+            for (_, rank, _) in self.defenders() {
+                totals.add_rank(rank);
+            }
+        }
+        for b in self.armies().iter().filter(|b| b.attacker == side) {
+            totals.add_rank(b.rank);
+        }
+        // A captured post can still live in its original economy. Attribute
+        // it once to its new owner, without transferring any stored goods.
+        for (&at, &owner) in &self.domain.captured {
+            let Some((former, b)) = std::iter::once(home)
+                .chain(self.opponents())
+                .find_map(|l| l.building_at(at).map(|b| (l.depot.owner, b)))
+            else {
+                continue;
+            };
+            if b.stage == Stage::Ready && owner != former {
+                if former == side {
+                    totals.buildings[b.kind as usize] -= 1;
+                } else if owner == side {
+                    totals.buildings[b.kind as usize] += 1;
+                }
+            }
+        }
+        for (at, ranks) in &self.military.posts.ranks {
+            let owner = self
+                .domain
+                .captured
+                .get(at)
+                .copied()
+                .or_else(|| self.domain.origins.get(at).map(|&(s, _)| s));
+            if owner == Some(side) {
+                for &rank in ranks {
+                    totals.add_rank(rank);
+                }
+            }
+        }
+    }
     pub fn rejected_sites(&self) -> u8 {
         self.initial_failures
     }
@@ -160,7 +206,7 @@ impl Campaign {
         self.domain.seen.len()
     }
     pub fn seen(&self, n: Node) -> bool {
-        self.domain.seen.contains(&n)
+        self.open_world() || self.domain.seen.contains(&n)
     }
     pub fn encountered(&self, player: u8) -> bool {
         player < 7 && self.contacts & (1 << player) != 0
@@ -205,7 +251,7 @@ impl Campaign {
                 return Err("off-map HQ".into());
             }
             lands.push(
-                depot::occupy(world, rules, at, i as u8)
+                depot::found(world, rules, at, i as u8, spec.free.is_some())
                     .map_err(|why| format!("HQ {i} {at:?}: {why:?}"))?,
             );
         }
@@ -226,6 +272,9 @@ impl Campaign {
             }
             let (mut net, mut l) =
                 Logistics::at_headquarters(world, rules, p.hq.unwrap(), i as u8, lands[i], start);
+            if let Some(policy) = &p.computer {
+                policy.apply(&mut l);
+            }
             for &(n, k) in &p.sites {
                 if let Err(error) = l.place_mission_site(&mut net, i as u8, n, k) {
                     eprintln!("Scripted {k:?} at {n:?} for {i}: {error:?}");
@@ -250,6 +299,7 @@ impl Campaign {
             })
             .collect();
         let mut session = Self {
+            free: spec.free,
             chapter: spec.chapter,
             world_mode: spec.is_world(),
             fingerprint: spec.fingerprint,
@@ -302,6 +352,7 @@ impl Campaign {
         ) {
             return Err("campaign mission mismatch");
         }
+        self.validate_free(base)?;
         self.spec = base.spec.clone();
         let w = net.base.world;
         if self.active.len() != 40
@@ -351,6 +402,11 @@ impl Campaign {
             let owner = fresh.economy.depot.owner;
             view.validate_for(owner, self.spec.players() as u8)?;
             side.economy.rebind(&fresh.economy, w)?;
+            // The management extension holds human choices only. Opponent
+            // military settings are fixed by their fingerprinted profile.
+            if let Some(policy) = &self.spec.actors[owner as usize].computer {
+                side.economy.works.management.computer_mood(policy.mood);
+            }
             side.economy.disabled = !self.spec.enabled;
             side.economy.contest = true;
             side.economy.validate(&view, tick)?;
@@ -374,7 +430,7 @@ impl Campaign {
             self.diary = None;
             return Ok(());
         }
-        if self.outcome == ResultState::Defeat {
+        if self.halted() {
             return Err("Defeated");
         }
         match cmd {
@@ -398,8 +454,18 @@ impl Campaign {
             r.on_map(net, |view, economy, mind| {
                 let player = economy.depot.owner;
                 economy.advance(view, tick, frame, rng);
-                if self.defeated & (1 << player) == 0 && tick % 40 == u64::from(player) {
-                    mind.think(view, economy, &self.spec);
+                // TRANS calls a board every tenth tick. BLACK_BOARD::Tick
+                // runs its master agents only when the low three bits also
+                // equal this color slot, i.e. every fortieth tick.
+                let slot = self
+                    .free
+                    .as_ref()
+                    .and_then(|f| f.roster().nth(player as usize))
+                    .map_or(player, |(s, _)| s);
+                if self.defeated & (1 << player) == 0 && tick % 40 == u64::from(slot) {
+                    let initial = self.spec.actors[usize::from(player)].allies;
+                    let allies = self.free.map_or(initial, |f| f.allies(player, initial));
+                    mind.think(view, economy, &self.spec, allies);
                 }
             });
         }
@@ -425,6 +491,10 @@ impl Campaign {
             }
         }
         self.borders(net, l);
+        if self.free.is_some() {
+            self.check_free_goal(l, frame);
+            return;
+        }
         if self.outcome != ResultState::Playing {
             if frame % 20 == 14 && !self.world_mode && self.outcome == ResultState::Victory {
                 self.events(net, l)
@@ -503,6 +573,17 @@ impl Campaign {
                 }
                 self.diary = e.text;
                 self.last_text = e.text;
+            }
+            for kind in 0..32 {
+                if e.enable & (1 << kind) != 0 {
+                    l.mailbox.post(
+                        l.tick,
+                        crate::logistics::mail::Notice::Enabled,
+                        None,
+                        Some(kind),
+                        0,
+                    );
+                }
             }
             self.enabled |= e.enable;
             l.disabled = !self.enabled;

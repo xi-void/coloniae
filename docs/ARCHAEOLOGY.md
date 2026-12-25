@@ -1114,3 +1114,73 @@ controls. The numerical clocks, masks and selection order come from
 source and executable data. Exact workplace histories, rival dispatch
 order, the blocked-first sequence and the training route have no matched
 DOS event trace. See [D54, D56, D61 and D71–73](DEVIATIONS.md).
+
+## M013 · Statistics, Post and single-player setup
+
+The installed edition is German Gold 1.51. Later DOSBox comparisons here
+supplement the initial static survey. Paths below refer to the reconstructed
+Blue Byte tree. Captures used an isolated installation copy at 640 × 480.
+
+### Economic windows
+
+**Verified original behavior.** `game/desktop.cpp` 349–361 and 542–665
+initialize the graph choices and dispatch M and N. C and S are map
+overlays. No additional direct report keys were established.
+`game/gamemenu.cpp` 142–146 and 188–235 open five windows. The book in
+the stock window switches between goods and personnel. This accounts
+for the sixth report page. The player strip compares the participating
+players together. There is no separate per-player line toggle in these
+handlers.
+
+| Handler in `game/statswin.cpp` | Logical pixels | Confirmed controls |
+| --- | --- | --- |
+| 151–258, 325–392 | 252 × 310 | Production by carry group. Multiple selections, clear, four time spans. |
+| 402–531 | 187 × 370 | 31 building icons, descriptions and completed/site pairs. The icon and tooltip regions have no handler to visit a building. |
+| 546–659 | 246 × 376 | 20 producer rows with existing productivity percentages. |
+| 672–932 | 252 × 336 | Participant portraits and colors, eight comparisons, four spans. |
+| 942–1136 | 167 × 370 | 31 stock categories and 30 personnel entries across two pages. |
+
+`game/rect.cpp` 122–126 halves the viewport and window separately. At VGA
+width, stock starts at x=237 and buildings at x=227. Subtracting first
+moves both one pixel left. `CANVAS::Center` and the call on line 891 of
+`statswin.cpp` place the metric name 20 pixels below the canvas top.
+The chart uses the installed scroll, palette color 26 for axes, integer
+horizontal steps and two-pixel curves. `InterfaceArt` checks the German
+executable before reading category definitions at file offsets 0x1ce094,
+0x1cb480 and 0x1cb554. The production counters and display groups have
+separate sources. See [sampling and counting](M013_HISTORY.md).
+
+**Observed in DOSBox.** The five entries open from the selector. The book
+changes pages, the selector stays behind and right-click reveals it. Direct
+comparisons confirmed the selector, the empty Post window, the player
+strip and several controls. Counts and line histories vary between these
+two saved games. The [verification record](M013_VERIFICATION.md#statistics-post-and-free-play)
+separates exact regions from unmatched content.
+
+### Post
+
+**Verified original behavior.** `game/mailbox.cpp`, `game/postwin.cpp`
+and `game/desktop.cpp` identify the queue, topic buttons, single pending
+sound, window and elapsed time. The caller determines when an exhausted
+site sends a letter. An idle producer alone is insufficient. Attacks
+have a separate repeated-location check. The save reminder clock uses
+game ticks, including during acceleration. See the [sender map](M013_MAIL.md)
+for evidence by event, repeat rules and the open emergency-program dependency.
+
+### Freies Spiel
+
+**Verified original behavior.** `game/setupmenu.cpp` validates the human
+seat and cycles unclaimed leaders. `game/settings.cpp` and the applicable
+cast and AI records supply nation, computer parameters and alliances.
+`game/main.cpp` permutes the actual starting positions. In
+`game/playerst.cpp` 453–507 the land objective divides team holdings by
+all claimed land, while domination checks surviving opponents' buildings.
+Thus three allied players with similar starting territories can reach 75%
+against one opponent without expanding. The native HQ-loss limitation is
+recorded in [Free Play](M013_FREE_PLAY.md).
+
+**Observed in DOSBox.** On Der Ring the stock selector advanced from
+Normal to Sehr viel to Wenig. The other four selectors and leader changes
+also altered the setup screen. The GUI has no separate difficulty slider.
+The panel's memory estimate is DOS-specific. Long-term economic decisions
+and the exact timing of contested victory are still open comparisons.

@@ -2,8 +2,10 @@
 use super::settings::Part;
 use super::*;
 mod labels;
+mod mail;
 mod settings;
 pub(super) mod startup;
+mod statistics;
 mod windows;
 use crate::assets::{Graphics, Shape};
 use crate::logistics::Stage;
@@ -24,6 +26,7 @@ impl Interface {
         camera: Camera,
         run: &Replay,
         flags: &FlagSprites,
+        workers: Option<&crate::assets::Workers>,
     ) {
         debug_assert_eq!(dst.size, self.size);
         let net = run.network();
@@ -40,15 +43,36 @@ impl Interface {
         ] {
             desk.sprite(&self.art.sprites[name], (x, y));
         }
-        for (i, id) in [32, 174, 65, 44].into_iter().enumerate() {
+        let mail = run.logistics().map(|l| l.mailbox());
+        let unread = mail.is_some_and(|m| m.fresh())
+            && !self.desktop.stack.iter().any(|pane| {
+                pane.settings()
+                    .is_some_and(|w| w.view == View::Post && !w.folded)
+            });
+        for (i, id) in [32, 174, 65, if unread { 41 } else { 44 }]
+            .into_iter()
+            .enumerate()
+        {
             let r = panel(self.size, i as i32);
-            let active = matches!(i, 1 | 2);
+            let active = matches!(i, 1..=3);
             let pressed = (i == 2 && self.aid)
                 || (active
                     && desk.mouse_down_on(r)
                     && !self.mouse.is_some_and(|p| self.desktop.covers(p)));
             desk.button(r, 2, pressed, active);
             desk.sprite(&self.art.icons[&id], r.center());
+            if i == 3 {
+                if let Some(mail) = mail.filter(|m| !m.letters.is_empty()) {
+                    desk.draw_caption(
+                        mail.letters.len().to_string().as_bytes(),
+                        Rect(r.0, r.1 + 23, r.2, 9),
+                        true,
+                        None,
+                        Some(1),
+                        None,
+                    );
+                }
+            }
         }
         if self.accelerated {
             desk.sprite(&self.art.icons[&146], (self.size.w - 56, 32));
@@ -62,15 +86,22 @@ impl Interface {
             );
         }
         let hover = self.mouse.and_then(|p| self.desktop.hit(p));
+        let home = match (workers, run.campaign()) {
+            (Some(w), Some(c)) => w.national(flags, c.cast(0)),
+            _ => flags,
+        };
         for (z, pane) in self.desktop.stack.iter().enumerate() {
             let active = z + 1 == self.desktop.stack.len();
             match pane {
-                Pane::Context(m) => desk.menu(m, run, flags, active, hover == Some(z)),
-                Pane::Settings(w) => desk.settings(w, run, active),
+                Pane::Context(m) => desk.menu(m, run, home, active, hover == Some(z)),
+                Pane::Settings(w) => desk.settings(w, run, active, flags, workers),
             }
         }
         if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {
             desk.diary(c)
+        }
+        if self.show_winner(run) {
+            desk.winner(run.campaign().unwrap());
         }
         if let Some(dialog) = &self.files {
             desk.files(dialog);
@@ -258,6 +289,34 @@ impl Desk<'_> {
         for dy in y..y + h {
             let start = dy as usize * self.dst.stride() + x as usize;
             self.dst[start..start + w as usize].fill(252);
+        }
+    }
+    fn winner(&mut self, c: &crate::logistics::campaign::Campaign) {
+        let ids: Vec<_> = (0..=c.opponents().count() as u8)
+            .filter(|&p| c.won(p))
+            .collect();
+        let art = &self.ui.art;
+        let (x, y) = (self.ui.size.w / 2 - 120, self.ui.size.h / 2 - 120);
+        self.frame(Rect(x, y, 240, 240), "back_05");
+        self.label(&art.labels[&561], Rect(x + 36, y + 1, 169, 20), false);
+        self.label(
+            &art.labels[&if ids.len() > 1 { 565 } else { 564 }],
+            Rect(x, y + 40, 240, 20),
+            false,
+        );
+        let mut left = x + 120 - 18 * ids.len() as i32;
+        for id in ids {
+            self.sprite(&art.portraits[usize::from(c.cast(id))], (left + 18, y + 94));
+            for row in y + 118..y + 126 {
+                let start = row as usize * self.dst.stride() + left as usize;
+                self.dst[start..start + 36].fill(129 + 4 * c.color_slot(id));
+            }
+            left += 36;
+        }
+        for (r, end) in Interface::winner_controls(self.ui.size) {
+            let down = self.ui.diary_down == Some(end) && self.mouse_down_on(r);
+            self.button(r, usize::from(end), down, true);
+            self.button_label(&art.labels[&if end { 563 } else { 562 }], r, down);
         }
     }
     fn diary(&mut self, c: &crate::logistics::campaign::Campaign) {

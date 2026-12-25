@@ -474,6 +474,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         economy,
         map_file,
         stock: None,
+        free: None,
     };
     let mut audio = Audio::new(
         &root,
@@ -511,6 +512,7 @@ fn session(
         mut economy,
         mut map_file,
         stock,
+        free,
     } = options;
     let mut speed = Speed::Normal;
     let loaded = if let Some(source) = load_path.as_deref() {
@@ -525,6 +527,13 @@ fn session(
     };
     let spec = match &loaded {
         Some(snapshot) => snapshot.mission_base(root)?,
+        None if free.is_some() => {
+            let path = map_file
+                .as_deref()
+                .and_then(std::path::Path::to_str)
+                .ok_or("missing free game map")?;
+            Some(free.unwrap().mission(root, path)?)
+        }
         None => startup::mission(root, chapter)?,
     };
     if let Some(s) = &spec {
@@ -675,9 +684,7 @@ fn session(
     let mut dismiss_pending = false;
     'display: while screen.window.is_open() {
         let diary = replay.campaign().is_some_and(|c| c.diary().is_some());
-        let lost = replay
-            .campaign()
-            .is_some_and(|c| c.result() == ResultState::Defeat);
+        let lost = replay.campaign().is_some_and(|c| c.halted());
         let now = Instant::now();
         let elapsed = now - last;
         last = now;
@@ -692,6 +699,17 @@ fn session(
             // File and campaign dialogs own input. A confirmation may be
             // dismissed, but keys must not open another panel over it.
             if let Some(ui) = desktop.as_mut().filter(|ui| ui.files.is_none()) {
+                if ui.show_winner(&replay) && !matches!(press, Press::Fullscreen) {
+                    if matches!(
+                        press,
+                        Press::Game(Key::Enter | Key::NumPadEnter | Key::Escape)
+                            | Press::CloseFiles
+                    ) {
+                        ui.close_winner();
+                        block_pointer = true;
+                    }
+                    continue;
+                }
                 if diary && matches!(press, Press::CloseFiles) {
                     dismiss_pending = true;
                     continue;
@@ -771,6 +789,17 @@ fn session(
                 }
                 continue;
             }
+            if !diary {
+                if let Some(command) = desktop
+                    .as_mut()
+                    .and_then(|ui| ui.post_key(key, paused, &replay, &mut camera))
+                {
+                    if let Some(cmd) = command {
+                        controls.mouse(cmd, &replay);
+                    }
+                    continue;
+                }
+            }
             match key {
                 Key::Enter | Key::NumPadEnter | Key::Escape if diary => dismiss_pending = true,
                 _ if diary && key != Key::P => {}
@@ -779,7 +808,7 @@ fn session(
                     .as_mut()
                     .is_some_and(|ui| ui.map_key(key, paused, &replay, &mut camera)) => {}
                 Key::F5 | Key::F7 | Key::F8 | Key::F9 | Key::F10 | Key::F11
-                    if chapter.is_some() && !paused && !lost =>
+                    if replay.campaign().is_some() && !paused && !lost =>
                 {
                     if let Some(pos) = screen.mouse() {
                         let n = camera.pick(world, replay.network(), pos);
@@ -869,15 +898,31 @@ fn session(
                         notice = Some((now, "AUTOSAVE FAILED"));
                     }
                 }
+                // As with a mailbox click, only a stamped input reaches
+                // the simulation. Keep the player and diary slots free.
+                if interactive {
+                    let tick = replay.simulation().ticks();
+                    if let Some(order) = files.reminder(tick) {
+                        let stamp = settlers2_rs::sim::replay::Stamp {
+                            tick: tick + 1,
+                            sequence: u32::MAX - 1,
+                        };
+                        if !replay.scheduled(stamp) {
+                            replay
+                                .schedule(stamp, Command::Manage(order))
+                                .expect("vacant reminder slot");
+                        }
+                    }
+                }
                 replay
                     .campaign()
-                    .is_some_and(|c| c.diary().is_some() || c.result() == ResultState::Defeat)
+                    .is_some_and(|c| c.diary().is_some() || c.halted())
             });
         }
         let diary = replay.campaign().is_some_and(|c| c.diary().is_some());
         if let Some(c) = replay
             .campaign()
-            .filter(|c| !recorded && c.result() == ResultState::Victory)
+            .filter(|c| !recorded && !c.is_free() && c.result() == ResultState::Victory)
         {
             match missions::record(c, root) {
                 Ok(()) => println!(
@@ -905,9 +950,9 @@ fn session(
             fps,
         );
         let can_pan = !modal
-            && !desktop
-                .as_ref()
-                .is_some_and(|ui| ui.document_open() || ui.confirmation_open())
+            && !desktop.as_ref().is_some_and(|ui| {
+                ui.document_open() || ui.confirmation_open() || ui.show_winner(&replay)
+            })
             && !diary
             && !screen.window.is_key_down(Key::LeftCtrl)
             && !screen.window.is_key_down(Key::RightCtrl);
@@ -996,18 +1041,26 @@ fn session(
                     }
                 }
             }
-        } else if diary {
+        } else if diary || desktop.as_ref().is_some_and(|ui| ui.show_winner(&replay)) {
             let ui = desktop.as_mut().unwrap();
             let won = replay.campaign().unwrap().result() == ResultState::Victory;
+            let mut input = |at, down| {
+                if diary {
+                    ui.diary_input(at, left, down, won)
+                } else {
+                    ui.winner_input(at, left, down)
+                }
+            };
             let mut answer = None;
             if let Some(p) = &mut pointer {
                 p.right_events(&screen.window, right, |pos, down| {
-                    let reply = ui.diary_input(Some(pos), left, down, won);
+                    let reply = input(Some(pos), down);
                     answer = answer.or(reply);
                 });
             }
-            match answer.or_else(|| ui.diary_input(mouse, left, right, won)) {
+            match answer.or_else(|| input(mouse, right)) {
                 Some(true) => break 'display,
+                Some(false) if !diary => ui.close_winner(),
                 Some(false) => dismiss_pending = true,
                 None => {}
             }
@@ -1029,6 +1082,11 @@ fn session(
                     if accept_mouse_command(cmd, paused) {
                         controls.mouse(cmd, &replay);
                     }
+                }
+            }
+            if !paused && !lost {
+                if let Some(cmd) = ui.read_post(&replay) {
+                    controls.mouse(cmd, &replay);
                 }
             }
             let request = ui.host_request();
@@ -1094,6 +1152,9 @@ fn session(
                 .filter(|(t, _)| now.duration_since(*t) < Duration::from_secs(2))
                 .map_or("", |(_, msg)| msg);
             let campaign = replay.campaign().map_or(String::new(), |c| {
+                if c.is_free() {
+                    return format!("FREE {:?}  ", c.result());
+                }
                 format!(
                     "{} {} {:?}  ",
                     if c.world_mode() { "WORLD" } else { "ROM" },
@@ -1157,7 +1218,7 @@ fn session(
         Exit::Quit
     } else if let Some(c) = replay
         .campaign()
-        .filter(|c| c.result() == ResultState::Victory)
+        .filter(|c| !c.is_free() && c.result() == ResultState::Victory)
     {
         Exit::Won(c.world_mode(), c.chapter())
     } else {

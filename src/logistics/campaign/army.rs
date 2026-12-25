@@ -1,6 +1,7 @@
 use super::*;
 use field::{path, road_path, Journey};
 use territory::distance;
+mod free;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Battle {
@@ -69,6 +70,13 @@ pub(crate) struct Posts {
 const REINFORCEMENT_TICKS: u8 = 16;
 
 impl Posts {
+    pub(in crate::logistics) fn travelling(&self, side: u8) -> impl Iterator<Item = u8> + '_ {
+        self.inbound
+            .iter()
+            .filter(move |r| r.side == side)
+            .map(|r| r.rank)
+    }
+
     pub(crate) fn valid_local(&self, w: &World, l: &Logistics) -> bool {
         let cap = |at| {
             l.building_at(at)
@@ -442,9 +450,11 @@ impl Campaign {
     }
     pub fn enemy_post(&self, n: Node) -> bool {
         self.visible(n)
-            && self.domain.origins.get(&n).is_some_and(|&(side, _)| {
-                side != 0 && self.spec.actors[0].allies & (1 << side) == 0
-            })
+            && self
+                .domain
+                .origins
+                .get(&n)
+                .is_some_and(|&(side, _)| side != 0 && (self.is_free() || !self.allied(0, side)))
     }
     pub(super) fn launch(
         &mut self,
@@ -482,7 +492,7 @@ impl Campaign {
             .get(&target)
             .ok_or("Select an occupied enemy post")?;
         if other == side
-            || self.spec.actors[side as usize].allies & (1 << other) != 0
+            || (side != 0 || !self.is_free()) && self.allied(side, other)
             || self.defeated & (1 << other) != 0
             || self.defeated & (1 << side) != 0
         {
@@ -537,6 +547,9 @@ impl Campaign {
         let (other, routes) = self.marches(net, l, side, target)?;
         if count == 0 || routes.iter().map(|r| r.1).sum::<usize>() < usize::from(count) {
             return Err("No eligible sortie");
+        }
+        if side == 0 && self.is_free() && self.allied(side, other) {
+            self.break_treaty();
         }
         let army = if side == 0 {
             l
@@ -638,6 +651,15 @@ impl Campaign {
             .posts
             .select(army, at, army.management().prefer_strong())
     }
+    // SOLDIER::Win credits the surviving participant. A catapult casualty
+    // has no melee winner and therefore bypasses this counter.
+    fn credit_win(&mut self, home: &mut Logistics, side: u8) {
+        if side == 0 {
+            home.history.won_fight();
+        } else {
+            self.rivals[side as usize - 1].economy.history.won_fight();
+        }
+    }
     fn casualty(&mut self, l: &mut Logistics, side: u8, at: Node, rank: u8) {
         let army = if side == 0 {
             l
@@ -651,7 +673,37 @@ impl Campaign {
         }
         self.military.fallen[side as usize] += 1;
     }
-    fn conquer(&mut self, b: &Battle) {
+    // Resolve the builder before capture or demolition. The letter
+    // remains meaningful after the original structure ceases to exist.
+    pub(super) fn post_building(
+        &self,
+        l: &mut Logistics,
+        at: Node,
+        notice: crate::logistics::mail::Notice,
+    ) {
+        let target = std::iter::once(&*l)
+            .chain(self.opponents())
+            .find_map(|owner| {
+                let kind = if owner.depot.position == at {
+                    24
+                } else {
+                    owner.building_at(at)?.kind as u8
+                };
+                Some((kind, owner.depot.owner))
+            });
+        if let Some((kind, builder)) = target {
+            l.mailbox
+                .post(l.tick, notice, Some(at), Some(kind), builder);
+        }
+    }
+
+    fn conquer(&mut self, l: &mut Logistics, b: &Battle) {
+        use crate::logistics::mail::Notice;
+        if b.defender == 0 {
+            self.post_building(l, b.target, Notice::Lost);
+        } else if b.attacker == 0 {
+            self.post_building(l, b.target, Notice::Captured);
+        }
         if self.spec.actors[b.defender as usize].hq == Some(b.target) {
             self.defeated |= 1 << b.defender;
         } else {
@@ -748,6 +800,7 @@ impl Campaign {
                 if b.defense_hp == 0 {
                     self.military.fallen[0] += 1;
                     self.alarms.0.insert(b.target, None);
+                    self.credit_win(l, b.attacker);
                     return true;
                 }
             }
@@ -757,6 +810,7 @@ impl Campaign {
                 self.military.fallen[b.attacker as usize] += 1;
                 l.recover_field(net, trip.at, Job::RANKS[*rank as usize], trip.facing);
                 self.alarms.0.remove(&b.target);
+                self.credit_win(l, b.defender);
                 return true;
             }
         }
@@ -790,6 +844,9 @@ impl Campaign {
             }
         }
         let m = &mut self.military;
+        let allies = self
+            .free
+            .map_or(0, |f| f.allies(0, self.spec.actors[0].allies));
         if frame % 48 == 46 {
             for &f in l.works.at.values() {
                 if !l.management().producing(f) {
@@ -802,6 +859,7 @@ impl Campaign {
                 if let Some((&at, &(owner, _))) =
                     self.domain.origins.iter().find(|&(&at, &(o, _))| {
                         o != 0
+                            && allies & (1 << o) == 0
                             && distance(w, b.position, at) <= 12
                             && self.rivals[o as usize - 1]
                                 .economy
@@ -824,12 +882,23 @@ impl Campaign {
         while self.military.shots.first().is_some_and(|s| s.0 <= l.tick) {
             let (_, n, p) = self.military.shots.remove(0);
             if net.queries().owner(n) == Some(p) {
+                if p == 0 {
+                    self.post_building(l, n, crate::logistics::mail::Notice::Hit);
+                }
                 if let Some(rank) = self.defender(l, p, n) {
                     self.casualty(l, p, n, rank)
                 }
             }
         }
         for side in 1..self.spec.players() {
+            if self.is_free() {
+                if l.tick % 40 == u64::from(self.color_slot(side as u8))
+                    && self.defeated & (1 << side) == 0
+                {
+                    self.free_attacks(net, l, side as u8, rng);
+                }
+                continue;
+            }
             if l.tick % 40 == side as u64
                 && self.defeated & (1 << side) == 0
                 && self.spec.actors[side].allies & 1 == 0
@@ -874,10 +943,13 @@ impl Campaign {
                     continue;
                 }
                 let Some(rank) = self.defender(l, b.defender, b.target) else {
-                    self.conquer(&b);
+                    self.conquer(l, &b);
                     continue;
                 };
                 if b.defense_hp == 0 {
+                    if b.defender == 0 {
+                        self.post_building(l, b.target, crate::logistics::mail::Notice::Attacked);
+                    }
                     b.defense_hp = rank + 3;
                     b.next_attack = true
                 } else if b.next_attack {
@@ -885,8 +957,9 @@ impl Campaign {
                         b.defense_hp -= 1;
                         if b.defense_hp == 0 {
                             self.casualty(l, b.defender, b.target, rank);
+                            self.credit_win(l, b.attacker);
                             if self.defender(l, b.defender, b.target).is_none() {
-                                self.conquer(&b);
+                                self.conquer(l, &b);
                                 continue;
                             }
                         }
@@ -895,6 +968,7 @@ impl Campaign {
                     b.attack_hp -= 1;
                     if b.attack_hp == 0 {
                         self.military.fallen[b.attacker as usize] += 1;
+                        self.credit_win(l, b.defender);
                         continue;
                     }
                 }
@@ -976,6 +1050,10 @@ fn garrisons_contest_frontiers_and_a_sortie_must_march_before_capture() {
         assert!(c.armies().is_empty());
         assert_eq!(net.queries().owner(target), Some(0));
         assert_eq!(c.reserves(target), 1);
+        let letter = l.mailbox().letters.back().unwrap();
+        assert_eq!(letter.notice, crate::logistics::mail::Notice::Captured);
+        assert_eq!((letter.at, letter.builder), (Some(target), 1));
+        assert_eq!(letter.building, Some(BuildingKind::Guardhouse as u8));
     })
 }
 
@@ -1009,6 +1087,12 @@ fn marching_into_a_defended_hq_resolves_casualties_and_records_a_winner() {
             }
         }
         assert_eq!(c.casualties(1), Some(1));
+        l.sample_history(Some(c), 180);
+        assert_eq!(l.history().row(0, 0).values[7], 1);
+        assert_eq!(
+            c.rivals[0].economy.history().row(0, 0).values[7],
+            c.casualties(0).unwrap()
+        );
         assert_eq!(c.rivals[0].economy.depot.stock.workers[22], 0);
         assert_eq!(c.defeated, 2);
         c.advance(net, l, 158, 159, &mut rng);

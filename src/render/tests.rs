@@ -114,6 +114,7 @@ fn fortress_occupation_matches_across_playback_speeds_and_reload() {
                     assert_eq!(m.from, Node { x: 20, y: 58 });
                     assert_eq!(m.remaining, ((16 - elapsed) * 16) as u8);
                     let paint = settlement::Painter {
+                        color: 0,
                         node: edge,
                         cues: &mut cues,
                         dst: &mut sample,

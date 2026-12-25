@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, path::Path};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Start {
+    pub computer: Option<crate::logistics::campaign::ComputerPolicy>,
     pub hq: Option<Node>,
     pub stock: Inventory,
     pub sites: Vec<(Node, BuildingKind)>,
@@ -40,6 +41,7 @@ pub(crate) struct Event {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mission {
+    pub(crate) free: Option<crate::logistics::campaign::FreeConfig>,
     pub chapter: u8,
     pub map: u16,
     pub(crate) world_map: String,
@@ -77,7 +79,7 @@ impl Mission {
         Ok(())
     }
 
-    fn map_start(header: &[u8], player: usize) -> Result<Option<Node>> {
+    pub(super) fn map_start(header: &[u8], player: usize) -> Result<Option<Node>> {
         if player >= 7 || header.len() < 84 {
             return Err(invalid("invalid map start index"));
         }
@@ -122,13 +124,16 @@ impl Mission {
         Ok(m)
     }
     pub fn path(&self) -> String {
+        if self.free.is_some() {
+            return self.world_map.clone();
+        }
         if self.is_world() {
             return format!("DATA/MAPS2/{}", self.world_map);
         }
         format!("DATA/MAPS/MISS{:03}.WLD", self.map)
     }
     pub fn is_world(&self) -> bool {
-        !self.world_map.is_empty()
+        self.free.is_none() && !self.world_map.is_empty()
     }
     pub(super) fn world_record(exe: &[u8], chapter: u8) -> Result<&[u8]> {
         if !(1..=9).contains(&chapter) {

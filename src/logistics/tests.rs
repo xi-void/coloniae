@@ -71,6 +71,15 @@ fn check(run: &Replay, helpers: u64, boards: u64) {
     let l = run.logistics().unwrap();
     let stock = &l.depot.stock;
     let c = l.counts;
+    // Include assigned road staff and held loads exactly once, even
+    // during the transition from a store reservation to a porter.
+    let totals = run.overview();
+    assert_eq!(u64::from(totals.wares[BOARD]), boards);
+    assert_eq!(
+        totals.workers.iter().copied().sum::<u32>(),
+        stock.workers().iter().copied().map(u32::from).sum::<u32>()
+            + l.workers().filter(|w| !w.porter()).count() as u32
+    );
     assert_eq!(
         u64::from(stock.helpers()) + l.workers().filter(|w| !w.porter()).count() as u64 + c.trained,
         helpers + c.arrivals

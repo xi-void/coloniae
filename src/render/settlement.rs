@@ -3,6 +3,7 @@ use crate::logistics::{Building, Duty, Job, Logistics, Material, Stage, Task, Wo
 use crate::roads::Network;
 
 pub(super) struct Painter<'a> {
+    pub color: u8,
     pub dst: &'a mut super::Surface,
     pub node: crate::world::Node,
     pub cues: &'a mut Vec<(crate::world::Node, u8, u8)>,
@@ -53,7 +54,7 @@ impl Painter<'_> {
                 x + dx,
                 y + dy - 2 + 3 * i as i32,
                 &self.gfx.shadow,
-                l.depot().owner,
+                self.color,
             );
         }
     }
@@ -121,7 +122,14 @@ impl Painter<'_> {
                 self.production_effects(b.kind, anchors.smoke, producing, offset, (x, y));
                 let mut draw = |shape: Option<&crate::assets::Shape>, (dx, dy): (i32, i32)| {
                     if let Some(s) = shape {
-                        blit(self.dst, s, x + dx, y + dy, &self.gfx.shadow);
+                        super::blit_color(
+                            self.dst,
+                            s,
+                            x + dx,
+                            y + dy,
+                            &self.gfx.shadow,
+                            self.color,
+                        );
                     }
                 };
                 match b.kind {
@@ -279,7 +287,7 @@ impl Painter<'_> {
             &pose.back,
             &pose.body,
         ] {
-            blit(self.dst, shape, at.0, at.1, &self.gfx.shadow)
+            super::blit_color(self.dst, shape, at.0, at.1, &self.gfx.shadow, self.color)
         }
     }
     pub fn ware(&mut self, x: i32, y: i32, slot: usize, material: Material) {
@@ -414,6 +422,7 @@ fn national_production_phases_shadows_and_transport_art() {
             let mut draw = |kind, enabled, phase| {
                 canvas.fill(64);
                 let mut paint = Painter {
+                    color: 0,
                     node: crate::world::Node { x: 0, y: 0 },
                     dst: &mut canvas,
                     cues: &mut cues,

@@ -1148,7 +1148,7 @@ mod installed_buildings {
             let Rect(x, y, w, h) = m.area.offset(11, 107, 180, 14);
             assert_eq!(ui.input(&run, &mut c, &flags, Some(p), false, false), None);
             let mut frame = Surface::new(Resolution::default(), 0);
-            ui.draw(&mut frame, &g, c, &run, &flags);
+            ui.draw(&mut frame, &g, c, &run, &flags, None);
             let mut hash = crc32fast::Hasher::new();
             for row in y..y + h {
                 let i = row as usize * WIDTH + x as usize;
@@ -1340,7 +1340,7 @@ mod installed_buildings {
                 }
                 let bytes = snapshot(&run);
                 // Active road use is persisted alongside both expeditions.
-                assert_eq!(&bytes[8..10], &6u16.to_le_bytes());
+                assert_eq!(&bytes[8..10], &8u16.to_le_bytes());
                 run = Save::decode(&bytes).unwrap().resume(&run).unwrap();
                 assert!(headless.checkpoint() == run.checkpoint());
                 ui.after_load();
@@ -1504,7 +1504,18 @@ mod installed_buildings {
             assert_eq!(has_specialists(&run, &ui.art), 2);
             assert_eq!(click(&mut ui, &run, &mut c, &flags, center), None);
             assert!(ui.menu().unwrap().page == Page::Site);
-            renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
+            // Keep the existing whole-frame oracle for the inspection.
+            // Isolate exactly the Post button, which was empty in M008.
+            let Rect(px, py, pw, ph) = panel(ui.size, 3);
+            let stride = ui.size.w;
+            let ranges = || {
+                (py..py + ph).map(|row| {
+                    let first = (row * stride + px) as usize;
+                    first..first + pw as usize
+                })
+            };
+            let site = renderer.draw_play(c, 3, &run, &flags, &workers, &ui);
+            let empty: Vec<_> = ranges().map(|r| site[r].to_vec()).collect();
             for _ in 0..14000 {
                 run.step();
             }
@@ -1550,7 +1561,28 @@ mod installed_buildings {
                 value,
                 hash(Renderer::new(run.world(), &g).draw_play(c, 3, &run, &flags, &workers, &ui))
             );
-            frames.push(value);
+            let mut inspection = renderer
+                .draw_play(c, 3, &run, &flags, &workers, &ui)
+                .to_vec();
+            let received = matches!(
+                kind,
+                Quarry
+                    | Storehouse
+                    | Harbor
+                    | Barracks
+                    | Guardhouse
+                    | Watchtower
+                    | Fortress
+                    | Lookout
+            );
+            assert_eq!(l.mailbox().fresh(), received, "{kind:?}");
+            let mut changed = false;
+            for (r, buttons) in ranges().zip(empty) {
+                changed |= inspection[r.clone()] != buttons;
+                inspection[r].copy_from_slice(&buttons);
+            }
+            assert_eq!(changed, received, "{kind:?} Post indicator");
+            frames.push(hash(&inspection));
             // Cover the workshop or store, dismiss only the foreground
             // settings panel and compare the restored composition.
             ui.toggle_priorities();

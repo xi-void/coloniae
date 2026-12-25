@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 pub(super) const BOARD: usize = 1;
 pub(super) const HELPER: usize = 0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stock {
     Low,
     Normal,
@@ -102,6 +102,19 @@ pub(super) fn occupy(
     at: Node,
     owner: u8,
 ) -> Result<u16, PlacementError> {
+    found(w, rules, at, owner, false)
+}
+
+/// Original free maps can overlap influence disks (Tor an Tor). Protect
+/// the building ring, but let Spread contest the outer ground. The shared
+/// campaign territory pass then derives all borders and totals together.
+pub(super) fn found(
+    w: &mut World,
+    rules: &WorldRules,
+    at: Node,
+    owner: u8,
+    free: bool,
+) -> Result<u16, PlacementError> {
     use Direction::*;
     let gate = w.neighbour(at, SouthEast);
     let mut ring = BTreeSet::new();
@@ -132,7 +145,13 @@ pub(super) fn occupy(
                 continue;
             }
             if w.owner(next).is_some() {
-                return Err(PlacementError::Contested);
+                if !free {
+                    return Err(PlacementError::Contested);
+                }
+                let old = w.get(Layer::Territory, next);
+                if old & 128 != 0 || old & 15 >= strength - 1 {
+                    continue;
+                }
             }
             region.insert(next, strength - 1);
             fringe.push_back(next);

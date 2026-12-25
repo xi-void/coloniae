@@ -68,7 +68,7 @@ fn required(m: Material) -> u16 {
 }
 impl Campaign {
     pub(crate) fn can_demolish(&self, n: Node) -> bool {
-        self.outcome != ResultState::Defeat
+        !self.halted()
             && !self.domain.captured.contains_key(&n)
             && !self.military.battles.iter().any(|b| b.target == n)
             && self
@@ -114,6 +114,14 @@ impl Campaign {
     }
 }
 impl Fleet {
+    pub(super) fn count_expeditions(&self, totals: &mut Overview) {
+        let afloat = self.vessels.iter().filter(|v| v.expedition).count() as u32;
+        totals.workers[Job::Builder as usize] += self.builders.len() as u32 + afloat;
+        for material in [Material::Board, Material::Stone] {
+            totals.wares[material as usize] += afloat * u32::from(required(material));
+        }
+    }
+
     pub fn valid(&self, w: &World, l: &Logistics) -> bool {
         let dock = |&f: &FlagId| {
             l.stores.contains_key(&f)
@@ -165,16 +173,23 @@ impl Fleet {
                 if b.started.is_some() || b.pending_output().is_some() {
                     return Err("Shipwright is busy");
                 }
-                let shore = fields::nearby(net.base.world, n, 8)
-                    .find(|&p| {
-                        net.queries().terrain(p).any_walk()
-                            && net.queries().object(p) == 0
-                            && !net.queries().has_road(p)
-                            && berth(net, p).is_some()
-                            && self.yards.values().all(|y| y.shore != p)
-                            && path(net, n, p, 16, false).is_some()
-                    })
-                    .ok_or("No reachable shipbuilding shore")?;
+                let Some(shore) = fields::nearby(net.base.world, n, 8).find(|&p| {
+                    net.queries().terrain(p).any_walk()
+                        && net.queries().object(p) == 0
+                        && !net.queries().has_road(p)
+                        && berth(net, p).is_some()
+                        && self.yards.values().all(|y| y.shore != p)
+                        && path(net, n, p, 16, false).is_some()
+                }) else {
+                    l.mailbox.post(
+                        l.tick,
+                        crate::logistics::mail::Notice::NoShore,
+                        Some(n),
+                        Some(BuildingKind::Shipyard as u8),
+                        0,
+                    );
+                    return Err("No reachable shipbuilding shore");
+                };
                 self.yards.insert(
                     n,
                     Yard {
@@ -263,6 +278,10 @@ impl Fleet {
                     .ok_or("No unowned port on this sea")?;
                 v.destination = Some(dest);
                 v.trip.route = route;
+                if v.landed() {
+                    l.mailbox
+                        .located(l.tick, crate::logistics::mail::Notice::Landed, v.position());
+                }
             }
             Order::Found | Order::Land(_) => {
                 let ship = self
@@ -316,6 +335,11 @@ impl Fleet {
                                 destination: None,
                                 revealed: None,
                             });
+                            l.mailbox.located(
+                                l.tick,
+                                crate::logistics::mail::Notice::ShipBuilt,
+                                at,
+                            );
                             y.boards = 0;
                             notify = true;
                         } else {
@@ -354,10 +378,13 @@ impl Fleet {
             false
         });
         for v in &mut self.vessels {
-            if !v.trip.walk(net.base.world, 16) {
-                continue;
+            let was_sailing = v.sailing();
+            let arrived = v.trip.walk(net.base.world, 16);
+            if was_sailing && v.landed() {
+                l.mailbox
+                    .located(l.tick, crate::logistics::mail::Notice::Landed, v.position());
             }
-            if v.destination.is_some() {
+            if !arrived || v.destination.is_some() {
                 continue;
             }
             if frame % 100 != 99 {
@@ -416,6 +443,11 @@ impl Fleet {
                     s.wares[m as usize] -= required(m)
                 }
                 s.workers[builder] -= 1;
+                l.mailbox.located(
+                    l.tick,
+                    crate::logistics::mail::Notice::ExpeditionReady,
+                    v.position(),
+                );
                 v.expedition = true;
                 v.loading = None;
                 notify = true;

@@ -310,3 +310,16 @@ fn installed_fire_cue_has_output_and_coalesces_adjacent_fires() {
     effects.mix(&mut block, 127);
     assert!(block.iter().any(|&v| v != 0));
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn installed_mail_cues_have_output() {
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    for id in [60, 64] {
+        let mut effects = Effects::load(&root).unwrap();
+        assert!(effects.start(id), "post cue {id}");
+        let mut block = [0; 4096];
+        effects.mix(&mut block, 127);
+        assert!(block.iter().any(|&v| v != 0), "silent post cue {id}");
+    }
+}

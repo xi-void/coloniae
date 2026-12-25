@@ -946,7 +946,10 @@ mod tests {
                 )
                 .unwrap();
             let future = snapshot(&pending);
-            assert_eq!(&future[8..10], &ordinary_version.to_le_bytes());
+            // The 500-tick journey crossed two short chart boundaries.
+            // Retain those samples alongside the pending cancellation.
+            assert!(!run.logistics().unwrap().history().is_empty());
+            assert_eq!(&future[8..10], &8u16.to_le_bytes());
             let mut loaded = Save::decode(&future).unwrap().resume(&run).unwrap();
             assert_eq!(
                 controls.tick(&mut run, w, &mut camera).as_deref(),

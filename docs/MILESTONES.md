@@ -45,7 +45,8 @@ They were reviewed and committed separately before M010.
 
 ### Current limits
 
-- **Partial integration.** The menu starts a single settlement in free play.
+- **Partial integration.** Free games reuse campaign economies, military and AI.
+  Losing an HQ can still end a player's game before all buildings fall.
   Intro and Credits are disabled. Expeditions and attacks have
   [mouse controls](M012_PLAYER_INTERACTION.md). Fleet navigation and
   combat behavior remain provisional. [M011](M011_AUDIO.md)
@@ -210,6 +211,9 @@ Keep this milestone focused on the original game.
 
 | Priority | Evidence required |
 |---|---|
+| [Economic reports](M013_HISTORY.md) | Compare Gold controls, production groups and 40-point periods. Check histories through replay and v7 import. |
+| [Player mail](M013_MAIL.md) | Verify senders, silence during temporary shortages, filtering, cue selection, camera, retention and restore. Verify the emergency program before enabling its sender. |
+| [Freies Spiel](M013_FREE_PLAY.md) | Exercise supported maps, human seat, leader profiles, stock, starts, sight, alliances and both goals. Revisit HQ loss and full AI decisions against DOS. |
 | Automatic traffic upgrades | Count successful enlistments and pickups net of decay. Change land surfaces and ordinary flags at 100. Verify one human and one physical donkey, busy and empty stores, splits, interruption, conservation and restored service. See [Gold evidence](M012_ROAD_USAGE.md). |
 | G01 and G02 | Compare working and idle mill sails, bakery smoke and armory smoke (`Waffenschmiede`) at matched production phases. Check the original offsets, cadence and shadows. |
 | W01 | Compare native roaming with the original. Follow an individual animal between nodes, distinguish motion from new spawns and verify hunting interactions. |
