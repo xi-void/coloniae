@@ -11,7 +11,7 @@ impl Logistics {
         if improved.len() == self.donkeys.len()
             || !self
                 .depots()
-                .any(|d| d.gate.is_none() && d.stock.workers[Job::Donkey as usize] != 0)
+                .any(|d| !self.exit_busy(d.flag) && d.stock.workers[Job::Donkey as usize] != 0)
         {
             return;
         }

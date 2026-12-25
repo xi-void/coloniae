@@ -40,15 +40,38 @@ fn step_offset(net: &Network, n: Node, d: crate::world::Direction, left: u8) -> 
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PlayFrame {
+    camera: Camera,
+    tick: u64,
+    overlays: interface::MapOverlays,
+    substep: u8,
+}
+
+#[derive(PartialEq, Eq)]
+struct VisibleTile {
+    node: Node,
+    corners: [Vertex; 4],
+    seen: [bool; 4],
+}
+
 pub struct Renderer<'a> {
     world: &'a World,
     gfx: &'a Graphics,
     last_view: Option<Camera>,
     sight: Option<usize>,
     terrain: Surface,
+    ground: Surface,
+    tiles: Vec<roads::Tile>,
+    styles: [Option<(usize, u8, u8)>; 7],
     indexed: Surface,
+    desktop: Surface,
+    live: Option<PlayFrame>,
+    interpolating: bool,
     pixels: Vec<u32>,
-    visible: Vec<(Node, [Vertex; 4])>,
+    projected: Vec<(Vertex, bool)>,
+    visible: Vec<VisibleTile>,
+    previous_tiles: Vec<VisibleTile>,
     cues: Vec<(Node, u8, u8)>,
     military_substep: u8,
     max_lift: i32,
@@ -74,9 +97,17 @@ impl<'a> Renderer<'a> {
             last_view: None,
             sight: None,
             terrain: Surface::new(size, 0),
+            ground: Surface::new(size, 0),
+            tiles: Vec::new(),
+            styles: [None; 7],
             indexed: Surface::new(size, 0),
+            desktop: Surface::new(size, 0),
+            live: None,
+            interpolating: false,
             pixels: vec![0; (size.w * size.h) as usize],
+            projected: Vec::new(),
             visible: Vec::new(),
+            previous_tiles: Vec::new(),
             cues: Vec::new(),
             military_substep: 0,
             max_lift: i32::from(highest) * HEIGHT_SCALE,
@@ -84,7 +115,8 @@ impl<'a> Renderer<'a> {
     }
 
     pub fn draw(&mut self, camera: Camera, phase: u8, palette_step: usize) -> &[u32] {
-        self.compose(camera, phase, palette_step, None, None, None)
+        self.paint_world(camera, phase, None, None, None);
+        self.expand(palette_step, false)
     }
 
     pub fn draw_roads(
@@ -95,14 +127,8 @@ impl<'a> Renderer<'a> {
         net: &Network<'_>,
         sprites: &FlagSprites,
     ) -> &[u32] {
-        self.compose(
-            camera,
-            phase,
-            palette_step,
-            Some((net, sprites)),
-            None,
-            None,
-        )
+        self.paint_world(camera, phase, Some((net, sprites)), None, None);
+        self.expand(palette_step, false)
     }
 
     pub fn draw_settlement(
@@ -113,14 +139,14 @@ impl<'a> Renderer<'a> {
         flags: &FlagSprites,
         workers: &Workers,
     ) -> &[u32] {
-        self.compose(
+        self.paint_world(
             camera,
             run.simulation().animation(),
-            palette_step,
             Some((run.network(), flags)),
             run.logistics().map(|_| (run, workers)),
             None,
-        )
+        );
+        self.expand(palette_step, false)
     }
 
     pub fn military_substep(&mut self, fraction: u8) {
@@ -135,14 +161,59 @@ impl<'a> Renderer<'a> {
         workers: &Workers,
         ui: &Interface,
     ) -> &[u32] {
-        self.compose(
+        self.live = None;
+        self.draw_live(camera, palette_step, run, (flags, workers), ui, || None)
+    }
+
+    /// The host keeps one renderer per live replay and replaces it on load.
+    /// Only a step can change that replay's world. Independent snapshots
+    /// should use draw_play, which always repaints the object layer.
+    pub fn draw_live(
+        &mut self,
+        camera: Camera,
+        palette_step: usize,
+        run: &Replay<'_>,
+        (flags, workers): (&FlagSprites, &Workers),
+        ui: &Interface,
+        sample: impl FnOnce() -> Option<(i32, i32)>,
+    ) -> &[u32] {
+        let camera = camera.with_resolution(self.indexed.size);
+        let frame = PlayFrame {
             camera,
-            run.simulation().animation(),
-            palette_step,
-            Some((run.network(), flags)),
-            run.logistics().map(|_| (run, workers)),
-            Some(ui),
-        )
+            tick: run.simulation().ticks(),
+            overlays: ui.map_overlays(run.network()),
+            substep: self.military_substep,
+        };
+        let reuse = self.live.is_some_and(|mut last| {
+            if !self.interpolating {
+                last.substep = frame.substep;
+            }
+            last == frame
+        });
+        if !reuse {
+            self.paint_world(
+                camera,
+                run.simulation().animation(),
+                Some((run.network(), flags)),
+                run.logistics().map(|_| (run, workers)),
+                Some(ui),
+            );
+            self.live = Some(frame);
+        }
+        // Keep the world and its cues intact. Repaint all interactive elements
+        // including selection markers, the hand and hover state on every frame.
+        self.desktop.copy_from_slice(&self.indexed);
+        if run.logistics().is_some() {
+            ui.draw(
+                &mut self.desktop,
+                self.gfx,
+                camera,
+                run,
+                (flags, Some(workers)),
+                sample,
+            );
+        }
+        self.expand(palette_step, true)
     }
 
     /// Animation cues on the most recent visible frame. Reading this list
@@ -151,22 +222,23 @@ impl<'a> Renderer<'a> {
         &self.cues
     }
 
-    fn compose(
+    fn paint_world(
         &mut self,
         camera: Camera,
         phase: u8,
-        palette_step: usize,
         construction: Option<(&Network<'_>, &FlagSprites)>,
         session: Option<(&Replay, &Workers)>,
         ui: Option<&Interface>,
-    ) -> &[u32] {
+    ) {
+        self.live = None;
+        self.interpolating = false;
         let camera = camera.with_resolution(self.indexed.size);
         self.cues.clear();
         let economy = session.and_then(|(r, a)| r.logistics().map(|l| (l, a)));
         let campaign = session.and_then(|(r, _)| r.campaign());
         let installed = construction;
         let construction = installed.map(|(net, roman)| {
-            let home = match (campaign.filter(|c| c.is_free()), economy) {
+            let home = match (campaign, economy) {
                 (Some(c), Some((_, art))) => art.national(roman, c.cast(0)),
                 _ => roman,
             };
@@ -177,27 +249,51 @@ impl<'a> Renderer<'a> {
             .zip(economy)
             .map(|(c, (l, _))| c.flag_bands(self.world, l));
         let grades = construction.map(|(net, _)| net.grades());
-        if grades.map_or(!self.grades.is_empty(), |new| new != &self.grades) {
+        let graded = grades.map_or(!self.grades.is_empty(), |new| new != &self.grades);
+        if graded {
             self.grades = grades.cloned().unwrap_or_default();
-            self.last_view = None;
         }
         // Sight grows monotonically within a run. Loading starts a clean renderer.
         let sight = campaign.map(|c| c.explored_count());
-        if self.sight != sight {
-            self.last_view = None;
-            self.sight = sight
-        }
-        if self.last_view != Some(camera) {
-            self.paint_terrain(camera, campaign);
+        let changed = graded || self.sight != sight;
+        if self.last_view != Some(camera) || changed {
+            self.paint_terrain(camera, campaign, changed);
+            self.sight = sight;
+            self.tiles.clear();
             self.last_view = Some(camera);
         }
-        self.indexed.copy_from_slice(&self.terrain);
-        if let Some((net, _)) = construction {
+        if let Some((net, home)) = construction {
+            // DrawTile takes slot zero from the territorial owner's list.
+            // Free-game colors can differ from the compact owner IDs.
+            let mut borders = [None; 7];
+            if let Some((_, workers)) = economy {
+                borders[0] = Some((home, 0));
+                if let Some(c) = campaign {
+                    let roman = installed.unwrap().1;
+                    for side in c.opponents() {
+                        let owner = side.depot().owner;
+                        let flags = workers.national(roman, c.cast(owner));
+                        borders[usize::from(owner)] = Some((flags, c.color_slot(owner)));
+                    }
+                }
+            }
+            let q = net.queries();
             let preview = ui
                 .map_or_else(|| net.draft(), |ui| ui.visible_draft(net))
                 .is_some();
-            for &(n, corners) in &self.visible {
-                if campaign.is_some_and(|c| !c.seen(n)) {
+            // Compare actual visible inputs. A road upgrade, a pending draft
+            // and a transfer can all change pixels without moving the camera.
+            let styles =
+                borders.map(|entry| entry.map(|(art, color)| (art.nation, art.set, color)));
+            let mut dirty = self.tiles.len() != self.visible.len() || styles != self.styles;
+            self.styles = styles;
+            self.tiles
+                .resize(self.visible.len(), roads::Tile::default());
+            for (view, tile) in self.visible.iter().zip(&mut self.tiles) {
+                let n = view.node;
+                if !view.seen[0] {
+                    dirty |= *tile != roads::Tile::default();
+                    *tile = roads::Tile::default();
                     continue;
                 }
                 let mut byte = if preview {
@@ -213,11 +309,53 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                if byte != 0 {
-                    let mountain = self.world.mountain_road(n) || net.mountain_surface(n);
-                    roads::paint(&mut self.indexed, self.gfx, corners, byte, mountain);
+                let mountain =
+                    byte != 0 && (self.world.mountain_road(n) || net.mountain_surface(n));
+                let edges = if economy.is_some() {
+                    q.border_edges(n)
+                } else {
+                    0
+                };
+                let owner = if edges != 0 { q.owner(n) } else { None };
+                let next = roads::Tile {
+                    byte,
+                    mountain,
+                    edges,
+                    owner,
+                };
+                dirty |= *tile != next;
+                *tile = next;
+            }
+            if dirty {
+                self.ground.copy_from_slice(&self.terrain);
+                for (view, tile) in self.visible.iter().zip(&self.tiles) {
+                    let corners = view.corners;
+                    if tile.byte != 0 {
+                        roads::paint(
+                            &mut self.ground,
+                            self.gfx,
+                            corners,
+                            tile.byte,
+                            tile.mountain,
+                        );
+                    }
+                    if let Some((art, color)) = tile.owner.and_then(|p| borders[usize::from(p)]) {
+                        if let Some(stone) = art.shape(0) {
+                            settlement::border(
+                                &mut self.ground,
+                                self.gfx,
+                                corners,
+                                tile.edges,
+                                stone,
+                                color,
+                            );
+                        }
+                    }
                 }
             }
+            self.indexed.copy_from_slice(&self.ground);
+        } else {
+            self.indexed.copy_from_slice(&self.terrain);
         }
         let mut fauna = std::collections::BTreeMap::new();
         if let Some((l, _)) = economy {
@@ -297,8 +435,10 @@ impl<'a> Renderer<'a> {
                 note_door(at, motion);
             }
         }
-        for &(n, corners) in &self.visible {
-            if campaign.is_some_and(|c| !c.seen(n)) {
+        for view in &self.visible {
+            let n = view.node;
+            let corners = view.corners;
+            if !view.seen[0] {
                 continue;
             }
             let Vertex { x, y, .. } = corners[0];
@@ -321,7 +461,6 @@ impl<'a> Renderer<'a> {
                                 band: flag_bands.as_mut().map_or(0, |classify| classify(n)),
                             })
                         };
-                    paint.border(corners, net.queries().border_edges(n));
                     if l.has_headquarters() && n == l.depot().position {
                         if let Some((file, [pic, shade, door])) =
                             campaign.and_then(|c| c.tent().map(|t| (c.bobs(), t)))
@@ -565,6 +704,7 @@ impl<'a> Renderer<'a> {
                         phase,
                     };
                     if motion.speed != 0 {
+                        self.interpolating = true;
                         motion.remaining =
                             motion.remaining.saturating_add(15 - self.military_substep);
                     }
@@ -654,20 +794,18 @@ impl<'a> Renderer<'a> {
                 }
             }
         }
-        if let (Some(ui), Some((_, flags)), Some((run, workers))) = (ui, installed, session) {
-            ui.draw(
-                &mut self.indexed,
-                self.gfx,
-                camera,
-                run,
-                flags,
-                Some(workers),
-            );
-        }
+    }
+
+    fn expand(&mut self, palette_step: usize, with_desktop: bool) -> &[u32] {
+        let indexed = if with_desktop {
+            &self.desktop
+        } else {
+            &self.indexed
+        };
         let mut colors = self.gfx.palette;
         colors[240..248].rotate_left(palette_step % 8);
         colors[248..252].rotate_left(palette_step % 4);
-        for (out, &id) in self.pixels.iter_mut().zip(self.indexed.iter()) {
+        for (out, &id) in self.pixels.iter_mut().zip(indexed.iter()) {
             *out = colors[usize::from(id)];
         }
         &self.pixels
@@ -689,15 +827,11 @@ impl<'a> Renderer<'a> {
         &self.pixels
     }
 
-    fn paint_terrain(
+    fn project_tiles(
         &mut self,
         camera: Camera,
         campaign: Option<&crate::logistics::campaign::Campaign>,
     ) {
-        let delta = self
-            .last_view
-            .map(|old| camera.scroll_from(old, self.world));
-        let exposed = scroll_terrain(&mut self.terrain, delta);
         self.visible.clear();
         let size = self.terrain.size;
         let origin_x = camera.x - size.w / 2;
@@ -741,70 +875,124 @@ impl<'a> Renderer<'a> {
                 light,
             }
         };
-        let lower = |n| world.get(Layer::Lower, n) & 63;
-        let right_tex = |n| world.get(Layer::Right, n) & 63;
+        // A vertex belongs to several faces. Sample height, grading,
+        // illumination and sight once, keeping the unwrapped screen position.
+        let pitch = (right - left + 3) as usize;
+        self.projected.clear();
+        for y in top..=bottom + 1 {
+            for x in left - 1..=right + 1 {
+                let n = Node { x, y };
+                let seen = campaign.is_none_or(|c| c.seen(world.wrap(n)));
+                self.projected.push((vertex(n), seen));
+            }
+        }
         for y in top..=bottom {
             for x in left..=right {
-                let n = Node { x, y };
-                let e = n.adjacent(East);
-                let se = n.adjacent(SouthEast);
-                let sw = n.adjacent(SouthWest);
-                let a = vertex(n);
-                let (b, c, d) = (vertex(e), vertex(se), vertex(sw));
-                self.visible.push((world.wrap(n), [a, b, c, d]));
-                for &clip in &exposed {
-                    if !clip.intersects([a, b, c, d]) {
-                        continue;
+                let i = (y - top) as usize * pitch + (x - left + 1) as usize;
+                let se = i + pitch + (y & 1) as usize;
+                let points = [i, i + 1, se, se - 1].map(|j| self.projected[j]);
+                self.visible.push(VisibleTile {
+                    node: world.wrap(Node { x, y }),
+                    corners: points.map(|p| p.0),
+                    seen: points.map(|p| p.1),
+                });
+            }
+        }
+    }
+
+    fn paint_terrain(
+        &mut self,
+        camera: Camera,
+        campaign: Option<&crate::logistics::campaign::Campaign>,
+        terrain_changed: bool,
+    ) {
+        let world = self.world;
+        let size = self.terrain.size;
+        let mut changed = Clip::empty(size);
+        if let Some(old) = self.last_view.filter(|_| terrain_changed) {
+            let (dx, dy) = camera.scroll_from(old, world);
+            // Compare at the same camera before shifting. A grade can move
+            // a face and relight its neighbors. Include both footprints.
+            std::mem::swap(&mut self.visible, &mut self.previous_tiles);
+            self.project_tiles(old, campaign);
+            for (before, after) in self.previous_tiles.iter().zip(&self.visible) {
+                if before != after {
+                    for corners in [before.corners, after.corners] {
+                        changed.include(corners.map(|v| v.moved(dx, dy)), size);
                     }
-                    let lower_face = [a.moved(0, -1), c.moved(1, 1), d.moved(-1, 1)];
-                    let right_face = [a.moved(-1, -1), b.moved(1, -1), c.moved(0, 1)];
-                    let (lo, rt) = (lower(n), right_tex(n));
-                    let gfx = self.gfx;
-                    let dst = &mut self.terrain;
-                    // Gold draws a partial fringe at one quarter of normal illumination.
-                    let [a_seen, b_seen, c_seen, d_seen] =
-                        [n, e, se, sw].map(|p| campaign.is_none_or(|s| s.seen(world.wrap(p))));
-                    let lower_seen = u8::from(a_seen) + u8::from(c_seen) + u8::from(d_seen);
-                    let right_seen = u8::from(a_seen) + u8::from(b_seen) + u8::from(c_seen);
-                    let mut draw = |mut points: [Vertex; 3],
-                                    mut mat: crate::assets::Material,
-                                    transparent,
-                                    seen: u8| {
-                        if seen == 0 {
-                            return;
-                        }
-                        if seen < 3 {
-                            for p in &mut points {
-                                p.light = if mat.flat { 16 } else { p.light >> 2 }
-                            }
-                            mat.flat = false;
-                        }
-                        triangle(dst, gfx, points, mat, transparent, clip)
-                    };
-                    draw(lower_face, gfx.material(lo, Face::Lower), false, lower_seen);
-                    draw(right_face, gfx.material(rt, Face::Right), false, right_seen);
-                    let mut blend = |v: [Vertex; 3], center, ground, neighbors: [u8; 3], seen| {
-                        for (i, other) in neighbors.into_iter().enumerate() {
-                            if let Some(mat) = gfx.blend(ground, other) {
-                                draw([v[i], v[(i + 1) % 3], center], mat, true, seen)
-                            }
-                        }
-                    };
-                    blend(
-                        lower_face,
-                        centroid(a, c, d),
-                        lo,
-                        [rt, right_tex(sw), right_tex(n.adjacent(West))],
-                        lower_seen,
-                    );
-                    blend(
-                        right_face,
-                        centroid(a, b, c),
-                        rt,
-                        [lower(n.adjacent(NorthEast)), lower(e), lo],
-                        right_seen,
-                    );
                 }
+            }
+        }
+        let [horizontal, vertical] = if self.last_view == Some(camera) {
+            [Clip::empty(size); 2]
+        } else {
+            self.project_tiles(camera, campaign);
+            let delta = self.last_view.map(|old| camera.scroll_from(old, world));
+            scroll_terrain(&mut self.terrain, delta)
+        };
+        changed.clear(&mut self.terrain);
+        // Replay all faces intersecting a damaged rectangle in draw order.
+        let exposed = [horizontal, vertical, changed];
+        let lower = |n| world.get(Layer::Lower, n) & 63;
+        let right_tex = |n| world.get(Layer::Right, n) & 63;
+        for tile in &self.visible {
+            let n = tile.node;
+            let [a, b, c, d] = tile.corners;
+            for &clip in &exposed {
+                if !clip.intersects([a, b, c, d]) {
+                    continue;
+                }
+                let lower_face = [a.moved(0, -1), c.moved(1, 1), d.moved(-1, 1)];
+                let right_face = [a.moved(-1, -1), b.moved(1, -1), c.moved(0, 1)];
+                let (lo, rt) = (lower(n), right_tex(n));
+                let gfx = self.gfx;
+                let dst = &mut self.terrain;
+                // Gold draws a partial fringe at one quarter of normal illumination.
+                let [a_seen, b_seen, c_seen, d_seen] = tile.seen;
+                let lower_seen = u8::from(a_seen) + u8::from(c_seen) + u8::from(d_seen);
+                let right_seen = u8::from(a_seen) + u8::from(b_seen) + u8::from(c_seen);
+                let mut draw = |mut points: [Vertex; 3],
+                                mut mat: crate::assets::Material,
+                                transparent,
+                                seen: u8| {
+                    if seen == 0 {
+                        return;
+                    }
+                    if seen < 3 {
+                        for p in &mut points {
+                            p.light = if mat.flat { 16 } else { p.light >> 2 }
+                        }
+                        mat.flat = false;
+                    }
+                    triangle(dst, gfx, points, mat, transparent, clip)
+                };
+                draw(lower_face, gfx.material(lo, Face::Lower), false, lower_seen);
+                draw(right_face, gfx.material(rt, Face::Right), false, right_seen);
+                let mut blend = |v: [Vertex; 3], center, ground, neighbors: [u8; 3], seen| {
+                    for (i, other) in neighbors.into_iter().enumerate() {
+                        if let Some(mat) = gfx.blend(ground, other) {
+                            draw([v[i], v[(i + 1) % 3], center], mat, true, seen)
+                        }
+                    }
+                };
+                blend(
+                    lower_face,
+                    centroid(a, c, d),
+                    lo,
+                    [
+                        rt,
+                        right_tex(n.adjacent(SouthWest)),
+                        right_tex(n.adjacent(West)),
+                    ],
+                    lower_seen,
+                );
+                blend(
+                    right_face,
+                    centroid(a, b, c),
+                    rt,
+                    [lower(n.adjacent(NorthEast)), lower(n.adjacent(East)), lo],
+                    right_seen,
+                );
             }
         }
     }
@@ -861,10 +1049,7 @@ fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2]
         }
     };
     for clip in [horizontal, vertical] {
-        for y in clip.top..clip.bottom {
-            let row = y as usize * stride;
-            terrain[row + clip.left as usize..row + clip.right as usize].fill(0);
-        }
+        clip.clear(terrain);
     }
     [horizontal, vertical]
 }

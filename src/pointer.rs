@@ -237,6 +237,26 @@ impl Pointer {
         used
     }
 
+    /// Refresh only the visible software hand. Leave the input event queue
+    /// and the press/release sample used for hit testing untouched.
+    pub fn position(&self) -> Option<Point> {
+        let p = self
+            .connection
+            .query_pointer(self.window)
+            .ok()?
+            .reply()
+            .ok()?;
+        if !p.same_screen
+            || p.mask.intersects(
+                x11rb::protocol::xproto::KeyButMask::BUTTON1
+                    | x11rb::protocol::xproto::KeyButMask::BUTTON3,
+            )
+        {
+            return None;
+        }
+        self.view.logical((p.win_x.into(), p.win_y.into()))
+    }
+
     pub fn move_to(&self, p: Point) -> bool {
         self.warp(self.view.physical(p))
     }

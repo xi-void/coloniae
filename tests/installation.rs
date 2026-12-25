@@ -503,16 +503,17 @@ fn hq_demo_handoffs_match_replay_and_original_art_fixtures() {
                 }
             }
         }
+        // Whole-frame checks include the owner stones and flags in M013_BORDERS.md.
         let expected = match t {
-            0 => 0x8ff17f9f64895e32u64,
-            20 => 0x6d1aae33e605e045,
-            78 => 0x87ad2ff3240a8d94,
-            120 => 0x62527247c4b8d4f5,
-            130 => 0x3a5e60eadbcd3651,
-            161 => 0x3e03ea4bc129e329,
-            187 => 0xf737ca15faf611de,
-            218 => 0xda1736817f0b59d0,
-            253 => 0xe9267b1cd9975e26,
+            0 => 0xd823289fe4240a38u64,
+            20 => 0x34945fce19fbe83b,
+            78 => 0x01d57f3a14525f8a,
+            120 => 0x76d7ab7f68b1c10f,
+            130 => 0x7f8d5c04e7339d33,
+            161 => 0xe077ad5809e319e7,
+            187 => 0x3e4a3d7fa6da01e4,
+            218 => 0x135f9611895133b6,
+            253 => 0xb9f0d7000914146c,
             _ => continue,
         };
         let mut shifted = camera;
@@ -587,29 +588,38 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     let world = run.world();
     let camera = Camera::at(world, Node { x: 33, y: 39 });
     let mut scene = Renderer::new(world, &gfx);
-    let tree = Node { x: 29, y: 41 };
+    let mut stationary = Renderer::new(world, &gfx);
+    let tree = Node { x: 28, y: 41 };
     let mut steps = Vec::new();
     let mut progress = Vec::new();
     let mut chain = Vec::new();
     let mut board = None;
-    // The ready sites at 1149 and 2637 have open doors. At 3213 a
-    // worker crosses a doorway. Other timber checkpoints stay unchanged.
+    // Keep the earlier native sample times and also check the new
+    // leveling, construction, sawing and first return ticks. The gate
+    // order changes both worker positions and which log returns first.
     let frames = [
-        (21, 0x7815ca1755c5a60eu64),
-        (480, 0xb56d296251dba77fu64),
-        (810, 0x69cd4af9e3bf32d2u64),
-        (1149, 0x431ffaac252c0f27u64),
-        (1430, 0xed3d5d8d05ce7029u64),
-        (1435, 0xda86a983a16ca439u64),
-        (1700, 0xca0bee7715cd19e3u64),
-        (2204, 0x1144d33a80186f57u64),
-        (2637, 0x6bdec6e5497210dau64),
-        (2900, 0x6d84a402806c7469u64),
-        (3117, 0x8ddff3007dfe3321u64),
-        (3213, 0x4a75a9a005a00238u64),
-        (3360, 0x206df67c6d022403u64),
+        (21, 0x95b714e8f9a31184u64),
+        (480, 0xb27bed218231a68eu64),
+        (691, 0x33ce3a40025eb192u64),
+        (810, 0x02287585c27e66e2u64),
+        (1053, 0x4a76ba902da946f9u64),
+        (1149, 0xe6211a48bfa601dbu64),
+        (1338, 0xd16bf1ea01a8d312u64),
+        (1430, 0xd67893001030a872u64),
+        (1435, 0x6169a5c9dcf4ad8au64),
+        (1700, 0x6e114d0430235978u64),
+        (2204, 0x1ae54da217cddb4au64),
+        (2637, 0x80db94e310ffabcfu64),
+        (2685, 0x0b5408f02d26221cu64),
+        (2900, 0xe7b205da6fe7a88au64),
+        (3117, 0x2eb3cf5c10d64c8fu64),
+        (3213, 0xba8e0c163b7a7b16u64),
+        (3261, 0xba8e0c163b7a7b16u64),
+        (3357, 0xc138b39d22c35742u64),
+        (3360, 0x110f799c30ba21bfu64),
+        (3499, 0x92282897ef922ee2u64),
     ];
-    for t in 1..=3360 {
+    for t in 1..=3499 {
         let applied = run.step();
         assert_eq!(applied, twin.step());
         for c in applied {
@@ -654,12 +664,23 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
         if let Some(&(_, expected)) = frames.iter().find(|&&(n, _)| n == t) {
             let mut pan = camera;
             pan.pan(world, 33, -17);
-            scene.draw_settlement(pan, 5, &run, &flags, &art);
+            // Leveling changes both face bounds and neighboring light.
+            // Exercise the first draw after the edit, before scrolling back.
+            let mut fresh_pan = Renderer::new(world, &gfx);
+            assert!(
+                scene.draw_settlement(pan, 5, &run, &flags, &art)
+                    == fresh_pan.draw_settlement(pan, 5, &run, &flags, &art),
+                "stale moving view {t}"
+            );
             let pixels = scene.draw_settlement(camera, 0, &run, &flags, &art);
             let mut fresh = Renderer::new(world, &gfx);
             assert!(
                 pixels == fresh.draw_settlement(camera, 0, &run, &flags, &art),
                 "stale redraw {t}"
+            );
+            assert!(
+                stationary.draw_settlement(camera, 0, &run, &flags, &art) == pixels,
+                "stale stationary view {t}"
             );
             let actual = pixels.iter().fold(0xcbf29ce484222325u64, |acc, &p| {
                 (acc ^ u64::from(p)).wrapping_mul(0x100000001b3)
@@ -671,7 +692,7 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     assert_eq!(steps, [0, 1, 2, 3]);
     assert_eq!(
         progress.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
-        [1, 658, 1149, 1435, 2637, 3117, 3360]
+        [1, 691, 1053, 1338, 2685, 3261, 3499]
     );
     assert_eq!(
         chain,
@@ -684,12 +705,12 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     );
     let l = run.logistics().unwrap();
     let e = l.economy();
-    assert_eq!(e.first_return, Some((3360, tree, board.unwrap())));
+    assert_eq!(e.first_return, Some((3499, tree, board.unwrap())));
     assert_eq!(
         (e.boards_used, e.stones_used, e.felled, e.logs_used),
         (4, 2, 3, 2)
     );
-    assert_eq!(&l.depot().stock.wares()[..3], &[23, 41, 66]);
+    assert_eq!(&l.depot().stock.wares()[..3], &[24, 41, 66]);
     assert_eq!(l.depot().stock.workers()[19..21], [10, 6]);
     assert!(l.buildings().all(|b| b.staffed()));
 }
@@ -914,7 +935,7 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
             .input(&run, &mut c, &flags, Some(p), false, false)
             .is_none());
     }
-    assert_eq!(draw(&mut scene, c, &ui), 0xf905d4701f6dd839);
+    assert_eq!(draw(&mut scene, c, &ui), 0x8d384d996f9c2fef);
     assert_ne!(hashes[2], hashes[3]);
     assert!(ui.dismiss());
     for (p, left, right) in [
@@ -938,12 +959,12 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
     assert_eq!(
         hashes,
         [
-            0x887bab68b6639391,
-            0xa69c6f7bd61d995f,
+            0x76352c0574d44407,
+            0xa6f03f4ae6dbf79d,
             // Both stock pages default to Gold’s illuminated Auslagern control.
-            0x0132104c1fe42f8c,
-            0x49c888b55c63d406,
-            0xfdb9351f0a6104ca
+            0xba69ead3ccfebfae,
+            0xf9fffd84b9368f20,
+            0x5f9c7a6f94fdd080
         ]
     );
 }
@@ -1014,9 +1035,10 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             if t >= 15000 {
                 assert!(a.logistics().unwrap().mailbox().fresh());
                 let expected = if t == 15000 {
-                    0xac972e8afb909f3c
+                    0x8bc0ded8cafa0f82
                 } else {
-                    0x543c31889d125c0d
+                    // The westbound donkey carries ware 812 here.
+                    0xb5e6a07518f2f03d
                 };
                 assert_eq!(pixel_hash(frame), expected);
             }
@@ -1037,9 +1059,9 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             0x34e81c310f3bd1f2,
             // These native frames include the active production doors in
             // addition to mill, chimney and traffic effects.
-            0x44af6066f08ca038,
-            0x680d7ccfec90581d,
-            0x89f854eef967d141
+            0xcff05775c23b803f,
+            0x08a8313368bf999f,
+            0xff60ce949e3843d1
         ]
     );
     let l = a.logistics().unwrap();
@@ -1287,20 +1309,20 @@ fn gold_distribution_tabs_buttons_and_non_interactive_bars() {
     assert_eq!(
         hashes,
         [
-            0xcf087819a840c1ae,
-            0x91245fb6b386335f,
-            0x35e4b2d73a3c7234,
-            0x1fddc655a8e46a7d,
-            0x11e592833bd3c682,
-            0xce95b24c9a4a387f,
-            0xd728dbf32968880a,
-            0xc06fe071d3f982fa,
-            0xdce71779695aa82f,
-            0x575c60daac49bffd,
+            0x410600e05bcd1868,
+            0xbb43aadb9da6fca5,
+            0x98e075928221dcfe,
+            0x029c1ca6455e5b43,
+            0xe38c0a9f09f9ab3c,
+            0x2058c4a1e7f70d05,
+            0x8554942c45ed88f4,
+            0xab075105cd51dba4,
+            0x97c1dc4ecad83cf5,
+            0xd88a776c2691ccc3,
             // Hauptauswahl with five live reports and the pointer on
             // Werkzeuge. The following tools panel is unchanged.
-            0xbc7310f25c57346f,
-            0x1171bcedf4ff34d6
+            0xb29d550efff65b35,
+            0x7cfab71dedc58a54
         ]
     );
 }
@@ -1750,7 +1772,7 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
         run.logistics().unwrap().depot().position,
         Node { x: 33, y: 38 }
     );
-    assert_eq!(hashes, [14650683440231730062, 2309370520911860257]);
+    assert_eq!(hashes, [7988931101587546988, 2309370520911860257]);
 }
 
 #[test]
@@ -1880,6 +1902,7 @@ fn gold_options_audio_panels_documents_and_host_events() {
 #[ignore = "requires German Gold game files"]
 fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
     use settlers2_rs::{
+        assets::Workers,
         logistics::{BuildingKind, GoldStart, Job, Manage, Policy, Stock, ECONOMY_MAP},
         roads::Edit,
         sim::replay::{
@@ -1940,6 +1963,11 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
         ));
     }
     let road = run.network().flag(home).unwrap().exits[Direction::East as usize].unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let art = Workers::load(&dir, &gfx, &flags).unwrap();
+    let mut scene = Renderer::new(run.world(), &gfx);
+    let camera = Camera::at(run.world(), Node { x: 14, y: 52 });
     let mut twin = None::<Replay>;
     let mut promotion = None;
     let mut loaded = None;
@@ -1968,6 +1996,29 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
                 stock
             );
         }
+        // The animal picks up a stone, reaches the store, disappears
+        // inside for one tick and emerges empty. See M013_DONKEYS.md.
+        let expected = match tick {
+            20740 => Some(0xc64727f4),
+            20741 => Some(0xf91639c8),
+            20742 => Some(0x2e5fdc16),
+            20795 => Some(0x6cf60323),
+            20796 => Some(0x46153c4c),
+            20797 => Some(0x4f6709cd),
+            _ => None,
+        };
+        if let Some(expected) = expected {
+            let checkpoint = run.checkpoint();
+            let frame = scene.draw_settlement(camera, 0, &run, &flags, &art);
+            let mut crc = crc32fast::Hasher::new();
+            for row in &frame.as_chunks::<WIDTH>().0[320..432] {
+                for pixel in &row[408..616] {
+                    crc.update(&pixel.to_be_bytes()[1..]);
+                }
+            }
+            assert_eq!(crc.finalize(), expected, "pack delivery at tick {tick}");
+            assert!(run.checkpoint() == checkpoint);
+        }
         if (net.road_age(road) == Some(99) && twin.is_none()) || loaded == Some(tick) {
             if let Some(other) = &twin {
                 assert!(other.checkpoint() == run.checkpoint());
@@ -1981,8 +2032,9 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
             twin = Some(Save::decode(&bytes).unwrap().resume(&run).unwrap());
         }
     }
-    // Native replay markers, independent of the DOS upgrade counter check.
-    assert_eq!((promotion, loaded), (Some(20683), Some(20710)));
+    // The counter still crosses 100 on the same tick. An export now
+    // takes the first free gate before the donkey leaves one turn later.
+    assert_eq!((promotion, loaded), (Some(20683), Some(20742)));
     assert!(twin.unwrap().checkpoint() == run.checkpoint());
 }
 
@@ -2023,7 +2075,9 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
         (1, Woodcutter, at(29, 39), at(33, 39)),
         (2, Quarry, at(35, 38), at(33, 39)),
         (3, Sawmill, at(34, 40), at(33, 39)),
-        (6004, Forester, at(28, 40), at(30, 40)),
+        // The tree at (28,40) is still standing at 6004 in this economy.
+        // Build one tile west on open land instead.
+        (6004, Forester, at(27, 40), at(30, 40)),
         (10006, Barracks, at(35, 30), at(35, 39)),
         (16007, Barracks, at(35, 23), at(35, 31)),
         (22008, Barracks, at(35, 17), at(36, 24)),
@@ -2071,10 +2125,10 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
     };
     let mut twin = None::<Replay>;
     let mut entries = vec![];
-    for tick in 1..=49_593 {
+    for tick in 1..=49_633 {
         let chapter = run.campaign().unwrap();
         assert_eq!(chapter.result(), ResultState::Playing);
-        if matches!(tick, 22001 | 49561) {
+        if matches!(tick, 22001 | 49601) {
             let bytes = Save::capture(&run, &name, Scenario::Settlement)
                 .unwrap()
                 .encode()
@@ -2098,7 +2152,7 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
         if let Some(other) = &mut twin {
             assert_eq!(advance(other, tick), diary);
             assert_eq!(other.step(), actions);
-            if tick % 1000 == 0 || tick == 49560 {
+            if tick % 1000 == 0 || tick == 49600 {
                 assert!(run.checkpoint() == other.checkpoint(), "tick {tick}");
             }
         }
@@ -2296,10 +2350,96 @@ fn all_game_desktops_keep_ui_controls_centered_and_accessible() {
 }
 
 #[test]
+#[ignore = "requires German Gold game files"]
+fn live_frames_match_fresh_worlds_and_sample_the_hand_without_moving_the_selection() {
+    use minifb::Key;
+    use settlers2_rs::{
+        assets::{InterfaceArt, Workers},
+        logistics::{GoldStart, Stock},
+        render::{Interface, Resolution},
+    };
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let start = map.start.unwrap();
+    let mut run = Replay::with_hq(
+        &mut map.world,
+        gfx.rules(),
+        start,
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mode = Resolution::ALL[3];
+    let mut ui = Interface::with_resolution(InterfaceArt::load(&dir, &gfx).unwrap(), mode);
+    let mut scene = Renderer::with_resolution(run.world(), &gfx, mode);
+    let mut c = Camera::at_site(run.world(), run.network(), start).with_resolution(mode);
+    let art = (&flags, &workers);
+    for step in 0..15 {
+        match step {
+            1 => ui.toggle_aid(),
+            2 => {
+                ui.map_key(Key::C, false, &run, &mut c);
+            }
+            3 => {
+                ui.map_key(Key::S, false, &run, &mut c);
+            }
+            4 => ui.toggle_priorities(),
+            5 => ui.toggle_main(),
+            6 => {
+                ui.dismiss();
+                ui.dismiss();
+            }
+            7 => c.pan(run.world(), 9, -11),
+            8 => {
+                run.step();
+            }
+            _ => {}
+        }
+        let before = run.checkpoint();
+        ui.input(&run, &mut c, &flags, Some((208 + step, 120)), false, false);
+        let mut fresh = Renderer::with_resolution(run.world(), &gfx, mode);
+        for cycle in [0, 3, 5] {
+            let frame = scene.draw_live(c, cycle, &run, art, &ui, || None);
+            assert!(frame == fresh.draw_play(c, cycle, &run, &flags, &workers, &ui));
+            assert_eq!(scene.cues(), fresh.cues());
+        }
+        assert!(run.checkpoint() == before);
+    }
+    let before = scene.draw_live(c, 0, &run, art, &ui, || None).to_vec();
+    let moved = scene.draw_live(c, 0, &run, art, &ui, || Some((620, 340)));
+    assert!(moved != before);
+    for (i, _) in moved
+        .iter()
+        .zip(&before)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+    {
+        let (x, y) = (i % 854, i / 854);
+        assert!([(222, 120), (620, 340)]
+            .iter()
+            .any(|&(u, v)| (u..u + 32).contains(&x) && (v..v + 32).contains(&y)));
+    }
+    assert!(scene.draw_live(c, 0, &run, art, &ui, || None) == before);
+    for at in [(200, 150), (251, 165)] {
+        ui.input(&run, &mut c, &flags, Some(at), false, true);
+        let live = scene.draw_live(c, 0, &run, art, &ui, || {
+            panic!("drag hand must stay anchored")
+        });
+        let mut cold = Renderer::with_resolution(run.world(), &gfx, mode);
+        assert!(live == cold.draw_play(c, 0, &run, &flags, &workers, &ui));
+    }
+}
+
+#[test]
 #[ignore = "requires German Gold and a private copy of Roman II at tick 49396"]
 fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
     use settlers2_rs::{
+        assets::Workers,
         logistics::{campaign::Order, BuildingKind, GoldStart, Job, Stock},
+        render::Resolution,
         sim::replay::{save::Save, Outcome},
     };
     let Some(path) = std::env::var_os("S2_DISPATCH_SAVE") else {
@@ -2328,6 +2468,10 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
             .iter()
             .sum::<u32>()
     };
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let workers = Workers::load(&dir, &gfx, &flags).unwrap();
+    let size = Resolution::ALL[3];
     for (strong, wins) in [(false, 2), (true, 3)] {
         let mut run = Save::read(std::path::Path::new(&path))
             .unwrap()
@@ -2345,9 +2489,43 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
             )
             .unwrap();
         }
+        // Check a stationary view and a moving view across the same reveals.
+        let camera = Camera::at_site(run.world(), run.network(), targets[1]).with_resolution(size);
+        let mut pan = camera;
+        let mut fixed = Renderer::with_resolution(run.world(), &gfx, size);
+        let mut moving = Renderer::with_resolution(run.world(), &gfx, size);
         let mut resumed = None;
         for dt in 1..=1200 {
             let events = run.step();
+            let tick = run.simulation().ticks();
+            // Encoded saves from the original M013 frontier implementation.
+            let expected = match (strong, tick) {
+                (false, 49938) => Some(0x4420_c839),
+                (false, 50002) => Some(0x2e14_f2ec),
+                (true, 49938) => Some(0xab23_0e27),
+                (true, 49970) => Some(0x9610_2e73),
+                (true, 50003) => Some(0x125f_40a8),
+                _ => None,
+            };
+            if let Some(crc) = expected {
+                let bytes = Save::capture(&run, save.map(), save.scenario())
+                    .unwrap()
+                    .encode()
+                    .unwrap();
+                assert_eq!(crc32fast::hash(&bytes), crc, "capture at {tick}");
+            }
+            if expected.is_some() || tick == 49937 || tick == 50004 {
+                pan.pan(run.world(), 7, -3);
+                for (scene, view) in [(&mut fixed, camera), (&mut moving, pan)] {
+                    let mut cold = Renderer::with_resolution(run.world(), &gfx, size);
+                    assert!(
+                        scene.draw_settlement(view, 3, &run, &flags, &workers)
+                            == cold.draw_settlement(view, 3, &run, &flags, &workers),
+                        "terrain or border mismatch at {tick}"
+                    );
+                    assert_eq!(scene.cues(), cold.cues());
+                }
+            }
             if dt == 1 {
                 assert_eq!(events.len(), 3);
                 assert!(events

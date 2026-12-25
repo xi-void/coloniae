@@ -554,14 +554,23 @@ impl Logistics {
         }) {
             return;
         }
-        for m in [Material::Board, Material::Stone] {
-            if !self.has_material(m) {
+        // A new site's boards must not jump ahead of an older site's
+        // stone indefinitely. Merge the two ordered demand indexes and
+        // keep the board-before-stone tie break within the same site.
+        let boards = &self.works.consumers[Material::Board as usize];
+        let stones = &self.works.consumers[Material::Stone as usize];
+        let materials = [Material::Board, Material::Stone].map(|m| (m, self.has_material(m)));
+        for &f in boards.union(stones) {
+            let b = &self.works.buildings[&f];
+            if b.stage != Stage::Construction {
                 continue;
             }
-            let flags: Vec<_> = self.works.consumers[m as usize].iter().copied().collect();
-            for f in flags {
-                if self.works.buildings[&f].stage == Stage::Construction && self.order(net, f, m) {
-                    return;
+            for (m, available) in materials {
+                if available && b.wants(m) {
+                    if let Some(source) = self.supply(net, f, m) {
+                        self.reserve_delivery(source, f, m);
+                        return;
+                    }
                 }
             }
         }

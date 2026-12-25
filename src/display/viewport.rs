@@ -1,14 +1,25 @@
 //! The same sampling rule drives presentation, X11, minifb and pointer warps.
-use super::{Resolution, Scaling};
+use super::Resolution;
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Scaling {
+    #[default]
+    Sharp,
+    Integer,
+    Stretch,
+}
+
 pub type Point = (i32, i32);
 type Size = (usize, usize);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Viewport {
     pub window: Size,
-    source: Size,
-    origin: Point,
-    extent: Size,
+    pub(super) source: Size,
+    pub(super) origin: Point,
+    pub(super) extent: Size,
 }
 
 // Sample the source pixel containing the destination pixel's centre.
@@ -65,38 +76,67 @@ impl Viewport {
     }
 }
 
+// The X11 server still receives a complete frame on every presentation,
+// including exposures. Only the CPU scaling and writes to the persistent
+// shared buffer are incremental. Ranges are in physical pixels.
+pub(super) struct Scaled<'a> {
+    pub pixels: &'a [u32],
+    pub changed: &'a [std::ops::Range<usize>],
+}
+
 #[derive(Default)]
 pub(super) struct Presenter {
     view: Option<Viewport>,
     pixels: Vec<u32>,
     columns: Vec<usize>,
+    previous: Vec<u32>,
+    changed: Vec<std::ops::Range<usize>>,
 }
 impl Presenter {
-    pub(super) fn scale<'a>(&'a mut self, view: Viewport, src: &'a [u32]) -> &'a [u32] {
+    pub(super) fn scale<'a>(&'a mut self, view: Viewport, src: &'a [u32]) -> Scaled<'a> {
         let (sw, sh) = view.source;
         let (w, h) = view.window;
         let (tw, th) = view.extent;
         let (ox, oy) = view.origin;
         assert_eq!(src.len(), sw * sh);
+        self.changed.clear();
         if view.source == view.window {
-            return src;
+            self.view = None;
+            self.changed.push(0..src.len());
+            return Scaled {
+                pixels: src,
+                changed: &self.changed,
+            };
         }
-        if self.view != Some(view) {
+        let reset = self.view != Some(view);
+        if reset {
             self.pixels.resize(w * h, 0);
             self.pixels.fill(0);
+            self.previous.resize(src.len(), 0);
+            self.changed.push(0..w * h);
             self.columns.clear();
             self.columns
                 .extend((0..tw).map(|x| sample(x as i32, tw, sw) as usize));
             self.view = Some(view);
         }
         let mut last = None;
+        let mut dirty = false;
         for y in 0..th {
             let from = sample(y as i32, th, sh) as usize;
             let at = (oy as usize + y) * w + ox as usize;
             if last == Some(from) {
-                self.pixels.copy_within(at - w..at - w + tw, at);
+                if dirty {
+                    self.pixels.copy_within(at - w..at - w + tw, at);
+                }
             } else {
+                last = Some(from);
                 let row = &src[sw * from..sw * (from + 1)];
+                let old = &mut self.previous[sw * from..sw * (from + 1)];
+                dirty = reset || row != old;
+                if !dirty {
+                    continue;
+                }
+                old.copy_from_slice(row);
                 let out = &mut self.pixels[at..at + tw];
                 if tw == sw {
                     out.copy_from_slice(row)
@@ -109,10 +149,20 @@ impl Presenter {
                         *dst = row[x]
                     }
                 }
-                last = Some(from);
+            }
+            if dirty && !reset {
+                let first = at - ox as usize;
+                if let Some(range) = self.changed.last_mut().filter(|r| r.end == first) {
+                    range.end += w;
+                } else {
+                    self.changed.push(first..first + w);
+                }
             }
         }
-        &self.pixels
+        Scaled {
+            pixels: &self.pixels,
+            changed: &self.changed,
+        }
     }
 }
 
@@ -156,7 +206,7 @@ mod tests {
                     for p in [(x - 1, y), (x, y - 1), (x + a as i32, y), (x, y + b as i32)] {
                         assert_eq!(v.logical(p), None);
                     }
-                    let out = presenter.scale(v, &src);
+                    let out = presenter.scale(v, &src).pixels;
                     assert_eq!(out.len(), window.0 * window.1);
                     for i in [
                         0,
@@ -206,7 +256,7 @@ mod tests {
             assert_eq!(v.extent, v.window);
             let (w, h) = v.source;
             let source: Vec<u32> = (1..=(w * h) as u32).collect();
-            let out = presenter.scale(v, &source);
+            let out = presenter.scale(v, &source).pixels;
             for (p, &value) in out.iter().enumerate() {
                 let (x, y) = (p % 1920, p / 1920);
                 if i == 4 {

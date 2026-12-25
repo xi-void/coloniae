@@ -6,6 +6,10 @@ of terrain at each side. That increases horizontal coverage by 33.44%.
 For uniform pixel squares choose **960 × 540, integer**. Both settings
 cover the panel. The fixed 640 × 480 launcher retains side bars.
 
+**25 December 2026 follow-up.** The [M013 timing report](M013_PERFORMANCE.md)
+covers OpenGL, shared images, row reuse, input sampling, exact RGB
+comparisons and the 60 Hz limiter. The original measurements below used full XPutImage uploads.
+
 ## Reproduce the comparison
 
 Use the [display settings and controls](../README.md#display) or run the

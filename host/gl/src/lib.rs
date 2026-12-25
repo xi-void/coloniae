@@ -1,0 +1,287 @@
+//! Optional Linux/X11 presentation ABI. Keep raw pointers out of the engine.
+//! One current EGL context per host thread. Destroy before the X11 window.
+#![deny(unsafe_op_in_unsafe_fn)]
+use libloading::Library;
+use std::ffi::{c_char, c_void, CStr};
+use std::ptr::{null, null_mut};
+
+type Handle = *mut c_void;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+// Load just the core entry points used here. Signatures follow EGL 1.5
+// (X11 native platform) and desktop OpenGL 3.3 on Linux.
+macro_rules! api {
+    ($name:ident, $soname:literal, $($symbol:ident($($arg:ty),*) $(-> $ret:ty)?;)+) => {
+        #[allow(non_snake_case)]
+        struct $name {
+            $($symbol: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)+
+            _library: Library,
+        }
+        impl $name {
+            fn load() -> Result<Self> {
+                // SAFETY: the ABI declarations below match the named system
+                // libraries. Keep the handle alive as long as any symbol.
+                unsafe {
+                    let library = Library::new($soname)?;
+                    Ok(Self {
+                        $($symbol: *library.get(concat!(stringify!($symbol), "\0").as_bytes())?,)+
+                        _library: library,
+                    })
+                }
+            }
+        }
+    };
+}
+
+api! { Egl, "libEGL.so.1",
+    eglGetPlatformDisplay(u32,Handle,*const isize) -> Handle;
+    eglInitialize(Handle,*mut i32,*mut i32) -> u32;
+    eglBindAPI(u32) -> u32;
+    eglChooseConfig(Handle,*const i32,*mut Handle,i32,*mut i32) -> u32;
+    eglGetConfigAttrib(Handle,Handle,i32,*mut i32) -> u32;
+    eglCreatePlatformWindowSurface(Handle,Handle,Handle,*const isize) -> Handle;
+    eglCreateContext(Handle,Handle,Handle,*const i32) -> Handle;
+    eglMakeCurrent(Handle,Handle,Handle,Handle) -> u32;
+    eglGetCurrentContext() -> Handle;
+    eglSwapInterval(Handle,i32) -> u32;
+    eglSwapBuffers(Handle,Handle) -> u32;
+    eglDestroyContext(Handle,Handle) -> u32;
+    eglDestroySurface(Handle,Handle) -> u32;
+    eglTerminate(Handle) -> u32;
+}
+
+api! { Gl, "libOpenGL.so.0",
+    glGetString(u32) -> *const c_char;
+    glGetError() -> u32;
+    glCreateShader(u32) -> u32;
+    glShaderSource(u32,i32,*const *const c_char,*const i32);
+    glCompileShader(u32);
+    glGetShaderiv(u32,u32,*mut i32);
+    glCreateProgram() -> u32;
+    glAttachShader(u32,u32);
+    glLinkProgram(u32);
+    glGetProgramiv(u32,u32,*mut i32);
+    glUseProgram(u32);
+    glGetUniformLocation(u32,*const c_char) -> i32;
+    glUniform4i(i32,i32,i32,i32,i32);
+    glGenVertexArrays(i32,*mut u32);
+    glBindVertexArray(u32);
+    glGenTextures(i32,*mut u32);
+    glBindTexture(u32,u32);
+    glTexParameteri(u32,u32,i32);
+    glTexImage2D(u32,i32,i32,i32,i32,i32,u32,u32,*const c_void);
+    glTexSubImage2D(u32,i32,i32,i32,i32,i32,u32,u32,*const c_void);
+    glViewport(i32,i32,i32,i32);
+    glDisable(u32);
+    glDrawArrays(u32,i32,i32);
+}
+
+const VERTEX: &CStr = c"#version 330 core
+void main() {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(2.0 * p - 1.0, 0.0, 1.0);
+}";
+
+// Integer pixel centers exactly match Viewport::logical. Texture row zero
+// is the top of the original frame. gl_FragCoord starts at bottom left.
+const FRAGMENT: &CStr = c"#version 330 core
+uniform sampler2D frame;
+uniform ivec4 view;
+out vec4 color;
+void main() {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    ivec2 p = ivec2(pixel.x - view.x, view.y - 1 - pixel.y);
+    color = vec4(0, 0, 0, 1);
+    if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, view.zw))) {
+        ivec2 texel = (2 * p + 1) * textureSize(frame, 0) / (2 * view.zw);
+        color.rgb = texelFetch(frame, texel, 0).rgb;
+    }
+}";
+
+const EGL_NONE: i32 = 0x3038;
+const TEXTURE: u32 = 0x0de1;
+const BGRA: u32 = 0x80e1;
+const BYTE: u32 = 0x1401;
+
+pub struct Presenter {
+    egl: Egl,
+    gl: Gl,
+    display: Handle,
+    surface: Handle,
+    context: Handle,
+    view: i32,
+    size: (usize, usize),
+    renderer: String,
+}
+
+impl Presenter {
+    pub fn new(window: u32, visual: u32) -> Result<Self> {
+        if !cfg!(target_endian = "little") {
+            return Err("unsupported RGB byte order".into());
+        }
+        let egl = Egl::load()?;
+        let gl = Gl::load()?;
+        // SAFETY: use EGL's X11 platform and default connection. Pass a
+        // pointer to an Xlib Window (unsigned long), never a client pointer.
+        // Attribute lists are terminated, and each array has the capacity
+        // supplied to EGL. Partial construction is cleaned up by Drop.
+        unsafe {
+            if !(egl.eglGetCurrentContext)().is_null() {
+                return Err("another GL context is current".into());
+            }
+            let display = (egl.eglGetPlatformDisplay)(0x31d5, null_mut(), null());
+            if display.is_null() || (egl.eglInitialize)(display, null_mut(), null_mut()) == 0 {
+                return Err("EGL X11 initialization failed".into());
+            }
+            let mut out = Self {
+                egl,
+                gl,
+                display,
+                surface: null_mut(),
+                context: null_mut(),
+                view: -1,
+                size: (0, 0),
+                renderer: String::new(),
+            };
+            let e = &out.egl;
+            // EGL_WINDOW_BIT, EGL_OPENGL_BIT and an RGB888 visual.
+            let attrs = [
+                0x3033, 4, 0x3040, 8, 0x3024, 8, 0x3023, 8, 0x3022, 8, EGL_NONE,
+            ];
+            let mut configs = [null_mut(); 256];
+            let mut count = 0;
+            if (e.eglBindAPI)(0x30a2) == 0
+                || (e.eglChooseConfig)(
+                    display,
+                    attrs.as_ptr(),
+                    configs.as_mut_ptr(),
+                    configs.len() as i32,
+                    &mut count,
+                ) == 0
+            {
+                return Err("no EGL OpenGL configuration".into());
+            }
+            let mut id = 0;
+            let config = configs
+                .into_iter()
+                .take(count as usize)
+                .find(|&c| {
+                    (e.eglGetConfigAttrib)(display, c, 0x302e, &mut id) != 0 && id as u32 == visual
+                })
+                .ok_or("no EGL configuration for the client visual")?;
+            let mut xid = window as usize;
+            out.surface =
+                (e.eglCreatePlatformWindowSurface)(display, config, (&raw mut xid).cast(), null());
+            let version = [0x3098, 3, 0x30fb, 3, EGL_NONE];
+            out.context = (e.eglCreateContext)(display, config, null_mut(), version.as_ptr());
+            if out.surface.is_null()
+                || out.context.is_null()
+                || (e.eglMakeCurrent)(display, out.surface, out.surface, out.context) == 0
+            {
+                return Err("OpenGL 3.3 context unavailable".into());
+            }
+            // The common host pacer sleeps before sampling input. Avoid
+            // requesting another full refresh wait from the driver.
+            (e.eglSwapInterval)(display, 0);
+            let g = &out.gl;
+            let driver = (g.glGetString)(0x1f01);
+            if driver.is_null() {
+                return Err("no OpenGL renderer".into());
+            }
+            out.renderer = CStr::from_ptr(driver).to_string_lossy().into_owned();
+            let program = (g.glCreateProgram)();
+            let mut ok = 0;
+            for (kind, source) in [(0x8b31, VERTEX), (0x8b30, FRAGMENT)] {
+                let shader = (g.glCreateShader)(kind);
+                (g.glShaderSource)(shader, 1, &source.as_ptr(), null());
+                (g.glCompileShader)(shader);
+                (g.glGetShaderiv)(shader, 0x8b81, &mut ok);
+                if ok == 0 {
+                    return Err("presentation shader compilation failed".into());
+                }
+                (g.glAttachShader)(program, shader);
+            }
+            (g.glLinkProgram)(program);
+            (g.glGetProgramiv)(program, 0x8b82, &mut ok);
+            if ok == 0 {
+                return Err("presentation shader linking failed".into());
+            }
+            (g.glUseProgram)(program);
+            out.view = (g.glGetUniformLocation)(program, c"view".as_ptr());
+            let mut vao = 0;
+            (g.glGenVertexArrays)(1, &mut vao);
+            (g.glBindVertexArray)(vao);
+            let mut texture = 0;
+            (g.glGenTextures)(1, &mut texture);
+            (g.glBindTexture)(TEXTURE, texture);
+            for param in [0x2800, 0x2801] {
+                (g.glTexParameteri)(TEXTURE, param, 0x2600); // GL_NEAREST
+            }
+            (g.glDisable)(0x0bd0); // GL_DITHER
+            if out.view < 0 || (g.glGetError)() != 0 {
+                return Err("OpenGL presentation setup failed".into());
+            }
+            Ok(out)
+        }
+    }
+
+    pub fn renderer(&self) -> &str {
+        &self.renderer
+    }
+
+    pub fn show(
+        &mut self,
+        pixels: &[u32],
+        source: (usize, usize),
+        window: (usize, usize),
+        origin: (i32, i32),
+        extent: (usize, usize),
+    ) -> bool {
+        let (w, h) = source;
+        if w == 0 || h == 0 || w > 16384 || h > 16384 || w * h != pixels.len() {
+            return false;
+        }
+        let (width, height) = (window.0 as i32, window.1 as i32);
+        let (tw, th) = (extent.0 as i32, extent.1 as i32);
+        let g = &self.gl;
+        // SAFETY: the thread owns a private context with default unpack
+        // alignment and no pixel buffer bound. Each row has exactly w
+        // four-byte pixels. The borrowed slice lives through the upload.
+        unsafe {
+            if (self.egl.eglGetCurrentContext)() != self.context {
+                return false;
+            }
+            let ptr = pixels.as_ptr().cast();
+            if self.size != source {
+                (g.glTexImage2D)(TEXTURE, 0, 0x8058, w as i32, h as i32, 0, BGRA, BYTE, ptr);
+                self.size = source;
+            } else {
+                (g.glTexSubImage2D)(TEXTURE, 0, 0, 0, w as i32, h as i32, BGRA, BYTE, ptr);
+            }
+            (g.glViewport)(0, 0, width, height);
+            (g.glUniform4i)(self.view, origin.0, height - origin.1, tw, th);
+            (g.glDrawArrays)(4, 0, 3);
+            (g.glGetError)() == 0 && (self.egl.eglSwapBuffers)(self.display, self.surface) != 0
+        }
+    }
+}
+
+impl Drop for Presenter {
+    fn drop(&mut self) {
+        // SAFETY: handles originate from this EGL display. No GL objects
+        // are shared, so releasing the context releases all of them.
+        unsafe {
+            let e = &self.egl;
+            if !self.context.is_null() {
+                if (e.eglGetCurrentContext)() == self.context {
+                    (e.eglMakeCurrent)(self.display, null_mut(), null_mut(), null_mut());
+                }
+                (e.eglDestroyContext)(self.display, self.context);
+            }
+            if !self.surface.is_null() {
+                (e.eglDestroySurface)(self.display, self.surface);
+            }
+            (e.eglTerminate)(self.display);
+        }
+    }
+}

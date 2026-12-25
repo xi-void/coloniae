@@ -417,3 +417,87 @@ fn shared_hq_exit_reinforces_every_post_without_duplicate_bookings() {
         .values()
         .all(|v| v.len() == 8));
 }
+
+#[test]
+fn three_recruits_refill_after_reserve_release_training_and_reconnection() {
+    let (w, r) = landscape();
+    let (mut net, mut l) = line(&w, &r, &[Fortress]);
+    let b = l.building_at(SITE).unwrap();
+    let id = b.assigned.unwrap();
+    l.workers.get_mut(&id).unwrap().job = Job::Private;
+    l.local_posts.ranks.insert(SITE, vec![0, 0]);
+    l.depot.stock.workers[Job::Private as usize] = 5;
+    l.depot.stock.workers[Job::Helper as usize] = 4;
+    for m in [Beer, Sword, Shield] {
+        l.depot.stock.wares[m as usize] = 1;
+    }
+    assert!(l.manage(0, Manage::Reserve(0, true)));
+    let road = net.flag(l.depot.flag).unwrap().exits[East as usize].unwrap();
+    l.edit(&mut net, 0, Edit::RemoveRoad(road)).unwrap();
+    let mut run = Replay::prepared(net, l, 1234);
+    advance(&mut run, 64);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.management().occupation_settings(), [100, 30, 100]);
+    assert_eq!(roster(l, SITE), [3, 0, 0, 0, 0]);
+    assert_eq!(l.management().reserve(0), (1, 1));
+    assert_eq!(l.depot.stock.workers[Job::Private as usize], 4);
+    run = resume_copy(&run);
+    link(&mut run, GATE, 6);
+    advance(&mut run, 146);
+    let l = run.logistics().unwrap();
+    assert!(l.local_posts.travelling(0).count() >= 2);
+    let mut copy = resume_copy(&run);
+    for _ in 0..450 {
+        assert_eq!(run.step(), copy.step());
+    }
+    assert!(run.checkpoint() == copy.checkpoint());
+    let l = run.logistics().unwrap();
+    assert_eq!(l.counts.trained, 1);
+    assert_eq!(l.management().reserve(0), (1, 1));
+    assert_eq!(roster(l, SITE), [8, 0, 0, 0, 0]);
+    send(&mut run, Command::Manage(Manage::Reserve(0, false)));
+    advance(&mut run, 240);
+    assert_eq!(roster(run.logistics().unwrap(), SITE), [9, 0, 0, 0, 0]);
+    // Withdraw, then raise demand again before the soldiers reach storage.
+    for up in [false, false, true, true] {
+        send(&mut run, Command::Manage(Manage::Military(4, up)));
+    }
+    assert_eq!(roster(run.logistics().unwrap(), SITE), [7, 0, 0, 0, 0]);
+    advance(&mut run, 480);
+    assert_eq!(roster(run.logistics().unwrap(), SITE), [9, 0, 0, 0, 0]);
+}
+
+#[test]
+fn three_privates_reach_nine_while_the_hq_dispatches_boards() {
+    let (w, r) = landscape();
+    let (net, mut l) = line(&w, &r, &[Fortress]);
+    let b = l.building_at(SITE).unwrap();
+    let (id, gate) = (b.assigned.unwrap(), b.flag);
+    l.workers.get_mut(&id).unwrap().job = Job::Private;
+    l.local_posts.ranks.insert(SITE, vec![0, 0]);
+    l.depot.stock.workers[Job::Private as usize] = 6;
+    l.depot.stock.workers[Job::Helper as usize] = 1;
+    l.depot.stock.wares[Material::Board as usize] = 8;
+    for _ in 0..8 {
+        l.request(&net, 0, net.flag(gate).unwrap().position, 0)
+            .unwrap();
+    }
+    assert_eq!(l.management().occupation_settings(), [100, 30, 100]);
+    assert_eq!(roster(&l, SITE), [3, 0, 0, 0, 0]);
+    let mut run = Replay::prepared(net, l, 1234);
+    for _ in 0..400 {
+        assert!(run.step().is_empty());
+        let l = run.logistics().unwrap();
+        assert_eq!(
+            roster(l, SITE)[0]
+                + l.local_posts.travelling(0).count()
+                + usize::from(l.depot.stock.workers[Job::Private as usize]),
+            9
+        );
+        assert!(l.depot.gate.is_none() || l.local_posts.departing(&w, l).is_empty());
+    }
+    let l = run.logistics().unwrap();
+    assert_eq!(roster(l, SITE), [9, 0, 0, 0, 0]);
+    assert!(l.counts.delivered > 0);
+    l.validate(run.network(), l.tick()).unwrap();
+}

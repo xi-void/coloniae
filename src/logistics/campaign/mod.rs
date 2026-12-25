@@ -465,7 +465,8 @@ impl Campaign {
                 // Gold has one store search across all figures. Pass that
                 // opportunity through the roster and persist it only at home.
                 economy.evacuation.searched = l.evacuation.searched;
-                let deaths = economy.advance_economy(view, tick, frame, rng);
+                let deaths =
+                    economy.advance_economy(view, tick, frame, rng, Some(&self.military.posts));
                 l.evacuation.searched = std::mem::take(&mut economy.evacuation.searched);
                 // TRANS calls a board every tenth tick. BLACK_BOARD::Tick
                 // runs its master agents only when the low three bits also

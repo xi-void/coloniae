@@ -71,6 +71,10 @@ pub(crate) struct Posts {
 }
 const REINFORCEMENT_TICKS: u8 = 16;
 
+fn review_due(frame: u16) -> bool {
+    frame % 16 == 12
+}
+
 impl Posts {
     pub(in crate::logistics) fn travelling(&self, side: u8) -> impl Iterator<Item = u8> + '_ {
         self.inbound
@@ -216,6 +220,21 @@ impl Posts {
         true
     }
 
+    // Journeys have no WorkerId. Derive their use of a store's exit
+    // directly from the first edge, including after loading an old save.
+    pub(in crate::logistics) fn departing(
+        &self,
+        world: &World,
+        army: &Logistics,
+    ) -> BTreeSet<FlagId> {
+        self.inbound
+            .iter()
+            .filter(|r| r.side == army.depot.owner && r.trip.facing == Direction::SouthEast)
+            .filter_map(|r| army.depot_at(world.neighbour(r.trip.at, Direction::NorthWest)))
+            .map(|d| d.flag)
+            .collect()
+    }
+
     fn adjust(
         &mut self,
         roads: &Network,
@@ -225,18 +244,10 @@ impl Posts {
     ) {
         let player = army.depot.owner;
         let mut coming = BTreeMap::<Node, usize>::new();
-        let mut departing = BTreeSet::new();
+        let mut departing = self.departing(roads.base.world, army);
         for r in &self.inbound {
             if r.side == player {
                 *coming.entry(r.destination).or_default() += 1;
-                // A journey already crossing a store's southeast doorstep
-                // still occupies that exit on a rapid second command.
-                if r.trip.facing == Direction::SouthEast {
-                    let from = roads.base.world.neighbour(r.trip.at, Direction::NorthWest);
-                    if let Some(store) = army.depot_at(from) {
-                        departing.insert(store.flag);
-                    }
-                }
             }
         }
         let mut requests = Vec::new();
@@ -309,7 +320,7 @@ impl Posts {
 }
 impl Logistics {
     /// Reconcile the final settings once after all commands for this tick.
-    /// On Gold's regular pass the full review below already covers them.
+    /// The regular pass already covers changes on a review tick.
     pub(crate) fn occupation_changed(
         &mut self,
         net: &Network,
@@ -318,7 +329,7 @@ impl Logistics {
         frame: u16,
     ) {
         let now = self.management().occupation_settings();
-        if previous == now || frame % 32 == 28 || self.works.garrisons.is_empty() {
+        if previous == now || review_due(frame) || self.works.garrisons.is_empty() {
             return;
         }
         let changed = std::array::from_fn(|i| now[i] != previous[i]);
@@ -339,11 +350,11 @@ impl Logistics {
     pub(crate) fn advance_posts(&mut self, net: &mut Network, frame: u16) {
         if self.contest
             || (self.local_posts.inbound.is_empty()
-                && (self.works.garrisons.is_empty() || frame % 32 != 28))
+                && (self.works.garrisons.is_empty() || !review_due(frame)))
         {
             return;
         }
-        if frame % 32 == 28 {
+        if review_due(frame) {
             self.adjust_local(net);
         }
         let mut posts = std::mem::take(&mut self.local_posts);
@@ -671,10 +682,17 @@ impl Campaign {
         result
     }
 
+    // Check both halves of the former 32-frame period. A porter
+    // dispatched every 32 frames could cover the same half indefinitely.
     fn reinforce(&mut self, net: &Network, l: &mut Logistics) {
         for side in 0..=self.rivals.len() {
             let player = side as u8;
             if self.defeated & (1 << player) != 0 {
+                continue;
+            }
+            if (side == 0 && l.works.garrisons.is_empty())
+                || (side != 0 && self.rivals[side - 1].economy.works.garrisons.is_empty())
+            {
                 continue;
             }
             let enemies = self.enemy_garrisons(l, player);
@@ -684,9 +702,6 @@ impl Campaign {
                 let r = &mut self.rivals[side - 1];
                 (Some(&mut r.topology), &mut r.economy)
             };
-            if army.works.garrisons.is_empty() {
-                continue;
-            }
             let view = top.as_deref_mut().map(|t| Network {
                 base: net.base,
                 state: std::mem::take(t),
@@ -963,7 +978,7 @@ impl Campaign {
         frame: u16,
         rng: &mut GameplayRng,
     ) {
-        if frame % 32 == 28 {
+        if review_due(frame) {
             self.reinforce(net, l)
         }
         let w = net.base.world;
@@ -1609,7 +1624,7 @@ fn reconnected_post_buys_coins_and_reinforces_from_the_new_owner() {
                 assert!(l.manage(0, Manage::Coins(id, true)));
             }
             let frame = tick as u16;
-            l.advance(net, tick, frame, &mut rng);
+            l.advance_home(net, tick, frame, &mut rng, Some(c.posts()));
             c.advance(net, l, tick, frame, &mut rng);
             carried |= l.wares().any(|(_, v)| {
                 v.material == Material::Coin && matches!(v.location, Location::Carried(_))
@@ -1766,3 +1781,9 @@ fn explored_enemy_pennants_show_depletion_without_exposing_rank() {
 
 #[cfg(test)]
 mod evacuation_tests;
+
+#[cfg(test)]
+mod occupation_tests;
+
+#[cfg(test)]
+mod border_tests;

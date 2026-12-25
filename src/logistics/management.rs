@@ -556,7 +556,7 @@ impl Logistics {
             })
             .collect();
         for (from, mask, worker) in active {
-            if self.store(from).gate.is_some() {
+            if self.exit_busy(from) {
                 continue;
             }
             if !worker && self.goods_turn(net, from, mask) {

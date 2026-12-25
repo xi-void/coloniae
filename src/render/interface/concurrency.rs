@@ -756,7 +756,7 @@ fn mail_toolbar_filter_camera_read_and_delete() {
     assert_eq!(selected(&mouse), Some((3, 3, 3)));
     let draw = |m: &Mouse| {
         let mut frame = Surface::new(size, 0);
-        m.ui.draw(&mut frame, &g, m.camera, &run, &flags, None);
+        m.ui.draw(&mut frame, &g, m.camera, &run, (&flags, None), || None);
         frame
     };
     let latest = draw(&mouse);
@@ -829,7 +829,7 @@ fn mail_toolbar_filter_camera_read_and_delete() {
     let mut frame = Surface::new(size, 0);
     mouse
         .ui
-        .draw(&mut frame, &g, mouse.camera, &run, &flags, None);
+        .draw(&mut frame, &g, mouse.camera, &run, (&flags, None), || None);
     mouse.select(&run, (x + 201, y + 250));
     assert_eq!(
         mouse.ui.host_request(),

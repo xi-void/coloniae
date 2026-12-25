@@ -83,8 +83,18 @@ The preservation target is recognizable gameplay, including economic constraints
 | D76 · Single-player setup | Replace D50's single start with a validated roster and a recorded shuffle seed. Keep native installation and save validation. Reuse the campaign planner and omit the DOS memory estimate and second mouse. | Exact random permutations can differ from DOS. The M013 evacuation follow-up checks all three store kinds on loss. Compare team boundaries, start identity and computer profiles after restoration. See [Freies Spiel](M013_FREE_PLAY.md). |
 | D77 · Personnel exports | By request, check mixed and worker exports every four frames, skip unusable categories and favor the other category after a departure. Retain the single physical gate, D56 and D73. | Gold alternates on the 48-frame pass even when one category is empty. Competing orders and later economic outcomes can differ. Check the [departure measurements](M013_PLAYTESTING.md), simultaneous freight, stock and worker identity. |
 | D78 · Expired reminders | Remove save notices and pending warnings on a successful manual or automatic slot write, retaining unrelated letters and serials. | Gold resets warning timing before I/O. Deletion of delivered reminders was not established. Test cancellation, failed replacement, both intervals, immediate Post refresh and reload. |
+| D79 · Display cadence | Gold has independent cursor callbacks. Keep the original software hand, poll after sleeping and sample the free hand again before drawing it. Yield between ticks while retaining debt. Scale the completed image with integer OpenGL sampling or use shared X11 images and minifb fallback. | The host caps at 60 Hz. Slow steps and uploads can still delay input. Compare exact scaled pixels, callback handling, drag anchors, pause and accelerated replay. [Timing investigation](M013_PERFORMANCE.md) separates X11 readback from physical latency. |
 
 Missing systems are milestone gaps. Record a new entry before deliberately changing a gameplay rule. Include the observed issue, alternatives, expected player impact, a regression test and any uncertainty.
+
+## M013 · Scrolling and capture latency
+
+* **Engineering deviation.** Share projected terrain corners and restrict
+  redraws on sight changes. Use an exact integer reciprocal where its
+  rounding bound holds. Build the same ordered territory overlays from
+  temporary indexed cells when occupation changes. Keep the 8 Hz command
+  sequence, military rules, saved state and software hand. See the
+  [profiling and equivalence checks](M013_SPIKES.md).
 
 ## M013 · Conquest and engagement timing
 
@@ -165,3 +175,30 @@ through the script. Existing valid saves retain their serialized state.
 Already demolished buildings cannot be reconstructed from past snapshots.
 See [evidence](ARCHAEOLOGY.md#m013--hq-loss-and-the-roman-ii-catapult)
 and [verification](M013_SAVE_INTEGRITY.md).
+
+## M013 · Competition for a warehouse exit
+
+**Intentional engineering deviation from Gold, revising D70.** Keep
+the immediate command response and retry staffed posts at frames 12
+and 28 of each 32-frame period. Gold can enqueue several soldier orders
+on a single review. Native demand is computed from real occupants and
+journeys. A previously busy store can now send a soldier in the unused
+part of its cycle. The first step also excludes competing departures,
+including explicit transfers. Promotion timing, travel and admission
+of returning settlers are unchanged.
+
+**Intentional engineering deviation for ordinary orders.** Rotate first
+access by simulation tick and let other ready work use every unused gate.
+The two-pass turns span a typical exit crossing. Two of seven turns go
+to road workers since a delivery also depends on staffed roads. Gold
+ranks individual orders in a bounded pool. Native sites share the existing
+freight queue, with one reachable construction request kept pending and
+stable flag order across board and stone demand. Gold can request the
+full cost on finding a builder source. See the [source trace](ARCHAEOLOGY.md#m013--the-warehouse-exit-and-the-roman-iii-fortress).
+
+**Impact and checks.** A porter can leave before the next specialist,
+and an expanding road network may accumulate unfilled segments. Event
+order, later combat and old replay outcomes can change. Restore retains
+the saved journey, worker and ware identities and uses the same scheduler
+as uninterrupted play in this version. See [the two openings, Roman III
+and the Free Play checkpoint](M013_DISPATCH.md).

@@ -514,6 +514,44 @@ used a private copy of the user's German 1.51 installation. See the
   Rust applies the measured factor to all accumulated displacement once
   the two-pixel tolerance is crossed. Original sub-threshold scrolling may differ.
 
+- **Verified original behavior, cursor.** `game/mouse.cpp:641–648,655–676,746–774`
+  fits the requested position to the bounds, takes the hotspot from
+  the picture, saves the underlying rectangle and paints the hand.
+  The interrupt and mouse callbacks at lines 825, 932–937 and 994–1013
+  allow motion independently of transport work. This gives no measured
+  DOS latency. The [native timing study](M013_PERFORMANCE.md) distinguishes
+  pointer sampling, X11 reads and display scanout.
+
+### Scrolling and conquest costs
+
+* **Verified original behavior.** `game/mapview.cpp:285–350,405–565`
+  traverses staggered rows, resolves map addresses across the seam and
+  uses neighboring vertices for the two faces. `game/owner.cpp:634–824,1075–1175`
+  covers strength decay, protected ground and the third vertex of a
+  border triangle.
+* **Intentional engineering deviation.** The [native timing follow-up](M013_SPIKES.md)
+  keeps the existing native spread, equal-strength precedence and seam
+  behavior. It changes scratch storage, shares projected corners and
+  restricts reveal redraws. The frame and checkpoint comparisons measure
+  continuity with M013. Exact DOS conquest timing remains unverified.
+
+### Pack animals and territorial stones
+
+* **Verified original behavior.** `game/mapdraw.cpp:1135–1169` uses the
+  same walking body with and without a load. An occupied trip adds
+  `2350 + carryPic` at a signed direction and phase anchor. The flag uses
+  the separate bank at 2200. [Cargo evidence](M013_DONKEYS.md) covers
+  the shadow, hotspots, building entry and the six-direction file checks.
+* **Verified original behavior.** `game/mapview.cpp:505–565,898–930`
+  chooses the edge owner's national list, slot zero. Leader identity
+  comes from mission commands, the World header or Free Play settings.
+  Color uses the original player slot. [Stone evidence](M013_BORDERS.md)
+  traces the roster, edge bits, projected midpoints and shade runs.
+* **Observed original behavior.** German Gold showed 56 matching loads
+  on Der Fladen and 49 complete shared stone masks on Tor an Tor. The
+  individual reports distinguish these sightings from the native tests
+  and describe unmatched shadows, absent poses and partly obscured bases.
+
 ### Activity window
 
 - **High confidence, placement and controls.**
@@ -1433,3 +1471,48 @@ questions](M013_RECONNAISSANCE.md).
   refusal 59 with original file-operation errors and map it to
   SOUND.LST entry 109. The native preflight error is specific to this
   engine. See [measurements and direct observations](M013_SAVE_INTEGRITY.md).
+
+## M013 · The warehouse exit and the Roman III fortress
+
+**Verified original behavior in the recovered source.** Follow the
+[flag categories](#garrison-marks-and-attack-availability) through
+`include/player.hpp:22–27`, `game/priowin.cpp:188–198` and
+`game/garrison.cpp:223–291,331–402,424–436`. The classifier writes the
+band into the garrison. The adjustment reads setting 4 plus that band.
+The minimum is one after integer truncation. Compare occupants plus
+incoming against the target. An order for each missing soldier increments
+incoming and enters the common figure queue. Withdraw only present soldiers,
+preserving one, with rank choice opposite the desired strength. The
+resident markers at `game/mapdraw.cpp:664–681` saturate at four. The
+territorial flag uses the band and animation phase separately.
+
+* `game/trans.cpp:388,892,1103–1142` and `game/buildings.cpp:287–316,1517`
+  distinguish staffing a road, adding a donkey, starting an uneven
+  medium or large non-harbor site with a planer, requesting a builder
+  and filling a workplace. Figures move before the 16-frame order pass.
+  Periodic ware demand uses 240 frames. Building work uses 48. Review
+  up to 40 garrison records on frame 28 modulo 32. The 80-frame transport
+  dispatch is a different operation.
+* `game/orders.cpp:112–185,256–328,407–457,472–582` gives helpers and
+  donkeys initial priority 70, other figures 50 and goods a priority
+  based on their request. Age pending entries, select up to 20 and visit
+  active slots. This allows figure and ware requests in the same pass.
+  A figure attempt resets priority to 40 and a busy source can add five.
+  Unavailable ordinary scout and geologist orders can lapse. With a
+  builder source found and fewer than two requests counted at the site,
+  the order handler can request the individual building materials even
+  if the builder has to wait for the door.
+* See `game/buildings.cpp:656–717`, `game/houseaimer.cpp:298–331,411–433`,
+  `game/figures.cpp:506–522` and `game/inventory.cpp:330–393,488–536`.
+  Source selection precedes the home test. A store can provide the
+  professional or equip a local helper where allowed. A pedestrian
+  departure uses the doorway. A ware also needs flag space. A free
+  entrance for returning personnel and a free outgoing worker are
+  distinct. Explicit exports follow the separate building handler.
+
+**Observed original behavior.** In a disposable German Gold 1.51 Roman I
+opening under DOSBox, workers appeared during expansion and boards left
+while the roads were in use. The [timed observations](M013_DISPATCH.md)
+give the setup and limits. Exact internal order IDs and contention times
+remain unresolved. The native rotation and extra retry are intentional
+engineering deviations.

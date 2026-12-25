@@ -1,0 +1,8 @@
+[package]
+name = "s2-gl-present"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+libloading = "0.8.9"

@@ -3,6 +3,16 @@
 use super::{triangle, Clip, Graphics, Vertex};
 use crate::assets::Material;
 
+/// Exact inputs to the indexed road and stone pass for one visible tile.
+/// Camera, grading and exploration changes invalidate the whole layer.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Tile {
+    pub byte: u8,
+    pub mountain: bool,
+    pub edges: u8,
+    pub owner: Option<u8>,
+}
+
 pub(super) fn paint(
     dst: &mut super::Surface,
     gfx: &Graphics,

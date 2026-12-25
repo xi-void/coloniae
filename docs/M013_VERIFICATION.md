@@ -1,7 +1,14 @@
 # M013 · Vanilla fidelity, stability and refinement
 
 **25 December 2026 · Native release candidate, campaign acceptance open.**
-See [statistics, Post and Free Play](#statistics-post-and-free-play) for the latest checks,
+The [graphics and responsiveness review](#graphics-and-responsiveness)
+covers [donkey cargo](M013_DONKEYS.md), [territorial stones](M013_BORDERS.md)
+and [frame and input measurements](M013_PERFORMANCE.md).
+The [scrolling and conquest follow-up](M013_SPIKES.md) isolates the
+three ownership transfers and reports the repeated X270 measurements.
+See [occupation and economic dispatch](M013_DISPATCH.md) for the Roman III
+save, rapid construction comparison and release checks on 25 December.
+See [statistics, Post and Free Play](#statistics-post-and-free-play),
 [building information and warehouse management](#building-information-and-warehouse-management), [military occupation](#military-occupation-and-selection)
 and [concurrent windows](#concurrent-windows) for the earlier passes.
 The automatic upgrade and donkey cycle is playable. The [roadmap](MILESTONES.md#m013--vanilla-fidelity-stability-and-refinement)
@@ -91,6 +98,10 @@ with 139 deliveries. Inspection showed the changed road and flag plus
 human and pack traffic. Capture timing varies with the host.
 
 ## Campaigns and persistence
+
+For the subsequent M013 schedule, see the [new Roman I plan and native
+timings](M013_DISPATCH.md#installation-regressions-and-economic-trade-offs).
+The measurements below describe the earlier build.
 
 **Roman I through normal commands.** Run the regression below. It uses
 the installed mission, normal reserves, seed 1234 and no injected land,
@@ -1211,3 +1222,115 @@ The release suite passed 357 tests with zero ignored, including the three
 private save regressions. The 256-person run peaked at 212 sampled
 skeleton tiles. All 19 short campaign sessions and the 100,000-tick
 Roman II, Free Play and large-economy runs passed.
+
+## Graphics and responsiveness
+
+**25 December 2026 follow-up.** The [cargo report](M013_DONKEYS.md)
+compares the old flag art with the carried-ware bank for all 4,608
+combinations of terrain, direction, phase and empty or loaded travel.
+The road improved at tick 20,683 and the first moving load was at
+20,742. All 56 loaded sightings in German DOSBox matched the original
+cargo bank. Direct observation covers five loaded directions. The
+broader shadow comparison has unresolved differences.
+
+The [territory report](M013_BORDERS.md) identifies both the home-list
+draw and the missing World roster. It compares all four nations,
+including a same-nation opponent, sparse player colors, expansion,
+loss, conquest and restore. The four-player DOS view had 2,280 differing
+opaque samples before correction and zero among the 4,370 compared
+samples afterwards. Partly covered stones and triangle visibility at
+fog edges remain open.
+
+[Frame pacing and input](M013_PERFORMANCE.md) records the release
+profiles and the [full matrix](M013_FRAME_TIMES.csv). Run the [README
+checks](../README.md#verify) with the external installation, sound bank
+and four optional save copies. Use a separate state and configuration
+directory for any interactive or automated session.
+
+### Native smoke and controls
+
+The release executable started from the ordinary launcher in 854 × 480
+sharp fullscreen on a 1920 × 1080 Xvfb screen. Continue past the title,
+click Römische Kampagne at (600,338), start at (960,607), continue the
+diary and press P. Hold the right button at (500,520) and move to
+(1905,477). The physical pointer recentered at (960,540) and returned
+to (500,520) on release. After Home, a map press at (1213,667) focused
+the hand at (1368,752). Right dismissal restored (1212,667), the same
+logical pixel. Alt+Enter restored the original 640 × 480 launcher
+client, then the full 1920 × 1080 screen. Resume and accelerate to 8×.
+The test reached tick 94 and returned through the menu.
+
+An independent launch on a second Xvfb server with MIT-SHM disabled
+selected XPutImage. The same stationary main menu and hand produced
+identical full-client RGB readbacks through both paths. SHA-256 was
+`7f6cb1faa71797c0f0234f7d823814e1c81790d0e552bfa96e830d4aae9f2859`.
+The original [display report](DISPLAY_VERIFICATION.md) records the
+six resolutions and their pixel-center mapping.
+
+Forcing OpenGL on the isolated server gave the same RGB hash as both
+CPU paths. The HD 520 separately passed all 54 combinations in the
+[window readback check](M013_PERFORMANCE.md#pixel-and-driver-verification).
+Only the opt-in display check reads a window back into the client.
+
+### Regression controls and stress
+
+The previous whole-frame expectations changed in six installation
+tests. In an isolated rebuild, restoring the old Roman marker pass in
+object order reproduced the five previous MISS200 results. The remaining
+AKARTE07 frame at tick 50,000 differed only in 66 pixels at x 551–561,
+y 451–458. The westbound donkey at (13,55) had ware 812 in both runs.
+The other two donkeys were empty. Updated the native expectations after
+these controls. Retained the independent installed-art checks, recorded
+DOS crops and simulation assertions. The live-frame test compares RGB,
+audio cues and checkpoints with forced redraws while changing overlays,
+camera, palette, windows and hand positions.
+
+Repeated the eight [README examples](../README.md#verify) in release
+mode, including 19 campaign starts. These stress checks ran on the
+gameplay and graphics changes before adding the optional GL host.
+The timings reflect a shared laptop, including concurrent builds.
+
+| Release workload | Observations |
+|---|---|
+| AKARTE07, 50,000 ticks | 12 buildings, 811 deliveries, 26 tools returned, zero wares stalled 2,400 ticks |
+| Roman II, 100,000 ticks | 27 ready AI buildings and 50 workers, zero rejected commands |
+| Der Ring, 100,000 ticks | Three opponents with 104, 115 and 121 workers, save continuation passed |
+| Linked mills, 100,000 ticks | Peak 1,209 workers, 1,104 staffed roads, 38 mills built, 1,459 deliveries, 58 exchanges, zero wares stalled 2,400 ticks |
+| Mill timing | Tick p50/p95/p99 of 0.722/3.312/10.072 ms. Separate 128 route queries at 1.148/2.953/5.104 ms |
+| Continuous construction, congestion soak, clustered cancellations, simultaneous fortresses | Passed. Hut complete at tick 1,053 under both opening command streams. All 10 clustered sites built. Checked up to 40 fortresses |
+
+```sh
+cargo test --release --locked --lib continuous_construction -- --nocapture
+cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocapture
+cargo test --release --locked --lib simultaneous_fortress_response -- --nocapture
+S2_LARGE_SOAK=1 cargo test --release --locked --lib congestion_soak -- --nocapture
+S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
+```
+
+The isolated GL launcher run repeated the same anchor, focus, dismissal
+and Alt+Enter coordinates through tick 130. With llvmpipe forced during
+compilation, 350 ms was insufficient for some pointer checks. Repeating
+with longer holds and 950 ms for the release warp confirmed the positions.
+This validates the sequence under slow presentation only. The physical
+[device check](M013_PERFORMANCE.md#pixel-and-driver-verification) used the
+native executable, automatic backend selection and a temporary Roman III
+copy with no injected input.
+
+### Release checks
+
+| Check | Result |
+|---|---|
+| `cargo fmt --check` and `cargo fmt --all --check` | Passed |
+| `cargo clippy --all-targets --locked -- -D warnings` and the same check with `--workspace` | Passed, including the GL adapter |
+| `cargo test --locked` | 269 passed, 106 ignored |
+| `cargo test --release --locked --no-fail-fast -- --include-ignored --nocapture` | 375 passed, zero ignored. Includes the two desktop entry points that require separate environment variables to open a client. Ran those workloads separately |
+| `cargo build --release --locked` | Native executable `target/release/settlers2-rs`, SHA-256 `184dbefddf2db42ccd2e66b57a34b757d27cc9425f0c964f9bf661d5265cfa51` |
+| File integrity | All 30 pre-run checksums matched after the tests. External files, diagnostic builds and captures stayed outside the tree |
+
+The [physical XFCE comparison](M013_PERFORMANCE.md#xfce-results) has
+50 cases for each of the original, updated CPU and Intel GL paths.
+Median average FPS was 34.17, 57.00 and 58.27 respectively. The
+[Roman III hand test](M013_PERFORMANCE.md#roman-iii-on-the-physical-desktop)
+separates input sampling from return of the presentation call. Peak
+combat and mill steps, compositor behavior and actual device-to-panel
+latency remain limitations. M013 stays open.

@@ -4,9 +4,15 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[workspace]
+members = ["host/gl"]
+
 [dependencies]
+s2-gl-present = { path = "host/gl" }
 minifb = { version = "0.28", default-features = false, features = ["x11"] }
-x11rb = { version = "0.13.2", default-features = false }
+x11rb = { version = "0.13.2", default-features = false, features = ["shm"] }
+rustix = { version = "1", features = ["fs"] }
+bytemuck = "1"
 
 serde = { version = "1", features = ["derive"] }
 crc32fast = "1.5"

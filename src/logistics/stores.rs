@@ -87,7 +87,7 @@ impl Logistics {
         // RANGE::FindFigure ranks stocked sources before SendFigure
         // tests the chosen exit. A busy door cannot lengthen a route.
         if let Some(f) = self.nearest(net, to, eligible) {
-            if self.store(f).gate.is_some() {
+            if self.exit_busy(f) {
                 Err(HireError::DoorBusy)
             } else {
                 Ok(f)

@@ -140,8 +140,12 @@ impl Workers {
             .chain(output.values())
             .map(|&(i, _)| i)
             .collect();
-        if gfx.carry.iter().any(|&i| gfx.shape(2200 + i).is_none()) {
-            return Err(invalid("missing ware art"));
+        if gfx
+            .carry
+            .iter()
+            .any(|&i| gfx.shape(2200 + i).is_none() || gfx.shape(2350 + i).is_none())
+        {
+            return Err(invalid("missing flag ware or cargo art"));
         }
         let mut animals = Vec::new();
         for kind in 0..9 {

@@ -459,31 +459,32 @@ mod tests {
         )
         .unwrap();
         let mut peak = 0;
-        let mut twin = None;
-        for tick in 1..=20000 {
-            let events = run.step();
-            if let Some(copy) = &mut twin {
-                let copy: &mut Replay = copy;
-                assert_eq!(copy.step(), events);
-            }
-            peak = peak.max(run.campaign().unwrap().armies().len());
-            if tick == 16543 {
+        // A change in the dispatch order can move first contact. Save on
+        // the first actual loss, then compare the next 4,000 ticks.
+        let first = (1..=30000)
+            .find(|_| {
+                run.step();
                 let session = run.campaign().unwrap();
-                assert!(session
+                peak = peak.max(session.armies().len());
+                session
                     .opponents()
-                    .any(|l| l.demolition_losses().iter().any(|&v| v != 0)));
-                let bytes = Save::capture(&run, RING, Scenario::Settlement)
-                    .unwrap()
-                    .encode()
-                    .unwrap();
-                assert_eq!(&bytes[8..10], &9u16.to_le_bytes());
-                let restored = Save::decode(&bytes).unwrap().resume(&run).unwrap();
-                assert!(restored.checkpoint() == run.checkpoint());
-                twin = Some(restored);
-            }
+                    .any(|l| l.demolition_losses().iter().any(|&v| v != 0))
+            })
+            .expect("no rival demolition losses in the first 30,000 ticks");
+        println!("first rival loss at tick {first}");
+        let bytes = Save::capture(&run, RING, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        assert_eq!(&bytes[8..10], &9u16.to_le_bytes());
+        let mut twin = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+        assert!(twin.checkpoint() == run.checkpoint());
+        for _ in 0..4000 {
+            assert_eq!(twin.step(), run.step());
+            peak = peak.max(run.campaign().unwrap().armies().len());
         }
         assert!(peak >= 3);
-        assert!(twin.unwrap().checkpoint() == run.checkpoint());
+        assert!(twin.checkpoint() == run.checkpoint());
     }
 
     #[test]

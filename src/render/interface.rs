@@ -154,6 +154,15 @@ impl Scroll {
     }
 }
 
+/// These controls are painted in tile order, beneath moving actors.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct MapOverlays {
+    aid: bool,
+    names: bool,
+    status: bool,
+    preview: bool,
+}
+
 /// Interface state has no tick, RNG, or authority to edit the map.
 pub struct Interface {
     size: Resolution,
@@ -350,6 +359,15 @@ impl Interface {
     pub fn toggle_aid(&mut self) {
         self.aid = !self.aid;
     }
+    pub(super) fn map_overlays(&self, net: &Network) -> MapOverlays {
+        MapOverlays {
+            aid: self.aid,
+            names: self.house_names,
+            status: self.house_status,
+            preview: self.visible_draft(net).is_some(),
+        }
+    }
+
     pub fn aid_visible(&self) -> bool {
         self.aid
     }

@@ -25,8 +25,8 @@ impl Interface {
         gfx: &Graphics,
         camera: Camera,
         run: &Replay,
-        flags: &FlagSprites,
-        workers: Option<&crate::assets::Workers>,
+        (flags, workers): (&FlagSprites, Option<&crate::assets::Workers>),
+        sample: impl FnOnce() -> Option<Point>,
     ) {
         debug_assert_eq!(dst.size, self.size);
         let net = run.network();
@@ -103,7 +103,15 @@ impl Interface {
         if let Some(dialog) = &self.files {
             desk.files(dialog);
         }
-        if let Some((x, y)) = self.mouse {
+        // The extra sample is visual only. Keep the original position during
+        // a captured gesture, including the anchored scroll and wait hands.
+        let position = if self.left || self.right || self.files.as_ref().is_some_and(|d| d.waiting)
+        {
+            self.mouse
+        } else {
+            sample().or(self.mouse)
+        };
+        if let Some((x, y)) = position {
             if self.files.as_ref().is_some_and(|d| d.waiting) {
                 // POINTER::Create centers the 32 x 32 wait hand.
                 desk.sprite(&self.art.sprites["handw"], (x - 16, y - 16));

@@ -15,6 +15,9 @@ use settlers2_rs::{
     logistics::campaign::{Order, ResultState},
 };
 mod display;
+#[path = "display/pump.rs"]
+mod pump;
+use pump::pump_until;
 mod pointer;
 use display::Video;
 mod startup;
@@ -27,7 +30,7 @@ use settlers2_rs::render::{Camera, Interface, Renderer, Resolution};
 use settlers2_rs::roads::Edit;
 use settlers2_rs::sim::{
     replay::{Command, Replay},
-    Pacer,
+    Pacer, TICK,
 };
 use settlers2_rs::world::{Direction, Layer, Node, Queries, WorldRules};
 use startup::{Exit, Launcher, Session};
@@ -254,22 +257,6 @@ fn pump(clock: &mut Pacer, mut step: impl FnMut()) {
         false
     })
 }
-fn pump_until(clock: &mut Pacer, mut step: impl FnMut() -> bool) {
-    let started = Instant::now();
-    while clock.due() > 0 {
-        let count = clock.advance(Duration::ZERO);
-        for i in 0..count {
-            if step() {
-                clock.accrue(settlers2_rs::sim::TICK * u32::from(count - i - 1));
-                return;
-            }
-        }
-        if started.elapsed() >= Duration::from_millis(6) {
-            break;
-        }
-    }
-}
-
 #[derive(Default)]
 struct Throughput {
     start: Option<(Instant, u64, Speed)>,
@@ -685,7 +672,7 @@ fn session(
     let mut fps_start = started;
     let (mut frames, mut fps) = (0u32, 0u32);
     let mut dismiss_pending = false;
-    'display: while screen.window.is_open() {
+    'display: while screen.begin_frame() {
         let diary = replay.campaign().is_some_and(|c| c.diary().is_some());
         let lost = replay.campaign().is_some_and(|c| c.halted());
         let now = Instant::now();
@@ -1118,57 +1105,57 @@ fn session(
             ui.set_cancel_pending(controls.cancel_pending());
         }
         if let Some(l) = replay.logistics() {
-            let status = if let Some(d) = desktop.as_ref().and_then(|ui| ui.files.as_ref()) {
-                let slot = d
-                    .focused()
-                    .map(|n| format!("SLOT {} ", n + 1))
-                    .unwrap_or_default();
-                let pause = if paused { "PAUSED  " } else { "" };
-                format!("{pause}{:?}  |  {slot}{}", d.mode, d.message)
-            } else if diary {
-                if paused {
-                    "TAGEBUCH   PAUSED   P TO RESUME"
-                } else {
-                    "TAGEBUCH   ENTER"
-                }
-                .to_owned()
-            } else if interactive && paused && controls.cancel_pending() {
-                "PAUSED   DRAFT CANCELLATION QUEUED   P TO RESUME".to_owned()
-            } else if interactive && paused {
-                "PAUSED   P TO RESUME".to_owned()
-            } else if economy
-                || l.buildings().any(|b| {
-                    !matches!(
-                        b.kind,
-                        settlers2_rs::logistics::BuildingKind::Woodcutter
-                            | settlers2_rs::logistics::BuildingKind::Sawmill
-                    )
-                })
-            {
-                construction::economy_status(l)
-            } else if timber || l.buildings().next().is_some() {
-                construction::timber_status(l, paused)
-            } else {
-                construction::status(l, paused, demo)
-            };
             let flash = notice
                 .filter(|(t, _)| now.duration_since(*t) < Duration::from_secs(2))
                 .map_or("", |(_, msg)| msg);
-            let campaign = replay.campaign().map_or(String::new(), |c| {
-                if c.is_free() {
-                    return format!("FREE {:?}  ", c.result());
-                }
-                format!(
-                    "{} {} {:?}  ",
-                    if c.world_mode() { "WORLD" } else { "ROM" },
-                    c.chapter(),
-                    c.result()
-                )
-            });
             let status = if interactive && !overlay {
                 let state = if paused { "Pause  " } else { "" };
                 format!("{state}{}×  {flash}{}", speed.factor(), throughput.warning)
             } else {
+                let status = if let Some(d) = desktop.as_ref().and_then(|ui| ui.files.as_ref()) {
+                    let slot = d
+                        .focused()
+                        .map(|n| format!("SLOT {} ", n + 1))
+                        .unwrap_or_default();
+                    let pause = if paused { "PAUSED  " } else { "" };
+                    format!("{pause}{:?}  |  {slot}{}", d.mode, d.message)
+                } else if diary {
+                    if paused {
+                        "TAGEBUCH   PAUSED   P TO RESUME"
+                    } else {
+                        "TAGEBUCH   ENTER"
+                    }
+                    .to_owned()
+                } else if interactive && paused && controls.cancel_pending() {
+                    "PAUSED   DRAFT CANCELLATION QUEUED   P TO RESUME".to_owned()
+                } else if interactive && paused {
+                    "PAUSED   P TO RESUME".to_owned()
+                } else if economy
+                    || l.buildings().any(|b| {
+                        !matches!(
+                            b.kind,
+                            settlers2_rs::logistics::BuildingKind::Woodcutter
+                                | settlers2_rs::logistics::BuildingKind::Sawmill
+                        )
+                    })
+                {
+                    construction::economy_status(l)
+                } else if timber || l.buildings().next().is_some() {
+                    construction::timber_status(l, paused)
+                } else {
+                    construction::status(l, paused, demo)
+                };
+                let campaign = replay.campaign().map_or(String::new(), |c| {
+                    if c.is_free() {
+                        return format!("FREE {:?}  ", c.result());
+                    }
+                    format!(
+                        "{} {} {:?}  ",
+                        if c.world_mode() { "WORLD" } else { "ROM" },
+                        c.chapter(),
+                        c.result()
+                    )
+                });
                 format!(
                     "{}X  {campaign}{status} {flash}{}",
                     speed.factor(),
@@ -1193,7 +1180,9 @@ fn session(
         let sim = replay.simulation();
         let frame = if let (Some(sprites), Some(art)) = (&sprites, &workers) {
             if let Some(ui) = &desktop {
-                scene.draw_play(camera, cycle, &replay, sprites, art, ui)
+                scene.draw_live(camera, cycle, &replay, (sprites, art), ui, || {
+                    pointer.as_ref().and_then(pointer::Pointer::position)
+                })
             } else {
                 scene.draw_settlement(camera, cycle, &replay, sprites, art)
             }

@@ -217,6 +217,14 @@ fullscreen. Use the normal desktop controls to maximize. The monitor stays
 in its current mode. Game resolution controls how much terrain you see.
 Resizing the window scales the entire image, including the hand and menus.
 
+On compatible X11 systems the game sends that finished image to OpenGL
+for nearest-neighbor presentation. The game still draws the hand in
+software. The optional libraries are `libEGL.so.1` and `libOpenGL.so.0`.
+If acceleration is unavailable it scales on the CPU and uses MIT-SHM
+or minifb. Set `S2_TIMING=1` to see which path was selected. For comparison
+`S2_PRESENT=cpu` skips OpenGL and `S2_PRESENT=gl` also allows a software
+GL driver. These process-only diagnostics leave display settings intact.
+
 ```sh
 ./target/release/settlers2-rs --fullscreen --resolution 854x480 --scaling sharp
 ./target/release/settlers2-rs --fullscreen --resolution 960x540 --scaling integer
@@ -720,6 +728,7 @@ export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 # Optional private Roman II tests read isolated copies outside the repository.
 # S2_SOLDIER_SAVE uses tick 24570 and S2_DISPATCH_SAVE uses tick 49396.
 # S2_DEFEAT_SAVE uses tick 53567, payload CRC32 89e39c5e.
+# For Roman III, S2_OCCUPATION_SAVE uses a private copy at tick 8201, CRC32 45e6de2e.
 cargo test --release --locked -- --include-ignored --nocapture
 cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
@@ -733,6 +742,27 @@ cargo run --release --locked --example campaign
 S2_FREE_TICKS=100000 cargo test --release --locked --lib free_settlements_resume_and_develop -- --ignored --nocapture
 S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
 ```
+
+The separate [M013 display benchmark](docs/M013_PERFORMANCE.md) opens a
+fullscreen X11 client. Set the installation variables above and use a
+1920 × 1080 desktop to reproduce the 854 × 480 sharp comparison. Without
+`S2_DISPATCH_SAVE` the combat case is skipped. Omit `S2_CASES` to run
+all available cases. The normal installation checks open no window.
+For [scrolling and conquest traces](docs/M013_SPIKES.md), select speeds
+with `S2_RATES=1,8` and set `S2_TRACE_FRAMES=1` to print per-frame
+timings and simulation ticks after each sample. Set `S2_PAN_SAVE` to a
+copy of a native campaign save for the `campaign-pan` case. It starts
+at the home headquarters and pans seven pixels per frame.
+
+```sh
+S2_FRAMES=120 S2_CASES=fresh,medium,pan cargo test --release --locked --lib frame_matrix -- --ignored --nocapture
+S2_GL_VERIFY=1 S2_TIMING=1 cargo test --release --locked --lib gl_pixels -- --ignored --nocapture
+```
+
+The [M013 dispatch report](docs/M013_DISPATCH.md) gives the two opening
+command streams, the military tests and the interpretation of their timings.
+Run `cargo test --locked --lib continuous_construction -- --nocapture`
+to repeat the opening comparison without a local installation.
 
 ## Roadmap
 

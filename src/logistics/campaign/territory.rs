@@ -239,17 +239,30 @@ impl Campaign {
             }
         }
         if origins != self.domain.origins {
-            // Recompute only the finite influence disks on occupation changes.
-            let mut field = BTreeMap::<Node, (u8, u8)>::new();
+            // Temporary, map-indexed scratch only on occupation changes. Keep
+            // the published overlays sparse and ordered, including removals.
+            #[derive(Clone, Copy, Default)]
+            struct Cell {
+                claim: Option<(u8, u8)>,
+                visited: usize,
+                border: bool,
+                edges: u8,
+            }
+            let index = |n: Node| (n.y * w.width() + n.x) as usize;
+            let mut field = vec![Cell::default(); (w.width() * w.height()) as usize];
+            let mut dirty: Vec<_> = net.state.claims.keys().copied().collect();
             for (&n, &(p, radius)) in &origins {
                 let gate = w.neighbour(n, Direction::SouthEast);
                 for center in [n, gate] {
-                    field.insert(center, (p, 255));
+                    dirty.push(center);
+                    field[index(center)].claim = Some((p, 255));
                     for d in Direction::ALL {
-                        field.insert(w.neighbour(center, d), (p, 255));
+                        let t = w.neighbour(center, d);
+                        dirty.push(t);
+                        field[index(t)].claim = Some((p, 255));
                     }
                 }
-                field.insert(n, (p, radius));
+                field[index(n)].claim = Some((p, radius));
             }
             let mut round: Vec<_> = origins
                 .iter()
@@ -258,20 +271,27 @@ impl Campaign {
             // Stronger radii win. An incumbent keeps equal strength. The
             // building and gate footprint is exempt from a foreign spread.
             round.sort_by_key(|&(_, _, r)| std::cmp::Reverse(r));
-            for (at, p, radius) in round {
-                let mut queue = VecDeque::from([(at, radius)]);
-                let mut seen = BTreeSet::from([at]);
+            let mut queue = VecDeque::new();
+            for (i, (at, p, radius)) in round.into_iter().enumerate() {
+                let visit = i + 1;
+                field[index(at)].visited = visit;
+                queue.push_back((at, radius));
                 while let Some((n, r)) = queue.pop_front() {
                     if r < 2 {
                         continue;
                     }
                     for d in Direction::ALL {
                         let t = n.adjacent(d);
-                        if t != w.wrap(t) || !seen.insert(t) {
+                        if t != w.wrap(t) {
                             continue;
                         }
+                        let cell = &mut field[index(t)];
+                        if cell.visited == visit {
+                            continue;
+                        }
+                        cell.visited = visit;
                         let next = r - 1;
-                        if let Some(&(o, old)) = field.get(&t) {
+                        if let Some((o, old)) = cell.claim {
                             if o != p
                                 && (old > next
                                     || (old == next && net.queries().owner(t) != Some(p)))
@@ -282,26 +302,25 @@ impl Campaign {
                                 queue.push_back((t, next));
                                 continue;
                             }
+                        } else {
+                            dirty.push(t);
                         }
-                        field.insert(t, (p, next));
+                        cell.claim = Some((p, next));
                         queue.push_back((t, next));
                     }
                 }
             }
-            let mut dirty: BTreeSet<_> = net
-                .state
-                .claims
-                .keys()
-                .copied()
-                .chain(field.keys().copied())
-                .collect();
             for (&n, &(_, r)) in &self.domain.origins {
-                dirty.insert(n);
+                dirty.push(n);
                 dirty.extend(fields::nearby(w, n, r as usize));
             }
+            dirty.sort_unstable();
+            dirty.dedup();
             let mut land = [0u16; 7];
-            for &(owner, _) in field.values() {
-                land[owner as usize] = land[owner as usize].saturating_add(1)
+            for &n in &dirty {
+                if let Some((owner, _)) = field[index(n)].claim {
+                    land[owner as usize] = land[owner as usize].saturating_add(1)
+                }
             }
             // Attribute newly lost cells only to an actual spread by
             // that foreign post. Removing one's own outpost is silent.
@@ -317,7 +336,7 @@ impl Campaign {
                         continue;
                     }
                     if fields::nearby(w, at, usize::from(radius)).any(|p| {
-                        field.get(&p).is_some_and(|v| v.0 == owner)
+                        field[index(p)].claim.is_some_and(|v| v.0 == owner)
                             && net.queries().owner(p) == Some(0)
                     }) {
                         self.post_building(home, at, crate::logistics::mail::Notice::LostLand);
@@ -355,57 +374,53 @@ impl Campaign {
             }
             // Compare against the previous frontier. A pre-existing
             // contested edge outside the lost area is not part of this event.
-            let mut lost = BTreeMap::<u8, BTreeSet<Node>>::new();
+            let mut interior = Vec::new();
             for &n in &dirty {
                 if let Some(p) = net.queries().owner(n).filter(|_| !net.queries().border(n)) {
-                    lost.entry(p).or_default().insert(n);
+                    interior.push((p, n));
                 }
-            }
-            let claims = &mut net.state.claims;
-            claims.clear();
-            net.state.borders.clear();
-            net.state.edges.clear();
-            let owner = |n: &Node| field.get(n).map(|v| v.0);
-            for &n in &dirty {
-                if owner(&n) != w.owner(n) {
-                    claims.insert(n, owner(&n).unwrap_or(7));
-                }
-                net.state.borders.insert(n, false);
-            }
-            for n in dirty {
-                let mut edges = 0;
-                if let Some(p) = owner(&n) {
+                if let Some((p, _)) = field[index(n)].claim {
                     if self.domain.seen.contains(&n) {
                         self.contacts |= 1 << p;
                     }
                     for d in [Direction::East, Direction::SouthEast, Direction::SouthWest] {
                         let end = w.neighbour(n, d);
-                        if owner(&end) == Some(p)
+                        let ours = |at| field[index(at)].claim.is_some_and(|v| v.0 == p);
+                        if ours(end)
                             && [1, 5].iter().any(|offset| {
-                                owner(&w.neighbour(n, Direction::ALL[(d as usize + offset) % 6]))
-                                    != Some(p)
+                                !ours(w.neighbour(n, Direction::ALL[(d as usize + offset) % 6]))
                             })
                         {
-                            edges |= 16 << d as u8;
-                            net.state.borders.insert(n, true);
-                            net.state.borders.insert(end, true);
+                            field[index(n)].edges |= 16 << d as u8;
+                            field[index(n)].border = true;
+                            field[index(end)].border = true;
                         }
                     }
                 }
-                net.state.edges.insert(n, edges);
             }
+            net.state.claims = dirty
+                .iter()
+                .filter_map(|&n| {
+                    let owner = field[index(n)].claim.map(|v| v.0);
+                    (owner != w.owner(n)).then_some((n, owner.unwrap_or(7)))
+                })
+                .collect();
+            net.state.borders = dirty.iter().map(|&n| (n, field[index(n)].border)).collect();
+            net.state.edges = dirty.iter().map(|&n| (n, field[index(n)].edges)).collect();
             for r in &mut self.rivals {
                 r.topology.edges.clone_from(&net.state.edges);
                 r.topology.borders.clone_from(&net.state.borders);
-                r.topology.claims.clone_from(claims);
+                r.topology.claims.clone_from(&net.state.claims);
             }
             self.domain.origins = origins;
             self.lost_buildings(net, home, exposed);
-            for (p, mut cells) in lost {
-                cells.retain(|&n| net.queries().owner(n) != Some(p) || net.queries().border(n));
-                if cells.is_empty() {
-                    continue;
+            let mut lost = BTreeMap::<u8, BTreeSet<Node>>::new();
+            for (p, n) in interior {
+                if net.queries().owner(n) != Some(p) || net.queries().border(n) {
+                    lost.entry(p).or_default().insert(n);
                 }
+            }
+            for (p, cells) in lost {
                 let prune = |view: &mut Network, l: &mut Logistics| {
                     let flags: Vec<_> = view
                         .junctions()

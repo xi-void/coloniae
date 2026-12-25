@@ -961,6 +961,7 @@ mod scale;
 
 mod buildings;
 mod dispatch;
+mod opening;
 
 fn resume_copy<'a>(run: &Replay<'a>) -> Replay<'a> {
     use crate::sim::replay::save::{Save, Scenario};

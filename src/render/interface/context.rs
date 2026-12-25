@@ -1238,7 +1238,7 @@ mod installed_buildings {
             let Rect(x, y, w, h) = m.area.offset(11, 107, 180, 14);
             assert_eq!(ui.input(&run, &mut c, &flags, Some(p), false, false), None);
             let mut frame = Surface::new(Resolution::default(), 0);
-            ui.draw(&mut frame, &g, c, &run, &flags, None);
+            ui.draw(&mut frame, &g, c, &run, (&flags, None), || None);
             let mut hash = crc32fast::Hasher::new();
             for row in y..y + h {
                 let i = row as usize * WIDTH + x as usize;

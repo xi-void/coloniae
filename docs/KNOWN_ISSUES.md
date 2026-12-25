@@ -5,6 +5,45 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M013 · Cargo, territory and cursor timing
+
+* **Corrected.** Loaded donkeys showed the large flag sprite. The
+  [cargo comparison](M013_DONKEYS.md) covers all poses in the installed
+  files. Loaded southeast traffic, several empty directions and some
+  shadow pixels still need matching DOS observations.
+* **Corrected.** Rival borders used the home national list and shade.
+  World maps also omitted their leader IDs. [Stone comparisons](M013_BORDERS.md)
+  cover all four nations. Partly obscured bases and triangle visibility
+  at fog boundaries remain open.
+* **Measured.** The previous X11 path sampled the hand before sleeping.
+  OpenGL and MIT-SHM sample after waiting. A slow step, synchronous save,
+  expensive frame or X server stall can delay the next sample. The
+  minifb fallback retains the old polling order. See [frame and input results](M013_PERFORMANCE.md)
+  for the limits of the desktop and virtual measurements. Intel GL
+  reduced submission time but a scrolling frame still reached 84.46 ms.
+  [Barracks transfers](M013_PERFORMANCE.md#slow-combat-ticks) repeatedly
+  took 11.7–12.8 ms of CPU time per capture tick in the three-duel case.
+  The [follow-up](M013_SPIKES.md) reduced occupation and terrain costs.
+  A capture can still exceed one refresh period. Host scheduling, X11
+  polling and presentation stalls also affect scrolling on the X270.
+
+## M013 · Busy headquarters during expansion
+
+* **Reproduced and corrected.** In Roman III, leave the connected inland
+  fortress at (23,104) alone with the first slider at maximum. From the
+  tick 8,201 save, 20 consecutive reinforcement checks hit a busy exit.
+  The flag and slider agreed. Six soldiers now leave and reach the post
+  while freight continues. The earlier L03 report concerns a separate case.
+* **Reproduced and corrected.** Connect a hut and a sloping mill site.
+  Add roads faster than the HQ can supply carriers. The previous order
+  pass spent all 41 departures through tick 1,300 on the roads. The hut
+  now finishes before the stream of commands ends. New segments still
+  wait for real helpers. A full outbound flag, unreachable store or
+  exhausted stock can still hold up a delivery.
+* **Comparison open.** See the [measurements](M013_DISPATCH.md) for
+  limits of the video and DOS comparison. Exact Gold order timing and
+  launch order across several busy stores remain unverified.
+
 ## M013 · Captured posts and the computer player
 
 * **Confirmed native defect, corrected in current tests.** In Roman II,

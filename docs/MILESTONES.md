@@ -211,6 +211,10 @@ Keep this milestone focused on the original game.
 
 | Priority | Evidence required |
 |---|---|
+| [Donkey loads](M013_DONKEYS.md) and [border stones](M013_BORDERS.md) | Check all poses and all four owners with the installed art. Extend the DOS comparisons to obscured stones, fog and missing traffic directions. |
+| [Frame pacing and pointer input](M013_PERFORMANCE.md) | Compare CPU and accelerated presentation at 854 × 480 sharp fullscreen across simulation speeds. Keep original hand placement and verify redraws and deterministic continuation. Physical input-to-light timing remains open. |
+| [Scrolling and conquest](M013_SPIKES.md) | Repeat pans and three concurrent attacks on the X270. Track 1% lows, capture ticks, redraw cost and retained debt. Compare the rendered frames and saved states against the pre-change release. |
+| [Occupation and construction under load](M013_DISPATCH.md) | Revisit the Roman III three-soldier fortress without touching the sliders. Compare sustained road building with the same quiet opening. Keep shared exit, reserve, reclassification, travel and material checks across restore. |
 | [Economic reports](M013_HISTORY.md) | Compare Gold controls, production groups and 40-point periods. Check histories through replay and v7 import. |
 | [Playtesting corrections](M013_PLAYTESTING.md) | Check warehouse departures against gate availability, all three flag groups, permanent exploration, mouse attacks, shared information fields and reminder cleanup across restore. Keep the missing original fixture and exact Gold comparisons open. |
 | [Save integrity and territorial survival](M013_SAVE_INTEGRITY.md) | Required for M013. Reproduce the loaded entrance loss, restore combat, evacuation and ashes, retain isolated garrisons and their protected economies after HQ loss, and continue the Roman gateway objective. Check replacement depots, Free Play and national defender art. |

@@ -170,12 +170,16 @@ impl Mission {
         }
         m.world_map = name.to_ascii_uppercase();
         let data = read(&root.join(m.path()))?;
-        if data.len() < 84 || !(2..=7).contains(&data[35]) {
+        if data.len() < 92 || !(2..=7).contains(&data[35]) {
             return Err(invalid("invalid world starts"));
         }
-        for p in 0..data[35] as usize {
+        // StartWorld reads the seven MAPHEADER.nations bytes as leader
+        // IDs. Resolve their national art through the installed cast table.
+        for (p, &cast) in data[85..92].iter().take(usize::from(data[35])).enumerate() {
+            super::free::cast_record(&exe, cast)?;
             m.actors.push(Start {
                 hq: Some(Self::map_start(&data, p)?.ok_or_else(|| invalid("missing world HQ"))?),
+                cast,
                 ..Default::default()
             });
         }

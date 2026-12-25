@@ -3,15 +3,11 @@ use super::*;
 use crate::sim::replay::save::{Save, Scenario};
 use std::time::Instant;
 
-#[test]
-#[ignore = "extended headless economy benchmark, use release mode"]
-fn linked_mills() {
-    let large = std::env::var_os("S2_LARGE_SOAK").is_some();
-    let (side, sites, ticks) = if large {
-        (24, 100, 100_000)
-    } else {
-        (8, 16, 30_000)
-    };
+#[path = "../../display/benchmark.rs"]
+mod benchmark;
+
+// Give the X11 benchmark the same staffed network as the headless soak.
+fn with_grid(side: i32, sites: i32, measure: impl FnOnce(Replay<'_>, &dyn Fn(i32, i32) -> Node)) {
     let mut w = World::new(128, 128).unwrap();
     let r = WorldRules::uniform_fixture(Ground::Meadow);
     let at = Node { x: 48, y: 16 };
@@ -64,7 +60,31 @@ fn linked_mills() {
         let pos = w.neighbour(gate, NorthWest);
         l.found_site(&mut net, 0, pos, BuildingKind::Mill).unwrap();
     }
-    let mut run = Replay::prepared(net, l, 1234);
+    measure(Replay::prepared(net, l, 1234), &point);
+}
+
+#[test]
+#[ignore = "extended headless economy benchmark, use release mode"]
+fn linked_mills() {
+    let large = std::env::var_os("S2_LARGE_SOAK").is_some();
+    let (side, sites, ticks) = if large {
+        (24, 100, 100_000)
+    } else {
+        (8, 16, 30_000)
+    };
+    with_grid(side, sites, |run, point| {
+        soak(run, point, side, sites, ticks, large)
+    });
+}
+
+fn soak(
+    mut run: Replay<'_>,
+    point: &dyn Fn(i32, i32) -> Node,
+    side: i32,
+    sites: i32,
+    ticks: u64,
+    large: bool,
+) {
     let mut resumed = None;
     let mut roundtrips = Vec::new();
     let mut times = Vec::new();

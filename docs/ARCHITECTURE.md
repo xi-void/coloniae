@@ -265,18 +265,46 @@ Use fixed original map identifiers, terrain sets, camera paths, animation phases
 
 ### Presentation choice
 
-| Option considered | Assessment through M007 |
+| Option considered | Assessment through M013 |
 |---|---|
 | minifb with only X11 enabled | Supplies a native window, input and CPU pixel presentation. X11 or XWayland required. No shader support or discrete GPU needed. |
 | SDL2 software surface | Suitable if native Wayland, audio and input integration justify it. Adds a system development dependency or bundled C build. |
-| x11rb (core X11 protocol) | M006 uses it only for pointer positioning, which minifb 0.28 lacks. The safe Rust adapter uses the existing window ID. No additional display backend or system development package is needed. |
-| GPU renderer | Additional driver/API requirements for older Intel hardware. Consider only after measuring the CPU path. |
+| x11rb (X11 protocol) | M006 added pointer positioning. The host now also handles window management, presentation capability queries and optional shared X11 images on the existing window. No system development headers are required. |
+| OpenGL presentation | The [M013 measurements](M013_PERFORMANCE.md#xfce-results) justify offloading final scaling on the HD 520. The indexed software renderer remains authoritative. EGL and GL are optional at runtime. |
 
 Keep indexed pixels through lighting, sprites, shadow remapping and palette cycles. Expand to RGB at the display boundary. Restrict traversal to the viewport plus a margin for elevation and sprite extents. Palette and sprite updates reuse indexed terrain. During a pan, move the overlapping rectangle, rasterize only newly exposed strips and composite the visible sprites again. A headless regression test compares these frames to independent full redraws. Input polling and rendering cadence do not control simulation frequency.
 
+The viewport shares projected vertices between adjacent faces. On a
+reveal or grading change, compare visibility, position and light at the
+four corners of each old tile. Repaint both footprints of changed faces,
+including the expanded edge, translated by any simultaneous pan. The
+[spike investigation](M013_SPIKES.md) covers exact integer interpolation
+and comparisons with fresh redraws.
+
+M013 keeps a second indexed layer for the roads and stones. The terrain
+cache invalidates this layer on camera, grading or exploration changes.
+At a fixed view, compare every visible road byte, mountain texture choice,
+border mask and relevant owner, plus the national art, terrain set and
+color of the roster. A difference redraws the layer in tile order.
+This covers draft edits and road promotions without relying on a change
+to the network graph. In a live session a second frame at the same tick
+can reuse the complete object layer and cues if the camera and tile
+overlays still agree. A moving military arrival also requires the same
+substep. The host replaces the renderer on load. Independent snapshots
+use `draw_play` for fresh object draws. Selection, windows, the hand and
+palette expansion remain live on every frame. [Cargo](M013_DONKEYS.md)
+and [stones](M013_BORDERS.md) use the original indexed runs.
+
+When military origins change, a temporary cell per map node holds
+influence, visit sequence, border and edge bits. The queue drains once
+per post in stable radius order. Sort and deduplicate only affected
+nodes, including old influence disks and outstanding claims. Publish
+the usual ordered overlays, then prune infrastructure in player order.
+The temporary grid never enters a checkpoint or a save.
+
 ### Deterministic time, commands and randomness
 
-1. The host samples monotonic elapsed time and adds it to the pacer. Each 125 ms yields one step. Drain batches of up to eight steps per redraw until caught up or a batch ends after the 6 ms host budget. Retain all whole-step debt and the fractional remainder. Headless runs count steps directly. Host time never enters the state transition.
+1. The host samples monotonic elapsed time and adds it to the pacer. Each 125 ms yields one step. Drain batches of up to eight steps per redraw until caught up or a completed step reaches the 6 ms host budget. Return unused steps from the batch immediately. Retain all whole-step debt and the fractional remainder. Headless runs count steps directly. Host time never enters the state transition.
 2. Maintain a long-lived logical tick separately from the Gold scheduling phase. Advance the latter before due work. Reproduce observable work order and test boundary coincidences, including the 11,520-frame cycle. Keep the original poll arithmetic as a reference test only.
 3. Order input by (target tick, sequence), reject duplicates deterministically and record the applied order. Order simultaneous actions by subsystem phase then stable entity/order sequence informed by traces. Use integer quantities, explicit rounding, checked boundaries and reproducible tie-breaks. No dependency on hash iteration, elapsed CPU time or host scheduling.
 4. Initialize the gameplay stream from an explicit seed. Only simulation decisions may draw from it. Cosmetic animation is currently a pure function of phase, object and map data. If a later effect needs randomness, derive its independent stream from its own seed. An animation script operation that changes the world is a scheduled gameplay action. A redraw never triggers a production step.
@@ -366,6 +394,23 @@ The [display host](DISPLAY_VERIFICATION.md) owns the following boundaries.
   and raw X11. `Presenter` samples the final RGB image with the same rule.
   Black bars have no input targets. A captured right drag may continue
   through them. Warps aim at the center of the target pixel.
+* `display::output` selects the final transfer once per window. On X11
+  with DRI3 it first tries the small `host/gl` adapter. This isolates the
+  dynamic EGL 1.5 and desktop GL 3.3 calls from safe engine code. The
+  adapter matches the X11 visual, rejects known software drivers in
+  automatic mode and keeps one context, program and texture. The 32-bit
+  logical RGB frame already includes every layer, palette change and hand.
+  An integer shader samples the exact source pixel at each destination
+  center. Resizing changes viewport parameters. A logical resolution
+  change also changes texture storage. No graphics state enters a save.
+* The CPU path checks the client visual and MIT-SHM
+  support. A compatible local server can read an anonymous file descriptor
+  containing the complete 32-bit RGB surface. The host compares **final**
+  logical RGB rows after palette cycling and cursor drawing. Only changed
+  rows need scaling and writing. A changed viewport resets storage including
+  the bars. A checked request for the entire image fences reuse and handles
+  exposures. Fall back to the existing minifb path on any setup or upload
+  error. See the [timing and memory measurements](M013_PERFORMANCE.md).
 * `display::wm` leaves desktop mode selection and placement to the window
   manager. Resize and fullscreen only change the final presentation.
   The window, geometry, display settings and pointer are absent from
@@ -404,8 +449,9 @@ The save codec, replay commands and 8 Hz simulation remain unchanged.
 `backend` selects `opl` or `fluid`. `mixer` combines music and cached PCM.
 `output` owns SDL and its callback. The device requests samples independently
 of rendering. A fixed mask and compact settings word transfer host events.
-The only unsafe boundaries are the binary's SDL2 and FluidSynth ABI adapters.
-The library forbids unsafe code. No device handle, asset path, sample clock
+The binary isolates unsafe audio calls in the SDL2 and FluidSynth ABI
+adapters. A separate host crate isolates optional EGL and GL calls. The
+engine library forbids unsafe code. No device handle, asset path, sample clock
 or effects RNG enters canonical state. Explicit bank reload builds the
 replacement before locking, then releases the previous synth after unlocking.
 
@@ -446,12 +492,12 @@ surface. These boundaries apply equally to startup, free play and campaigns.
   An unresolved journey can retry. A carrier can rejoin a rebuilt road.
 * **Dispatch.** A flag click names a job and a stable flag ID. The
   [order phase](M012_DISPATCH_EVIDENCE.md) runs after movement every 16
-  frames. Resolve open road positions first, then flag requests in command
-  order, then vacancies and goods. Each ready depot has its own outbound
+  frames. Rotate first access among the request classes as described
+  [below](#warehouse-departures). Each ready depot has its own outbound
   worker. A busy selected source keeps the request for a future pulse.
   Route cost and stable IDs determine the source. Never debit workers or
   equipment at click time. The v5 queue carries no stock reservation.
-  Explicit exports alternate on the separate building phase. Pending
+  Explicit exports have a separate schedule under D77. Pending
   goods, occupied slots and inbound footsteps are distinct from personnel
   scheduling. The door image cannot grant or deny an order.
 * **Routing and movement.** Keep road assignment and weighted network
@@ -558,6 +604,25 @@ remains future work.
   Installed national building offsets place map sprite 46. There is no
   second persistent display toggle.
 
+### Warehouse departures
+
+On each 16-frame orders pass, `Logistics::orders` derives a preferred
+class from the saved simulation tick. Each turn covers two passes because
+a single worker normally occupies the exit through the following pass.
+The seven turns give roads two opportunities and workplaces, freight,
+donkeys, field workers and return collection one each. The two road
+turns support sites that depend on new carriers. The other classes still
+run once in their usual order at unused gates. No class can hold an empty
+turn for future use. See [measurements and trade-offs](M013_DISPATCH.md).
+
+Vacancies include first occupation, leveling, construction and production.
+Construction demand joins the existing freight queue even during a busy
+door phase. Merge board and stone demand by flag ID and prefer boards
+within a site. Keep a reachable outstanding construction reservation in
+the queue. Actual shipment needs the source, a free exit, flag space and
+a freight route. The order pass leaves the ware ID and destination intake
+claim intact while waiting.
+
 ### Garrison management
 
 `Replay::step` samples the three occupation percentages once before
@@ -565,7 +630,7 @@ the first relevant military command or reset. After the tick's ordered
 commands and normal logistics work, `occupation_changed` compares the
 final percentages. Opposite presses that cancel in the same tick create
 no journeys. A strength change alone affects subsequent choices without
-swapping stationed soldiers. A regular review on frame 28 modulo 32
+swapping stationed soldiers. A regular review on frame 12 modulo 16
 already covers every band, so it replaces the extra pass on that tick.
 There is no per-tick dirty queue or new save field.
 
@@ -588,6 +653,11 @@ Ties consume an extra first. Field combat still has rank-based journeys.
 Process deficits by fewest soldiers committed, then flag ID. The normal
 hiring search, stock and physical exits constrain dispatch. A soldier
 crossing the store doorstep still occupies that exit on a second press.
+Before ordinary orders or explicit transfers, derive occupied exits from
+the current side's reinforcement journeys. A southeast step from a depot
+uses the gate through its final movement tick. The temporary flag set is
+cleared in the same economy pass and omitted from saves. Entry needs no
+such check. Promotion retains its separate clock.
 One busy exit cannot prevent withdrawals elsewhere. For evidence and
 differences from Gold's order cycle see [D69 and D70](DEVIATIONS.md)
 and the [M013 measurements](M013_VERIFICATION.md#military-occupation-and-selection).

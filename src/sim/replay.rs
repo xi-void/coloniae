@@ -402,11 +402,12 @@ impl<'a> Replay<'a> {
             });
         }
         if let Some(logistics) = &mut self.logistics {
-            logistics.advance(
+            logistics.advance_home(
                 &mut self.network,
                 self.sim.ticks(),
                 self.sim.frame(),
                 &mut self.sim.gameplay,
+                self.campaign.as_deref().map(Campaign::posts),
             );
             if let Some(previous) = previous_occupation {
                 logistics.occupation_changed(

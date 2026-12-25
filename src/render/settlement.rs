@@ -16,31 +16,34 @@ pub(super) struct Painter<'a> {
     pub flags: &'a FlagSprites,
     pub phase: u8,
 }
-impl Painter<'_> {
-    pub fn border(&mut self, corners: [Vertex; 4], bits: u8) {
-        if bits & 0x70 == 0 {
-            return;
+
+pub(super) fn border(
+    dst: &mut super::Surface,
+    gfx: &Graphics,
+    corners: [Vertex; 4],
+    bits: u8,
+    marker: &super::Shape,
+    color: u8,
+) {
+    let a = corners[0];
+    for (i, b) in corners[1..].iter().enumerate() {
+        if bits & (16 << i) == 0 {
+            continue;
         }
-        let a = corners[0];
-        let Some(marker) = self.flags.shape(0) else {
-            return;
-        };
-        for (i, b) in corners[1..].iter().enumerate() {
-            if bits & (16 << i) == 0 {
-                continue;
-            }
-            for step in 0..=2 {
-                blit(
-                    self.dst,
-                    marker,
-                    a.x + (b.x - a.x) * step / 2,
-                    a.y + (b.y - a.y) * step / 2,
-                    &self.gfx.shadow,
-                );
-            }
+        for step in 0..=2 {
+            super::blit_color(
+                dst,
+                marker,
+                a.x + (b.x - a.x) * step / 2,
+                a.y + (b.y - a.y) * step / 2,
+                &gfx.shadow,
+                color,
+            );
         }
     }
+}
 
+impl Painter<'_> {
     pub fn headquarters(&mut self, x: i32, y: i32, l: &Logistics, art: &Workers) {
         let open = l.depot().door_open();
         for slot in [251, 250, 254] {
@@ -328,7 +331,9 @@ impl Painter<'_> {
             }
             if let Some(ware) = material {
                 let (dx, dy) = art.pack_offsets[dir * 8 + frame];
-                if let Some(load) = self.gfx.shape(2200 + self.gfx.carry[ware as usize]) {
+                // Gold draws SHP_CARGO over the same walking body. SHP_WARES
+                // has a different size and hotspot for goods waiting at flags.
+                if let Some(load) = self.gfx.shape(2350 + self.gfx.carry[ware as usize]) {
                     blit(self.dst, load, at.0 + dx, at.1 + dy, &self.gfx.shadow);
                 }
             }
@@ -422,6 +427,11 @@ impl Painter<'_> {
             (x, y) = self.step_position(net, l, art, m, (x, y));
             usize::from(self.phase & 7)
         } else {
+            // DrawMapFigure hides the whole animal once it reaches the
+            // building. The load stays assigned until the next service tick.
+            if w.job == Job::Donkey && net.queries().object(w.node) & 0xc000 == 0x4000 {
+                return;
+            }
             6
         };
         self.figure(
@@ -434,6 +444,9 @@ impl Painter<'_> {
         );
     }
 }
+
+#[cfg(test)]
+mod donkey_tests;
 
 #[test]
 #[ignore = "requires German Gold game files"]

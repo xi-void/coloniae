@@ -1,5 +1,6 @@
 //! X11 presentation. Keep one resizable client across the launcher and
 //! gameplay so that the WM retains placement and maximization on Alt+Enter.
+mod output;
 mod viewport;
 mod wm;
 use super::{KeyEvents, Press};
@@ -7,18 +8,10 @@ use minifb::{MouseButton, MouseMode, Window, WindowOptions};
 use serde::{Deserialize, Serialize};
 use settlers2_rs::render::Resolution;
 use std::{cell::RefCell, rc::Rc};
-pub use viewport::Viewport;
+pub use viewport::{Scaling, Viewport};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[derive(Default, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Scaling {
-    #[default]
-    Sharp,
-    Integer,
-    Stretch,
-}
 impl std::str::FromStr for Scaling {
     type Err = &'static str;
     fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
@@ -116,7 +109,7 @@ impl Video {
             let events = KeyEvents::default();
             let presses = Rc::clone(&events.presses);
             window.set_input_callback(Box::new(events));
-            window.set_target_fps(60);
+            let output = output::Output::new(&mut window);
             let mut wm = wm::Manager::new(&window)?;
             if self
                 .overrides
@@ -127,6 +120,7 @@ impl Video {
             }
             self.screen = Some(Screen {
                 window,
+                output,
                 presses,
                 logical,
                 wm,
@@ -167,6 +161,8 @@ impl Button {
     }
 }
 pub struct Screen {
+    // Release the GL surface while its X11 window still exists.
+    output: output::Output,
     pub window: Window,
     presses: Rc<RefCell<Vec<Press>>>,
     logical: Resolution,
@@ -200,11 +196,20 @@ impl Screen {
             self.buttons[1].sample(self.window.get_mouse_down(MouseButton::Right), inside),
         )
     }
+    pub fn drain_input(&mut self) {
+        self.output.drain(&mut self.window);
+    }
+    pub fn begin_frame(&mut self) -> bool {
+        self.output.begin(&mut self.window);
+        self.window.is_open()
+    }
     pub fn present(&mut self, frame: &[u32]) -> minifb::Result<()> {
         let view = self.viewport();
+        if self.output.present_gl(&mut self.window, view, frame) {
+            return Ok(());
+        }
         let pixels = self.presenter.scale(view, frame);
-        self.window
-            .update_with_buffer(pixels, view.window.0, view.window.1)
+        self.output.submit(&mut self.window, pixels, view.window)
     }
 }
 
@@ -256,4 +261,43 @@ fn drag_into_view_from_a_black_bar_never_arms_a_click() {
     assert!(button.sample(true, true));
     assert!(button.sample(true, false));
     assert!(!button.sample(false, false));
+}
+
+#[test]
+fn incremental_scaling_reconstructs_complete_frames_including_bars_and_resize() {
+    let mut presenter = viewport::Presenter::default();
+    let mut shared = Vec::new();
+    let mode = Resolution::ALL[3];
+    let (w, h) = mode.size();
+    let mut source = vec![0; w * h];
+    for window in [(1920, 1080), (513, 277), (w, h), (1920, 1080), (1127, 768)] {
+        let view = Viewport::new(mode, window, Scaling::Sharp);
+        shared.resize(window.0 * window.1, u32::MAX);
+        for pass in 0..5 {
+            match pass {
+                1 => {
+                    for row in [0, 19, 20, h - 1] {
+                        source[w * row..w * row + w].fill(42);
+                    }
+                }
+                2 => source.fill(0x123456),
+                3 => source[763] ^= 0xff,
+                _ => {}
+            }
+            let frame = presenter.scale(view, &source);
+            if pass == 0 {
+                assert_eq!(frame.changed.len(), 1);
+                assert_eq!(frame.changed[0], 0..shared.len());
+            }
+            if pass == 4 && window != (w, h) {
+                assert!(frame.changed.is_empty());
+            }
+            for span in frame.changed {
+                shared[span.clone()].copy_from_slice(&frame.pixels[span.clone()]);
+            }
+            let mut cold = viewport::Presenter::default();
+            let reference = cold.scale(view, &source);
+            assert!(reference.pixels == shared);
+        }
+    }
 }

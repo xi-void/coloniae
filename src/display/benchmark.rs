@@ -1,0 +1,481 @@
+//! Opt-in desktop workload. This module is included only by the library
+//! tests so it can reuse the private mill grid without adding game modes.
+use super::*;
+use crate::{
+    assets::{FlagSprites, Graphics, InterfaceArt, Map, Mission, Workers},
+    logistics::campaign::{FreeConfig, Order},
+    render::{Camera, Interface, Renderer, Resolution},
+    sim::{Pacer, TICK},
+};
+use minifb::{Key, MouseMode, Window, WindowOptions};
+use std::path::Path;
+#[path = "pump.rs"]
+mod pump;
+#[path = "viewport.rs"]
+mod viewport;
+use viewport::Scaling;
+#[path = "output.rs"]
+mod output;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+#[path = "wm.rs"]
+mod wm;
+
+const SIZE: Resolution = Resolution::ALL[3];
+fn proc_value(file: &str, key: &str) -> u64 {
+    std::fs::read_to_string(file)
+        .unwrap()
+        .lines()
+        .find(|line| line.starts_with(key))
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+fn cpu_ms() -> f64 {
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse::<f64>()
+        .unwrap()
+        / 1e6
+}
+fn quantile(v: &[u128], p: usize) -> f64 {
+    if v.is_empty() {
+        return 0.;
+    }
+    v[(v.len() * p).div_ceil(100) - 1] as f64 / 1e6
+}
+fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut Window) {
+    let mut output = output::Output::new(window);
+    let gfx = Graphics::load(root, set).unwrap();
+    let flags = FlagSprites::load(root, set).unwrap();
+    let workers = Workers::load(root, &gfx, &flags).unwrap();
+
+    let count: usize = std::env::var("S2_FRAMES")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .expect("S2_FRAMES must be a positive frame count");
+    assert!(count > 0);
+    let mut presenter = viewport::Presenter::default();
+    output.drain(window);
+    let checkpoint = run.checkpoint();
+    eprintln!(
+        "SETUP {case} tick={} workers={} rivals={:?}",
+        run.simulation().ticks(),
+        run.logistics().unwrap().workers().count(),
+        run.campaign()
+            .into_iter()
+            .flat_map(|c| c.opponents())
+            .map(|l| l.workers().count())
+            .collect::<Vec<_>>()
+    );
+    let rates = std::env::var("S2_RATES").unwrap_or_default();
+    let trace = std::env::var_os("S2_TRACE_FRAMES").is_some();
+    for rate in [0, 1, 2, 4, 8] {
+        if !rates.is_empty() && !rates.split(',').any(|r| r.parse() == Ok(rate)) {
+            continue;
+        }
+        // Start every rate at exactly the same tick, including queued orders.
+        let mut run = Save::capture(run, "scene.wld", Scenario::Settlement)
+            .unwrap()
+            .resume(run)
+            .unwrap();
+        assert_eq!(checkpoint, run.checkpoint());
+        let mut scene = Renderer::with_resolution(run.world(), &gfx, SIZE);
+        let mut camera = Camera::at_site(run.world(), run.network(), at).with_resolution(SIZE);
+        let mut ui = Interface::with_resolution(InterfaceArt::load(root, &gfx).unwrap(), SIZE);
+        match case {
+            "windows" => {
+                ui.toggle_priorities();
+                ui.toggle_main();
+            }
+            "labels" => {
+                for key in [Key::C, Key::S] {
+                    ui.map_key(key, false, &run, &mut camera);
+                }
+            }
+            "aid" => ui.toggle_aid(),
+            _ => {}
+        }
+        ui.set_paused(rate == 0);
+        ui.set_rate(rate.max(1));
+        let mut frames = Vec::with_capacity(count);
+        let mut ticks = Vec::with_capacity(count * 2);
+        let mut draw = Vec::with_capacity(count);
+        let mut scale = Vec::with_capacity(count);
+        let mut present = Vec::with_capacity(count);
+        let mut samples = Vec::new();
+        if trace {
+            samples.reserve(count);
+        }
+        let mut pacer = Pacer::default();
+        let mut debt = 0;
+        let mut last = Instant::now();
+        let mut start = last;
+        let mut previous = last;
+        let mut cpu = 0.;
+        let mut events = 0;
+        for i in 0..(count + 12) {
+            assert!(window.is_open());
+            if i == 12 {
+                cpu = cpu_ms();
+                start = Instant::now();
+                last = start;
+                previous = start;
+            }
+            output.begin(window);
+            let now = Instant::now();
+            let elapsed = now - last;
+            last = now;
+            if i >= 12 {
+                pacer.accrue(elapsed * rate);
+                pump::pump_until(&mut pacer, || {
+                    let tick = Instant::now();
+                    events += run.step().len();
+                    ticks.push(tick.elapsed().as_nanos());
+                    false
+                });
+                debt = debt.max(pacer.due());
+            }
+            if matches!(case, "pan" | "campaign-pan") {
+                camera.pan(run.world(), 7, 0);
+            }
+            let view = viewport::Viewport::new(SIZE, window.get_size(), Scaling::Sharp);
+            if i == 10 {
+                eprintln!("client {:?} center {:?}", view.window, view.center());
+            }
+            let mouse = window
+                .get_mouse_pos(MouseMode::Discard)
+                .and_then(|(x, y)| view.logical((x as i32, y as i32)));
+            ui.input(&run, &mut camera, &flags, mouse, false, false);
+            scene.military_substep(pacer.substep());
+            let a = Instant::now();
+            let frame = scene.draw_live(
+                camera,
+                (now - start).as_millis() as usize / 150,
+                &run,
+                (&flags, &workers),
+                &ui,
+                || None,
+            );
+            let b = Instant::now();
+            let c = if output.present_gl(window, view, frame) {
+                b
+            } else {
+                let pixels = presenter.scale(view, frame);
+                let scaled = Instant::now();
+                output.submit(window, pixels, view.window).unwrap();
+                scaled
+            };
+            let end = Instant::now();
+            if i >= 12 {
+                if trace {
+                    samples.push((
+                        run.simulation().ticks(),
+                        pacer.due(),
+                        (now - previous).as_nanos(),
+                        (a - now).as_nanos(),
+                    ));
+                }
+                frames.push((end - previous).as_nanos());
+                previous = end;
+                draw.push((b - a).as_nanos());
+                scale.push((c - b).as_nanos());
+                present.push((end - c).as_nanos());
+            }
+        }
+        let secs = start.elapsed().as_secs_f64();
+        let util = (cpu_ms() - cpu) / secs / 10.;
+        // Keep trace I/O outside the measured interval and retain frame order.
+        if trace {
+            eprintln!("TRACE case rate frame tick debt total_ns wait_poll_ns sim_ui_ns draw_ns scale_ns submit_ns");
+            for (i, (tick, due, wait, work)) in samples.into_iter().enumerate() {
+                eprintln!(
+                    "TRACE {case} {rate} {i} {tick} {due} {} {wait} {work} {} {} {}",
+                    frames[i], draw[i], scale[i], present[i]
+                );
+            }
+        }
+        for v in [&mut frames, &mut draw, &mut ticks, &mut scale, &mut present] {
+            v.sort_unstable();
+        }
+        let slow = &frames[count - count.div_ceil(100)..];
+        let low = 1e9 * slow.len() as f64 / slow.iter().sum::<u128>() as f64;
+        let fps = count as f64 / secs;
+        let rss = proc_value("/proc/self/status", "VmRSS:");
+        eprintln!(
+            "FRAME {case} {rate} {fps:.2} {low:.2} {:.3} {:.3} {:.3} {:.3} {} \
+             {:.4} {:.4} {:.4} {debt} {util:.1} {rss} {:.3} {:.3} {:.3} {events}",
+            quantile(&frames, 50),
+            quantile(&frames, 95),
+            quantile(&frames, 99),
+            quantile(&frames, 100),
+            ticks.len(),
+            quantile(&ticks, 50),
+            quantile(&ticks, 95),
+            quantile(&ticks, 100),
+            quantile(&draw, 50),
+            quantile(&scale, 50),
+            quantile(&present, 50)
+        );
+    }
+}
+#[test]
+#[ignore = "interactive X11 benchmark with installed graphics"]
+fn frame_matrix() {
+    if std::env::var_os("S2_FRAMES").is_none() {
+        return;
+    }
+    let path = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let root = &path;
+    let mut window = Window::new(
+        "M013 frame benchmark",
+        854,
+        480,
+        WindowOptions {
+            resize: true,
+            scale_mode: minifb::ScaleMode::UpperLeft,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    window.set_cursor_visibility(false);
+    let mut wm = wm::Manager::new(&window).unwrap();
+    wm.resize(SIZE.size()).unwrap();
+    wm.toggle().unwrap();
+    let stock = GoldStart::load(root, Stock::Normal).unwrap();
+    let rules = WorldRules::load(root).unwrap();
+    eprintln!("FRAME case rate fps low1 p50_ms p95_ms p99_ms worst_ms ticks tick50_ms tick95_ms tickmax_ms peak_debt cpu_pct rss_kib draw50_ms scale50_ms submit50_ms commands");
+    let only = std::env::var("S2_CASES").unwrap_or_default();
+    let wanted = |name: &str| only.is_empty() || only.split(',').any(|s| s == name);
+    if wanted("fresh") {
+        let spec = Mission::load(root, 1).unwrap();
+        let mut m = Map::load(&root.join(spec.path())).unwrap();
+        let mut run = Replay::mission(&mut m.world, &rules, spec, stock.clone(), 1234).unwrap();
+        for _ in 0..30 {
+            if run.campaign().unwrap().diary().is_some() {
+                run.schedule(
+                    Stamp {
+                        tick: run.simulation().ticks() + 1,
+                        sequence: 0,
+                    },
+                    Command::Campaign(Order::Continue),
+                )
+                .unwrap();
+            }
+            run.step();
+        }
+        bench(
+            root,
+            "fresh",
+            &run,
+            m.set,
+            run.logistics().unwrap().depot().position,
+            &mut window,
+        );
+    }
+    if ["medium", "windows", "labels", "aid", "pan", "build"]
+        .into_iter()
+        .any(wanted)
+    {
+        let mut m = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+        let at = m.start.unwrap();
+        let mut run = Replay::with_hq(&mut m.world, &rules, at, stock.clone(), 1234).unwrap();
+        schedule_economy(&mut run).unwrap();
+        if wanted("build") {
+            bench(root, "build", &run, m.set, at, &mut window);
+        }
+        for _ in 0..30000 {
+            run.step();
+        }
+        for case in ["medium", "pan", "windows", "aid", "labels"] {
+            if wanted(case) {
+                bench(root, case, &run, m.set, at, &mut window);
+            }
+        }
+    }
+    for (case, variable) in [
+        ("combat", "S2_DISPATCH_SAVE"),
+        ("campaign-pan", "S2_PAN_SAVE"),
+    ] {
+        if !wanted(case) {
+            continue;
+        }
+        let Some(file) = std::env::var_os(variable) else {
+            eprintln!("SKIP {case} requires {variable}");
+            continue;
+        };
+        let save = Save::read(Path::new(&file)).unwrap();
+        let mut m = Map::load(&root.join(save.map())).unwrap();
+        let base = Replay::mission(
+            &mut m.world,
+            &rules,
+            save.mission_base(root).unwrap().unwrap(),
+            stock.clone(),
+            1234,
+        )
+        .unwrap();
+        let mut run = save.resume(&base).unwrap();
+        if case == "campaign-pan" {
+            let at = run.logistics().unwrap().depot().position;
+            bench(root, case, &run, m.set, at, &mut window);
+            continue;
+        }
+        for (sequence, (x, y)) in [(28, 22), (33, 27), (36, 31)].into_iter().enumerate() {
+            run.schedule(
+                Stamp {
+                    tick: run.simulation().ticks() + 1,
+                    sequence: sequence as u32,
+                },
+                Command::Campaign(Order::Sortie(Node { x, y }, 1, true)),
+            )
+            .unwrap();
+        }
+        // Wait for contact at all three barracks, including the last defender.
+        for _ in 0..450 {
+            run.step();
+        }
+        let battles = run.campaign().unwrap().armies();
+        assert_eq!(battles.len(), 3);
+        assert!(battles.iter().all(|b| b.exchange().1 > 0));
+        bench(
+            root,
+            "combat",
+            &run,
+            m.set,
+            Node { x: 33, y: 27 },
+            &mut window,
+        );
+    }
+    if wanted("ai") {
+        let mut cfg = FreeConfig::default();
+        cfg.reset_roster(4);
+        cfg.cycle(0);
+        cfg.alliances = 1;
+        cfg.explore = false;
+        cfg.stock = Stock::High;
+        cfg.shuffle = Some(42);
+        let file = "DATA/MAPS4/KARTE01.WLD";
+        let mut m = Map::load(&root.join(file)).unwrap();
+        let mut run = Replay::mission(
+            &mut m.world,
+            &rules,
+            cfg.mission(root, file).unwrap(),
+            stock,
+            1234,
+        )
+        .unwrap();
+        for _ in 0..15000 {
+            run.step();
+        }
+        let at = run
+            .campaign()
+            .unwrap()
+            .opponents()
+            .next()
+            .unwrap()
+            .depot
+            .position;
+        bench(root, "ai", &run, m.set, at, &mut window);
+    }
+    if wanted("large") {
+        with_grid(24, 100, |mut run, point| {
+            for _ in 0..40000 {
+                run.step();
+            }
+            assert!(run.logistics().unwrap().workers().count() > 1000);
+            bench(root, "large", &run, 0, point(2, 2), &mut window);
+        });
+    }
+}
+
+/// Only this explicit test reads back the server window. Keep it visible.
+#[test]
+#[ignore = "requires an unobscured X11 window and OpenGL"]
+fn gl_pixels() {
+    use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat};
+    if std::env::var_os("S2_GL_VERIFY").is_none() {
+        return;
+    }
+    let mut window = Window::new(
+        "M013 RGB comparison",
+        533,
+        333,
+        WindowOptions {
+            resize: true,
+            scale_mode: minifb::ScaleMode::UpperLeft,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut wm = wm::Manager::new(&window).unwrap();
+    let mut output = output::Output::new(&mut window);
+    let mut cpu = viewport::Presenter::default();
+    window.set_position(64, 64);
+    let (conn, _) = x11rb::connect(None).unwrap();
+    let xid = window.get_window_handle() as usize as u32;
+    for size in [Some((533, 333)), Some((971, 797)), None] {
+        if let Some(size) = size {
+            wm.resize(size).unwrap();
+        } else {
+            wm.toggle().unwrap();
+        }
+        for _ in 0..12 {
+            output.begin(&mut window);
+        }
+        let (w, h) = window.get_size();
+        if let Some(size) = size {
+            assert_eq!(size, (w, h));
+        }
+        eprintln!("Testing {w} × {h}");
+        for mode in Resolution::ALL {
+            let (sw, sh) = mode.size();
+            let src: Vec<_> = (0..(sw * sh) as u32)
+                .map(|p| {
+                    if p < sw as u32 * 4 {
+                        (p & 255) * 0x010101
+                    } else {
+                        0x303030 + (p.wrapping_mul(0x397b17) & 0x3f3f3f)
+                    }
+                })
+                .collect();
+            for scaling in [Scaling::Sharp, Scaling::Integer, Scaling::Stretch] {
+                let view = viewport::Viewport::new(mode, (w, h), scaling);
+                let expected = cpu.scale(view, &src).pixels;
+                // A resize can take effect on the first swap.
+                for _ in 0..2 {
+                    output.begin(&mut window);
+                    assert!(output.present_gl(&mut window, view, &src));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let bytes = conn
+                    .get_image(
+                        ImageFormat::Z_PIXMAP,
+                        xid,
+                        0,
+                        0,
+                        w as u16,
+                        h as u16,
+                        u32::MAX,
+                    )
+                    .unwrap()
+                    .reply()
+                    .unwrap()
+                    .data;
+                assert_eq!(bytes.len(), expected.len() * 4);
+                let different = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(expected)
+                    .filter(|(px, want)| u32::from_le_bytes(**px) & 0xffffff != **want)
+                    .count();
+                assert_eq!(different, 0, "{view:?} {scaling:?}");
+            }
+        }
+    }
+}

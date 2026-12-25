@@ -203,6 +203,10 @@ pub struct Logistics {
     pub(crate) wildlife: Wildlife,
     #[serde(skip)]
     pub(crate) donkeys: BTreeMap<RoadId, WorkerId>,
+    // Scratch space during the order and transfer phases only. Soldiers
+    // crossing a depot exit are represented by journeys, not WorkerIds.
+    #[serde(skip)]
+    departing: BTreeSet<FlagId>,
     staff: BTreeMap<RoadId, Option<WorkerId>>,
     needed: BTreeSet<RoadId>,
     requests: VecDeque<WareId>,
@@ -279,6 +283,7 @@ impl Logistics {
                 phase: 0,
                 tick: 0,
                 donkeys: BTreeMap::new(),
+                departing: BTreeSet::new(),
                 staff: BTreeMap::new(),
                 needed: BTreeSet::new(),
                 requests: VecDeque::new(),
@@ -472,19 +477,31 @@ impl Logistics {
         }
     }
 
-    pub(crate) fn advance(
+    #[cfg(test)]
+    fn advance(
         &mut self,
         net: &mut Network,
         tick: u64,
         frame: u16,
         rng: &mut crate::sim::GameplayRng,
     ) {
+        self.advance_home(net, tick, frame, rng, None)
+    }
+
+    pub(crate) fn advance_home(
+        &mut self,
+        net: &mut Network,
+        tick: u64,
+        frame: u16,
+        rng: &mut crate::sim::GameplayRng,
+        posts: Option<&campaign::Posts>,
+    ) {
         // TRANS resets the shared search after the figure pass on frames
         // divisible by 24. Reopen it before the following pass, including wrap.
         if frame % 24 == 1 {
             self.evacuation.searched = false;
         }
-        let deaths = self.advance_economy(net, tick, frame, rng);
+        let deaths = self.advance_economy(net, tick, frame, rng, posts);
         for at in deaths {
             self.leave_bones(net, at);
         }
@@ -497,6 +514,7 @@ impl Logistics {
         tick: u64,
         frame: u16,
         rng: &mut crate::sim::GameplayRng,
+        posts: Option<&campaign::Posts>,
     ) -> Vec<Node> {
         self.tick = tick;
         let mut deaths = Vec::new();
@@ -545,6 +563,12 @@ impl Logistics {
         if frame.is_multiple_of(240) {
             self.request_inputs(net);
         }
+        let transfers = (frame + 2).is_multiple_of(4);
+        if transfers || frame.is_multiple_of(16) {
+            self.departing = posts
+                .unwrap_or(&self.local_posts)
+                .departing(net.base.world, self);
+        }
         if frame.is_multiple_of(16) {
             self.orders(net);
         }
@@ -553,9 +577,10 @@ impl Logistics {
         }
         // Auslagern is gate-limited. Recheck active depots every half
         // second, after the usual recruitment and freight order phase.
-        if (frame + 2).is_multiple_of(4) {
+        if transfers {
             self.process_transfers(net, (frame + 2).is_multiple_of(48));
         }
+        self.departing.clear();
         if (frame + 1).is_multiple_of(400) {
             self.works.sample_productivity();
         }
@@ -577,6 +602,10 @@ impl Logistics {
         deaths
     }
 
+    fn exit_busy(&self, f: FlagId) -> bool {
+        self.store(f).gate.is_some() || self.departing.contains(&f)
+    }
+
     fn send_from(
         &mut self,
         net: &Network,
@@ -584,7 +613,7 @@ impl Logistics {
         duty: Duty,
         cargo: Option<WareId>,
     ) -> WorkerId {
-        debug_assert!(self.store(source).gate.is_none());
+        debug_assert!(!self.exit_busy(source));
         let from = self.store(source).position;
         let id = self.depart(net, source, source, from, duty, cargo);
         let depot = self.store_mut(source);
@@ -649,7 +678,7 @@ impl Logistics {
         if self.needed.is_empty() {
             return;
         }
-        if self.depots().all(|d| d.gate.is_some()) {
+        if self.depots().all(|d| self.exit_busy(d.flag)) {
             self.recruitment_wait = Some(Wait::DoorBusy);
             return;
         }
@@ -660,7 +689,7 @@ impl Logistics {
             .filter(|w| w.duty == Duty::Displaced && w.job == Job::Helper)
             .filter_map(|w| net.road_at(w.node))
             .collect();
-        let mut available = self.depots().filter(|d| d.gate.is_none()).count();
+        let mut available = self.depots().filter(|d| !self.exit_busy(d.flag)).count();
         let mut staffed = Vec::new();
         let needed = std::mem::take(&mut self.needed);
         for &road in &needed {
@@ -703,31 +732,55 @@ impl Logistics {
     fn orders(&mut self, net: &Network) {
         self.recruitment_wait = None;
         self.dispatch_wait = None;
-        // A road recruits one helper. Process requests at independent
-        // depots before considering lower-priority specialist requests.
-        self.staff_roads(net);
-        self.staff_upgrades(net);
-        self.dispatch_field_orders(net);
-        if self.depots().all(|d| d.gate.is_some()) {
-            if !self.requests.is_empty() {
-                self.dispatch_wait = Some(Wait::DoorBusy);
-            }
-            return;
+        // A normal launch spans the next 16-frame pulse. Give each
+        // class two consecutive chances at first use. Roads also carry
+        // the freight, so give them a second turn. The seven turns avoid
+        // locking to the 48-tick pattern of alternating porters and troops.
+        // Fall through at every unused gate in the usual priority order.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Service {
+            Roads,
+            Pack,
+            Field,
+            Workplace,
+            Returns,
+            Freight,
         }
-        while self.staff_building(net) {
-            if self.depots().all(|d| d.gate.is_some()) {
-                return;
+        use Service::*;
+        let turns = [Roads, Workplace, Freight, Roads, Pack, Field, Returns];
+        let first = turns[((self.tick / 32) % turns.len() as u64) as usize];
+        let normal = [Roads, Pack, Field, Workplace, Returns, Freight];
+        for service in std::iter::once(first).chain(normal.into_iter().filter(|&s| s != first)) {
+            match service {
+                Roads => self.staff_roads(net),
+                Pack => self.staff_upgrades(net),
+                Field => self.dispatch_field_orders(net),
+                Workplace => {
+                    while self.depots().any(|d| !self.exit_busy(d.flag)) {
+                        if !self.staff_building(net) {
+                            break;
+                        }
+                    }
+                }
+                Returns => self.collect_returns(net),
+                Freight => self.send_freight(net),
             }
         }
-        self.collect_returns(net);
+    }
+
+    fn send_freight(&mut self, net: &Network) {
         self.order_materials(net);
         if self.requests.is_empty() {
+            return;
+        }
+        if self.depots().all(|d| self.exit_busy(d.flag)) {
+            self.dispatch_wait = Some(Wait::DoorBusy);
             return;
         }
         let mut wait = Wait::Disconnected;
         let Some(i) = self.requests.iter().position(|id| {
             let ware = &self.wares[id];
-            if self.store(ware.source).gate.is_some() {
+            if self.exit_busy(ware.source) {
                 wait = Wait::DoorBusy;
                 return false;
             }

@@ -23,7 +23,7 @@ pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
 pub struct FlagSprites {
     slots: Vec<Option<Shape>>,
     pub(crate) nation: usize,
-    pub(super) set: u8,
+    pub(crate) set: u8,
 }
 
 impl FlagSprites {
@@ -44,6 +44,9 @@ impl FlagSprites {
         let count = if set == 2 && nation == 0 { 600 } else { 550 };
         let bytes = super::read(&root.join("DATA/MBOB").join(file))?;
         let slots = parse(&bytes, count, List::National)?;
+        if slots[0].is_none() {
+            return Err(invalid("missing national border stone"));
+        }
         for start in [100, 110, 120, 130, 140, 150] {
             if slots[start..start + 8].iter().any(Option::is_none) {
                 return Err(invalid("missing flag frame"));
@@ -147,7 +150,7 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                         } else if (matches!(slot,200..=731|740..=747|1600..=2073|2180..=2187)
                             && kind != 4)
                             || (matches!(slot,900..=947 | 2530..=2545) && kind == 7)
-                            || (matches!(slot, 20..=22 | 40..=46 | 50..=55 | 60..=67 | 2200..=2330 | 2500..=2515 | 2524..=2525)
+                            || (matches!(slot, 20..=22 | 40..=46 | 50..=55 | 60..=67 | 2200..=2330 | 2350..=2383 | 2500..=2515 | 2524..=2525)
                                 && kind == 2)
                         {
                             Some(decode(data, w, h, hx, hy, kind == 7)?)

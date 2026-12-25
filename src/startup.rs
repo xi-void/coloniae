@@ -58,9 +58,10 @@ impl Launcher {
 
     pub fn leave(&mut self, video: &mut Video) -> Result<()> {
         // Drain queued launch clicks before handing input to a fresh session.
-        let w = &mut Self::screen(video)?.window;
+        let screen = Self::screen(video)?;
         loop {
-            w.update();
+            screen.drain_input();
+            let w = &screen.window;
             if !w.is_open() {
                 return Err("menu closed".into());
             }
@@ -77,14 +78,10 @@ impl Launcher {
     fn next(&mut self, audio: &mut Audio, video: &mut Video) -> Result<StartAction> {
         let screen = Self::screen(video)?;
         let mut current = self.menu.resolution();
-        while screen.window.is_open() {
+        while screen.begin_frame() {
             if current != self.menu.resolution() {
                 current = self.menu.resolution();
                 audio.set_size(current);
-            }
-            screen.present(self.menu.draw())?;
-            if !screen.window.is_open() {
-                break;
             }
             let presses = screen.take_presses();
             let mut used = false;
@@ -109,15 +106,15 @@ impl Launcher {
                     return Ok(request);
                 }
             }
-            if used {
-                continue;
+            if !used {
+                let point = screen.mouse();
+                let (left, right) = screen.buttons(point.is_some());
+                audio.pointer(left && point.is_some());
+                if let Some(a) = self.menu.input(point, left, right) {
+                    return Ok(a);
+                }
             }
-            let point = screen.mouse();
-            let (left, right) = screen.buttons(point.is_some());
-            audio.pointer(left && point.is_some());
-            if let Some(a) = self.menu.input(point, left, right) {
-                return Ok(a);
-            }
+            screen.present(self.menu.draw())?;
         }
         Ok(StartAction::Quit)
     }

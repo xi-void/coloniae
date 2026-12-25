@@ -351,13 +351,16 @@ impl Logistics {
     /// Reclaim a redirected load already at its destination's entrance.
     /// No outgoing carrier can pick it up because its route is empty.
     pub(super) fn collect_returns(&mut self, net: &Network) {
-        let pickup = self.depots().filter(|d| d.gate.is_none()).find_map(|d| {
-            self.slots.get(&d.flag)?.iter().flatten().find_map(|&id| {
-                let v = &self.wares[&id];
-                (v.target == d.flag && v.to_building && v.claimed_by.is_none())
-                    .then_some((d.flag, id))
-            })
-        });
+        let pickup = self
+            .depots()
+            .filter(|d| !self.exit_busy(d.flag))
+            .find_map(|d| {
+                self.slots.get(&d.flag)?.iter().flatten().find_map(|&id| {
+                    let v = &self.wares[&id];
+                    (v.target == d.flag && v.to_building && v.claimed_by.is_none())
+                        .then_some((d.flag, id))
+                })
+            });
         if let Some((f, id)) = pickup {
             let by = self.send_from(net, f, Duty::Porter, None);
             self.workers.get_mut(&by).unwrap().pickup = Some(id);

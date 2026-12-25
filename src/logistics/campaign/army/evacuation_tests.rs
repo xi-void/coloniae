@@ -493,7 +493,12 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
     assert!(fighting > 0);
 }
 
-fn staffed_site(net: &mut Network, l: &mut Logistics, at: Node, kind: BuildingKind) -> FlagId {
+pub(super) fn staffed_site(
+    net: &mut Network,
+    l: &mut Logistics,
+    at: Node,
+    kind: BuildingKind,
+) -> FlagId {
     let f = l.found_site(net, l.depot.owner, at, kind).unwrap();
     let id = l
         .new_worker(

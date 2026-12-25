@@ -117,7 +117,14 @@ fn workers_cross_busy_entrances_independently_of_slots_and_reservations() {
                 assert_eq!(bytes, save(&replay));
                 replay = resume_copy(&run);
             }
+            // The first eligible freight turn interleaves one porter.
+            // Full flags and empty queues keep the four original launches.
+            let interleaved = occupied < 8 && reserved > 0;
             if tick == 144 {
+                assert_eq!(l.field_orders.len(), usize::from(interleaved));
+                assert_eq!(l.counts.dispatched, u64::from(interleaved));
+            }
+            if tick == 176 {
                 assert!(l.field_orders.is_empty());
                 assert_eq!(l.expeditions().count(), 4);
                 assert_eq!(l.counts.recruited, 1);
