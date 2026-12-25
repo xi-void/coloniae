@@ -1516,3 +1516,35 @@ while the roads were in use. The [timed observations](M013_DISPATCH.md)
 give the setup and limits. Exact internal order IDs and contention times
 remain unresolved. The native rotation and extra retry are intentional
 engineering deviations.
+
+## M013 · Freight recall and redistribution
+
+25 December 2026 · [Roman III native evidence](M013_FREIGHT.md)
+
+**Verified original behavior in the reconstructed source.** Line numbers
+refer to `game/` unless indicated otherwise.
+
+| Handler | Consequence |
+|---|---|
+| `trans.cpp:414–454,522–547`, `transport.cpp:453–481,522–540` | Unlink recalls wares on either endpoint whose next flag used that link. Cancellation reduces ordered input, reopens construction demand or deletes the ordinary order. Expedition transport has a separate reopening path. |
+| `g_flag.cpp:445–516,544–580,627–642` | Splitting relinks through the new flag, clears affected pickups and redistributes carrier duties. The final order survives. |
+| `road_carrier.cpp:265–285,303–380`, `transport.cpp:175–220` | An intermediate flag can block or exchange a load. Successful placement without a next flag cancels the order. A carried cancellation becomes unassigned at deposit. A final building delivery is distinct from an intermediate slot. |
+| `buildings.cpp:2322–2383`, `figures.cpp:168–191` | Demolition retires pending requests and separates interrupted flag and carried orders. Interruption on the actual deleted road can destroy the carried unit in Gold. Native recovery deliberately conserves it. |
+| `bldwin.cpp:596–610`, `buildings.cpp:690–778,792–811,1386–1421,3030–3050`, `orders.cpp:193–229,407–444,603–651` | Military stop cancels pending coin requests. The completed dispatch has a different order state. Stopped consumers drop out of new requests and scoring. Paid work can finish. Delivery does not recheck the switch. |
+| `inventory.cpp:174–190,248–264`, `range.cpp:394–474` | Stop and export exclude new storage destinations. The default score is five, with separate recruitment-kit and expedition adjustments. |
+| `trans.cpp:1137–1140`, `transport.cpp:361–396`, `range.cpp:24–25,149–223,271–289,394–474`, `include/range.hpp:15–16` | Dispatch visits unassigned deposits every 80 frames at residue 77. Search from the actual flag including itself, within loaded cost 245. The first ten positive hits compete. Subtract integer cost divided by ten, floor at one, keep the first equal score. Allocate the new order, deliver locally or search back from the target with bound 250. |
+
+**Observed original behavior.** With the German 1.51 installation copied
+to a temporary drive under DOSBox 0.74-3, 50,000 cycles, load Roman II.
+Removing the road immediately west of the HQ entrance left both flags.
+Traffic continued on the other roads. The fortress coin switch added and
+removed the stop sign. These observations establish the visible controls
+and topology only. The DOS save has no matching Roman III order trace.
+
+**Inferred behavior and uncertainty.** Native stock still reserved inside
+the depot corresponds to a pending coin request. Porter departure marks
+the boundary for committed delivery. The exact DOS carrier order, branch
+timing and choice between competing military sites in this private native
+game cannot be observed. Gold's `BUILDING::Prio` also applies a threat
+bonus to military demand. The existing native customer score lacks this
+bonus. Only one reachable military candidate qualified here.

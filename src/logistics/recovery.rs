@@ -77,10 +77,7 @@ impl Logistics {
                 self.workers.get_mut(&by).unwrap().pickup = None;
             }
             if v.to_building {
-                if let Some(b) = self.works.buildings.get_mut(&v.target) {
-                    b.inbound[v.material as usize] -= 1;
-                    self.works.index(v.target);
-                }
+                self.release_inbound(v.target, v.material);
             }
             self.lost[v.material as usize] += 1;
         }
@@ -218,59 +215,43 @@ impl Logistics {
         }
     }
 
-    fn cancel_deliveries(&mut self, net: &Network, removed: FlagId) {
-        // Reserved stock has not left the warehouse. Retire only the
-        // reservation. A vanished source has already accounted for its stock.
-        self.requests.retain(|id| {
-            let v = &self.wares[id];
-            if v.source != removed && !(v.to_building && v.target == removed) {
+    // An open store has no inbound counter. A demolished recipient
+    // has already left the demand index.
+    fn release_inbound(&mut self, target: FlagId, m: Material) {
+        if self.controls_store(target) {
+            return;
+        }
+        if let Some(b) = self.works.buildings.get_mut(&target) {
+            b.inbound[m as usize] -= 1;
+            self.works.index(target);
+        }
+    }
+
+    // Reserved units still belong to inventory. Only retire the order,
+    // preserving the FIFO of unrelated shipments.
+    pub(super) fn cancel_requests(&mut self, cancel: impl Fn(&Ware) -> bool) {
+        let mut requests = std::mem::take(&mut self.requests);
+        requests.retain(|id| {
+            if !cancel(&self.wares[id]) {
                 return true;
             }
-            if v.to_building && !self.stores.contains_key(&v.target) {
-                if let Some(b) = self.works.buildings.get_mut(&v.target) {
-                    b.inbound[v.material as usize] -= 1;
-                    self.works.index(v.target);
-                }
+            let ware = self.wares.remove(id).unwrap();
+            if ware.to_building {
+                self.release_inbound(ware.target, ware.material);
             }
-            self.wares.remove(id);
             false
         });
+        self.requests = requests;
+    }
+
+    fn cancel_deliveries(&mut self, net: &Network, removed: FlagId) {
+        self.cancel_requests(|v| v.source == removed || (v.to_building && v.target == removed));
         let interrupted: Vec<_> = self
-            .wares
-            .iter()
-            .filter_map(|(&id, v)| (v.to_building && v.target == removed).then_some(id))
+            .wares()
+            .filter_map(|(id, v)| (v.to_building && v.target == removed).then_some(id))
             .collect();
         for id in interrupted {
-            let v = &self.wares[&id];
-            let flag = match v.location {
-                Location::Reserved => unreachable!(),
-                Location::Flag { flag, .. } => flag,
-                Location::Carried(by) => {
-                    let actor = &self.workers[&by];
-                    net.flag_at(actor.node).or(actor.goal).unwrap_or(removed)
-                }
-            };
-            if let Some(target) = self.nearest(net, flag, |d| {
-                self.accepts(d.flag, StockItem::Ware(v.material))
-            }) {
-                self.wares.get_mut(&id).unwrap().target = target;
-            } else {
-                // A porter blocked by a full flag must keep this load in
-                // hand instead of recreating the cancelled reservation.
-                if let Location::Carried(by) = v.location {
-                    if let Some(w) = self.workers.get_mut(&by).filter(|w| w.duty == Duty::Porter) {
-                        w.duty = Duty::EvacuatingPorter;
-                    }
-                }
-                self.mark_unassigned(id);
-            }
-            let ware = self.wares.get_mut(&id).unwrap();
-            if let Some(by) = ware.claimed_by.take() {
-                let w = self.workers.get_mut(&by).unwrap();
-                w.pickup = None;
-                w.goal = None;
-                self.works.stats.lost_claims += 1;
-            }
+            self.recall(id);
         }
         // A carrier can be halfway through the door. Complete the physical
         // step, turn around and put the same load back into circulation.
@@ -282,7 +263,30 @@ impl Logistics {
         for id in inside {
             self.dismiss(net, id);
         }
-        self.reroute(net);
+    }
+
+    fn clear_pickup(&mut self, id: WareId) {
+        if let Some(by) = self.wares.get_mut(&id).unwrap().claimed_by.take() {
+            let w = self.workers.get_mut(&by).unwrap();
+            w.pickup = None;
+            w.goal = None;
+            self.works.stats.lost_claims += 1;
+        }
+    }
+
+    // TRANSPORTS::Cancel releases an order, never the physical load.
+    // A blocked porter must not recreate that order on returning inside.
+    fn recall(&mut self, id: WareId) {
+        self.clear_pickup(id);
+        let v = &self.wares[&id];
+        if let Location::Carried(by) = v.location {
+            let w = self.workers.get_mut(&by).unwrap();
+            if w.duty == Duty::Porter {
+                w.duty = Duty::EvacuatingPorter;
+            }
+        }
+        self.release_inbound(v.target, v.material);
+        self.mark_unassigned(id);
     }
 
     pub(super) fn mark_unassigned(&mut self, id: WareId) {
@@ -290,6 +294,100 @@ impl Logistics {
         ware.target = FlagId::UNASSIGNED;
         ware.next = None;
         self.unassigned.insert(id);
+    }
+
+    // Both an edit and a successful handoff can expose a broken route.
+    // The local store's porter needs no road. Explicit DispatchBoard
+    // commands keep their requested flag through a disconnection.
+    pub(super) fn route_at_flag(&mut self, net: &Network, flag: FlagId, id: WareId) {
+        let v = &self.wares[&id];
+        if v.target == FlagId::UNASSIGNED || v.target == flag || v.delivered.is_some() {
+            return;
+        }
+        let next = net
+            .freight(flag, v.target, &self.load)
+            .and_then(|route| route.roads.first().copied());
+        if next.is_none() && v.to_building {
+            self.recall(id);
+        } else if next != v.next {
+            self.clear_pickup(id);
+            self.wares.get_mut(&id).unwrap().next = next;
+        }
+    }
+
+    pub(super) fn reroute(&mut self, net: &Network, removed: bool) {
+        if removed {
+            self.cancel_disconnected(net);
+        }
+        let waiting: Vec<_> = self
+            .wares()
+            .filter_map(|(id, v)| match v.location {
+                Location::Flag { flag, .. } => Some((id, flag)),
+                _ => None,
+            })
+            .collect();
+        for (id, flag) in waiting {
+            // TRANS::Unlink recalls the old next leg even when a detour
+            // exists. A split retires road IDs but preserves the order.
+            let v = &self.wares[&id];
+            if removed && v.to_building && v.next.is_some_and(|r| net.road(r).is_none()) {
+                self.recall(id);
+            } else {
+                self.route_at_flag(net, flag, id);
+            }
+        }
+    }
+
+    fn cancel_disconnected(&mut self, net: &Network) {
+        // Ignore load here. A busy road can temporarily push a valid
+        // order beyond the weighted freight search budget.
+        let disconnected = |v: &Ware| {
+            v.to_building
+                && !net
+                    .route(v.source, v.target, Mode::Walk)
+                    .is_ok_and(|search| search.route.is_some())
+        };
+        self.cancel_requests(disconnected);
+        // Outbound porters still have a known origin. Release the order
+        // now so a full entrance cannot put it back in the depot FIFO.
+        // Road carriers instead check from the *actual* next deposit,
+        // which may change underneath them on a split or a rebuild.
+        let outbound: Vec<_> = self
+            .wares()
+            .filter_map(|(id, v)| {
+                let Location::Carried(by) = v.location else {
+                    return None;
+                };
+                let w = &self.workers[&by];
+                (w.duty == Duty::Porter && v.target != w.home && disconnected(v)).then_some(id)
+            })
+            .collect();
+        for id in outbound {
+            self.recall(id);
+        }
+    }
+
+    // Older writers could persist a valid recipient and inbound count
+    // with no way to pick up the ware. Run only after structural validation.
+    // Do not re-optimize live hops from the load at the save boundary.
+    pub(crate) fn restore_freight(&mut self, net: &Network) {
+        self.cancel_disconnected(net);
+        let stranded: Vec<_> = self
+            .wares()
+            .filter_map(|(id, v)| {
+                let Location::Flag { flag, .. } = v.location else {
+                    return None;
+                };
+                (v.to_building
+                    && v.next.is_none()
+                    && v.target != flag
+                    && v.target != FlagId::UNASSIGNED)
+                    .then_some((id, flag))
+            })
+            .collect();
+        for (id, flag) in stranded {
+            self.route_at_flag(net, flag, id);
+        }
     }
 
     /// CancelRequests, Put and Dispatch keep a refused load at a real
@@ -320,29 +418,32 @@ impl Logistics {
                 blocked.insert((flag, m));
                 return true;
             }
-            // A porter can reclaim a load at its own entrance. Ordinary
-            // output routing excludes that flag to avoid self-delivery.
-            let (to, next) = if self.accepts(flag, StockItem::Ware(m)) {
-                (flag, None)
+            let Some(to) = self.destination(net, flag, m) else {
+                blocked.insert((flag, m));
+                return true;
+            };
+            let next = if to == flag {
+                None
+            } else if let Some(road) = net
+                .freight(flag, to, &self.load)
+                .and_then(|route| route.roads.first().copied())
+            {
+                Some(road)
             } else {
-                let Some(to) = self.destination(net, flag, m) else {
-                    blocked.insert((flag, m));
-                    return true;
-                };
-                let Some(next) = net
-                    .freight(flag, to, &self.load)
-                    .and_then(|route| route.roads.first().copied())
-                else {
-                    blocked.insert((flag, m));
-                    return true;
-                };
-                (to, Some(next))
+                blocked.insert((flag, m));
+                return true;
             };
             self.record_inbound(to, m);
             let ware = self.wares.get_mut(id).unwrap();
             ware.target = to;
             ware.next = next;
             ware.last_progress = self.tick;
+            // Dispatch delivers directly into a local consumer. Stores
+            // still collect through their shared porter gate.
+            if to == flag && !self.controls_store(to) {
+                self.remove_slot(*id);
+                self.receive(*id, to);
+            }
             false
         });
         self.unassigned = pending;

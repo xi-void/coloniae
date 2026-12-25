@@ -105,3 +105,25 @@ large islands.
 See the [dispatch source map](M012_DISPATCH_EVIDENCE.md), [road use
 evidence](M012_ROAD_USAGE.md) and [UI comparison](M012_UI_AUDIT.md).
 The pinned revisions and notices above apply. No upstream code was used.
+
+## Freight interruption
+
+**Secondary-reference behavior, 25 December 2026.** The local RttR and
+libsiedler2 revisions and notices match the table above. In
+`libs/s25main/GamePlayer.cpp:525–653` and `Ware.cpp:105–144,260–270,315–344`,
+RttR revisits player freight on edits, changes road jobs, releases a lost
+goal and checks for storage. `figures/nofCarrier.cpp:377–445,582–615,891–903`
+rechecks handoffs and exchanges but can lose cargo on job loss. Player-wide
+edit work avoids polling every tick. Its collection and coin scoring and
+destructive interruption do not apply here. libsiedler2 covers file formats.
+
+Local Widelands `c5ceba048802cea09929a668f1750eca3ea051f9` has
+GPL-2.0-or-later notices in the reviewed files. Under `src/economy/`,
+`road.cc:290–366` and `flag.cc:711–810` refresh affected endpoints.
+`transfer.cc:120–155`, `ware_instance.cc:311–371,576–581` and
+`request.cc:474–484` distinguish arrival, a failed transfer and idle
+supply. `economy.cc:142–210,1370–1388` defers split checks and balancing,
+which can still cost a component search. The useful distinction is between
+physical custody and an order that can end independently. Native dispatch
+retains Gold's schedule, cost and stock policy. No district mechanism,
+code or data was imported.

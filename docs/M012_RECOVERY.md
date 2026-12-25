@@ -1,5 +1,10 @@
 # M012 · Demolition and worker recovery
 
+**M013 follow-up.** [Freight recovery](M013_FREIGHT.md) supersedes the
+earlier fallback destination below. A demolished recipient releases its
+order. Reachable consumers and admitting stores compete at the actual
+flag on the redistribution pass.
+
 ## Playing
 
 Open a site or building, choose the burning-house button and confirm the

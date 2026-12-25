@@ -452,29 +452,8 @@ impl Logistics {
                 }
             }
         }
-        self.reroute(net);
+        self.reroute(net, change == Change::Removed);
         Ok(change)
-    }
-
-    fn reroute(&mut self, net: &Network) {
-        for board in self.wares.values_mut() {
-            if let Location::Flag { flag, .. } = board.location {
-                if board.delivered.is_none() {
-                    let next = net
-                        .freight(flag, board.target, &self.load)
-                        .and_then(|p| p.roads.first().copied());
-                    if next != board.next {
-                        if let Some(id) = board.claimed_by.take() {
-                            self.works.stats.lost_claims += 1;
-                            let w = self.workers.get_mut(&id).unwrap();
-                            w.pickup = None;
-                            w.goal = None;
-                        }
-                        board.next = next;
-                    }
-                }
-            }
-        }
     }
 
     #[cfg(test)]
@@ -839,9 +818,7 @@ impl Logistics {
             board.delivered = Some(self.tick);
             self.counts.delivered += 1;
         } else {
-            board.next = net
-                .freight(flag, board.target, &self.load)
-                .and_then(|path| path.roads.first().copied());
+            self.route_at_flag(net, flag, id);
             if flag != self.depot.flag {
                 self.counts.handoffs += 1;
             }
@@ -849,12 +826,10 @@ impl Logistics {
         true
     }
 
-    fn take(&mut self, w: &mut Worker, id: WareId) {
-        let b = self.wares.get_mut(&id).unwrap();
-        let Location::Flag { flag, slot } = b.location else {
+    fn remove_slot(&mut self, id: WareId) {
+        let Location::Flag { flag, slot } = self.wares[&id].location else {
             unreachable!()
         };
-        assert_eq!(b.claimed_by, Some(w.id));
         let slots = self.slots.get_mut(&flag).unwrap();
         assert_eq!(slots[slot as usize].take(), Some(id));
         let count = slots.iter().flatten().count() as u8;
@@ -862,6 +837,12 @@ impl Logistics {
         if count == 0 {
             self.slots.remove(&flag);
         }
+    }
+
+    fn take(&mut self, w: &mut Worker, id: WareId) {
+        self.remove_slot(id);
+        let b = self.wares.get_mut(&id).unwrap();
+        assert_eq!(b.claimed_by, Some(w.id));
         b.location = Location::Carried(w.id);
         b.claimed_by = None;
         b.next = None;

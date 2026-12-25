@@ -623,6 +623,33 @@ the queue. Actual shipment needs the source, a free exit, flag space and
 a freight route. The order pass leaves the ware ID and destination intake
 claim intact while waiting.
 
+### Freight recovery
+
+A physical ware owns either a slot or a carrier. Its recipient owns a
+separate inbound unit unless it is an open store. A waiting pickup links
+the ware and worker in both directions. On an invalid order, release
+that link and the consumer unit, update indexed demand and retain the
+physical record. Preserve the slot's age for transport priorities.
+An undeparted reservation instead releases availability in its source
+inventory. A diagnostic delivery to an explicit flag retains that goal.
+
+`Logistics::route_at_flag` handles both edit-time routing and successful
+deposits, including full-flag exchanges. Removal recalls the deleted
+next leg. Splitting recomputes the hop. Carriers in motion use their
+actual deposit flag. A blocked deposit cannot allocate a ninth slot.
+If the destination has been demolished, the moving load is already
+unassigned. Outbound porters with interrupted orders use the existing
+evacuation state to avoid recreating an obsolete reservation.
+
+The 80-frame dispatch phase visits the ordered set of unassigned IDs,
+skips moving cargo and shares failed searches by flag and material for
+that pass. Each success updates inbound counts before the next search.
+Eligible local and remote recipients compete in `Network::customer`.
+A same-flag store uses its existing porter. Other local consumption
+removes the slot and adjusts waiting cost before receipt. Recovery
+adds no per-tick route scan, timer, random draw or host dependency.
+See [Roman III](M013_FREIGHT.md) and [save recovery](NATIVE_SAVES.md#management-and-productivity-v7).
+
 ### Garrison management
 
 `Replay::step` samples the three occupation percentages once before

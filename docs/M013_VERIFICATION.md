@@ -1334,3 +1334,10 @@ Median average FPS was 34.17, 57.00 and 58.27 respectively. The
 separates input sampling from return of the presentation call. Peak
 combat and mill steps, compositor behavior and actual device-to-panel
 latency remain limitations. M013 stays open.
+
+## 25 December 2026 · Stranded freight
+
+The [Roman III investigation](M013_FREIGHT.md) records the two stalled
+coin orders, the old and corrected continuations, source evidence,
+ordinary load and save checks and repeated road-cut measurements.
+M013 remains open.

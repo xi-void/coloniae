@@ -648,6 +648,8 @@ impl Logistics {
         from: FlagId,
         m: Material,
     ) -> Option<FlagId> {
+        // FindWareDest also scores the current flag. An exporting
+        // store excludes itself through its ordinary admission policy.
         self.works.stats.route_checks += 1;
         net.customer(from, &self.load, |f| {
             self.works.stats.demand_checks += 1;
@@ -657,15 +659,13 @@ impl Logistics {
                 self.stores.get(&f)
             };
             if let Some(depot) = depot {
-                return if f != from && self.works.management.accepts(f, StockItem::Ware(m)) {
+                return if self.works.management.accepts(f, StockItem::Ware(m)) {
                     depot.storage_score(m)
                 } else {
                     0
                 };
             }
-            if f == from
-                || !self.works.management.ordering(f)
-                || !self.works.consumers[m as usize].contains(&f)
+            if !self.works.management.ordering(f) || !self.works.consumers[m as usize].contains(&f)
             {
                 return 0;
             }

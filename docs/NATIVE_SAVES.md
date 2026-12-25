@@ -210,6 +210,16 @@ the existing checksum, canonical encoding, input limits and atomic write
 path. Keep a backup for older builds. Policy and recovery changes can
 alter later decisions even when the initial snapshot is identical.
 
+**M013 recovery, all supported versions.** After validating the original
+slots, pickups and inbound counts, resume checks each economy against
+its own network. An incomplete building shipment waiting at a nonlocal
+flag without a next road gets a route check. If that fails, release the
+old intake claim and queue the existing ID. Preserve valid hops and
+same-gate returns. Also release disconnected undeparted requests and
+interrupt disconnected outbound porters. No changes to the envelope,
+on-disk slot, CRC rules, clock or RNG are required. The first subsequent
+save reflects the [recovered economy](M013_FREIGHT.md).
+
 ## Statistics, Post and free play v8
 
 The writer retains the v7 body including every settlement's productivity

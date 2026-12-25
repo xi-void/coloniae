@@ -207,3 +207,97 @@ fn soak(
     }
     assert!(l.production_stats().stored[Material::Flour as usize] > 0);
 }
+
+#[test]
+#[ignore = "extended dynamic economy benchmark, use release mode"]
+fn repeated_freight_cuts() {
+    use Material::{Board, Flour, Grain, Stone};
+    let large = std::env::var_os("S2_LARGE_SOAK").is_some();
+    let (side, sites, cycles) = if large { (24, 100, 12) } else { (8, 16, 5) };
+    with_grid(side, sites, |mut run, _| {
+        let home = run.logistics().unwrap().depot.flag;
+        let mut peak_pending = 0;
+        let mut edits = 0;
+        let mut throughput = Vec::new();
+        let mut previous = Counts::default();
+        let audit = |run: &Replay| {
+            let l = run.logistics().unwrap();
+            l.validate(run.network(), l.tick).unwrap();
+            l.works.check_demand();
+            super::economy::conserved(
+                l,
+                &[(Grain, 1000), (Flour, 0), (Board, 1000), (Stone, 1000)],
+            );
+            for (id, v) in l.wares() {
+                if let Location::Flag { flag, .. } = v.location {
+                    if v.target != flag && v.next.is_none() {
+                        assert!(l.unassigned.contains(&id) && v.claimed_by.is_none());
+                    }
+                }
+            }
+        };
+        let start = Instant::now();
+        for cycle in 0..cycles {
+            for i in 0..3000 {
+                assert!(run.step().is_empty());
+                if i % 250 == 0 {
+                    audit(&run);
+                }
+            }
+            let l = run.logistics().unwrap();
+            println!(
+                "before cut {} tick={} unstaffed={} HQ slots={} pending={} stalled_2400={} pickups={} handoffs={} blocked={}",
+                cycle + 1, l.tick, l.unstaffed(), l.slots(home).iter().flatten().count(),
+                l.unassigned.len(), l.stalled(2400).count(), l.counts.pickups - previous.pickups,
+                l.counts.handoffs - previous.handoffs, l.counts.blocked - previous.blocked
+            );
+            // Remove an active approach. Alternate a detour with a full
+            // separation, letting carriers finish steps on the deleted legs.
+            let directions = if cycle % 4 == 3 {
+                vec![East, SouthWest]
+            } else if cycle % 2 == 0 {
+                vec![East]
+            } else {
+                vec![SouthWest]
+            };
+            for &d in &directions {
+                let r = run.network().flag(home).unwrap().exits[d as usize].unwrap();
+                edit(&mut run, Edit::RemoveRoad(r));
+                edits += 1;
+                audit(&run);
+            }
+            let mut twin = resume_copy(&run);
+            for _ in 0..160 {
+                assert_eq!(run.step(), twin.step());
+                peak_pending = peak_pending.max(run.logistics().unwrap().unassigned.len());
+            }
+            assert!(run.checkpoint() == twin.checkpoint());
+            audit(&run);
+            for d in directions {
+                edit(&mut run, Edit::Begin(home, Kind::Land));
+                for _ in 0..4 {
+                    edit(&mut run, Edit::Step(d));
+                }
+                assert!(run.network().draft().is_none());
+                audit(&run);
+            }
+            let counts = run.logistics().unwrap().counts;
+            throughput.push(counts.delivered - previous.delivered);
+            previous = counts;
+        }
+        for i in 0..6000 {
+            run.step();
+            if i % 250 == 0 {
+                audit(&run);
+            }
+        }
+        audit(&run);
+        let l = run.logistics().unwrap();
+        println!("dynamic mills seed=1234 grid={:?} sites={sites} ticks={} cuts={edits} deliveries={throughput:?} recovery={} peak_unassigned={peak_pending} pending={} stalled_2400={} elapsed={:?}",
+            run.network().counts(),l.tick,l.counts.delivered - previous.delivered,l.unassigned.len(),l.stalled(2400).count(),start.elapsed());
+        assert!(peak_pending > 0);
+        assert!(l.counts.delivered > previous.delivered);
+        assert!(l.unassigned.is_empty());
+        assert!(l.stalled(2400).next().is_none());
+    });
+}

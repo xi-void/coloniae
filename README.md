@@ -729,6 +729,7 @@ export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 # S2_SOLDIER_SAVE uses tick 24570 and S2_DISPATCH_SAVE uses tick 49396.
 # S2_DEFEAT_SAVE uses tick 53567, payload CRC32 89e39c5e.
 # For Roman III, S2_OCCUPATION_SAVE uses a private copy at tick 8201, CRC32 45e6de2e.
+# S2_STRANDED_SAVE optionally points to a private Roman III copy at tick 63124, CRC32 3eec356a.
 cargo test --release --locked -- --include-ignored --nocapture
 cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
@@ -737,6 +738,7 @@ cargo run --release --locked --example timber
 cargo run --release --locked --example economy
 cargo test --release --locked --lib clustered_cancellation_and_demand -- --nocapture
 S2_LARGE_SOAK=1 cargo test --release --locked --lib congestion_soak -- --nocapture
+S2_LARGE_SOAK=1 cargo test --release --locked --lib repeated_freight_cuts -- --ignored --nocapture
 S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
 cargo run --release --locked --example campaign
 S2_FREE_TICKS=100000 cargo test --release --locked --lib free_settlements_resume_and_develop -- --ignored --nocapture

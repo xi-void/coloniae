@@ -670,6 +670,7 @@ impl Save {
             .rebind(original, base.world())
             .map_err(invalid)?;
         self.logistics.validate(&network, tick).map_err(invalid)?;
+        self.logistics.restore_freight(&network);
         if !self
             .logistics
             .local_posts

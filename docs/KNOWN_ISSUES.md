@@ -5,6 +5,17 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M013 · Stranded freight
+
+**Corrected in native play.** A disconnected recipient could keep an
+inbound reservation after its cargo lost its next road. In the private
+Roman III save, both [coin 3605 and coin 3470](M013_FREIGHT.md) now
+reach the fortress at (23,104) after ordinary loading. Leave the existing
+roads and switches alone to repeat the check. A ware can still wait
+when no customer or store qualifies, a flag is full, or a worker has
+no path back. The exact DOS choices among multiple military recipients
+and timing of the original cuts remain unverified.
+
 ## M013 · Cargo, territory and cursor timing
 
 * **Corrected.** Loaded donkeys showed the large flag sprite. The

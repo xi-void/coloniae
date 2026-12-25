@@ -399,6 +399,7 @@ impl Campaign {
             side.economy.disabled = !self.spec.enabled;
             side.economy.contest = true;
             side.economy.validate(&view, tick)?;
+            side.economy.restore_freight(&view);
             if view.state.claims != net.state.claims {
                 return Err("inconsistent campaign ownership");
             }

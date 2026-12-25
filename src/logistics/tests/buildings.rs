@@ -456,6 +456,7 @@ fn busy_store_entrance_is_distinct_from_a_missing_worker_and_a_cut_road() {
 }
 
 mod recovery;
+mod stranded;
 
 mod occupation;
 mod training;

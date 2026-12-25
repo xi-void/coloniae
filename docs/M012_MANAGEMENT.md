@@ -2,6 +2,10 @@
 
 This note covers the decisions that the player sends to the simulation. See [the interaction report](M012_PLAYER_INTERACTION.md) for the controls and [verification](M012_VERIFICATION.md) for the full run. Source names below are relative to the read-only reconstructed German Gold tree.
 
+**M013 follow-up.** [Freight recovery](M013_FREIGHT.md) supersedes the
+earlier policy for undeparted coins. Stop cancels these reservations.
+Existing dispatched loads keep valid orders through a switch change.
+
 ## Findings
 
 | Gold evidence | Behavior used in Settlers2-RS |

@@ -279,6 +279,11 @@ impl Logistics {
                     set.remove(&f);
                 } else {
                     set.insert(f);
+                    // CancelCoins cancels outstanding requests only. A
+                    // porter that has left the store already has a load.
+                    if coins {
+                        self.cancel_requests(|v| v.target == f && v.material == Material::Coin);
+                    }
                 }
             }
             Manage::Storage(f, _, policy)

@@ -237,7 +237,7 @@ fn worker_in_transit_waits_when_every_store_refuses_then_enters_once() {
 }
 
 #[test]
-fn cancelling_future_exports_keeps_committed_cargo_across_a_road_cut_or_demolition() {
+fn policy_preserves_a_dispatched_load_but_a_cut_or_demolition_releases_it() {
     let (mut w, r) = flat();
     let mut s = supplied(Storehouse);
     s.inventory.wares[Beer as usize] = 2;
@@ -291,27 +291,40 @@ fn cancelling_future_exports_keeps_committed_cargo_across_a_road_cut_or_demoliti
         ),
         Outcome::Campaign(Ok(()))
     );
-    assert_eq!(destroyed.logistics().unwrap().wares[&id].target, from);
+    let cargo = &destroyed.logistics().unwrap().wares[&id];
+    assert_eq!(cargo.location, l.wares[&id].location);
+    assert_eq!(cargo.target, FlagId::UNASSIGNED);
     let mut destroyed = resume_copy(&destroyed);
     advance(&mut destroyed, 1200);
     let l = destroyed.logistics().unwrap();
     assert_eq!(l.depot.stock.wares[Beer as usize], 2);
     conserved(l, &[(Beer, 2)]);
 
-    // Admission changes govern future orders. Existing loads retain
-    // their target and identity while the road is absent.
+    // Stop alone does not revoke a dispatched order.
     order(&mut run, Manage::Storage(to, Goods(Beer), Stop));
+    let mut intact = resume_copy(&run);
+    advance(&mut intact, 1200);
+    let l = intact.logistics().unwrap();
+    assert_eq!(l.store(to).stock.wares[Beer as usize], 1);
+    conserved(l, &[(Beer, 2)]);
+
     edit(&mut run, Edit::RemoveRoad(road));
-    advance(&mut run, 240);
-    assert_eq!(run.logistics().unwrap().wares[&id].target, to);
+    let mut restored = resume_copy(&run);
+    for sim in [&mut run, &mut restored] {
+        advance(sim, 240);
+        let l = sim.logistics().unwrap();
+        assert_ne!(l.ware(id).map(|v| v.target), Some(to));
+        conserved(l, &[(Beer, 2)]);
+    }
+    assert_eq!(run.checkpoint(), restored.checkpoint());
     let mut restored = resume_copy(&run);
     for sim in [&mut run, &mut restored] {
         assert_eq!(link(sim, GATE, 6), to);
         advance(sim, 1200);
         let l = sim.logistics().unwrap();
         assert!(!l.wares.contains_key(&id));
-        assert_eq!(l.depot.stock.wares[Beer as usize], 1);
-        assert_eq!(l.store(to).stock.wares[Beer as usize], 1);
+        assert_eq!(l.depot.stock.wares[Beer as usize], 2);
+        assert_eq!(l.store(to).stock.wares[Beer as usize], 0);
         conserved(l, &[(Beer, 2)]);
     }
     assert_eq!(run.checkpoint(), restored.checkpoint());
