@@ -6,6 +6,9 @@ mod free;
 pub(crate) use free::ComputerPolicy;
 pub use free::FreeConfig;
 mod ships;
+mod shipyard;
+pub(crate) use shipyard::hull_boards;
+pub(super) use shipyard::YardEvent;
 mod territory;
 use super::*;
 use crate::{
@@ -19,7 +22,7 @@ pub(crate) use army::{Alarms, Fighter, Pose, Posts};
 use field::Party;
 pub use field::{FieldView, FieldWork};
 use serde::{Deserialize, Serialize};
-pub use ships::Vessel;
+pub use ships::{TradeLeg, TradeOrder, TradeRoute, TradeStatus, Vessel, SHIP_CAPACITY};
 use std::sync::Arc;
 use territory::Domain;
 
@@ -36,6 +39,8 @@ pub enum Order {
     Sortie(Node, u8, bool),
     Explore(u16, Direction),
     Land(u16),
+    Recall(u16),
+    Trade(TradeOrder),
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResultState {
@@ -376,13 +381,13 @@ impl Campaign {
             || self.parties.iter().any(|p| !p.valid(w, l))
             || !self.military.valid(w, self.spec.players())
             || !self.alarms.valid(w, &self.military.battles)
-            || !self.maritime.valid(w, l)
+            || !self.maritime.valid(net, l)
         {
             return Err("invalid mission state");
         }
         l.disabled = !self.enabled;
         l.contest = true;
-        l.shipyards = self.maritime.yards.keys().copied().collect();
+        self.maritime.bind_yards(net, l)?;
         for (side, fresh) in self.rivals.iter_mut().zip(&base.rivals) {
             let view = Network {
                 base: net.base,
@@ -425,6 +430,7 @@ impl Campaign {
             return Err("Defeated");
         }
         match cmd {
+            Order::Ships(_) if !self.ship_selection() => Err("Ships require a Roman campaign"),
             Order::Survey(at) => l.expedition(net, at, Job::Geologist),
             Order::Scout(at) => l.expedition(net, at, Job::Scout),
             Order::Sortie(at, count, strong) => self.sortie(net, l, at, count, strong),
@@ -456,6 +462,7 @@ impl Campaign {
         frame: u16,
         rng: &mut GameplayRng,
     ) {
+        self.advance_yards(net, l, rng);
         self.check_survivors(l);
         self.sync_occupancy(net, l);
         for i in 0..self.rivals.len() {
@@ -509,14 +516,13 @@ impl Campaign {
         for r in &mut self.rivals {
             r.topology.usage.decay(frame);
         }
+        self.shipping_reinforcements(net, l, frame);
         self.signals += self.maritime.advance(net, l, frame) as u64;
-        for v in self.maritime.vessels.iter_mut() {
-            if let Some((at, r)) = v.reveal() {
-                self.contacts |= self.domain.reveal(
-                    net,
-                    std::iter::once(at).chain(fields::nearby(net.base.world, at, r)),
-                );
-            }
+        for &(at, r) in self.maritime.views() {
+            self.contacts |= self.domain.reveal(
+                net,
+                std::iter::once(at).chain(fields::nearby(net.base.world, at, r)),
+            );
         }
         self.borders(net, l);
         // Only now have exposed workplaces been removed and the surviving
@@ -587,7 +593,7 @@ impl Campaign {
                         .values()
                         .filter(|w| w.material as usize == i && w.location != Location::Reserved)
                         .count();
-                    stores + held + travel as u32 >= u32::from(n)
+                    stores + held + travel as u32 + self.maritime.freight_wares(i) >= u32::from(n)
                 }
                 Houses(kind, n) => {
                     l.buildings()

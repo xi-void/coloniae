@@ -446,7 +446,8 @@ impl Campaign {
                     }
                 };
                 if p == 0 {
-                    prune(net, home)
+                    prune(net, home);
+                    self.maritime.prune_inland(home);
                 } else if let Some(r) = self.rivals.get_mut(p as usize - 1) {
                     r.on_map(net, |v, l, _| prune(v, l));
                 }

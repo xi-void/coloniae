@@ -1,8 +1,9 @@
 //! Separate map loading and window presentation from CPU drawing measurements.
 use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
 use settlers2_rs::logistics::{GoldStart, Stock};
-use settlers2_rs::render::{Camera, Interface, Renderer};
+use settlers2_rs::render::{Camera, Interface, Renderer, Resolution};
 use settlers2_rs::sim::replay::Replay;
+use settlers2_rs::world::{Ground, Node, World, WorldRules};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -39,6 +40,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             black_box(scene.draw_play(camera, i, &run, &flags, &workers, &ui));
         });
         ui.toggle_aid();
+    }
+
+    // Maximal, fully visible sheet. Compare the same live draws with and
+    // without the Landkarte. One tick per eight frames keeps its sweep active.
+    let rules = WorldRules::uniform_fixture(Ground::Meadow);
+    let home = Node { x: 128, y: 128 };
+    let size = Resolution::ALL[3];
+    for open in [false, true] {
+        let mut world = World::new(256, 256).unwrap();
+        let mut run = Replay::with_hq(
+            &mut world,
+            &rules,
+            home,
+            GoldStart::load(&dir, Stock::Normal)?,
+            1234,
+        )
+        .map_err(|e| format!("HQ placement {e:?}"))?;
+        let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+        let mut camera = Camera::at(run.world(), home).with_resolution(size);
+        let mut ui = Interface::with_resolution(InterfaceArt::load(&dir, &gfx)?, size);
+        if open {
+            ui.map_key(minifb::Key::L, false, &run, &mut camera);
+        }
+        let mode = if open { "256/map" } else { "256/closed" };
+        black_box(scene.draw_live(camera, 0, &run, (&flags, &workers), &ui, || None));
+        measure(mode, |movement, i| {
+            if i % 8 == 0 {
+                run.step();
+            }
+            camera.pan(run.world(), movement, 0);
+            black_box(scene.draw_live(camera, i, &run, (&flags, &workers), &ui, || None));
+        });
     }
     Ok(())
 }

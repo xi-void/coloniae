@@ -274,6 +274,7 @@ impl Logistics {
             }
             Task::Inside | Task::Builder => {}
             Task::Outside { .. } => self.outside(net, w, f, task, rng),
+            Task::Shipwright { target, pose } => self.shipwright(net, w, f, target, pose),
             Task::ToTree(tree) => {
                 if !self.offroad(net, w, tree) {
                     return;
@@ -315,13 +316,25 @@ impl Logistics {
                 if !self.offroad(net, w, gate) {
                     return;
                 }
-                if w.cargo.is_some() && !self.deposit_output(net, w, f) {
+                // An invalidated first hull can send the shipwright home
+                // still carrying the board. Reserve space before entry. If
+                // other supplies filled the yard, use ordinary distribution.
+                if w.job == Job::Shipwright
+                    && w.cargo
+                        .is_some_and(|id| self.wares[&id].material == Material::Board)
+                    && self.works.consumers[Material::Board as usize].contains(&f)
+                {
+                    self.record_inbound(f, Material::Board);
+                } else if w.cargo.is_some() && !self.deposit_output(net, w, f) {
                     return;
                 }
                 w.duty = next(Task::Enter);
                 self.walk(net, w, NorthWest, true);
             }
             Task::Enter => {
+                if let Some(id) = w.cargo.take() {
+                    self.receive(id, f);
+                }
                 w.duty = next(Task::Inside);
                 let b = self.works.buildings.get_mut(&f).unwrap();
                 // Only an ordered worker takes the last per-kind sample.

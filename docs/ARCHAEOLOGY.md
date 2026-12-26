@@ -1548,3 +1548,58 @@ timing and choice between competing military sites in this private native
 game cannot be observed. Gold's `BUILDING::Prio` also applies a threat
 bonus to military demand. The existing native customer score lacks this
 bonus. Only one reachable military candidate qualified here.
+
+## M013 · Engagement uniforms and intermediate seafaring
+
+**Verified original behavior.** Soldier ready scripts can reference a
+national walker inside a duel. The rank, cast and color slot of each
+participant remain independent. [Frame evidence](M013_COMBAT_FRAMES.md)
+traces the script, standing poses and shared death artwork.
+
+**Observed original behavior.** [The private German DOS run](M013_DOS_SEAFARING.md)
+confirmed a large marked site at (8,36), the occupation diary, both
+ordinary and harbor building choices and the distinction between manual
+and automatic flags at (8,37). The marker survived unchanged from the
+installed MISS203 map. [Seafaring](M013_SEAFARING.md) follows the site,
+warehouse, expedition and ship window handlers. The [yard audit](M013_SHIPYARD.md)
+covers the thirteen deliveries, hull pictures and sound cues.
+
+**Secondary engineering evidence.** The [freight investigation](M013_MARITIME_LOGISTICS.md)
+pins the three comparison trees, licenses and decisions. Gold handlers
+establish the shared 40-place limit and warehouse demand. Native route
+selection and recovery have deliberate differences. See the [limits
+of the comparison](M013_SEAFARING_VERIFICATION.md).
+
+### Ordinary freight and the trade editor
+
+**Verified original behavior.** The forty places in
+`game/harbors.cpp:554–600` use one running count for goods and jobs.
+The layout in `game/shipwin.cpp:396–432` continues the icon index across
+them. Arrival handles discharge, provisioning and onward assignment
+in `game/ships.cpp:545–613`. The [evidence table](M013_TRADE_EVIDENCE.md)
+separates this from the observed DOS expedition and the 16-tick step.
+
+**Authorized addition.** The [player route editor](M013_TRADE_ROUTES.md)
+uses the harbor and register entry points, warehouse icon and profession
+ordering, Gold bitmap forms and the existing pressed, disabled and
+confirmation behavior. Gold uses its own automatic destination scorer.
+The new controls, directional limits and hold totals have no DOS
+counterpart.
+
+### Roman IV navigation and the harbor light
+
+**Verified original behavior.** [Landkarte](M013_GOLD_MINIMAP.md) traces
+`game/desktop.cpp`, `game/minimap.cpp` and the German key list. L and
+the globe open the same window. Sampling and left-down use the same
+integer division on each axis. The local discovery mask precedes all
+three filters. The current view uses the clipped center arrows in
+shape 23. `game/mapdraw.cpp:629–636,731–754` draws a shared beacon
+and a separate national light on completed harbors. The
+[national records](M013_HARBOR_BEACON.md) determine which layers exist.
+
+**Observed original behavior.** In German 1.51 on Auf hoher See, the
+independently predicted explored colors matched seven DOSBox pictures
+across control changes, both map sizes and window restoration. Two Roman
+harbor views matched both light layers at the corresponding phases.
+The other nations have file evidence. See [native acceptance](M013_SEAFARING_PRESENTATION.md)
+and [D82](DEVIATIONS.md#d82--landkarte-and-harbor-lights).

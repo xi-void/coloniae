@@ -30,10 +30,10 @@ The camera, help, speed, music and window stack stay outside the replay.
 | Woodcutter, forester, quarry, hunter, fishery and mines | Check staffing and output. Stop or restart new work. A worker already out in the field can finish a trip. A geologist sign describes the last survey, with no promise that a deposit is still available. |
 | Well, farm, pig farm, donkey breeder, mill, bakery, slaughterhouse and brewery | Check the worker and supplies. Use the switch to stop new batches and input requests. Existing consignments can still arrive. |
 | Sawmill, smelter, armory, metalworks and mint | Inspect stock and production. Manage competing inputs using distribution and choose tool weights under tools. The armory supplies the sword and shield for recruitment. |
-| Shipyard and catapult | Stop production or firing. Campaign shipyards also switch between boats and ships when free. A loaded catapult needs a target. |
+| Shipyard and catapult | Stop production or firing. Roman campaign shipyards can switch between boats and ships. A loaded catapult needs a target. |
 | Lookout | Check for a scout. An occupied lookout contributes sight. It has no production recipe. |
 | Barracks, guardhouse, watchtower and fortress | Check occupation and control coin deliveries. Use the military panel for desired strength. Occupation and promotion take time. |
-| HQ, storehouse and harbor | Click the book to switch between goods and workers. HQ has a third page for reserves. Campaign harbors can request a ship. |
+| HQ, storehouse and harbor | Click the book to switch between goods and workers. HQ has a third page for reserves. Use the harbor's ship button to prepare an expedition. |
 
 The **i** button opens installed help. The arrow centers the entrance. Some
 help describes features beyond this build. A burning house opens a separate
@@ -106,14 +106,51 @@ Open the second bottom button or press **M** with diagnostics off.
 
 ## Campaign shipping
 
-Choose ships at a staffed yard with a suitable shore. At a harbor request
-an expedition. Provide a builder, four boards and six stones and wait for
-loading. In the lower-right ship register, browse ships or center on one.
-Use its compass when it is ready, then the center action at a valid landing.
-Orders address the selected ship. The compass uses the existing campaign
-port search with a point twelve steps in the chosen direction. This is
-provisional. Full Gold navigation, sea commerce and expedition recall are
-unresolved. Free play retains boats and land-based harbor trade.
+In Roman IV, occupy the southwest coast and read the diary. On the marked
+large plot, select **Hafengebäude** before placing any flag in its doorway.
+Connect the new flag to your road network. A manually planted landing flag
+there prevents construction. The same plot can also take ordinary houses.
+
+* At the **Werft**, click the boat in the bottom row to switch to ships.
+  The shipwright needs a nearby usable shore and thirteen boards for one
+  ship. The gear controls production separately. Freies Spiel and the
+  World Campaign retain the boat recipe.
+* At the completed **Hafengebäude**, click the ship next to the stock
+  controls. The button goes grey while one builder, four boards, six
+  stones and a ship are being assembled. The order can precede launch.
+* Click the vessel or use the **Schiffsregister** under **M**. Browse
+  with the arrows and center the view with the yellow pointer. Select a
+  compass arrow to sail to an available coast. At landfall choose the
+  anchor to found a harbor, explore onward or cancel to return the load.
+  A blocked landing keeps the expedition aboard.
+* Press **L** or click the globe to follow the newly explored coast on
+  the **Landkarte**. Click the island, then the home port to travel back.
+  The red buttons toggle territory, buildings and roads. The magnifier
+  changes the map size. Right-click the picture to dismiss it. The
+  [harbor light](M013_HARBOR_BEACON.md) starts at completion and stays
+  lit during expedition preparation.
+* Once the new port is built, place a workplace and connect its road.
+  Ships automatically bring eligible staff and goods from connected
+  settlements. The warehouse admission and export buttons still apply.
+  Export sends existing stock away and prevents further admission of the
+  selected item. Leave a store accepting local output.
+
+* For [player-defined shipping](M013_TRADE_ROUTES.md), select
+  **Handelsrouten** in a harbor or the register. Creating the first route
+  takes control of freight on that sea. Pick both ports. Click cargo icons
+  under **Hinreise** and **Rückreise**, then **Schiff zuweisen**. A star
+  means unrestricted, a number is a maximum per voyage and a dash excludes
+  the item. **Alle Waren** selects goods only. Use **Berufe** for people.
+  Leave the return empty for a one-way supply line.
+* **Verfügbare Waren laden** takes available stock. **Auf volle Ladung
+  warten** waits for the selected quantities or 40 with unrestricted
+  items. On a busy road, high-priority water can continually overtake
+  grain. For a brewery, try three of each with full loading to let grain
+  clear the queue. The ship name opens the register with actual contents.
+  Free a ship before using it for an expedition. Deleting the last route
+  on a sea restores automatic dispatch.
+
+See [seafaring](M013_SEAFARING.md) for the evidence and remaining limits.
 
 ## Repeating the AKARTE07 session
 

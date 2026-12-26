@@ -21,6 +21,8 @@ const MANAGEMENT: u16 = 7;
 const OVERVIEW: u16 = 8;
 const COMBAT: u16 = 9;
 const EVACUATION: u16 = 10;
+const MARITIME: u16 = 11;
+const TRADE: u16 = 12;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -252,6 +254,10 @@ impl Save {
     }
 
     pub fn encode(&self) -> io::Result<Vec<u8>> {
+        self.encode_version(true)
+    }
+
+    fn encode_version(&self, maritime: bool) -> io::Result<Vec<u8>> {
         let extension = Interaction {
             management: self.logistics.management().clone(),
             field: self.logistics.field.clone(),
@@ -409,6 +415,39 @@ impl Save {
         } else {
             (version, payload)
         };
+        // Preserve the exact layout of old campaign saves. The bounded
+        // extension precedes the complete inner payload (including v10).
+        let pending_trade = self
+            .pending
+            .values()
+            .any(|cmd| matches!(cmd, Command::Campaign(Order::Trade(_))));
+        let (version, payload) = if let Some(state) = self
+            .campaign
+            .as_deref()
+            .filter(|_| maritime)
+            .and_then(|c| c.maritime_records(pending_trade))
+        {
+            let routes = self
+                .campaign
+                .as_deref()
+                .and_then(|c| c.trade_records(pending_trade));
+            let (outer, extra) = if let Some(trade) = routes {
+                (TRADE, codec().serialize(&(state, trade)).map_err(invalid)?)
+            } else {
+                (MARITIME, codec().serialize(&state).map_err(invalid)?)
+            };
+            let mut extended = Vec::with_capacity(5 + extra.len() + payload.len());
+            extended.push(version as u8);
+            extended.extend((extra.len() as u32).to_le_bytes());
+            extended.extend(extra);
+            extended.extend(payload);
+            (outer, extended)
+        } else {
+            (version, payload)
+        };
+        if payload.len() > LIMIT {
+            return Err(invalid("save exceeds size limit"));
+        }
         let mut bytes = Vec::with_capacity(HEADER + payload.len());
         bytes.extend(MAGIC);
         bytes.extend(version.to_le_bytes());
@@ -435,9 +474,11 @@ impl Save {
                 | OVERVIEW
                 | COMBAT
                 | EVACUATION
+                | MARITIME
+                | TRADE
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 10"
+                "unsupported native save version {version}, expected 1 through 12"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -448,6 +489,30 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
+        let (version, payload, maritime) = if matches!(version, MARITIME | TRADE) {
+            let [inner, a, b, c, d, rest @ ..] = payload else {
+                return Err(invalid("truncated maritime records"));
+            };
+            let inner = u16::from(*inner);
+            if !(CAMPAIGN..=EVACUATION).contains(&inner) {
+                return Err(invalid("invalid maritime inner version"));
+            }
+            let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+            let (extra, body) = rest
+                .split_at_checked(len)
+                .ok_or_else(|| invalid("bad maritime length"))?;
+            let records = if version == TRADE {
+                codec().deserialize(extra).map_err(invalid)?
+            } else {
+                (
+                    codec().deserialize(extra).map_err(invalid)?,
+                    Default::default(),
+                )
+            };
+            (inner, body, Some(records))
+        } else {
+            (version, payload, None)
+        };
         let (version, payload, destroyed, searched) = if version == EVACUATION {
             let [inner, destroyed, searched, rest @ ..] = payload else {
                 return Err(invalid("truncated evacuation records"));
@@ -609,8 +674,22 @@ impl Save {
         }
         check_map(&snapshot.map)?;
         // Ordered maps must not hide duplicate keys or noncanonical entries.
-        if snapshot.encode()? != bytes {
+        let extended = maritime.is_some();
+        if let Some((records, trade)) = maritime {
+            let session = snapshot
+                .campaign
+                .as_mut()
+                .ok_or_else(|| invalid("maritime state without campaign"))?;
+            session.restore_maritime(records);
+            session.restore_trade(trade);
+        }
+        if snapshot.encode_version(extended)? != bytes {
             return Err(invalid("noncanonical save records"));
+        }
+        if !extended {
+            if let Some(session) = &mut snapshot.campaign {
+                session.migrate_maritime();
+            }
         }
         Ok(snapshot)
     }

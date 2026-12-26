@@ -160,7 +160,6 @@ impl Painter<'_> {
             Stage::Ready => {
                 self.pair(base, x, y, 100);
                 use crate::logistics::BuildingKind::*;
-                let phase = usize::from(self.phase);
                 let producing = b.staffed() && b.started.is_some();
                 let offset = usize::from(b.flag.phase());
                 self.production_effects(b.kind, anchors.smoke, producing, offset, (x, y));
@@ -174,13 +173,6 @@ impl Painter<'_> {
                     }
                 };
                 match b.kind {
-                    Harbor => draw(
-                        self.dst,
-                        self.flags
-                            .shape(500 + 5 * ((phase + usize::from(b.flag.phase())) & 7)),
-                        (0, 0),
-                    ),
-                    Storehouse => {}
                     Catapult => draw(
                         self.dst,
                         art.work.get(1776).and_then(Option::as_ref),
@@ -210,6 +202,20 @@ impl Painter<'_> {
                 };
                 if open {
                     draw(self.dst, self.flags.shape(base + 4), (0, 0));
+                }
+                if b.kind == Harbor {
+                    // DrawMapBuilding draws two independent layers in phase.
+                    // The shared flame uses BLDINFO, the optional national
+                    // lighthouse picture already has a building-relative hotspot.
+                    let frame = (usize::from(self.phase) + offset) & 7;
+                    if let Some((dx, dy)) = anchors.animation {
+                        if let Some(flame) = self.gfx.shape(740 + frame) {
+                            blit(self.dst, flame, x + dx, y + dy, shadow);
+                        }
+                    }
+                    if let Some(light) = self.flags.shape(500 + 5 * frame) {
+                        blit(self.dst, light, x, y, shadow);
+                    }
                 }
                 if let Some(post) = garrison {
                     self.pennants((x, y), anchors.pennant, b.flag.phase(), post.inside);
@@ -419,6 +425,16 @@ impl Painter<'_> {
             return;
         }
         if let Some(pose) = l.field_pose(w.id).or_else(|| l.work_pose(w)) {
+            // DrawMapFigure uses the standing shadow under the hull script.
+            if matches!(w.duty, Duty::Workplace(_, Task::Shipwright { .. })) {
+                blit(
+                    self.dst,
+                    self.gfx.shape(900).unwrap(),
+                    x,
+                    y,
+                    &self.gfx.shadow,
+                );
+            }
             self.script(art, pose, x, y);
             return;
         }
@@ -445,6 +461,8 @@ impl Painter<'_> {
     }
 }
 
+#[cfg(test)]
+mod beacon_tests;
 #[cfg(test)]
 mod donkey_tests;
 

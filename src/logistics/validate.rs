@@ -213,6 +213,9 @@ impl Logistics {
             }
         }
         for (&n, &word) in &net.state.objects {
+            if word & 0xfc00 == 0xe400 && campaign::hull_boards(word).is_none() {
+                return Err("invalid ship construction stage");
+            }
             if crate::world::bones(word) && (!pending.contains(&n) || net.flag_at(n).is_some()) {
                 return Err("invalid fading casualty");
             }
@@ -328,9 +331,43 @@ impl Logistics {
                                         .get(&target)
                                         .is_some_and(|v| v.iter().any(|&k| scripts.huntable(k))))
                         }
+                        Task::Shipwright { target, pose } => {
+                            a.job == Job::Shipwright
+                                && b.staffed()
+                                && b.started.is_some()
+                                && b.work_since.is_none()
+                                && b.pending_output().is_none()
+                                && !b.home
+                                && valid(target)
+                                && self.works.claims.contains(&target)
+                                && match pose {
+                                    Some(i) => {
+                                        a.node == target
+                                            && a.motion.is_none()
+                                            && a.cargo.is_none()
+                                            && i < scripts.shipwright.len()
+                                    }
+                                    None => a.cargo.is_some_and(|id| {
+                                        let board = &self.wares[&id];
+                                        board.material == Material::Board
+                                            && board.source == f
+                                            && board.target == f
+                                            && board.to_building
+                                    }),
+                                }
+                        }
                         Task::ToTree(n) => valid(n),
                         Task::Level { spot, step, .. } => spot <= 4 && step <= scripts.level.len(),
                         Task::Chop(i) => i < scripts.chop.len(),
+                        Task::Enter => a.cargo.is_none_or(|id| {
+                            let board = &self.wares[&id];
+                            a.job == Job::Shipwright
+                                && a.node == b.position
+                                && board.material == Material::Board
+                                && board.source == f
+                                && board.target == f
+                                && board.to_building
+                        }),
                         Task::Leave => a.cargo.is_some(),
                         _ => true,
                     };
@@ -445,12 +482,16 @@ impl Logistics {
                 if self.building(v.target).is_none() {
                     return Err("missing ware recipient");
                 }
-                if v.source == v.target {
+                let returning_board = v.material == Material::Board
+                    && matches!(v.location, Location::Carried(by) if
+                        self.workers[&by].job == Job::Shipwright &&
+                        self.workers[&by].duty == Duty::Workplace(v.target, Task::Enter));
+                if v.source == v.target && !returning_board {
                     // A fresh output carried by a producer has not yet
                     // reserved any downstream consumer's capacity.
                     if !matches!(v.location, Location::Carried(by) if matches!(
                         self.workers[&by].duty,
-                        Duty::Workplace(f, Task::Haul | Task::Leave) if f == v.source
+                        Duty::Workplace(f, Task::Haul | Task::Leave | Task::Shipwright { .. }) if f == v.source
                     )) {
                         return Err("unassigned output without its producer");
                     }

@@ -9,6 +9,7 @@ pub struct Workers {
     nations: Vec<FlagSprites>,
     cast: [u8; 12],
     pub(crate) stable: [(i32, i32); 3],
+    pub(crate) harbor: [(i32, i32); 12],
     pub(crate) stable_frames: [u8; 40],
     pub(crate) pack_offsets: [(i32, i32); 48],
     pub(crate) animals: Vec<AnimalArt>,
@@ -27,6 +28,7 @@ pub(crate) struct AnimalArt {
 }
 pub(crate) struct SiteArt {
     pub smoke: Option<(i32, i32)>,
+    pub animation: Option<(i32, i32)>,
     pub pennant: (i32, i32),
     pub threat: (i32, i32),
     pub door: (i32, i32),
@@ -45,6 +47,8 @@ impl SiteArt {
         let chimney = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
         let door = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
         let pennant = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
+        let animated = r.word()? != 0;
+        let animation = (i32::from(r.word()? as i16), i32::from(r.word()? as i16));
         let threat = if (25..=28).contains(&kind) {
             let i = 0x1c9998 + nation * 8 + (kind - 25) * 2;
             (i32::from(data[i] as i8), i32::from(data[i + 1] as i8))
@@ -63,6 +67,7 @@ impl SiteArt {
         });
         Ok(Self {
             smoke: smoke.then_some(chimney),
+            animation: animated.then_some(animation),
             door,
             sign: (i32::from(record[34] as i8), i32::from(record[35] as i8)),
             start,
@@ -212,6 +217,11 @@ impl Workers {
             animals,
             stable,
             stable_frames,
+            // National cargo and builder anchors directly precede the stable.
+            harbor: std::array::from_fn(|i| {
+                let at = 0x1c9940 + 2 * i;
+                (i32::from(exe[at] as i8), i32::from(exe[at + 1] as i8))
+            }),
             sites: (0..4)
                 .map(|nation| {
                     (0..32)

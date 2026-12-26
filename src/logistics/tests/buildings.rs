@@ -460,3 +460,39 @@ mod stranded;
 
 mod occupation;
 mod training;
+
+#[test]
+fn mixed_shore_entrance_is_normal_but_a_placed_landing_still_blocks_buildings() {
+    let gate = SITE.adjacent(SouthEast);
+    for kind in [Harbor, Farm, Woodcutter] {
+        for landing in [true, false] {
+            let (mut w, mut r) = flat();
+            r.grounds[1] = Ground::Water;
+            w.plane_mut(Layer::Lower)[16 * 32 + 22] |= 0x40;
+            for layer in [Layer::Lower, Layer::Right] {
+                w.plane_mut(layer)[17 * 32 + 22] = 1;
+            }
+            let mut run = start(&mut w, &r, 12, 12);
+            assert!(run.network().queries().terrain(gate).any_swim());
+            if landing {
+                edit(&mut run, Edit::Place(gate));
+                let f = run.network().flag_at(gate).unwrap();
+                assert!(run.network().flag(f).unwrap().flag.landing);
+                assert!(matches!(
+                    send(
+                        &mut run,
+                        Command::Found {
+                            player: 0,
+                            at: SITE,
+                            kind
+                        }
+                    ),
+                    Outcome::Found(Err(_))
+                ));
+            } else {
+                let f = build(&mut run, SITE, kind);
+                assert!(!run.network().flag(f).unwrap().flag.landing);
+            }
+        }
+    }
+}

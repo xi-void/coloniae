@@ -1,0 +1,1239 @@
+//! Player route orders on the shared, stockless four-island map. No local
+//! production or construction request at the destination is needed to trade.
+use super::*;
+use crate::logistics::campaign::{TradeOrder::*, TradeStatus};
+use StockItem::{Ware as Goods, Worker as Person};
+
+const AB: [Node; 2] = [PORTS[0], PORTS[1]];
+const AC: [Node; 2] = [PORTS[0], PORTS[2]];
+const BC: [Node; 2] = [PORTS[1], PORTS[2]];
+const ORE: StockItem = Goods(Ore);
+
+fn replay(n: Network<'_>, l: Logistics, c: Campaign) -> Replay<'_> {
+    Replay::prepared(n, l, 326).with_test_campaign(c)
+}
+
+fn queue(run: &mut Replay, orders: &[TradeOrder]) {
+    let tick = run.simulation().ticks() + 1;
+    for (sequence, &order) in orders.iter().enumerate() {
+        run.schedule(
+            Stamp {
+                tick,
+                sequence: sequence as u32,
+            },
+            Command::Campaign(Order::Trade(order)),
+        )
+        .unwrap();
+    }
+}
+
+fn accept(run: &mut Replay, orders: &[TradeOrder]) {
+    queue(run, orders);
+    let events = run.step();
+    assert_eq!(events.len(), orders.len());
+    for event in events {
+        assert_eq!(event.outcome, Outcome::Campaign(Ok(())), "{event:?}");
+    }
+}
+
+fn issue(run: &mut Replay, command: Command) {
+    run.schedule(
+        Stamp {
+            tick: run.simulation().ticks() + 1,
+            sequence: 0,
+        },
+        command,
+    )
+    .unwrap();
+    let events = run.step();
+    assert_eq!(events[0].outcome, Outcome::Campaign(Ok(())), "{command:?}");
+}
+
+fn reject(run: &mut Replay, order: TradeOrder) {
+    let before = run.campaign().unwrap().trade_routes().clone();
+    let next = run.campaign().unwrap().next_trade_id();
+    queue(run, &[order]);
+    let events = run.step();
+    assert!(
+        matches!(events[0].outcome, Outcome::Campaign(Err(_))),
+        "{order:?}"
+    );
+    let c = run.campaign().unwrap();
+    assert_eq!(c.trade_routes(), &before);
+    assert_eq!(c.next_trade_id(), next);
+}
+
+fn stock(run: &Replay, port: FlagId, item: StockItem) -> u16 {
+    let stored = &run.logistics().unwrap().store(port).stock;
+    match item {
+        Goods(m) => stored.wares[m as usize],
+        Person(j) => stored.workers[j as usize],
+    }
+}
+
+fn aboard(c: &Campaign, ship: usize, item: StockItem) -> usize {
+    c.manifest(ship)
+        .iter()
+        .filter(|&&kind| kind == item)
+        .count()
+}
+
+fn until(run: &mut Replay, ticks: usize, condition: impl Fn(&Replay) -> bool) {
+    for _ in 0..ticks {
+        assert!(run.step().is_empty());
+        if condition(run) {
+            return;
+        }
+    }
+    let c = run.campaign().unwrap();
+    panic!(
+        "condition not met at tick {}, ship 0 {:?}, cargo {:?}",
+        run.simulation().ticks(),
+        c.trade_status(0),
+        c.manifest(0)
+    );
+}
+
+fn departed(run: &Replay, item: StockItem) -> bool {
+    let c = run.campaign().unwrap();
+    c.ships()[0].sailing() && c.manifest(0).contains(&item)
+}
+
+fn compare_continuation(run: &mut Replay, ticks: usize) {
+    let mut restored = resume(run);
+    for _ in 0..ticks {
+        assert_eq!(run.step(), restored.step());
+    }
+    assert!(run.checkpoint() == restored.checkpoint());
+}
+
+#[test]
+fn validate_assigned_ship_coordinates_before_consulting_the_chart() {
+    islands(|n, mut l, mut c, _| {
+        let fleet = &mut c.maritime;
+        fleet.trade_order(&n, &mut l, Create(AB)).unwrap();
+        fleet.trade_order(&n, &mut l, Assign(0, Some(1))).unwrap();
+        assert!(fleet.valid(&n, &l));
+        fleet.vessels[0].trip.at = Node { x: 0, y: -1 };
+        assert!(!fleet.valid(&n, &l));
+    });
+}
+
+#[test]
+fn rejected_storage_command_does_not_dispatch_a_ship_early() {
+    islands(|n, mut l, mut c, [a, ..]| {
+        let fleet = &mut c.maritime;
+        for order in [Create(AB), Set(1, 0, ORE, Some(1)), Assign(0, Some(1))] {
+            fleet.trade_order(&n, &mut l, order).unwrap();
+        }
+        fleet.advance_freight(&n, &mut l, 0, &[]);
+        // Stock becomes available between harbor pulses. A stale order
+        // for a missing store must not advance the next pickup.
+        l.store_mut(a).stock.wares[Ore as usize] = 1;
+        let mut run = replay(n, l, c);
+        let mut control = resume(&run);
+        run.schedule(
+            Stamp {
+                tick: 1,
+                sequence: 0,
+            },
+            Command::Manage(Manage::Storage(FlagId::UNASSIGNED, ORE, Policy::Stop)),
+        )
+        .unwrap();
+        assert!(matches!(run.step()[0].outcome, Outcome::Campaign(Err(_))));
+        control.step();
+        assert_eq!(
+            run.campaign().unwrap().trade_status(0),
+            control.campaign().unwrap().trade_status(0)
+        );
+        assert!(run.checkpoint() == control.checkpoint());
+    });
+}
+
+#[test]
+fn route_validation_and_ids_survive_deletion_and_pending_commands() {
+    islands(|mut n, mut l, mut c, _| {
+        assert_eq!(SHIP_CAPACITY, 40);
+        let unbuilt = Node { x: 79, y: 9 };
+        assert!(c.can_trade(&n, AB));
+        assert!(!c.can_trade(&n, [PORTS[0]; 2]));
+        assert!(!c.can_trade(&n, [PORTS[0], PORTS[3]]));
+        // Even a marked and claimed site is ineligible until complete.
+        c.maritime.colonies.insert(unbuilt);
+        c.borders(&mut n, &mut l);
+        l.found_site(&mut n, 0, unbuilt, BuildingKind::Harbor)
+            .unwrap();
+        c.maritime.launch(Node { x: 41, y: 38 });
+        let mut run = replay(n, l, c);
+        for ports in [[PORTS[0]; 2], [PORTS[0], PORTS[3]], [PORTS[0], unbuilt]] {
+            reject(&mut run, Create(ports));
+        }
+        assert_eq!(run.campaign().unwrap().next_trade_id(), 1);
+        accept(&mut run, &[Create(AB), Create(AC)]);
+        let c = run.campaign().unwrap();
+        assert!(c.can_assign(run.network(), 0, 1));
+        assert!(!c.can_assign(run.network(), 1, 1));
+        assert!(!c.can_assign(run.network(), 2, 1));
+        assert!(!c.can_assign(run.network(), 0, 3));
+        for order in [
+            Assign(1, Some(1)),
+            Assign(2, Some(1)),
+            Assign(0, Some(3)),
+            Ports(1, [PORTS[0], PORTS[3]]),
+            Set(1, 2, ORE, Some(1)),
+            Set(1, 0, ORE, Some(41)),
+            Delete(3),
+        ] {
+            reject(&mut run, order);
+        }
+        accept(&mut run, &[Assign(0, Some(2)), Delete(2)]);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.assigned_route(0), None);
+        assert_eq!(c.next_trade_id(), 3);
+        // Keep the commands in the save as well as the new ID high-water mark.
+        queue(&mut run, &[Create(BC), Assign(0, Some(3)), Pause(3, true)]);
+        compare_continuation(&mut run, 120);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_routes()[&3].ports, BC);
+        assert_eq!(c.trade_status(0), TradeStatus::Paused);
+        assert_eq!(c.assigned_route(0), Some(3));
+        assert_eq!(c.next_trade_id(), 4);
+    });
+}
+
+#[test]
+fn directions_distinguish_excluded_unlimited_and_finite_cargo() {
+    islands(|n, l, c, _| {
+        let mut run = replay(n, l, c);
+        let builder = Person(Job::Builder);
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, builder, Some(2)),
+                AllGoods(1, 0, true),
+            ],
+        );
+        let [out, back] = &run.campaign().unwrap().trade_routes()[&1].legs;
+        assert!(!out.wait && !back.wait);
+        assert_eq!(out.capacity(), 40);
+        assert_eq!(back.capacity(), 0);
+        for m in Material::ALL {
+            assert_eq!(out.limit(Goods(m)), Some(0));
+            assert_eq!(back.limit(Goods(m)), None);
+        }
+        for j in Job::ALL {
+            assert_eq!(out.limit(Person(j)), (j == Job::Builder).then_some(2));
+        }
+        accept(
+            &mut run,
+            &[
+                AllGoods(1, 0, false),
+                Set(1, 0, ORE, Some(38)),
+                Wait(1, 1, true),
+            ],
+        );
+        let [out, back] = &run.campaign().unwrap().trade_routes()[&1].legs;
+        assert_eq!(out.limit(builder), Some(2));
+        assert_eq!(out.limit(Goods(Coal)), None);
+        assert!(!out.wait && back.wait);
+        assert!(out.fits(ORE, Some(38)));
+        assert!(!out.fits(ORE, Some(39)));
+        assert!(!out.fits(Goods(Coal), Some(1)));
+        assert!(!out.fits(Goods(Coal), Some(0)));
+        reject(&mut run, Set(1, 0, ORE, Some(39)));
+        accept(&mut run, &[Set(1, 0, ORE, None)]);
+        assert_eq!(
+            run.campaign().unwrap().trade_routes()[&1].legs[0].capacity(),
+            2
+        );
+    });
+}
+
+#[test]
+fn forty_shared_places_and_independent_return_goods_without_local_demand() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        let s = &mut l.store_mut(a).stock;
+        s.wares[Board as usize] = 20;
+        s.wares[Stone as usize] = 15;
+        s.workers[HELPER] = 5;
+        let s = &mut l.store_mut(b).stock;
+        s.wares[Coal as usize] = 20;
+        s.wares[Ore as usize] = 20;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        let helpers = Person(Job::Helper);
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, Goods(Board), Some(20)),
+                Set(1, 0, Goods(Stone), Some(15)),
+                Set(1, 0, helpers, Some(5)),
+                Wait(1, 0, true),
+                Set(1, 1, Goods(Coal), Some(20)),
+                Set(1, 1, ORE, Some(20)),
+                Wait(1, 1, true),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 800, |r| departed(r, Goods(Board)));
+        let c = run.campaign().unwrap();
+        assert_eq!(c.manifest(0).len(), 40);
+        assert_eq!(aboard(c, 0, Goods(Board)), 20);
+        assert_eq!(aboard(c, 0, Goods(Stone)), 15);
+        assert_eq!(aboard(c, 0, helpers), 5);
+        assert_eq!(stock(&run, b, Goods(Board)), 0);
+        assert_eq!(stock(&run, a, Goods(Board)), 0);
+        check_inventory(&run, &initial);
+        // Restore during movement. Consecutive changes of position on open
+        // water must be a complete Gold sailing step apart.
+        let mut twin = resume(&run);
+        let mut previous = c.ships()[0].position();
+        let mut last = None;
+        let mut edges = 0;
+        for tick in 1..=1400 {
+            assert_eq!(run.step(), twin.step());
+            let c = run.campaign().unwrap();
+            let at = c.ships()[0].position();
+            if at != previous {
+                if let Some(t) = last {
+                    assert_eq!(tick - t, 16);
+                }
+                last = Some(tick);
+                edges += 1;
+                previous = at;
+            }
+            if stock(&run, b, Goods(Board)) != 0 {
+                break;
+            }
+        }
+        assert!(edges > 10);
+        assert!(run.checkpoint() == twin.checkpoint());
+        assert_eq!(stock(&run, b, Goods(Board)), 20);
+        assert_eq!(stock(&run, b, Goods(Stone)), 15);
+        assert!(stock(&run, b, helpers) >= 5);
+        // Discharge is atomic. Save at the first receiving tick.
+        compare_continuation(&mut run, 20);
+        until(&mut run, 400, |r| departed(r, ORE));
+        let c = run.campaign().unwrap();
+        assert_eq!(aboard(c, 0, ORE), 20);
+        assert_eq!(aboard(c, 0, Goods(Coal)), 20);
+        compare_continuation(&mut run, 950);
+        assert_eq!(stock(&run, a, Goods(Coal)), 20);
+        assert_eq!(stock(&run, a, ORE), 20);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn take_available_needs_neither_a_full_hold_nor_demand_or_an_empty_loop() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        l.store_mut(a).stock.wares[Ore as usize] = 5;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[Create(AB), Set(1, 0, ORE, Some(0)), Assign(0, Some(1))],
+        );
+        until(&mut run, 500, |r| departed(r, ORE));
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_status(0), TradeStatus::Sailing);
+        assert_eq!(c.manifest(0), [ORE; 5]);
+        until(&mut run, 900, |r| stock(r, b, ORE) == 5);
+        // Allow one repositioning journey after discharge.
+        compare_continuation(&mut run, 1000);
+        let idle = run.campaign().unwrap().ships()[0].position();
+        for _ in 0..1200 {
+            run.step();
+            let c = run.campaign().unwrap();
+            assert_eq!(c.assigned_route(0), Some(1));
+            assert_eq!(c.trade_status(0), TradeStatus::Waiting);
+            assert_eq!(c.ships()[0].position(), idle);
+            assert!(c.manifest(0).is_empty());
+        }
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn finite_limits_leave_space_for_unrestricted_stones() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        l.store_mut(a).stock.wares[Board as usize] = 30;
+        l.store_mut(a).stock.wares[Stone as usize] = 55;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, Goods(Board), Some(15)),
+                Set(1, 0, Goods(Stone), Some(0)),
+                Wait(1, 0, true),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 500, |r| departed(r, Goods(Stone)));
+        let c = run.campaign().unwrap();
+        assert_eq!(aboard(c, 0, Goods(Board)), 15);
+        assert_eq!(aboard(c, 0, Goods(Stone)), 25);
+        until(&mut run, 1000, |r| stock(r, b, Goods(Board)) == 15);
+        assert_eq!(stock(&run, b, Goods(Stone)), 25);
+        until(&mut run, 1200, |r| departed(r, Goods(Board)));
+        let c = run.campaign().unwrap();
+        assert_eq!(aboard(c, 0, Goods(Board)), 15);
+        assert_eq!(aboard(c, 0, Goods(Stone)), 25);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn all_goods_obeys_transport_priority_and_leaves_people_and_refused_cargo() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        let s = &mut l.store_mut(a).stock;
+        s.wares[Board as usize] = 20;
+        s.wares[Ore as usize] = 30;
+        s.wares[Fish as usize] = 30;
+        s.workers[Job::Builder as usize] = 3;
+        s.workers[Job::General as usize] = 1;
+        s.workers[HELPER] = 3;
+        let rank = l
+            .transport_order()
+            .iter()
+            .position(|&g| g == Ore.group())
+            .unwrap();
+        assert!(l.manage(0, Manage::Transport(rank as u8, 0)));
+        policy(&mut l, b, Goods(Fish), Policy::Stop);
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[Create(AB), AllGoods(1, 0, true), Assign(0, Some(1))],
+        );
+        until(&mut run, 500, |r| departed(r, ORE));
+        let c = run.campaign().unwrap();
+        assert_eq!(aboard(c, 0, ORE), 30);
+        assert_eq!(aboard(c, 0, Goods(Board)), 10);
+        assert_eq!(c.manifest(0).len(), 40);
+        compare_continuation(&mut run, 2200);
+        assert_eq!(stock(&run, b, ORE), 30);
+        assert_eq!(stock(&run, b, Goods(Board)), 20);
+        assert_eq!(stock(&run, a, Goods(Fish)), 30);
+        assert_eq!(stock(&run, a, Person(Job::Builder)), 3);
+        assert_eq!(stock(&run, a, Person(Job::General)), 1);
+        issue(
+            &mut run,
+            Command::Manage(Manage::Storage(b, Goods(Fish), Policy::Stop)),
+        );
+        until(&mut run, 1800, |r| stock(r, b, Goods(Fish)) == 30);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn waiting_vessel_uses_only_its_own_cargo_and_can_depart_on_a_policy_change() {
+    islands(|n, mut l, mut c, [a, b, d, _]| {
+        c.maritime.launch(Node { x: 14, y: 6 });
+        l.store_mut(a).stock.wares[Ore as usize] = 5;
+        l.store_mut(a).stock.wares[Coal as usize] = 11;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, ORE, Some(0)),
+                Wait(1, 0, true),
+                Create(AC),
+                Set(2, 0, Goods(Coal), Some(11)),
+                Wait(2, 0, true),
+                Assign(0, Some(1)),
+                Assign(1, Some(2)),
+            ],
+        );
+        until(&mut run, 600, |r| {
+            let c = r.campaign().unwrap();
+            c.trade_status(0) == TradeStatus::Loading && aboard(c, 0, ORE) == 5
+        });
+        let at = run.campaign().unwrap().ships()[0].position();
+        compare_continuation(&mut run, 1350);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_status(0), TradeStatus::Loading);
+        assert_eq!(c.ships()[0].position(), at);
+        assert_eq!(c.manifest(0), [ORE; 5]);
+        assert_eq!(stock(&run, a, ORE), 0);
+        assert_eq!(stock(&run, b, ORE), 0);
+        assert_eq!(stock(&run, d, Goods(Coal)), 11);
+        check_inventory(&run, &initial);
+        accept(&mut run, &[Wait(1, 0, false)]);
+        until(&mut run, 200, |r| departed(r, ORE));
+        assert_eq!(run.campaign().unwrap().manifest(0), [ORE; 5]);
+        compare_continuation(&mut run, 850);
+        assert_eq!(stock(&run, b, ORE), 5);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn deleting_a_partially_loaded_route_returns_goods_and_workers_once() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        l.store_mut(a).stock.wares[Board as usize] = 4;
+        l.store_mut(a).stock.workers[Job::Minter as usize] = 1;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        let minter = Person(Job::Minter);
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, Goods(Board), Some(10)),
+                Set(1, 0, minter, Some(1)),
+                Wait(1, 0, true),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 500, |r| {
+            r.campaign().unwrap().manifest(0).len() == 5
+        });
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_status(0), TradeStatus::Loading);
+        assert_eq!(stock(&run, a, minter), 0);
+        check_inventory(&run, &initial);
+        accept(&mut run, &[Delete(1)]);
+        compare_continuation(&mut run, 600);
+        assert_eq!(run.campaign().unwrap().assigned_route(0), None);
+        assert!(run.campaign().unwrap().manifest(0).is_empty());
+        assert_eq!(stock(&run, a, Goods(Board)), 4);
+        assert_eq!(stock(&run, a, minter), 1);
+        assert_eq!(stock(&run, b, Goods(Board)), 0);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn lowering_a_limit_and_swapping_passengers_replans_only_at_the_loading_dock() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        let miner = Person(Job::Miner);
+        let builder = Person(Job::Builder);
+        l.store_mut(a).stock.wares[Ore as usize] = 5;
+        l.store_mut(a).stock.workers[Job::Miner as usize] = 1;
+        l.store_mut(a).stock.workers[Job::Builder as usize] = 1;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, ORE, Some(10)),
+                Set(1, 0, miner, Some(1)),
+                Wait(1, 0, true),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 500, |r| {
+            let c = r.campaign().unwrap();
+            c.trade_status(0) == TradeStatus::Loading && aboard(c, 0, miner) == 1
+        });
+        assert_eq!(stock(&run, a, ORE), 0);
+        assert_eq!(stock(&run, a, miner), 0);
+        queue(
+            &mut run,
+            &[
+                Set(1, 0, miner, None),
+                Set(1, 0, builder, Some(1)),
+                Set(1, 0, ORE, Some(2)),
+            ],
+        );
+        compare_continuation(&mut run, 100);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_status(0), TradeStatus::Sailing);
+        assert_eq!(c.manifest(0).len(), 3);
+        assert_eq!(aboard(c, 0, builder), 1);
+        assert_eq!(aboard(c, 0, ORE), 2);
+        assert_eq!(stock(&run, a, ORE), 3);
+        assert_eq!(stock(&run, a, miner), 1);
+        until(&mut run, 1000, |r| stock(r, b, builder) == 1);
+        assert_eq!(stock(&run, b, ORE), 2);
+        assert_eq!(stock(&run, b, miner), 0);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn loss_of_the_loading_dock_cannot_destroy_goods_and_people_already_on_deck() {
+    islands(|n, mut l, c, [a, b, d, _]| {
+        let miner = Person(Job::Miner);
+        l.store_mut(a).stock.wares[Ore as usize] = 6;
+        l.store_mut(a).stock.workers[Job::Miner as usize] = 2;
+        for item in [ORE, miner] {
+            policy(&mut l, d, item, Policy::Stop);
+        }
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, ORE, Some(10)),
+                Set(1, 0, miner, Some(2)),
+                Wait(1, 0, true),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 500, |r| {
+            r.campaign().unwrap().manifest(0).len() == 8
+        });
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_status(0), TradeStatus::Loading);
+        let aboard_before = c.manifest(0);
+        issue(
+            &mut run,
+            Command::Demolish {
+                at: PORTS[0],
+                entrance: a,
+                remove_flag: false,
+            },
+        );
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_status(0), TradeStatus::Interrupted);
+        assert_eq!(c.manifest(0), aboard_before);
+        assert_eq!(stock(&run, b, ORE), 0);
+        compare_continuation(&mut run, 1200);
+        assert!(run.campaign().unwrap().manifest(0).is_empty());
+        assert_eq!(stock(&run, b, ORE), 6);
+        assert_eq!(stock(&run, b, miner), 2);
+        assert_eq!(run.logistics().unwrap().lost[Ore as usize], 0);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn a_route_overrides_automatic_exports_on_its_own_sea_only() {
+    islands(|mut n, mut l, mut c, [a, b, d, e]| {
+        c.maritime.colonies.insert(SOUTH);
+        c.borders(&mut n, &mut l);
+        let south = depot(&mut n, &mut l, SOUTH);
+        c.maritime.launch(Node { x: 14, y: 6 });
+        c.maritime.launch(Node { x: 41, y: 38 });
+        for (port, m) in [(a, Fish), (e, Sword)] {
+            policy(&mut l, port, Goods(m), Policy::Export);
+            l.store_mut(port).stock.wares[m as usize] = 1;
+        }
+        policy(&mut l, d, Goods(Fish), Policy::Stop);
+        l.store_mut(a).stock.wares[Ore as usize] = 1;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[Create(AC), Set(1, 0, ORE, Some(0)), Assign(0, Some(1))],
+        );
+        compare_continuation(&mut run, 1400);
+        assert_eq!(stock(&run, d, ORE), 1);
+        assert_eq!(stock(&run, south, Goods(Sword)), 1);
+        accept(&mut run, &[Pause(1, true)]);
+        compare_continuation(&mut run, 1200);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.assigned_route(0), Some(1));
+        assert_eq!(c.trade_status(0), TradeStatus::Paused);
+        assert_eq!(c.trade_status(1), TradeStatus::Free);
+        assert_eq!(stock(&run, a, Goods(Fish)), 1);
+        assert_eq!(stock(&run, b, Goods(Fish)), 0);
+        accept(&mut run, &[Delete(1)]);
+        until(&mut run, 1800, |r| stock(r, b, Goods(Fish)) == 1);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn two_ships_share_one_route_without_collecting_a_unit_twice() {
+    islands(|n, mut l, mut c, [a, b, _, _]| {
+        c.maritime.launch(Node { x: 14, y: 6 });
+        l.store_mut(a).stock.wares[Ore as usize] = 55;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, ORE, Some(0)),
+                Assign(0, Some(1)),
+                Assign(1, Some(1)),
+            ],
+        );
+        until(&mut run, 400, |r| {
+            let c = r.campaign().unwrap();
+            (0..2).all(|i| c.ships()[i].sailing() && !c.manifest(i).is_empty())
+        });
+        let c = run.campaign().unwrap();
+        let mut sizes = [c.manifest(0).len(), c.manifest(1).len()];
+        sizes.sort_unstable();
+        assert_eq!(sizes, [15, 40]);
+        assert_eq!(stock(&run, a, ORE), 0);
+        check_inventory(&run, &initial);
+        compare_continuation(&mut run, 1400);
+        assert_eq!(stock(&run, b, ORE), 55);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn same_goods_both_directions_exchange_only_original_stocks_even_after_reload() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        l.store_mut(a).stock.wares[Ore as usize] = 7;
+        l.store_mut(b).stock.wares[Ore as usize] = 3;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, ORE, Some(0)),
+                Set(1, 1, ORE, Some(0)),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 800, |r| departed(r, ORE));
+        assert_eq!(run.campaign().unwrap().manifest(0), [ORE; 7]);
+        until(&mut run, 1000, |r| {
+            departed(r, ORE) && stock(r, b, ORE) == 7
+        });
+        assert_eq!(run.campaign().unwrap().manifest(0), [ORE; 3]);
+        compare_continuation(&mut run, 1200);
+        let mut copy = resume(&run);
+        for _ in 0..1800 {
+            assert_eq!(run.step(), copy.step());
+            assert_eq!(stock(&run, a, ORE), 3);
+            assert_eq!(stock(&run, b, ORE), 7);
+            assert!(run.campaign().unwrap().manifest(0).is_empty());
+        }
+        check_inventory(&run, &initial);
+        assert!(run.checkpoint() == copy.checkpoint());
+    });
+}
+
+#[test]
+fn onward_trade_reaches_a_new_island_but_cannot_cycle_to_the_origin() {
+    islands(|n, mut l, mut c, [a, b, d, _]| {
+        c.maritime.launch(Node { x: 41, y: 6 });
+        c.maritime.launch(Node { x: 69, y: 6 });
+        l.store_mut(a).stock.wares[Ore as usize] = 9;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Create(BC),
+                Create([PORTS[2], PORTS[0]]),
+                Set(1, 0, ORE, Some(0)),
+                Set(2, 0, ORE, Some(0)),
+                Set(3, 0, ORE, Some(0)),
+                Assign(0, Some(1)),
+                Assign(1, Some(2)),
+                Assign(2, Some(3)),
+            ],
+        );
+        until(&mut run, 1800, |r| {
+            aboard(r.campaign().unwrap(), 1, ORE) == 9
+        });
+        compare_continuation(&mut run, 1300);
+        let mut twin = resume(&run);
+        for _ in 0..2000 {
+            assert_eq!(run.step(), twin.step());
+            assert_eq!(stock(&run, a, ORE), 0);
+            assert_eq!(stock(&run, b, ORE), 0);
+            assert_eq!(stock(&run, d, ORE), 9);
+        }
+        assert!(run.checkpoint() == twin.checkpoint());
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn editing_and_pausing_at_sea_preserve_the_old_destination_until_unloaded() {
+    islands(|n, mut l, c, [a, b, d, _]| {
+        l.store_mut(a).stock.wares[Ore as usize] = 14;
+        l.store_mut(a).stock.wares[Coal as usize] = 3;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[Create(AB), Set(1, 0, ORE, Some(7)), Assign(0, Some(1))],
+        );
+        until(&mut run, 800, |r| departed(r, ORE));
+        let manifest = run.campaign().unwrap().manifest(0);
+        assert_eq!(manifest, [ORE; 7]);
+        let before = run.campaign().unwrap().ships()[0].position();
+        accept(
+            &mut run,
+            &[
+                Ports(1, AC),
+                Set(1, 0, ORE, None),
+                Set(1, 0, Goods(Coal), Some(0)),
+                Pause(1, true),
+            ],
+        );
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_routes()[&1].ports, AC);
+        assert_eq!(c.manifest(0), manifest);
+        assert_eq!(c.ship_port(0), Some(b));
+        assert!(territory::distance(run.world(), before, c.ships()[0].position()) <= 1);
+        compare_continuation(&mut run, 1450);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.trade_status(0), TradeStatus::Paused);
+        assert_eq!(stock(&run, b, ORE), 7);
+        assert_eq!(stock(&run, a, ORE), 7);
+        assert_eq!(stock(&run, a, Goods(Coal)), 3);
+        assert_eq!(stock(&run, d, ORE), 0);
+        accept(&mut run, &[Pause(1, false)]);
+        until(&mut run, 2150, |r| stock(r, d, Goods(Coal)) == 3);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn reassignment_and_deletion_at_sea_do_not_relabel_or_abandon_cargo() {
+    islands(|n, mut l, c, [a, b, d, _]| {
+        l.store_mut(a).stock.wares[Ore as usize] = 8;
+        l.store_mut(b).stock.workers[Job::General as usize] = 1;
+        l.store_mut(b).stock.workers[Job::Private as usize] = 2;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        let officer = Person(Job::General);
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, ORE, Some(4)),
+                Create(BC),
+                Set(2, 0, officer, Some(0)),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 650, |r| departed(r, ORE));
+        accept(&mut run, &[Assign(0, Some(2))]);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.assigned_route(0), Some(2));
+        assert_eq!(c.manifest(0), [ORE; 4]);
+        compare_continuation(&mut run, 100);
+        until(&mut run, 1100, |r| departed(r, officer));
+        assert_eq!(stock(&run, b, ORE), 4);
+        assert_eq!(stock(&run, a, ORE), 4);
+        assert_eq!(stock(&run, b, Person(Job::Private)), 2);
+        accept(&mut run, &[Delete(2)]);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.assigned_route(0), None);
+        assert_eq!(c.manifest(0), [officer]);
+        assert_eq!(c.ship_port(0), Some(d));
+        compare_continuation(&mut run, 1300);
+        assert_eq!(stock(&run, d, officer), 1);
+        assert_eq!(stock(&run, b, officer), 0);
+        assert_eq!(stock(&run, a, ORE), 4);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn losing_a_receiver_keeps_passengers_aboard_until_a_friendly_port_accepts_them() {
+    islands(|n, mut l, c, [a, b, d, e]| {
+        let miner = Person(Job::Miner);
+        l.store_mut(a).stock.workers[Job::Miner as usize] = 2;
+        policy(&mut l, d, miner, Policy::Stop);
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[Create(AB), Set(1, 0, miner, Some(0)), Assign(0, Some(1))],
+        );
+        until(&mut run, 650, |r| departed(r, miner));
+        issue(
+            &mut run,
+            Command::Manage(Manage::Storage(a, miner, Policy::Stop)),
+        );
+        issue(
+            &mut run,
+            Command::Demolish {
+                at: PORTS[1],
+                entrance: b,
+                remove_flag: false,
+            },
+        );
+        compare_continuation(&mut run, 1250);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.manifest(0), [miner; 2]);
+        assert_eq!(c.trade_status(0), TradeStatus::Interrupted);
+        assert_eq!(c.assigned_route(0), Some(1));
+        assert_eq!(stock(&run, e, miner), 0);
+        assert_eq!(stock(&run, d, miner), 0);
+        check_inventory(&run, &initial);
+        issue(
+            &mut run,
+            Command::Manage(Manage::Storage(d, miner, Policy::Stop)),
+        );
+        until(&mut run, 1600, |r| stock(r, d, miner) == 2);
+        assert!(run.campaign().unwrap().manifest(0).is_empty());
+        accept(&mut run, &[Ports(1, AC)]);
+        compare_continuation(&mut run, 1000);
+        assert_ne!(
+            run.campaign().unwrap().trade_status(0),
+            TradeStatus::Interrupted
+        );
+        assert_eq!(stock(&run, d, miner), 2);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn an_expedition_waits_for_explicit_release_even_with_a_paused_route() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        for m in [Board, Stone] {
+            l.store_mut(a).stock.wares[m as usize] = required(m);
+        }
+        l.store_mut(a).stock.workers[Job::Builder as usize] = 1;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(&mut run, &[Create(AB), Assign(0, Some(1))]);
+        issue(&mut run, Command::Campaign(Order::Expedition(PORTS[0])));
+        accept(
+            &mut run,
+            &[
+                AllGoods(1, 0, true),
+                Set(1, 0, Person(Job::Builder), Some(1)),
+            ],
+        );
+        compare_continuation(&mut run, 500);
+        accept(&mut run, &[Pause(1, true)]);
+        compare_continuation(&mut run, 500);
+        let c = run.campaign().unwrap();
+        assert_eq!(c.preparation(a), Some(([4, 6], true)));
+        assert_eq!(c.trade_status(0), TradeStatus::Paused);
+        assert!(!c.ships()[0].expedition);
+        assert!(c.manifest(0).is_empty());
+        assert_eq!(stock(&run, b, Goods(Board)), 0);
+        accept(&mut run, &[Assign(0, None)]);
+        until(&mut run, 800, |r| {
+            r.campaign().unwrap().ships()[0].expedition
+        });
+        let c = run.campaign().unwrap();
+        assert!(!c.can_assign(run.network(), 0, 1));
+        assert_eq!(c.trade_status(0), TradeStatus::Expedition);
+        assert_eq!(c.manifest(0).len(), 11);
+        assert_eq!(aboard(c, 0, Goods(Board)), 4);
+        assert_eq!(aboard(c, 0, Goods(Stone)), 6);
+        assert_eq!(aboard(c, 0, Person(Job::Builder)), 1);
+        reject(&mut run, Assign(0, Some(1)));
+        compare_continuation(&mut run, 400);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn road_carrier_interruption_recovers_without_duplicating_harbor_stock() {
+    islands(|mut n, mut l, c, [a, b, _, _]| {
+        l.depot.stock.workers[HELPER] = 15;
+        l.depot.stock.wares[Ore as usize] = 14;
+        l.depot.stock.workers[Job::Carpenter as usize] = 1;
+        let link = road(&mut n, &mut l, a, 5);
+        let home = n.flag(l.depot.flag).unwrap().position;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        let carpenter = Person(Job::Carpenter);
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, ORE, Some(7)),
+                Set(1, 0, carpenter, Some(1)),
+                Wait(1, 0, true),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 1200, |r| {
+            let l = r.logistics().unwrap();
+            l.wares.values().any(|v| {
+                v.source == l.depot.flag
+                    && v.target == a
+                    && v.material == Ore
+                    && matches!(v.location, Location::Carried(_))
+            })
+        });
+        assert_eq!(stock(&run, b, ORE), 0);
+        interrupt(&mut run, link, home, 650);
+        let mut twin = resume(&run);
+        let mut received = false;
+        let mut loaded = false;
+        for offset in 1..=8000 {
+            let events = run.step();
+            assert_eq!(events, twin.step());
+            for event in events {
+                assert!(matches!(event.outcome, Outcome::Build(Ok(_))), "{event:?}");
+            }
+            if offset < 650 {
+                assert_eq!(stock(&run, b, ORE), 0);
+            }
+            if offset % 61 == 0 {
+                check_inventory(&run, &initial);
+            }
+            let c = run.campaign().unwrap();
+            if offset == 2 || (!loaded && c.trade_status(0) == TradeStatus::Loading) {
+                loaded |= c.trade_status(0) == TradeStatus::Loading;
+                assert!(run.checkpoint() == twin.checkpoint());
+                twin = resume(&run);
+            }
+            if stock(&run, b, ORE) == 7 {
+                received = true;
+                break;
+            }
+        }
+        assert!(loaded && received);
+        assert!(run.checkpoint() == twin.checkpoint());
+        assert_eq!(stock(&run, b, carpenter), 1);
+        assert_eq!(run.logistics().unwrap().lost[Ore as usize], 0);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn an_empty_return_brings_the_ship_back_for_a_second_load() {
+    islands(|n, mut l, c, [a, b, _, _]| {
+        l.store_mut(a).stock.wares[Ore as usize] = 45;
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        accept(
+            &mut run,
+            &[Create(AB), Set(1, 0, ORE, Some(0)), Assign(0, Some(1))],
+        );
+        until(&mut run, 650, |r| departed(r, ORE));
+        assert_eq!(run.campaign().unwrap().manifest(0), [ORE; 40]);
+        until(&mut run, 1150, |r| {
+            let c = r.campaign().unwrap();
+            stock(r, b, ORE) == 40 && c.ships()[0].sailing() && c.manifest(0).is_empty()
+        });
+        assert_eq!(stock(&run, a, ORE), 5);
+        compare_continuation(&mut run, 100);
+        until(&mut run, 900, |r| departed(r, ORE));
+        assert_eq!(run.campaign().unwrap().manifest(0), [ORE; 5]);
+        until(&mut run, 1000, |r| stock(r, b, ORE) == 45);
+        check_inventory(&run, &initial);
+    });
+}
+
+#[test]
+fn a_dedicated_ship_supplies_an_overseas_sawmill_then_brings_boards_home_to_the_yard() {
+    islands(|n, l, c, ports| {
+        let [a, b, _, _] = ports;
+        let (mut run, sites, yard) = production_chain(n, l, c, ports, 18);
+        let initial = run.overview();
+        let shipwright = Person(Job::Shipwright);
+        let carpenter = Person(Job::Carpenter);
+        let builder = Person(Job::Builder);
+        let helpers = Person(Job::Helper);
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, Goods(Board), Some(4)),
+                Set(1, 0, Goods(Stone), Some(4)),
+                Set(1, 0, helpers, Some(3)),
+                Set(1, 0, carpenter, Some(1)),
+                Set(1, 0, builder, Some(1)),
+                Wait(1, 0, true),
+                Assign(0, Some(1)),
+            ],
+        );
+        until(&mut run, 3900, |r| departed(r, carpenter));
+        let c = run.campaign().unwrap();
+        assert_eq!(c.manifest(0).len(), 13);
+        assert_eq!(aboard(c, 0, Goods(Board)), 4);
+        assert_eq!(aboard(c, 0, builder), 1);
+        // All initial boards have left home. Change the outward leg to
+        // feed the sawmill, then leave both legs alone until production.
+        accept(
+            &mut run,
+            &[
+                AllGoods(1, 0, false),
+                Set(1, 0, helpers, None),
+                Set(1, 0, builder, None),
+                Set(1, 0, carpenter, None),
+                Set(1, 0, Goods(Log), Some(0)),
+                Wait(1, 0, false),
+                Set(1, 1, shipwright, Some(1)),
+                Set(1, 1, Goods(Board), Some(0)),
+            ],
+        );
+        let mut copy = resume(&run);
+        let mut legs = [false; 3];
+        let mut inland = [false; 2];
+        while run.simulation().ticks() < 18_000 {
+            let events = run.step();
+            assert_eq!(events, copy.step());
+            for event in events {
+                assert!(
+                    matches!(event.outcome, Outcome::Found(Ok(_)) | Outcome::Build(Ok(_))),
+                    "{event:?}"
+                );
+            }
+            if run.simulation().ticks() % 31 != 0 {
+                continue;
+            }
+            check_inventory(&run, &initial);
+            let c = run.campaign().unwrap();
+            assert_eq!(c.assigned_route(0), Some(1));
+            assert!(c.manifest(1).is_empty());
+            for (i, (kind, dest)) in [(shipwright, a), (Goods(Log), b), (Goods(Board), a)]
+                .into_iter()
+                .enumerate()
+            {
+                legs[i] |= c.ship_port(0) == Some(dest) && aboard(c, 0, kind) > 0;
+            }
+            let l = run.logistics().unwrap();
+            for v in l
+                .wares
+                .values()
+                .filter(|v| matches!(v.location, Location::Carried(_)))
+            {
+                inland[0] |= v.source == b && v.target == sites[0] && v.material == Log;
+                inland[1] |= v.source == a
+                    && v.material == Board
+                    && l.building(v.target)
+                        .is_some_and(|s| s.kind == BuildingKind::Shipyard);
+            }
+        }
+        assert!(run.checkpoint() == copy.checkpoint());
+        assert_eq!(legs, [true; 3]);
+        assert_eq!(inland, [true; 2]);
+        let l = run.logistics().unwrap();
+        assert!(l.building(sites[0]).unwrap().staffed());
+        assert!(!l.building(sites[1]).unwrap().staffed());
+        assert!(l.building_at(yard).unwrap().staffed());
+        let stats = l.production_stats();
+        assert_eq!(stats.produced[Board as usize], 18);
+        assert!(stats.produced[Boat as usize] > 0);
+        check_inventory(&run, &initial);
+    });
+}
+
+// One command batch at startup. The stockpile is intentionally large enough
+// to sustain the longest run without mutating inventory during the test.
+// S2_MARITIME_SOAK=1 selects 100,000 ticks, including a full hour at 8 Hz.
+#[test]
+fn sustained_iron_ore_route_with_return_cargo_and_a_competing_supply_line() {
+    islands(|mut n, mut l, mut c, [a, b, d, _]| {
+        let soak = std::env::var_os("S2_MARITIME_SOAK").is_some();
+        let ticks = if soak { 100_000 } else { 7500 };
+        c.maritime.launch(Node { x: 14, y: 6 });
+        c.maritime.launch(Node { x: 15, y: 6 });
+        l.store_mut(a).stock.wares[Ore as usize] = 16000;
+        l.store_mut(b).stock.wares[Coal as usize] = 8000;
+        l.depot.stock.wares[Board as usize] = 1500;
+        l.depot.stock.workers[HELPER] = 15;
+        road(&mut n, &mut l, a, 5);
+        let mut run = replay(n, l, c);
+        let initial = run.overview();
+        let start = std::time::Instant::now();
+        accept(
+            &mut run,
+            &[
+                Create(AB),
+                Set(1, 0, ORE, Some(0)),
+                Wait(1, 0, true),
+                Set(1, 1, Goods(Coal), Some(17)),
+                Assign(0, Some(1)),
+                Assign(1, Some(1)),
+                Create(AC),
+                Set(2, 0, Goods(Board), Some(8)),
+                Wait(2, 0, true),
+                Assign(2, Some(2)),
+            ],
+        );
+        let mut twin = None;
+        let mut last_ore = 0;
+        let mut last_coal = 0;
+        let mut active = [false; 3];
+        let mut peak = 0;
+        for tick in 2..=ticks {
+            assert!(run.step().is_empty());
+            if let Some(other) = &mut twin {
+                let t: &mut Replay = other;
+                assert!(t.step().is_empty());
+            }
+            if tick % 113 == 0 {
+                check_inventory(&run, &initial);
+                let c = run.campaign().unwrap();
+                let mut sailing = 0;
+                for (i, seen) in active.iter_mut().enumerate() {
+                    let cargo = c.manifest(i);
+                    assert_eq!(c.assigned_route(i), Some(if i == 2 { 2 } else { 1 }));
+                    if cargo.is_empty() || !c.ships()[i].sailing() {
+                        continue;
+                    }
+                    sailing += 1;
+                    *seen = true;
+                    if i == 2 {
+                        assert_eq!(cargo, [Goods(Board); 8]);
+                    } else if cargo[0] == ORE {
+                        assert_eq!(cargo, [ORE; 40]);
+                    } else {
+                        assert_eq!(cargo, [Goods(Coal); 17]);
+                    }
+                }
+                peak = peak.max(sailing);
+            }
+            // Check forward progress repeatedly, so one early burst cannot
+            // conceal a later stall in either direction.
+            if tick % 2500 == 0 {
+                let ore = stock(&run, b, ORE);
+                let coal = stock(&run, a, Goods(Coal));
+                assert!(
+                    ore > last_ore && coal > last_coal,
+                    "tick {tick}: {ore}, {coal}"
+                );
+                last_ore = ore;
+                last_coal = coal;
+                if let Some(copy) = &twin {
+                    assert!(run.checkpoint() == copy.checkpoint());
+                }
+            }
+            if tick == ticks - 1500 {
+                twin = Some(resume(&run));
+            }
+        }
+        assert_eq!(run.simulation().ticks(), ticks);
+        assert!(run.checkpoint() == twin.unwrap().checkpoint());
+        assert!(active.into_iter().all(|v| v));
+        assert!(peak >= 2);
+        let boards = stock(&run, d, Goods(Board));
+        assert!(boards >= 8);
+        check_inventory(&run, &initial);
+        let l = run.logistics().unwrap();
+        assert_eq!(
+            l.lost[Ore as usize] + l.lost[Coal as usize] + l.lost[Board as usize],
+            0
+        );
+        eprintln!(
+            "trade ticks={ticks} ore={last_ore} coal={last_coal} boards={boards} simultaneous={peak} elapsed={:?}",
+            start.elapsed()
+        );
+    });
+}
+
+#[test]
+fn queued_route_creation_uses_the_trade_extension_even_before_the_first_launch() {
+    islands(|n, l, mut c, _| {
+        c.maritime.vessels.clear();
+        let mut run = replay(n, l, c);
+        queue(&mut run, &[Create(AB), Set(1, 0, ORE, Some(0))]);
+        let bytes = Save::capture(&run, "synthetic.WLD", Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        assert_eq!(&bytes[8..10], &12u16.to_le_bytes());
+        let mut loaded = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+        assert_eq!(loaded.step(), run.step());
+        assert_eq!(
+            loaded.campaign().unwrap().trade_routes()[&1].legs[0].limit(ORE),
+            Some(0)
+        );
+        assert!(loaded.checkpoint() == run.checkpoint());
+    });
+}

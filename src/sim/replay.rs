@@ -79,7 +79,12 @@ impl Command {
             Self::Manage(_)
                 | Self::Demolish { .. }
                 | Self::Campaign(
-                    Order::Scout(_) | Order::Sortie(..) | Order::Explore(..) | Order::Land(_)
+                    Order::Scout(_)
+                        | Order::Sortie(..)
+                        | Order::Explore(..)
+                        | Order::Land(_)
+                        | Order::Recall(_)
+                        | Order::Trade(_)
                 )
         )
     }
@@ -395,6 +400,18 @@ impl<'a> Replay<'a> {
                 }
                 Command::DrawForTest => Outcome::Draw(self.sim.gameplay.draw()),
             };
+            if matches!(outcome, Outcome::Campaign(Ok(())))
+                && matches!(
+                    command,
+                    Command::Manage(
+                        Manage::Storage(..) | Manage::StoragePage(..) | Manage::SetStoragePage(..)
+                    )
+                )
+            {
+                if let (Some(c), Some(l)) = (&mut self.campaign, &mut self.logistics) {
+                    c.trade_policy_changed(l);
+                }
+            }
             applied.push(Applied {
                 stamp,
                 command,

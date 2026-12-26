@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     assets::Map,
-    logistics::{GoldStart, Stock},
+    logistics::{GoldStart, Job, Stock},
     sim::{replay::save::Save, Pacer, TICK},
 };
 use std::path::PathBuf;
@@ -285,5 +285,91 @@ fn fading_skeletons_use_original_static_images_and_optional_masks() {
                 assert!(shadow.is_none());
             }
         }
+    }
+}
+
+impl Renderer<'_> {
+    /// Compare a pair on clear ground to the installed pictures directly.
+    /// In particular, do not use Painter::script to derive the expected
+    /// uniforms for a figure instruction.
+    pub(crate) fn assert_duel_frame(
+        &mut self,
+        run: &Replay,
+        flags: &FlagSprites,
+        art: &Workers,
+        at: Node,
+        pair: [(usize, crate::logistics::campaign::Fighter); 2],
+    ) {
+        use crate::logistics::campaign::Pose;
+        self.paint_world(
+            Camera::at(run.world(), at),
+            0,
+            Some((run.network(), flags)),
+            Some((run, art)),
+            None,
+        );
+        let mut expected = Surface::new(self.indexed.size, 0);
+        expected.copy_from_slice(&self.ground);
+        for (nation, actor) in pair {
+            let (mut x, mut y) = expected.size.center();
+            let (dir, phase) = match actor.pose {
+                Pose::Enter if actor.right => continue,
+                Pose::Return if !actor.right => continue,
+                Pose::Emerge if !actor.right => (SouthEast as usize, 6),
+                Pose::Enter | Pose::Return | Pose::Emerge => {
+                    // A level southeast edge spans 28 pixels on both axes.
+                    // The last tick, like a waiting attacker, is stationary.
+                    let outward = actor.pose == Pose::Emerge;
+                    let dir = if outward { SouthEast } else { NorthWest };
+                    let phase = if actor.frame == 15 {
+                        6
+                    } else {
+                        usize::from(actor.frame / 2)
+                    };
+                    let remaining = if actor.frame == 15 {
+                        0
+                    } else {
+                        255 - 16 * i32::from(actor.frame)
+                    };
+                    let d = if outward {
+                        (-28 * remaining) >> 8
+                    } else {
+                        -28 + ((28 * remaining) >> 8)
+                    };
+                    x += d;
+                    y += d;
+                    (dir as usize, phase)
+                }
+                _ => {
+                    let frame = art.fight(3 * nation as u8, actor).unwrap();
+                    assert_eq!(frame.figure, actor.pose == Pose::Ready);
+                    x += i32::from(frame.dx);
+                    y += i32::from(frame.dy);
+                    if !frame.figure {
+                        if nation != 0 {
+                            // Only the two skeleton programs share direct
+                            // pictures with Rome in the installed data.
+                            let roman = art.fight(0, actor).unwrap();
+                            assert_eq!(frame.picture == roman.picture, actor.pose == Pose::Fall);
+                        }
+                        let shape = art.work[usize::from(frame.picture)].as_ref().unwrap();
+                        blit_color(&mut expected, shape, x, y, &self.gfx.shadow, actor.owner);
+                        continue;
+                    }
+                    assert_eq!(frame.picture as u8, 22 + actor.rank);
+                    (usize::from(frame.picture >> 8), usize::from(frame.phase))
+                }
+            };
+            let job = Job::RANKS[usize::from(actor.rank)];
+            let pose = art.pose(nation, job, None, false, dir, phase);
+            let shadow = self.gfx.shape(900 + dir * 8 + phase).unwrap();
+            for shape in [shadow, &pose.back, &pose.body] {
+                blit_color(&mut expected, shape, x, y, &self.gfx.shadow, actor.owner);
+            }
+        }
+        assert!(
+            expected != self.ground && expected == self.indexed,
+            "{pair:?}"
+        );
     }
 }

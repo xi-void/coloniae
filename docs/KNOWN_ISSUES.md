@@ -122,8 +122,10 @@ These are native results. Full DOS comparisons remain open.
   old current-observer requirement hid an explored garrison and prevented
   a sortie. A mouse attack now leads to combat there. Unexplored land and
   unmanned sites remain ineligible. Compare partial triangle edges, exact
-  source ordering and distant approaches with DOS. The minimap is still
-  unavailable.
+  source ordering and distant approaches with DOS. The
+  [Landkarte](M013_SEAFARING_PRESENTATION.md) shares persistent node
+  discovery. Partial triangles can differ from Gold at the frontier.
+  New discoveries appear as the four-row refresh reaches them.
 * **Military graphics and hover, corrected in native play.** Check zero,
   one and two bars independently of coins. Hover on rows five to seven
   with Hauptauswahl, Gebäude and Produktivität open. The Hauptauswahl
@@ -560,11 +562,30 @@ reconnecting or restocking. See the [UI audit](M012_UI_AUDIT.md),
 - **Scouting and surveying.** Exact Gold triangle sight, target selection
   in congested areas and sign lifetimes on migrated saves are approximate.
   Freies Spiel now obeys Aufklärung. See [Post](M013_MAIL.md) for survey and lookout letters.
-- **Combat and ships.** Interception uses a stationary meeting point.
-  The compass chooses a reachable port using a directional aim. Exact
-  pursuit, post-capture administration, sea commerce and recall after
-  dispatch remain outside the verified behavior.
-- **Presentation.** Some developer diagnostics remain English. Harbor preparation and
-  complete DOS comparisons for shared information fields remain open.
+- **Combat.** Interception uses a stationary meeting point. Exact pursuit
+  and post-capture administration remain open. The [ready frame correction](M013_COMBAT_FRAMES.md)
+  covers the brief change of uniform and the surviving soldier's stance.
+- **[Seafaring](M013_SEAFARING_VERIFICATION.md).** Mixed coast entrances now
+  accept a normal building flag. Manually placing a landing flag still
+  blocks the house. The compass excludes off-map copies. Dock positions,
+  candidate ordering, idle fleet placement, abandoned hulls and individual
+  animation phases need further DOS comparison. Freight plans one sea
+  crossing and can wait indefinitely without a friendly, admitting port.
+  Computer players lack a naval development plan. Full campaign progression,
+  sustained conquest and all storage-policy combinations remain unverified.
+- **[Harbor light](M013_HARBOR_BEACON.md).** All four national composites
+  were checked against installed graphics. Two Roman phases have exact
+  DOS color checks and a third has a placement check. The absolute
+  animation phase of separately founded ports remains unverified.
+- **[Player routes](M013_TRADE_ROUTES.md).** One route connects two ports.
+  The first route replaces automatic freight on its sea, even if paused.
+  Other islands there need their own service. Unrestricted full loads
+  can wait indefinitely with insufficient supply. Partial service can
+  favor high-priority goods on congested roads. Aggregate import history
+  prevents immediate sea cycles but ends when stock leaves the harbor
+  economy. Route editing and priorities cannot create supplies or repair
+  missing road connectivity.
+- **Presentation.** Some developer diagnostics remain English. Complete DOS
+  comparisons for shared information fields remain open.
   New panels and field actions
   have partial DOS comparisons. See [the acceptance matrix](M012_VERIFICATION.md).

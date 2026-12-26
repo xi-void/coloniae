@@ -143,14 +143,15 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                                 }
                                 _ => None,
                             }
-                        } else if matches!(slot, 680..=692 | 695 | 3150..=3169) && kind == 4 {
-                            // Survey signs in MAP_*_Z use player-colour runs too.
-                            // The shared shadow (699) uses the normal shadow decoder.
+                        } else if matches!(slot, 680..=692 | 695 | 740..=747 | 3150..=3169)
+                            && kind == 4
+                        {
+                            // MAP_*_Z stores the beacon flames with SHADEBOB
+                            // runs too, even though their colours are literal.
                             Some(decode_flag(data, w, h, hx, hy)?)
-                        } else if (matches!(slot,200..=731|740..=747|1600..=2073|2180..=2187)
-                            && kind != 4)
+                        } else if (matches!(slot,200..=731|1600..=2073|2180..=2187) && kind != 4)
                             || (matches!(slot,900..=947 | 2530..=2545) && kind == 7)
-                            || (matches!(slot, 20..=22 | 40..=46 | 50..=55 | 60..=67 | 2200..=2330 | 2350..=2383 | 2500..=2515 | 2524..=2525)
+                            || (matches!(slot, 20..=23 | 40..=46 | 50..=55 | 60..=67 | 2200..=2330 | 2350..=2383 | 2500..=2515 | 2524..=2525)
                                 && kind == 2)
                         {
                             Some(decode(data, w, h, hx, hy, kind == 7)?)
@@ -283,6 +284,26 @@ pub(super) fn shade_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_beacon_uses_shade_runs_and_keeps_its_hotspot() {
+        // A sparse map list with one literal and one fill run in slot 740.
+        let mut bytes = 20000_u16.to_le_bytes().to_vec();
+        bytes.extend(3200_u32.to_le_bytes());
+        bytes.resize(6 + 740 * 2, 0);
+        for word in [1_u16, 4, 2, 5, 0, 0, 4, 1, 1] {
+            bytes.extend(word.to_le_bytes());
+        }
+        let runs = [2, 0, 1, 0x41, 5, 0xc2, 2];
+        bytes.extend((runs.len() as u32).to_le_bytes());
+        bytes.extend(runs);
+        bytes.extend([0; (3200 - 741) * 2]);
+        let map = load(&bytes).unwrap();
+        let flame = map[740].as_ref().unwrap();
+        assert_eq!((flame.spans[0].x, flame.spans[0].y), (-1, -5));
+        assert_eq!(flame.spans[0].pixels, [5]);
+        assert_eq!(flame.spans[1].pixels, [2, 2]);
+    }
+
     #[test]
     fn flag_runs_check_offsets_width_and_player_color() {
         let s = decode_flag(&[2, 0, 1, 0x41, 7, 0x82, 3, 0xc1, 9], 5, 1, 2, 3).unwrap();

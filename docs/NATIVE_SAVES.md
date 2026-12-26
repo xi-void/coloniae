@@ -401,3 +401,54 @@ HQ absence does not imply defeat. A surviving disconnected post still
 projects territory, and a surviving store can accept evacuees. Earlier
 saves cannot recover structures already destroyed by the old elimination
 rule. See the [MISS201 regression and restoration checks](M013_SAVE_INTEGRITY.md).
+
+## Maritime extension v11
+
+The writer selects v11 for a recorded yard, a vessel, a harbor preparation
+or freight state. The outer length and CRC cover the entire payload.
+The first byte selects the inner campaign layout (2 through 10). Four
+little-endian bytes give the length of the maritime records. Exactly that
+many bytes encode preparations, recalls, inland claims, waiting items,
+waiting ages and vessel assignments. The remaining bytes contain the
+complete inner body, including its evacuation prefix when applicable.
+
+Yard and vessel records preserve the prior field order. The topology
+stores the partial hull. The worker's appended outdoor task holds the
+shore and work pose, with movement, cargo and identity in the ordinary
+worker records. The appended recall order preserves existing order tags.
+Reattach the installed pose script and rebuild the water chart on demand.
+Camera, presentation phase, window state and chart cache do not enter
+the snapshot.
+
+Validate lengths and canonical form before migration. Old assigned
+loading vessels recover a preparation. Legacy paid yard work and builder
+journeys finish through their compatibility paths. New builders travel
+as employees. Check personnel, board ownership, pose range, water paths,
+docks, capacity and unique cargo IDs on resume. A surviving cargo ship
+can legitimately have no destination. Refuse an orphaned pickup or
+a second owner of the same item. A v11 save requires an updated reader.
+See [shipyard migration](M013_SHIPYARD.md) and [continuation checks](M013_SEAFARING_VERIFICATION.md).
+
+## Trade routes v12
+
+The v11 envelope retains its inner version byte, bounded extension
+length, inner campaign, total length and CRC. Version 12 encodes a pair
+in the extension, the v11 records and the authoritative trade state.
+A queued trade order also selects v12, even before a first launch.
+The command variant is appended. Without trade state or pending trade
+orders the prior writer selection is unchanged. The last route number
+survives deletion to prevent stale IDs from selecting a new route.
+
+The extension records both sites, directional item ceilings and wait
+bits, pause and interruption, assigned vessel indices and next sides,
+empty pickups, held loads, inland bookings and import histories. Item
+selection is optional. Zero means selected without a cap. The existing
+vessel journey and freight manifest contain actual positions, people
+and goods once. Resume validates vessel positions and journeys before
+using those coordinates to index the sea chart. It then checks port
+reachability and route assignments. Manifest limits, booking identities
+and ownership are also checked. A missing port can
+legitimately interrupt a saved assignment. An old load can still be
+sailing after the player changes or deletes a route. Restore the editor
+from live orders on reopening. Its page, hover and camera are host state.
+See [trade checks](M013_TRADE_EVIDENCE.md#repeating-the-synthetic-checks).

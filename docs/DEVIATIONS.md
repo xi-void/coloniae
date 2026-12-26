@@ -203,3 +203,82 @@ order, later combat and old replay outcomes can change. Restore retains
 the saved journey, worker and ware identities and uses the same scheduler
 as uninterrupted play in this version. See [the two openings, Roman III
 and the Free Play checkpoint](M013_DISPATCH.md).
+
+## Intermediate shipping milestone · Revisions to D60 and D61
+
+* **Shore work.** Authorize a debit only for an achievable dispatch.
+  Check reachability and competing workers before choosing a shore.
+  Finish the committed product when the selector changes. Put the
+  launched ship on adjacent open water. The candidate order, period
+  before the first board and first ship position can differ. See
+  [shipyard evidence and checks](M013_SHIPYARD.md).
+* **Geometry.** Retire the twelve-step aim in the register. Compare
+  hexagonal sectors on the map from a fixed origin. Do not retain the
+  reconstructed search cursor's displacement during a coastal probe.
+  End on reachable all-water vertices on ring two instead of moving
+  the vessel onto an adjacent mixed shore. The final visible offset,
+  travel time and choices between competing markers can differ from
+  Gold. Count each marker once, avoiding repeat sightings after two
+  wraps on very small maps. Test the six sector boundaries, a wrapped
+  water route, multiple components and Roman IV landfalls.
+* **Assignment and failures.** Use native reservation IDs, oldest
+  unmet requests, stable ties and a shared cargo limit. Keep idle ships
+  in place. Do not recruit during candidate scoring. Recheck on pickup
+  and retain loaded goods and people on failed delivery. Return a
+  canceled expedition to the nearest reachable friendly harbor by water.
+  Loss of its original port cannot consume the load. Gold's idle moves,
+  proportional allocation and some stranded states can differ. An
+  ordinary stock admission ends the active ID and a new hire gets a
+  new one. See [interruption and conservation checks](M013_MARITIME_LOGISTICS.md).
+* **Register names.** Assign the 39 installed names in launch order.
+  Starting with the fortieth ship, display the first name followed by
+  2, 3 and so on. This keeps ships distinguishable without drawing
+  from the simulation RNG. The original order and overflow convention
+  remain unverified. Only the displayed name depends on this rule.
+
+The entrance correction and national uniform fix restore the intended
+selections. Neither changes the road builder or the military state machine.
+
+### D81 · Player-defined maritime service
+
+**Explicitly authorized gameplay and presentation deviation, 26 December
+2026.** The [Gold scheduler](M013_TRADE_EVIDENCE.md) chooses freight
+destinations. Players may now create [two-port routes](M013_TRADE_ROUTES.md)
+through **Handelsrouten** in the harbor and ship register, choose goods
+or workers independently per direction, set optional ceilings and
+departure conditions and dedicate ships. The German editor, actual
+cargo totals, assignment and status fields are native additions.
+The design takes the idea of player-defined connections from Anno.
+The 40 places, sailing pace and expedition supplies come from Gold.
+
+The first route controls ordinary freight on its sea. Suspension retains
+that control. Deleting the last route there restores automatic dispatch.
+This prevents unrelated demand from moving excluded goods or taking a
+dedicated ship. The trade-off is that an island previously supplied
+automatically may need another explicit route. Partial shipments do
+not require a receiving order. A full leg with any unrestricted item
+waits for 40, otherwise for its finite total. Existing workers can
+travel individually up to the space left. No recruitment occurs while
+scoring. Ships can stay at the last dock when both legs are empty.
+Import history suppresses repeated automatic re-export around a loop.
+See [campaign, mouse and synthetic checks](M013_SEAFARING_VERIFICATION.md).
+
+### D82 · Landkarte and harbor lights
+
+**Intentional engineering deviations, 26 December 2026.** The
+[original click path](M013_GOLD_MINIMAP.md) leaves the selected point
+28 pixels to the right of center on even rows and 56 on odd rows.
+For accurate navigation between ports, center the actual graded node
+with its row stagger. Keep the original rectangular sampling, center
+arrows and clipping. Keypad 5 follows the existing single-desktop
+convention for the second player's Post shortcut. Gold directs it to
+the second desktop. L remains the primary binding.
+
+Apply the persistent native discovery mask from D58. The frontier
+can differ from Gold's triangle mask. Stop refreshing after completing
+a sweep without a new tick. The camera marker remains independent.
+Keep the [harbor light](M013_HARBOR_BEACON.md) on the existing stable
+entrance ID and saved tick phase. DOS uses a building ID and its own
+animation counter. Neither the low-memory reduction of animation frames
+nor the low-memory exclusion of the magnifier applies to native play.
+See [wrapped navigation, visibility and continuation tests](M013_SEAFARING_PRESENTATION.md).

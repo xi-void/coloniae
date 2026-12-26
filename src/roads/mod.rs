@@ -358,6 +358,9 @@ impl<'a> Network<'a> {
             }
         }
         self.state.objects.insert(site, 0x4000);
+        // TRANS::NewBuilding creates ROAD_NORMAL even on a mixed shore.
+        // An existing landing flag was rejected at site validation.
+        self.state.flags.get_mut(&flag).unwrap().flag.landing = false;
         self.state.entrances.insert(flag);
         self.state.revision += 1;
     }

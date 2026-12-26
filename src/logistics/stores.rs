@@ -72,18 +72,20 @@ impl Logistics {
             .min()
             .map(|(_, f)| f)
     }
+    pub(super) fn can_hire(&self, d: &Depot, job: Job) -> bool {
+        if Job::RANKS.contains(&job) {
+            return self.pick_soldier(d).is_some();
+        }
+        d.stock.workers[job as usize] > 0
+            || (job != Job::Donkey
+                && d.stock.helpers() > 0
+                && job.tool().is_none_or(|m| self.stock_left(d, m) > 0))
+    }
+
     // An occupied exit can delay a real recruit even while another
     // depot is open. Only report a broken route if no candidate can walk.
     pub(super) fn hiring(&self, net: &Network, to: FlagId, job: Job) -> Result<FlagId, HireError> {
-        let eligible = |d: &Depot| {
-            if Job::RANKS.contains(&job) {
-                return self.pick_soldier(d).is_some();
-            }
-            d.stock.workers[job as usize] > 0
-                || (job != Job::Donkey
-                    && d.stock.helpers() > 0
-                    && job.tool().is_none_or(|m| self.stock_left(d, m) > 0))
-        };
+        let eligible = |d: &Depot| self.can_hire(d, job);
         // RANGE::FindFigure ranks stocked sources before SendFigure
         // tests the chosen exit. A busy door cannot lengthen a route.
         if let Some(f) = self.nearest(net, to, eligible) {

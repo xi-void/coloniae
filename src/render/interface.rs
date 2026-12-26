@@ -6,8 +6,10 @@ pub use files::{
 mod paint;
 pub use paint::startup::{StartAction, StartScreen, Startup};
 mod mail;
+mod minimap;
 mod options;
 mod settings;
+mod trade;
 use super::{Camera, FlagSprites, Resolution, Surface};
 #[cfg(test)]
 use super::{HEIGHT, WIDTH};
@@ -312,6 +314,10 @@ impl Interface {
     pub(super) fn visible_draft<'a>(&self, net: &'a Network) -> Option<&'a Draft> {
         net.draft().filter(|_| !self.cancel_pending)
     }
+    pub(super) fn invalidate_minimap(&self) {
+        self.desktop.minimap.invalidate();
+    }
+
     pub fn after_load(&mut self) {
         self.winner_closed = false;
         self.diary_down = None;
@@ -393,11 +399,15 @@ impl Interface {
         camera: &mut Camera,
     ) -> bool {
         use minifb::Key;
-        if !matches!(key, Key::C | Key::S | Key::H | Key::B) {
+        if !matches!(
+            key,
+            Key::C | Key::S | Key::H | Key::B | Key::L | Key::NumPad5
+        ) {
             return false;
         }
         if !paused {
             match key {
+                Key::L | Key::NumPad5 => self.toggle_map(run),
                 Key::C => self.house_names = !self.house_names,
                 Key::S => self.house_status = !self.house_status,
                 Key::H => {
@@ -477,6 +487,26 @@ impl Interface {
         self.desktop.stack.retain_mut(|w| {
             let valid = match w {
                 Pane::Context(m) => m.refresh(run, &self.art),
+                Pane::Settings(win) if win.view == View::Fleet => {
+                    win.ship_controls = 0;
+                    if let Some(c) = run.campaign() {
+                        if let Some(ship) = c.ships().get(win.page) {
+                            if ship.expedition && !c.recalling(win.page) {
+                                win.ship_controls = 128 | (u16::from(ship.landed()) << 6);
+                                for (i, dest) in
+                                    c.courses(run.network(), win.page).iter().enumerate()
+                                {
+                                    if dest.is_some() {
+                                        win.ship_controls |= 1 << i;
+                                    }
+                                }
+                            } else {
+                                win.ship_controls = 256;
+                            }
+                        }
+                    }
+                    true
+                }
                 Pane::Settings(_) => true,
             };
             removed_target |= !valid && Some(index) == target;
@@ -517,6 +547,11 @@ impl Interface {
                 _ => None,
             })?
             .page;
+        if button == 14 {
+            let ship = *page;
+            self.open_trade(run, None, Some(ship));
+            return None;
+        }
         let last = ships.len().checked_sub(1)?;
         let ship = ships.get(*page)?;
         let index = u16::try_from(*page).ok()?;
@@ -536,6 +571,11 @@ impl Interface {
                 )))
             }
             11 if ship.landed() => return Some(Command::Campaign(Order::Land(index))),
+            12 => return Some(Command::Campaign(Order::Recall(index))),
+            13 => {
+                let f = run.campaign()?.ship_port(*page)?;
+                self.goto(run, camera, run.logistics()?.building(f)?.position);
+            }
             _ => {}
         }
         None
@@ -660,6 +700,10 @@ impl Interface {
                     }
                 }
                 Action::Follow => m.follow_next(run),
+                Action::Trade => {
+                    let port = m.node;
+                    self.open_trade(run, Some(port), None);
+                }
                 Action::HouseLabels => {
                     let show = !(self.house_names || self.house_status);
                     self.house_names = show;
@@ -723,11 +767,30 @@ impl Interface {
             .desktop
             .sample(&self.art, mouse, hit, click, release, left)
         {
+            if let Some(action) = self.desktop.minimap.action.take() {
+                match action {
+                    minimap::Action::Toggle => self.toggle_map(run),
+                    minimap::Action::Jump(p) => {
+                        // MAPWIN forwards ID_GOTO directly. It does not
+                        // replace the desktop's B-key return location.
+                        let area = self.desktop.minimap.area(self.desktop.front()?);
+                        let node = minimap::Minimap::node(run.world(), area, p);
+                        // Center the sampled node itself, including odd-row
+                        // stagger and live grading, at either map seam.
+                        *camera = Camera::at_site(run.world(), run.network(), node)
+                            .with_resolution(self.size);
+                    }
+                }
+                return None;
+            }
             if let Some(button) = self.desktop.post.action.take() {
                 return self.post_action(button, run, camera, self.paused);
             }
             if let Some(i) = self.desktop.ship.take() {
                 return self.ship_action(run, camera, i);
+            }
+            if let Some(control) = self.desktop.route.take() {
+                return self.route_action(run, camera, control);
             }
             return action;
         }
@@ -830,6 +893,27 @@ impl Interface {
             .consume_repeat(net.flag_at(n), Instant::now())
         {
             return None;
+        }
+        // FindUnder tests buildings first, then the selected node and
+        // its ring, starting at the western neighbor.
+        if !drafting && net.queries().object(n) & 0xc000 != 0x4000 {
+            if let Some(c) = run.campaign().filter(|c| !c.ships().is_empty()) {
+                let ring = [
+                    Direction::West,
+                    Direction::NorthWest,
+                    Direction::NorthEast,
+                    Direction::East,
+                    Direction::SouthEast,
+                    Direction::SouthWest,
+                ];
+                if let Some(i) = std::iter::once(n)
+                    .chain(ring.map(|d| world.neighbour(n, d)))
+                    .find_map(|at| c.ships().iter().position(|v| v.position() == at))
+                {
+                    self.open_register(run, i);
+                    return None;
+                }
+            }
         }
         self.inspect(run, n, p);
         None

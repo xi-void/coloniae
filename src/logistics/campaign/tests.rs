@@ -201,6 +201,20 @@ pub(super) fn settlements<const N: usize>(
     actors: [i32; N],
     test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign),
 ) {
+    coastal_map(actors, "synthetic", test)
+}
+
+pub(super) fn roman_coast(test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign)) {
+    // The world campaign uses a named map. Only Roman chapters expose
+    // the seagoing recipe, so exercise its commands in that mode.
+    coastal_map([12, 34], "", test)
+}
+
+fn coastal_map<const N: usize>(
+    actors: [i32; N],
+    world_map: &str,
+    test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign),
+) {
     use crate::{assets::mission::Start, world::Ground};
     let mut world = World::new(64, 48).unwrap();
     let mut rules = WorldRules::uniform_fixture(Ground::Meadow);
@@ -214,7 +228,7 @@ pub(super) fn settlements<const N: usize>(
     }
     let spec = Mission {
         chapter: 1,
-        world_map: "synthetic".into(),
+        world_map: world_map.into(),
         enabled: u32::MAX,
         successors: 2,
         actors: actors
@@ -278,7 +292,7 @@ fn hq_influence_and_wrapping_paths_respect_the_terrain() {
 
 #[test]
 fn shipyard_consumes_thirteen_boards_before_a_builder_can_found_a_port() {
-    synthetic(|net, l, c| {
+    roman_coast(|net, l, c| {
         let port = Node { x: 12, y: 9 };
         let dest = Node { x: 47, y: 9 };
         let yard = Node { x: 17, y: 11 };
@@ -299,18 +313,35 @@ fn shipyard_consumes_thirteen_boards_before_a_builder_can_found_a_port() {
         }
         let dock = f.unwrap();
         c.command(Order::Ships(yard), net, l).unwrap();
+        c.command(Order::Expedition(port), net, l).unwrap();
+        assert!(c.preparing(dock));
         assert!(c.command(Order::Expedition(port), net, l).is_err());
         let work = l.building_at(yard).unwrap().flag;
+        let id = l
+            .new_worker(
+                l.depot.flag,
+                yard,
+                Job::Shipwright,
+                Direction::SouthEast,
+                Duty::Workplace(work, Task::Inside),
+            )
+            .id;
+        l.works.buildings.get_mut(&work).unwrap().assigned = Some(id);
+        l.works.vacant.remove(&work);
+        let mut rng = GameplayRng::new(0);
         for count in 1..=13 {
             l.works.buildings.get_mut(&work).unwrap().stock[1] = 1;
-            c.maritime.advance(net, l, 46);
-            for _ in 0..600 {
-                c.maritime.advance(net, l, 47);
+            for _ in 0..1100 {
+                let t = l.tick + 1;
+                l.advance(net, t, (t + 1) as u16, &mut rng);
+                c.advance_yards(net, l, &mut rng);
+                if l.works.production.used[1] == count && l.building(work).unwrap().home {
+                    break;
+                }
             }
             assert_eq!(c.ships().len(), usize::from(count == 13));
             assert_eq!(l.works.production.used[1], count);
         }
-        c.command(Order::Expedition(port), net, l).unwrap();
         l.store_mut(dock).stock.wares[1] = 4;
         l.store_mut(dock).stock.wares[2] = 6;
         for _ in 0..800 {
@@ -321,16 +352,24 @@ fn shipyard_consumes_thirteen_boards_before_a_builder_can_found_a_port() {
         // Conversion and embarkation must account for exactly one worker.
         let mut conversion = c.clone();
         let mut economy = l.clone();
-        let mut roads = Network::from_queries(net.queries());
+        let mut roads = Network {
+            base: net.base,
+            state: net.state.clone(),
+        };
         let stock = &mut economy.store_mut(dock).stock;
         stock.workers[HELPER] = 1;
         stock.wares[Material::Hammer as usize] = 1;
         conversion.maritime.advance(&mut roads, &mut economy, 99);
         let stock = &economy.store(dock).stock;
-        assert_eq!(stock.workers[Job::Builder as usize], 1);
+        assert_eq!(stock.workers[Job::Builder as usize], 0);
         assert_eq!(stock.workers[HELPER], 0);
         assert_eq!(stock.wares[Material::Hammer as usize], 0);
-        conversion.maritime.advance(&mut roads, &mut economy, 99);
+        for _ in 0..1000 {
+            conversion.maritime.advance(&mut roads, &mut economy, 99);
+            if conversion.ships()[0].expedition {
+                break;
+            }
+        }
         assert!(conversion.ships()[0].expedition);
         assert_eq!(economy.store(dock).stock, Inventory::default());
         assert_eq!(
@@ -338,16 +377,24 @@ fn shipyard_consumes_thirteen_boards_before_a_builder_can_found_a_port() {
             1
         );
 
+        let stock_before_builder = l.store(dock).stock.clone();
         l.store_mut(dock).stock.workers[Job::Builder as usize] = 1;
-        c.maritime.advance(net, l, 99);
+        for _ in 0..1000 {
+            c.maritime.advance(net, l, 99);
+            if c.ships()[0].expedition {
+                break;
+            }
+        }
         assert!(c.ships()[0].expedition);
-        assert_eq!(l.store(dock).stock, Inventory::default());
+        assert_eq!(l.store(dock).stock, stock_before_builder);
         assert!(c
             .command(Order::Explore(1, Direction::West), net, l)
             .is_err());
         let mut old = c.clone();
         old.command(Order::Sail(dest), net, l).unwrap();
-        c.command(Order::Explore(0, Direction::West), net, l)
+        let courses = c.courses(net, 0);
+        let side = courses.iter().position(|&n| n == Some(dest)).unwrap();
+        c.command(Order::Explore(0, Direction::ALL[side]), net, l)
             .unwrap();
         assert_eq!(old.ships(), c.ships());
         assert!(c.command(Order::Found, net, l).is_err());
@@ -544,3 +591,5 @@ fn mail_enemy_spread_reports_real_human_loss_once() {
         assert!(c.rivals[0].economy.mailbox().letters.is_empty());
     })
 }
+
+mod seafaring;

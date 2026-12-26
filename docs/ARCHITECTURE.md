@@ -521,7 +521,7 @@ surface. These boundaries apply equally to startup, free play and campaigns.
   change and at the regular reinforcement phase. Dispatch from reachable stores. A lost
   connection or removed post can put a marching soldier into recovery.
   Player field defense has one saved decision per attacked target.
-  Expedition ships still use the M009 port and cargo model.
+  Expedition ships share the [maritime scheduler](#maritime-simulation) with freight.
 * **Persistence.** The host calls `Replay::initialize_reserve` on new
   settlements. Headless comparisons to a new host session must do likewise.
   A restored save supplies its own values. The
@@ -942,3 +942,81 @@ primary map. Occupied locations stay unchanged.
 
 See [save v10](NATIVE_SAVES.md#evacuation-extension-v10) and the
 [M013 field checks](M013_RECONNAISSANCE.md).
+
+## Maritime simulation
+
+See [Gold rules and map evidence](M013_SEAFARING.md),
+[shipbuilding](M013_SHIPYARD.md), [freight and the Widelands investigation](M013_MARITIME_LOGISTICS.md)
+and [save compatibility](NATIVE_SAVES.md#maritime-extension-v11).
+
+* A completed harbor is an ordinary depot with a protected road entrance.
+  Site eligibility and creation share the same validation for an empty
+  mixed entrance. A manually planted landing flag is a different object.
+* A yard records the selected recipe and shore. Its employee owns a normal
+  movement path and a single board during a trip. A hull is a world object.
+  The campaign consumes the production and launch events before the tick
+  ends. The ship index is stable and survives reassignment.
+* A lazily built chart labels all-water components and indexes possible
+  approaches to marked sites. It depends only on immutable terrain. The
+  component filter precedes route search. Vessel movement consumes the
+  ordered route one edge at a time. Interpolation, the camera, name
+  lookup, register page and chart initialization are outside replay state.
+* A preparation belongs to its port, separate from a ship assignment.
+  A completed expedition owns one fixed manifest through exploration,
+  refused landfall and recall. Founding creates the normal construction
+  site on a trial topology and transfers ownership of its resources only
+  after validation succeeds.
+* The harbor phase consumes actual receipts from ordinary road movement.
+  On the 100-frame pulse, match remaining local needs to eligible sources,
+  respect existing claims and rank by waiting age and priority. Cache
+  land-leg costs for this allocation only. Dispatch on the pulse and
+  arrival, preserving ready expedition capacity. The current scheduler
+  plans a single crossing with ordinary roads on either end. A staged
+  order, loaded ship and delivered item have distinct custody. Shipment
+  IDs let a cut or demolition retire just the affected claim.
+* The normal evacuation and road recovery systems own shore losses and
+  recalled inland loads. The fleet owns cargo at sea, including a manifest
+  waiting for any usable friendly dock. Revalidate claims if territorial
+  changes cut roads after the harbor phase. No transient receipts, yard
+  events, chart or pathfinding scratch data belong in a checkpoint.
+* For [player routes](M013_TRADE_ROUTES.md), commands are appended to
+  the campaign order enum. A stable route identifies two departure sites
+  with independent leg rules. A ship has at most one assignment. Committed
+  deliveries own their original destination independently of that
+  assignment. Landward bookings refer to existing road actors. Port
+  stock, held loads and imports are credited once per scheduling pass.
+  Visited ports travel with a load and are grouped by count on admission.
+* A derived active set tracks course changes, new hulls and sight updates.
+  Rebuild once after load. Between port phases only moving ships and
+  changed observers need movement work. Arrival indices wake the
+  corresponding freight calls. The set, chart, views and editor selection
+  are excluded from equality and [v12 saves](NATIVE_SAVES.md#trade-routes-v12).
+
+### Landkarte and harbor lights
+
+The [map window](../src/render/interface/minimap.rs) belongs to the
+desktop stack. A picture press resolves a node and repositions the
+camera directly. This leaves the previous B destination, orders and
+route selection alone. Drawing checks the campaign's persistent sight
+before querying objects, roads, player colors or terrain. The two
+views share the same light calculation around leveled ground, including
+neighbors across either map seam. The desktop
+paints the clipped camera marker after copying the indexed picture.
+Scrolling, cursor movement and palette changes need no new survey.
+
+The live window retains one byte per sample. Opening, resizing,
+restoring, changing filters or rewinding rebuilds it. A new tick
+requests one sweep starting at the current row. Each draw updates at
+most four consecutive rows, wrapping at the bottom. Repeated ticks
+keep the sweep moving. With time stopped it finishes once and idles.
+The largest normal picture after a resize is 256 × 257. Loading resets
+the desktop. Independent `draw_play` snapshots discard cached pixels
+even when two replays share the same tick.
+
+The [harbor painter](../src/render/settlement.rs) uses one phase for
+the shared flame and the national light. Both share the graded
+building origin and draw between door and expedition supplies.
+The map list supplies type 4 spans. The building record supplies
+the signed placement and enable flag. The visibility margin includes
+the tip 141 pixels above a Roman harbor. No window, cache or animation
+clock enters the simulation, gameplay RNG or save format.

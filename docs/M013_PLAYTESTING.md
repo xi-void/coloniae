@@ -92,8 +92,8 @@ remain unavailable.
   works whether exploration or ownership comes first. Removing a post or
   lookout cannot subtract known cells. Free Play with Aufklärung off
   exposes the map. The original minimap uses the same visibility option.
-  The native minimap control is still inactive and has no separate
-  observer filter to replace.
+  The native minimap control was inactive during this run. The later
+  [Landkarte checks](M013_SEAFARING_PRESENTATION.md) cover both settings.
 * A fixed flag frame group ignored occupation. Reuse the current threat
   classifier and fetch four installed animation frames per group. Test
   all three groups, two cycles, four building types and four nations.

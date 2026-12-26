@@ -593,3 +593,6 @@ fn falls_share_the_terrain_object_slot_and_never_replace_a_flag() {
         assert_eq!(net.queries().object(east), 0);
     });
 }
+
+#[cfg(test)]
+mod frames;

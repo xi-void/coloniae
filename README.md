@@ -6,6 +6,15 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
+**[Ship construction and seafaring](docs/M013_SEAFARING.md)** are playable
+in the Roman campaign. Build a harbor, switch the Werft to ships and
+send an expedition from the **Schiffsregister**. Shipping starts
+automatically. To take control on a sea, open **Handelsrouten** in a
+harbor or the register. Choose two ports, click the **Eisenerz** icon
+and assign a ship. No quantity or destination demand is required.
+See [trade controls and examples](docs/M013_TRADE_ROUTES.md) for the
+two loading policies, return cargo and effect on automatic service.
+
 **M013 is in progress.** [The vanilla review](docs/M013_VERIFICATION.md)
 covers automatic road upgrades, pack donkeys, animal movement, mill sails,
 chimney smoke, campaign resources, reinforcement recovery and ship arrivals.
@@ -153,11 +162,25 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 | Arrow keys | Pan across the landscape. WASD movement is disabled. |
 | C / S | Toggle building names / status independently in a running settlement |
 | H / B | Go to the HQ / go back to the previous map location |
+| L / leftmost panel button | Open or close the Landkarte |
 | Left mouse drag | Move the landscape in the viewer, road fixture, delivery and timber demos |
 | Home | Return to the first start position, or the map center if unavailable |
 | F3 | Toggle the crosshair, FPS, tick count and coordinates |
 | Escape | Dismiss a panel or cancel a draft first. From active play, return to the launcher or exit a direct CLI session. |
 | Close window | Quit without saving. |
+
+## Landkarte
+
+Press **L** while playing or click the globe at the bottom left of the
+panel, including while paused. Click a coast or island to center the view
+there. The four orange arrows follow the camera. Drag the title to move
+the window and right-click inside it to close it.
+
+The three red buttons toggle player colors, buildings and roads, in
+that order. The magnifier switches between two map sizes. Unexplored
+land and sea stay dark with every filter. Follow individual ships in
+the **Schiffsregister** under **M**. See the [Roman IV checks](docs/M013_SEAFARING_PRESENTATION.md)
+for island navigation and harbor lights.
 
 ## Building names and stock management
 
@@ -353,9 +376,9 @@ wins from this version onward. Old unlocks alone cannot prove a win.
 | Enter, Esc, right click or the diary's Continue button | Acknowledge the diary. A separate player pause still requires P. |
 | F5 over a connected flag | Request a geologist |
 | F7 over a visible hostile post or HQ | Order one eligible soldier to attack |
-| Shift+F8 over a staffed shipyard | Switch between boats and ships when idle |
-| Shift+F9 over a completed harbor | Call a reachable ship and load an expedition |
-| Shift+F10 over a destination area | Send the first idle expedition toward the nearest reachable unowned harbor site |
+| Shift+F8 over a completed Roman campaign shipyard | Switch between boats and ships |
+| Shift+F9 over a completed harbor | Request a builder, materials and an available ship |
+| Shift+F10 over a destination area | Send the first idle expedition toward the closest available compass destination to the selected point |
 | Shift+F11 after arrival | Found the port with the ship's builder, four boards and six stones |
 
 The F-key orders are development shortcuts. In ordinary play, use a field
@@ -364,6 +387,12 @@ under **M**. See [player controls](docs/M012_PLAYER_INTERACTION.md) for the
 available actions and restrictions. Detailed order results appear in developer output. Campaign cues use the native mixer and installed sound archive.
 See [evidence and outstanding differences](docs/M009_CAMPAIGN.md) and
 [verification](docs/M009_VERIFICATION.md) for what has been tested.
+
+For [Roman campaign shipping](docs/M012_PLAYER_INTERACTION.md#campaign-shipping),
+use the boat button in the **Werft**, then the ship in the **Hafengebäude**.
+Select a vessel in **Schiffsregister** or click it on the map. After landing,
+connect new buildings to the completed harbor. Ships handle ordinary
+freight automatically. See [verified scenarios and limits](docs/M013_SEAFARING_VERIFICATION.md).
 
 ## Save and load
 
@@ -376,7 +405,9 @@ In `--play`, `--hq`, `--economy` or a loaded settlement, **F2** opens
 unless you pause with **P**. Let any pending construction input execute
 before saving. Viewers and diagnostic demos have no file dialog.
 
-New settlement settings, signs and expeditions use the [v4 save extension](docs/NATIVE_SAVES.md#player-interaction-extension-v4).
+Automatic maritime work uses [v11](docs/NATIVE_SAVES.md#maritime-extension-v11).
+Player routes use [v12](docs/NATIVE_SAVES.md#trade-routes-v12).
+Settlement settings, signs and land expeditions use the [v4 save extension](docs/NATIVE_SAVES.md#player-interaction-extension-v4).
 Waiting scout and geologist orders use [v5](docs/NATIVE_SAVES.md#pending-specialist-requests-v5).
 Traffic or wildlife uses [v6](docs/NATIVE_SAVES.md#traffic-and-wildlife-v6).
 Historical productivity samples, a pending page-wide command or cargo
@@ -719,7 +750,8 @@ cargo run --release --locked --example routing
 
 The optional installation tests expect the German map collection described in the
 [M001 report](docs/M001_VERIFICATION.md). These tests and the viewport benchmark
-also run without a display.
+also run without a display. The viewport example includes a fully visible
+256 × 256 sheet with the Landkarte closed and open.
 
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
@@ -730,7 +762,12 @@ export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 # S2_DEFEAT_SAVE uses tick 53567, payload CRC32 89e39c5e.
 # For Roman III, S2_OCCUPATION_SAVE uses a private copy at tick 8201, CRC32 45e6de2e.
 # S2_STRANDED_SAVE optionally points to a private Roman III copy at tick 63124, CRC32 3eec356a.
+# S2_SEAFARING_SAVE optionally points to a private Roman IV copy at tick 6733, CRC32 b4776bde.
+# Optional S2_TRADE_SAVE takes a developed private four-port Roman IV continuation.
+# S2_EXPEDITION_SAVE and S2_SERVICE_SAVE exercise the Roman IV map at ticks 21629 and 36363.
 cargo test --release --locked -- --include-ignored --nocapture
+S2_MARITIME_SOAK=1 cargo test --release --locked --lib sustained_iron_ore_route -- --nocapture
+S2_MARITIME_SOAK=1 cargo test --release --locked --lib inland_orders_cross -- --nocapture
 cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
 cargo run --release --locked --example delivery
@@ -753,8 +790,9 @@ all available cases. The normal installation checks open no window.
 For [scrolling and conquest traces](docs/M013_SPIKES.md), select speeds
 with `S2_RATES=1,8` and set `S2_TRACE_FRAMES=1` to print per-frame
 timings and simulation ticks after each sample. Set `S2_PAN_SAVE` to a
-copy of a native campaign save for the `campaign-pan` case. It starts
-at the home headquarters and pans seven pixels per frame.
+copy of a native campaign save for `campaign-pan` and `minimap-pan`.
+Both start at the home headquarters and pan seven pixels per frame.
+The second opens the Landkarte before measuring.
 
 ```sh
 S2_FRAMES=120 S2_CASES=fresh,medium,pan cargo test --release --locked --lib frame_matrix -- --ignored --nocapture
@@ -786,6 +824,7 @@ to repeat the opening comparison without a local installation.
 | [M012 · native build](docs/M012_VERIFICATION.md) | Player controls, demolition, physical recovery, expeditions and management |
 | [Display · verified](docs/DISPLAY_VERIFICATION.md) | Six logical game resolutions, resizable windows and fullscreen with shared pointer mapping |
 | [M013 · in progress](docs/M013_VERIFICATION.md) | Automatic road upgrades, donkey service, wildlife, reports, mail and configurable single-player games. Campaign acceptance remains open |
+| [Seafaring · in progress](docs/M013_SEAFARING.md) | Physical shipyards, expeditions, automatic freight, [player-defined routes](docs/M013_TRADE_ROUTES.md), [Landkarte and harbor lights](docs/M013_SEAFARING_PRESENTATION.md) |
 | [M014 · planned](docs/PATHFINDING_AND_MOVEMENT.md) | Pathfinding, Worker Movement and Logistics Optimization |
 | [M015 · proposed](docs/MILESTONES.md#future-extension-work) | Content definitions and profiles |
 | [M016 · proposed](docs/MILESTONES.md#future-extension-work) | Economy and presentation extensions |

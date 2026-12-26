@@ -71,6 +71,10 @@ pub enum Task {
     Haul,
     Leave,
     Enter,
+    Shipwright {
+        target: Node,
+        pose: Option<usize>,
+    },
 }
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Economy {
@@ -365,7 +369,6 @@ impl Logistics {
             || (!scripted && kind.garrison() > 0 && self.military_near(net, n))
             || !q.site(n).allows(size)
             || q.border(gate)
-            || q.terrain(gate).any_swim()
         {
             return Err(SiteError::InvalidSite);
         }
@@ -614,6 +617,7 @@ impl Logistics {
         assert_eq!(ware.target, f);
         let i = ware.material as usize;
         if self.controls_store(f) {
+            self.note_receipt(f, Receipt::Goods(id));
             self.store_mut(f).stock.wares[i] += 1;
             self.works.production.stored[i] += 1;
             let stats = &mut self.works.stats;
@@ -823,10 +827,15 @@ impl Logistics {
             if b.staffed() && b.started.is_some() {
                 b.work_done += 2;
             }
-            if matches!(
-                b.kind,
-                Woodcutter | Farm | Fishery | Forester | Quarry | Hunter
-            ) {
+            // Boat batches have an indoor script start. A ship board uses
+            // the same 14 work passes, including the wait for the worker.
+            let building_hull = b.kind == Shipyard && b.started.is_some() && b.work_since.is_none();
+            if building_hull
+                || matches!(
+                    b.kind,
+                    Woodcutter | Farm | Fishery | Forester | Quarry | Hunter
+                )
+            {
                 if b.started.is_some() {
                     b.step += 1;
                     if b.step >= b.kind.steps() {
@@ -858,6 +867,7 @@ impl Logistics {
                 && b.started.is_none()
                 && b.output.is_none()
             {
+                self.yard_events.push(campaign::YardEvent::Start(f));
                 continue;
             }
             if b.kind == Catapult {
@@ -1017,6 +1027,9 @@ impl Logistics {
                     ..
                 },
             ) => self.works.scripts.outside(work).get(i).copied(),
+            Duty::Workplace(_, Task::Shipwright { pose: Some(i), .. }) => {
+                self.works.scripts.shipwright.get(i).copied()
+            }
             Duty::Workplace(_, Task::Chop(i)) => self.works.scripts.chop.get(i).copied(),
             Duty::Workplace(_, Task::Level { step, .. }) if w.motion.is_none() && step > 0 => {
                 self.works.scripts.level.get(step - 1).copied()

@@ -13,7 +13,13 @@ impl<'a> Desk<'a> {
                 && !ui.show_winner(run)
                 && !run.campaign().is_some_and(|c| c.diary().is_some())
         })?;
-        let i = ui.desktop.hit(p)?;
+        let Some(i) = ui.desktop.hit(p) else {
+            return ui
+                .desktop
+                .tip_for(View::Map)
+                .and_then(|id| ui.art.labels.get(&id))
+                .map(Vec::as_slice);
+        };
         if ui.left && i + 1 != ui.desktop.stack.len() {
             return None;
         }
@@ -342,6 +348,10 @@ impl<'a> Desk<'a> {
                     self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
                 }
                 Icon::Cell => {}
+                Icon::Trade => {
+                    self.gold_button(r, down, hover);
+                    self.button_label(b"Handelsrouten", r, down);
+                }
                 Icon::Sign(up) => {
                     self.bevel(r, 0, down, hover);
                     self.button_label(if up { b"+" } else { b"-" }, r, down);

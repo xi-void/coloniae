@@ -51,6 +51,16 @@ pub struct WorkerId(u64);
 )]
 pub struct WareId(u64);
 
+/// One tick's custody changes at a harbor door. The fleet drains these
+/// after ordinary road movement, before any checkpoint may be taken.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+enum Receipt {
+    Goods(WareId),
+    Person(WorkerId),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DispatchError {
     NoDepot,
@@ -193,6 +203,9 @@ pub struct Logistics {
     contest: bool,
     #[serde(skip)]
     shipyards: BTreeSet<Node>,
+    // Drained by the campaign in the same tick, before any territory changes.
+    #[serde(skip)]
+    yard_events: Vec<campaign::YardEvent>,
     depot: Depot,
     stores: BTreeMap<FlagId, Depot>,
     #[serde(skip)]
@@ -207,6 +220,8 @@ pub struct Logistics {
     // crossing a depot exit are represented by journeys, not WorkerIds.
     #[serde(skip)]
     departing: BTreeSet<FlagId>,
+    #[serde(skip)]
+    harbor_receipts: Vec<(FlagId, Receipt)>,
     staff: BTreeMap<RoadId, Option<WorkerId>>,
     needed: BTreeSet<RoadId>,
     requests: VecDeque<WareId>,
@@ -275,6 +290,7 @@ impl Logistics {
                 disabled: 0,
                 contest: false,
                 shipyards: Default::default(),
+                yard_events: Vec::new(),
                 wildlife: Wildlife::initial(owner, &works.animals),
                 works,
                 depot,
@@ -284,6 +300,7 @@ impl Logistics {
                 tick: 0,
                 donkeys: BTreeMap::new(),
                 departing: BTreeSet::new(),
+                harbor_receipts: Vec::new(),
                 staff: BTreeMap::new(),
                 needed: BTreeSet::new(),
                 requests: VecDeque::new(),
@@ -376,10 +393,24 @@ impl Logistics {
     ) -> WareId {
         let id = WareId(self.next_ware);
         self.next_ware += 1;
+        self.reserve_at(id, self.depot.flag, material, target, to_building, tick);
+        id
+    }
+
+    fn reserve_at(
+        &mut self,
+        id: WareId,
+        source: FlagId,
+        material: Material,
+        target: FlagId,
+        to_building: bool,
+        tick: u64,
+    ) {
+        debug_assert!(!self.wares.contains_key(&id));
         self.wares.insert(
             id,
             Ware {
-                source: self.depot.flag,
+                source,
                 material,
                 tree: None,
                 to_building,
@@ -394,7 +425,17 @@ impl Logistics {
             },
         );
         self.requests.push_back(id);
-        id
+    }
+
+    fn note_receipt(&mut self, f: FlagId, receipt: Receipt) {
+        if self.contest
+            && self.depot.owner == 0
+            && self
+                .building(f)
+                .is_some_and(|b| b.kind == BuildingKind::Harbor)
+        {
+            self.harbor_receipts.push((f, receipt));
+        }
     }
 
     pub(crate) fn protects(&self, id: FlagId) -> bool {
@@ -632,6 +673,19 @@ impl Logistics {
     ) -> &mut Worker {
         let id = WorkerId(self.next_worker);
         self.next_worker += 1;
+        self.place_worker(id, home, node, job, facing, duty)
+    }
+
+    fn place_worker(
+        &mut self,
+        id: WorkerId,
+        home: FlagId,
+        node: Node,
+        job: Job,
+        facing: Direction,
+        duty: Duty,
+    ) -> &mut Worker {
+        debug_assert!(!self.workers.contains_key(&id));
         self.workers.entry(id).or_insert(Worker {
             home,
             job,

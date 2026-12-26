@@ -520,6 +520,9 @@ impl Logistics {
         self.release(&w);
         match w.duty {
             Duty::Workplace(f, task) => {
+                if let Task::Shipwright { target, .. } = task {
+                    self.works.claims.remove(&target);
+                }
                 if let Task::Outside { target, .. } = task {
                     self.works.claims.remove(&target);
                     self.works.carcasses.remove(&target);
@@ -670,6 +673,7 @@ impl Logistics {
             }
             if !w.porter() {
                 depot.stock.workers[w.job as usize] += 1;
+                self.note_receipt(w.home, Receipt::Person(w.id));
                 if w.job == Job::Helper {
                     self.counts.returned += 1;
                 }

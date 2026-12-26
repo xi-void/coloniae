@@ -20,6 +20,7 @@ pub(crate) struct Material {
 struct Ground {
     faces: [Material; 2],
     edge: u8,
+    map_color: u8,
 }
 
 /// Gold DECOR records address two different slot spaces.
@@ -35,6 +36,7 @@ struct Tables {
     ground: [Ground; 23],
     blends: [[bool; 14]; 14],
     decor: [Decoration; 51],
+    tree_colors: [u8; 9],
 }
 
 impl Tables {
@@ -60,6 +62,12 @@ impl Tables {
             if flat > 1 {
                 return Err(invalid("invalid lighting mode"));
             }
+            // The game reads the first color byte in every terrain set.
+            // 255 refers to the game's water swatch, zero to the texture.
+            g.map_color = match uv.byte()? {
+                255 => exe[0x1cc9f0],
+                c => c,
+            };
             for face in &mut g.faces {
                 face.flat = flat == 1;
             }
@@ -100,6 +108,7 @@ impl Tables {
             ground,
             blends,
             decor,
+            tree_colors: std::array::from_fn(|i| exe[0x1cc26c + 4 * i + 2]),
         })
     }
 }
@@ -209,6 +218,30 @@ impl Graphics {
 
     pub(crate) fn material(&self, ground: u8, face: Face) -> Material {
         self.tables.ground[usize::from(ground)].faces[face as usize]
+    }
+
+    /// Gold samples the first UV of the right triangle's texture record,
+    /// even though that UV belongs to the lower face.
+    pub(crate) fn map_color(&self, ground: u8, light: u8, object: u16) -> u8 {
+        if object & 0xfc38 == 0xc430 {
+            let kind = usize::from((object >> 6) & 15);
+            if let Some(&c) = self.tables.tree_colors.get(kind).filter(|&&c| c != 0) {
+                return c;
+            }
+        }
+        let g = self.tables.ground[usize::from(ground)];
+        let face = g.faces[Face::Lower as usize];
+        let c = if g.map_color == 0 {
+            let [u, v] = face.uv[0];
+            self.page[((v & 0xff00) + (u >> 8)) as usize]
+        } else {
+            g.map_color
+        };
+        if face.flat {
+            c
+        } else {
+            self.shades[usize::from(light) * 256 + usize::from(c)]
+        }
     }
 
     pub(crate) fn blend(&self, current: u8, adjacent: u8) -> Option<Material> {

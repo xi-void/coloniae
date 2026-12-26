@@ -1,11 +1,13 @@
 //! Gold main selection, distribution, tools and their help windows.
 //! Geometry is shared by drawing and picking. Bars never capture the pointer.
+use super::minimap::{self, Minimap};
 use super::{panel, InterfaceArt, Menu as Context, Page, Point, Rect, Resolution};
 use crate::logistics::{Manage, PriorityGroup};
 use crate::sim::replay::Command;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum View {
+    Map,
     Main,
     General,
     Production,
@@ -15,6 +17,7 @@ pub(super) enum View {
     Military,
     Transport,
     Fleet,
+    Trade,
     Post,
     Mission,
     Goods,
@@ -46,6 +49,9 @@ pub(super) enum Part {
     Step(usize, bool),
     Shift(u8),
     Ship(u8),
+    MapButton(minimap::Control),
+    MapImage,
+    Route(super::trade::Control),
     CloseMission,
     PostButton(super::mail::PostAction),
     Reset,
@@ -59,7 +65,9 @@ pub(super) struct Window {
     pub page: usize,
     pub area: Rect,
     pub folded: bool,
-    height: i32,
+    pub height: i32,
+    pub ship_controls: u16,
+    pub trade: Option<Box<super::trade::Editor>>,
 }
 
 impl Window {
@@ -78,6 +86,7 @@ impl Window {
             Document(0) => 182,
             Document(_) => 172,
             Quit => 190,
+            Map => 157,
             Main => 175,
             General => 185,
             Production => 178,
@@ -86,7 +95,7 @@ impl Window {
             Productivity => 147,
             Military => 176,
             Transport => 189,
-            Fleet => 187,
+            Fleet | Trade => 187,
             Post => 179,
             Mission => 180,
             Goods => 174,
@@ -112,6 +121,15 @@ impl Window {
     // buttons overlap the bottom row by a few pixels and take precedence.
     pub fn buttons(&self, art: &InterfaceArt, mut add: impl FnMut(Part, Rect, u8, usize)) {
         if self.folded {
+            return;
+        }
+        if self.view == Map {
+            return Minimap::buttons(self, add);
+        }
+        if let Some(editor) = &self.trade {
+            editor.buttons(art, |control, Rect(x, y, w, h)| {
+                add(Route(control), self.rect(x, y, w, h), 0, control.tip());
+            });
             return;
         }
         if self.option_buttons(&mut add) {
@@ -182,11 +200,12 @@ impl Window {
             return;
         }
         if self.view == Fleet {
+            add(Ship(14), self.rect(16, 246, 128, 26), 0, 0);
             add(Info, self.rect(18, 190, 30, 32), 3, 504);
             for (i, id) in [84, 85, 86, 87, 89].into_iter().enumerate() {
                 add(
                     Ship(i as u8),
-                    self.rect(55 + 28 * i as i32, 194, 28, 24),
+                    self.rect(55 + 28 * i as i32 + if i == 4 { 4 } else { 0 }, 194, 28, 24),
                     id,
                     528 + i,
                 );
@@ -203,7 +222,14 @@ impl Window {
             .into_iter()
             .enumerate()
             {
-                add(Ship(5 + i as u8), self.rect(x, y, 18, 18), icon, tip);
+                if self.ship_controls & (1 << i) != 0 {
+                    add(Ship(5 + i as u8), self.rect(x, y, 18, 18), icon, tip);
+                }
+            }
+            if self.ship_controls & 128 != 0 {
+                add(Ship(12), self.rect(199, 194, 28, 24), 195, 552);
+            } else if self.ship_controls & 256 != 0 {
+                add(Ship(13), self.rect(199, 194, 28, 24), 160, 534);
             }
             return;
         }
@@ -428,7 +454,12 @@ impl Pane {
     pub fn modal(&self) -> bool {
         match self {
             Self::Context(m) => matches!(m.page, Page::Destroy(_)),
-            Self::Settings(w) => w.view == Quit,
+            Self::Settings(w) => {
+                w.view == Quit
+                    || w.trade
+                        .as_ref()
+                        .is_some_and(|editor| editor.page == super::trade::Page::Delete)
+            }
         }
     }
 }
@@ -460,8 +491,10 @@ pub(super) struct Desktop {
     passive: bool,
     pub tip: Option<usize>,
     drag: Point,
-    positions: [Option<Point>; 20],
+    positions: [Option<Point>; 22],
+    pub minimap: Minimap,
     pub ship: Option<u8>,
+    pub route: Option<super::trade::Control>,
     pub graphs: Graphs,
     pub post: super::mail::Post,
     pub audio: AudioSettings,
@@ -498,6 +531,8 @@ impl Desktop {
             Productivity => 17,
             Post => 18,
             Mission => 19,
+            Trade => 20,
+            Map => 21,
         }
     }
     pub fn front(&self) -> Option<&Window> {
@@ -587,6 +622,7 @@ impl Desktop {
             Document(_) => (440, 400),
             Quit => (240, 100),
             Main => (190, 238),
+            Map => self.minimap.size(),
             General => (252, 336),
             Production => (252, 310),
             Buildings => (187, 370),
@@ -594,7 +630,8 @@ impl Desktop {
             Productivity => (246, 376),
             Military => (168, 298),
             Transport => (166, 333),
-            Fleet => (252, 238),
+            Fleet => (252, 285),
+            Trade => (324, 296),
             Post => (252, 284),
             Mission => (500, 300),
             Goods => (226, 256),
@@ -622,6 +659,8 @@ impl Desktop {
                 h,
             ),
             height: h,
+            ship_controls: 0,
+            trade: (view == Trade).then(Box::default),
             folded: false,
         }));
     }
@@ -663,7 +702,12 @@ impl Desktop {
         let hit = mouse.and_then(|p| {
             if let Some(i) = index {
                 let win = self.stack[i].settings()?;
+                if win.view == Map && !win.folded && self.minimap.area(win).contains(p) {
+                    return Some((Map, MapImage, 0));
+                }
                 win.hit(p, art).map(|(part, tip)| (win.view, part, tip))
+            } else if !self.modal() && panel(self.size, 0).contains(p) {
+                Some((Map, Panel, 208))
             } else if !self.modal() && panel(self.size, 3).contains(p) {
                 Some((Post, Panel, 0))
             } else if !self.modal() && panel(self.size, 1).contains(p) {
@@ -681,7 +725,7 @@ impl Desktop {
             if matches!(self.hover, Some((Post, PostButton(_)))) {
                 self.post.press();
             }
-            if matches!(self.hover, Some((Main | Post, Panel))) {
+            if matches!(self.hover, Some((Map | Main | Post, Panel))) {
                 self.pressed = self.hover;
                 return Some(None);
             }
@@ -689,6 +733,9 @@ impl Desktop {
                 let rect = self.stack[i].area();
                 if let Some((x, y)) = mouse {
                     self.drag = (x - rect.0, y - rect.1);
+                    if self.hover == Some((Map, MapImage)) {
+                        self.minimap.action = Some(minimap::Action::Jump((x, y)));
+                    }
                 }
                 self.raise(i);
                 self.pressed = self.hover;
@@ -710,6 +757,10 @@ impl Desktop {
                 self.tip = None;
                 self.passive = !matches!(part, Roll | Close | Title);
                 if part == Panel {
+                    if view == Map {
+                        self.minimap.action = Some(minimap::Action::Toggle);
+                        return Some(None);
+                    }
                     if view == Post {
                         self.post.action = Some(super::mail::PostAction::Toggle);
                         return Some(None);
@@ -726,6 +777,9 @@ impl Desktop {
                         self.dismiss();
                     }
                     Roll => {
+                        if view == Map {
+                            self.minimap.roll();
+                        }
                         win.fold(self.size);
                         self.rolled = true;
                     }
@@ -746,7 +800,9 @@ impl Desktop {
                     Menu(8) => self.toggle(Military, art),
                     Menu(9) => self.toggle(Fleet, art),
                     Menu(2) => self.toggle(Tools, art),
+                    MapButton(button) => self.minimap.press(button, win, self.size),
                     Ship(i) => self.ship = Some(i),
+                    Route(control) => self.route = Some(control),
                     PostButton(button) => self.post.release(button),
                     Step(i, up) if view == Military => {
                         return Some(Some(Command::Manage(Manage::Military(i as u8, up))))
@@ -817,6 +873,8 @@ fn hit_order_folding_and_confirmation_are_local_to_each_desktop() {
                 page: 0,
                 area: Rect(x, 20, 200, 200),
                 height: 200,
+                ship_controls: 0,
+                trade: None,
                 folded: false,
             })
         };

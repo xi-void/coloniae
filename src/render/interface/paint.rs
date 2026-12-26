@@ -6,6 +6,7 @@ mod mail;
 mod settings;
 pub(super) mod startup;
 mod statistics;
+mod trade;
 mod windows;
 use crate::assets::{Graphics, Shape};
 use crate::logistics::Stage;
@@ -54,12 +55,9 @@ impl Interface {
             .enumerate()
         {
             let r = panel(self.size, i as i32);
-            let active = matches!(i, 1..=3);
             let pressed = (i == 2 && self.aid)
-                || (active
-                    && desk.mouse_down_on(r)
-                    && !self.mouse.is_some_and(|p| self.desktop.covers(p)));
-            desk.button(r, 2, pressed, active);
+                || (desk.mouse_down_on(r) && !self.mouse.is_some_and(|p| self.desktop.covers(p)));
+            desk.button(r, 2, pressed, true);
             desk.sprite(&self.art.icons[&id], r.center());
             if i == 3 {
                 if let Some(mail) = mail.filter(|m| !m.letters.is_empty()) {
@@ -91,7 +89,19 @@ impl Interface {
             let active = z + 1 == self.desktop.stack.len();
             match pane {
                 Pane::Context(m) => desk.menu(m, run, flags, workers, active, hover == Some(z)),
-                Pane::Settings(w) => desk.settings(w, run, active, flags, workers),
+                Pane::Settings(w) => {
+                    desk.settings(w, run, active, flags, workers);
+                    if w.view == View::Map && !w.folded {
+                        let map = &self.desktop.minimap;
+                        let area = map.area(w);
+                        map.draw(desk.dst, area, run, gfx);
+                        let center = camera.selected(run.world(), net);
+                        let pos = minimap::Minimap::marker(run.world(), area, center);
+                        if let Some(marker) = gfx.shape(23) {
+                            desk.clipped_sprite(marker, area, pos, 128);
+                        }
+                    }
+                }
             }
         }
         if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {

@@ -231,10 +231,10 @@ Keep this milestone focused on the original game.
 | [B01 · Building destruction](KNOWN_ISSUES.md#b01-building-destruction-lifecycle) | Verify fire, ashes, clearance and mid-stage restoration against the row clock. Compare collateral losses and exceptional site refreshes in Gold. |
 | [G03 · Coin delivery stop sign](KNOWN_ISSUES.md#g03-coin-delivery-stop-sign) | Keep the Roman fortress DOS pixel check and all four garrison toggle fixtures. Extend matched comparisons to other national artwork. |
 | [U01 · Concurrent windows](M013_VERIFICATION.md#concurrent-windows) | Keep inspections live alongside settings. Verify overlap, folding, dismissal, invalidation, modal isolation and input through fullscreen and resize. |
-| [U03 and L05 · Building information and warehouse management](M013_VERIFICATION.md#building-information-and-warehouse-management) | Verify independent C/S, German Gold glyphs and policy marks. Exercise real shipments, a blocked first choice, promoted soldiers and mid-transfer restoration. Keep contested and maritime edge cases open for campaign play. |
+| [U03 and L05 · Building information and warehouse management](M013_VERIFICATION.md#building-information-and-warehouse-management) | Verify independent C/S, German Gold glyphs and policy marks. Exercise real shipments, a blocked first choice, promoted soldiers and mid-transfer restoration. Keep contested cases open for campaign play. Test maritime storage in the [intermediate milestone](M013_SEAFARING.md). |
 | [L04 and U02 · Garrison management](M013_VERIFICATION.md#military-occupation-and-selection) | Check occupied slots, rank preference and physical returns on consecutive inland clicks. Preserve independent windows, generals-first grouping and activity-only selection marks. Recheck contested dispatch and capture during campaign play. |
-| Other presentation gaps | Compare matched DOS frames, including diary text, fog, national artwork, combat and ship movement. Preserve the existing terrain, HQ, worker and road fixtures. |
-| Campaign behavior | Check combat timing, reinforcement and retreat, AI priorities, contested resources, transfer of captured economies, naval routes and interrupted journeys against the [M009 limitations](M009_VERIFICATION.md#open-verification). |
+| Other presentation gaps | Compare matched DOS frames, including diary text, fog, national artwork and combat. Recheck [nation and rank during engagement](M013_COMBAT_FRAMES.md). Preserve the existing terrain, HQ, worker and road fixtures. |
+| Campaign behavior | Check combat timing, reinforcement and retreat, AI priorities, contested resources, transfer of captured economies and interrupted land journeys against the [M009 limitations](M009_VERIFICATION.md#open-verification). |
 
 **Exit check.** Complete interactive Roman campaign playthroughs across
 all ten chapters and verify progression through the nine World Campaign
@@ -245,9 +245,29 @@ profile tick time, route cost, throughput, memory and stalls. Report any
 remaining discrepancies and their player impact. Establish a stable, visually
 faithful and substantially complete vanilla release before extension work.
 
+## Intermediate milestone · Ship construction, seafaring and maritime logistics
+
+**In progress between M013 and M014.** M013 remains open for campaign and
+presentation acceptance. Track shipping here, including the outstanding
+M009 and M012 work. See the [implementation report](M013_SEAFARING.md)
+and [verification record](M013_SEAFARING_VERIFICATION.md).
+
+| Area | Acceptance |
+|---|---|
+| Ship construction | Switch a Roman Werft between waterway boats and ships. Follow each board, the worker, the partial hull and launch. Check several yards, interruption, sound and restore. |
+| Ports and exploration | Match the Gold site menu and entrance, occupation unlock, builder and material orders, ship register, compass, recall and landing. Preserve the script and live explored world. |
+| [Landkarte and harbor lights](M013_SEAFARING_PRESENTATION.md) | Navigate between Roman IV islands with L or the globe. Check discovery, filters, wrapped jumps, national lights and restoration. Compare fullscreen panning with the map open and closed on the X270. |
+| Automatic transport | Supply real construction, production and garrisons across roads and seas. Verify personnel, return cargo, admission and export, competing customers, simultaneous expeditions, disjoint networks and lost destinations. |
+| [Player-defined routes](M013_TRADE_ROUTES.md) | Create two-port services, configure independent optional limits, unrestricted cargo and departure policies, dedicate several ships, supply an island in advance and recover interrupted cargo. Verify v12 continuation, mine and brewery shipments and the German controls in native play. |
+| Stability and presentation | Compare DOS and native play, checkpoint identities and inventories across disruptions. Profile simulation, queues, routes, frame pacing and memory. Keep the private Roman IV regression outside the checkout. |
+
+**Exit check.** Demonstrate sustainable overseas settlements from ordinary
+controls through extended demand, route failures, harbor loss and reload.
+Keep staged tests and complete campaign acceptance distinct.
+
 ## M014 · Pathfinding, Worker Movement and Logistics Optimization
 
-**Planned after M013.** Use the accepted vanilla release and its campaign
+**Planned after M013 and the intermediate shipping milestone.** Use the accepted vanilla release and its campaign
 traces as the control for the [movement and logistics plan](PATHFINDING_AND_MOVEMENT.md).
 Keep the 8 Hz simulation authoritative. Separate network routes, individual
 navigation, scheduling and visual interpolation. Profile the current code

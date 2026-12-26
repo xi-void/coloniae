@@ -402,6 +402,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 In --timber, C starts a woodcutter and M a sawmill on the selected site.\n\
                 --delivery opens the MISS200 demo. Enter starts, Space pauses or resumes.\n\
                 --economy starts AKARTE07 with a planned road network and twelve workplaces. Tab toggles 16x.\n\
+                Use L or the globe for the Landkarte. Click the map to center the view.\n\
                 Use M or the second panel button for the main menu. Distribution (F4) is at top left and tools at top right.\n\
                 --play or --hq starts a Roman HQ. Left-click terrain, buildings, flags and roads.\n\
                 Right-click closes windows. Right drag pans. Space toggles Bauhilfe. P pauses. V cycles 1x/2x/4x/8x/16x. F2 saves and F1 loads while running. Ctrl+S and Ctrl+O also work while paused.\n\

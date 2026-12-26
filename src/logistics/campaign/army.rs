@@ -713,6 +713,35 @@ impl Campaign {
             }
         }
     }
+
+    /// Ask for transport only for the difference after ordinary recruitment.
+    /// Keep threat bands, occupation settings and inbound journeys in one model.
+    pub(super) fn shipping_reinforcements(&mut self, net: &Network, l: &Logistics, frame: u16) {
+        if frame % 100 != 99 || self.maritime.vessels.is_empty() || l.works.garrisons.is_empty() {
+            return;
+        }
+        let enemies = self.enemy_garrisons(l, 0);
+        let posts = &self.military.posts;
+        for &f in &l.works.garrisons {
+            let b = &l.works.buildings[&f];
+            if !b.staffed() || net.queries().owner(b.position) != Some(0) {
+                continue;
+            }
+            let band = threat(net.base.world, b.position, &enemies);
+            let present = 1
+                + posts.ranks.get(&b.position).map_or(0, Vec::len)
+                + posts
+                    .inbound
+                    .iter()
+                    .filter(|r| r.side == 0 && r.destination == b.position)
+                    .count();
+            let short = usize::from(l.occupation(f, band)).saturating_sub(present);
+            if short > 0 {
+                self.maritime.short_of_soldiers(f, short);
+            }
+        }
+    }
+
     fn defender(&self, l: &Logistics, side: u8, at: Node) -> Option<u8> {
         let army = if side == 0 {
             l

@@ -26,6 +26,8 @@ pub(crate) struct Scripts {
     // save fingerprints, even for an expedition-free M009 campaign.
     #[serde(skip)]
     pub(crate) geology: [Vec<PoseStep>; 2],
+    #[serde(skip)]
+    pub(crate) shipwright: Vec<PoseStep>,
     pub indoor: BTreeMap<BuildingKind, Vec<PoseStep>>,
     pub pictures: [usize; 32],
     plant: Vec<PoseStep>,
@@ -72,6 +74,10 @@ impl Scripts {
         }
         let chop = compile(r.0, 89)?;
         let level = compile(r.0, 3110)?;
+        let shipwright = compile(r.0, 3476)?;
+        if shipwright.len() != 56 {
+            return Err(invalid("unexpected German Gold hull script length"));
+        }
         let geology = [compile(r.0, 3507)?, compile(r.0, 3617)?];
         if geology.each_ref().map(Vec::len) != [93, 19] {
             return Err(invalid("unexpected German Gold survey script length"));
@@ -157,6 +163,7 @@ impl Scripts {
             chop,
             level,
             geology,
+            shipwright,
             pictures,
             indoor,
             sow: compile(r.0, 743)?,
@@ -176,6 +183,7 @@ impl Scripts {
             chop: poses.clone(),
             level: poses.clone(),
             geology: Default::default(),
+            shipwright: vec![PoseStep::default(); 56],
             indoor: Default::default(),
             pictures: [0; 32],
             plantable: vec![0],

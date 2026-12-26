@@ -1150,3 +1150,187 @@ fn explored_barracks_mouse_sortie_and_general_transfers_across_speeds() {
             .sum()
     }
 }
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn miss203_minimap_panel_keys_filters_and_wrapped_jumps() {
+    use minifb::Key;
+    let dir = root();
+    let mut map = Map::load(&dir.join("DATA/MAPS/MISS203.WLD")).unwrap();
+    let g = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let art = Workers::load(&dir, &g, &flags).unwrap();
+    let run = Replay::mission(
+        &mut map.world,
+        g.rules(),
+        crate::assets::Mission::load(&dir, 4).unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let hq = run.logistics().unwrap().depot().position;
+    let before = run.checkpoint();
+    for size in Resolution::ALL {
+        let mut m = Mouse {
+            ui: Interface::with_resolution(InterfaceArt::load(&dir, &g).unwrap(), size),
+            flags: &flags,
+            camera: Camera::at_site(run.world(), run.network(), hq).with_resolution(size),
+        };
+        let mut scene = Renderer::with_resolution(run.world(), &g, size);
+        let draw = |scene: &mut Renderer, m: &Mouse| {
+            scene.draw_live(m.camera, 0, &run, (&flags, &art), &m.ui, || None);
+        };
+        let picture = |m: &Mouse| m.ui.desktop.minimap.area(m.ui.desktop.front().unwrap());
+        let key = |m: &mut Mouse, k, paused| assert!(m.ui.map_key(k, paused, &run, &mut m.camera));
+        key(&mut m, Key::L, true);
+        assert!(m.ui.desktop.stack.is_empty());
+        m.select(&run, panel(size, 0).center());
+        let win = m.area();
+        assert_eq!((win.center(), win.2, win.3), (size.center(), 182, 232));
+        let area = picture(&m);
+        let sample = |scene: &Renderer, n: Node| {
+            let at = (area.1 + (n.y * 144 + 127) / 128) * size.w + area.0 + (n.x * 144 + 127) / 128;
+            scene.desktop[at as usize]
+        };
+        // Move the marker away from HQ. Left down navigates immediately
+        // and dragging to another cell neither scrolls nor orders a road.
+        for node in [
+            Node { x: 40, y: 46 },
+            Node { x: 33, y: 67 },
+            Node { x: 0, y: 0 },
+            Node { x: 127, y: 127 },
+        ] {
+            let p = (
+                area.0 + (node.x * 144 + 127) / 128,
+                area.1 + (node.y * 144 + 127) / 128,
+            );
+            assert_eq!(m.press(&run, p, true, false), None);
+            assert_eq!(
+                m.camera.screen(run.world(), run.network(), node),
+                size.center()
+            );
+            assert_eq!(m.camera.selected(run.world(), run.network()), node);
+            assert_eq!(m.press(&run, area.center(), false, false), None);
+            draw(&mut scene, &m);
+            assert_eq!(m.ui.desktop.stack.len(), 1);
+        }
+        assert_eq!(sample(&scene, hq), 255);
+        let row = win.1 + win.3 - 34;
+        m.select(&run, (win.0 + 73, row));
+        draw(&mut scene, &m);
+        assert_eq!(sample(&scene, hq), 37);
+        m.select(&run, (win.0 + 109, row));
+        m.select(&run, (win.0 + 37, row));
+        draw(&mut scene, &m);
+        assert_eq!(
+            sample(&scene, hq),
+            g.map_color(
+                run.world().get(crate::world::Layer::Right, hq) & 63,
+                run.world().get(crate::world::Layer::Light, hq),
+                0
+            )
+        );
+        m.drag(&run, (win.0 + 70, win.1 + 12), (size.w - 1, size.h - 1));
+        let r = m.area();
+        m.select(&run, (r.0 + r.2 - 37, r.1 + r.3 - 34));
+        let r = m.area();
+        assert_eq!((r.0 + r.2, r.1 + r.3), (size.w, size.h));
+        assert_eq!((picture(&m).2, picture(&m).3), (224, 225));
+        draw(&mut scene, &m);
+        m.select(&run, (r.0 + r.2 - 37, r.1 + r.3 - 34));
+        assert_eq!((picture(&m).2, picture(&m).3), (144, 145));
+        let r = m.area();
+        m.select(&run, (r.0 + r.2 - 8, r.1 + 9));
+        assert_eq!(m.area().3, 32);
+        key(&mut m, Key::L, false);
+        assert_eq!(m.area().3, 232);
+        m.close(&run, picture(&m).center());
+        assert!(m.ui.desktop.stack.is_empty());
+        key(&mut m, Key::L, false);
+        assert_eq!(picture(&m).3, 144);
+        key(&mut m, Key::L, false);
+        assert!(m.ui.desktop.stack.is_empty());
+    }
+    assert!(run.checkpoint() == before);
+}
+
+#[test]
+#[ignore = "requires German Gold and private Roman IV saves"]
+fn miss203_minimap_follows_expedition_and_preserves_service() {
+    let dir = root();
+    for (variable, expedition) in [("S2_EXPEDITION_SAVE", true), ("S2_SERVICE_SAVE", false)] {
+        let Some(path) = std::env::var_os(variable) else {
+            eprintln!("Set {variable} to exercise the private Roman IV replay.");
+            continue;
+        };
+        let save = Save::read(std::path::Path::new(&path)).unwrap();
+        assert_eq!(save.map(), "DATA/MAPS/MISS203.WLD");
+        let mut map = Map::load(&dir.join(save.map())).unwrap();
+        let g = Graphics::load(&dir, map.set).unwrap();
+        let flags = FlagSprites::load(&dir, map.set).unwrap();
+        let base = Replay::mission(
+            &mut map.world,
+            g.rules(),
+            save.mission_base(&dir).unwrap().unwrap(),
+            GoldStart::load(&dir, Stock::Normal).unwrap(),
+            1234,
+        )
+        .unwrap();
+        let mut run = save.resume(&base).unwrap();
+        let mut twin = Save::read(std::path::Path::new(&path))
+            .unwrap()
+            .resume(&base)
+            .unwrap();
+        let size = Resolution::ALL[3];
+        let first = run.campaign().unwrap().ships()[0].position();
+        let explored = run.campaign().unwrap().explored_count();
+        if !expedition {
+            assert!(!run.campaign().unwrap().trade_routes().is_empty());
+        }
+        let mut m = Mouse {
+            ui: Interface::with_resolution(InterfaceArt::load(&dir, &g).unwrap(), size),
+            camera: Camera::at(run.world(), first).with_resolution(size),
+            flags: &flags,
+        };
+        m.select(&run, panel(size, 0).center());
+        let area = m.ui.desktop.minimap.area(m.ui.desktop.front().unwrap());
+        let mut dst = Surface::new(size, 0);
+        let draw = |run: &Replay, dst: &mut Surface| m.ui.desktop.minimap.draw(dst, area, run, &g);
+        draw(&run, &mut dst);
+        let initial = dst.to_vec();
+        for _ in 0..128 {
+            run.step();
+            twin.step();
+            draw(&run, &mut dst);
+        }
+        for _ in 0..36 {
+            draw(&run, &mut dst);
+        }
+        let c = run.campaign().unwrap();
+        assert_ne!(first, c.ships()[0].position());
+        let mut revealed = 0;
+        for y in 0..area.3 {
+            for x in 0..area.2 {
+                let idx = ((area.1 + y) * size.w + area.0 + x) as usize;
+                if !c.seen(Node {
+                    x: x * 128 / 144,
+                    y: y * 128 / 144,
+                }) {
+                    assert_eq!(dst[idx], 160);
+                } else if initial[idx] == 160 && dst[idx] != 160 {
+                    revealed += 1;
+                }
+            }
+        }
+        if expedition {
+            assert!(c.explored_count() > explored && revealed > 0);
+        }
+        eprintln!(
+            "{variable} {first:?} to {:?}, new pixels {revealed}",
+            c.ships()[0].position()
+        );
+        assert!(run.checkpoint() == twin.checkpoint());
+        m.ui.after_load();
+        assert!(m.ui.desktop.stack.is_empty());
+    }
+}

@@ -24,7 +24,8 @@ impl Desk<'_> {
                 "back_01"
             } else if matches!(
                 win.view,
-                View::Options
+                View::Map
+                    | View::Options
                     | View::Midi
                     | View::Cd
                     | View::Quit
@@ -35,6 +36,7 @@ impl Desk<'_> {
                     | View::Inventory
                     | View::Production
                     | View::Productivity
+                    | View::Trade
             ) {
                 "patter01"
             } else {
@@ -51,7 +53,11 @@ impl Desk<'_> {
             "titlepas"
         };
         self.tile(title_tile, title);
-        self.label(&art.labels[&win.title()], title, false);
+        let caption = win.trade.as_ref().map_or_else(
+            || art.labels[&win.title()].as_slice(),
+            |editor| editor.title(),
+        );
+        self.label(caption, title, false);
         for (part, x, tiles) in [
             (Part::Close, 1, ["closicup", "closicsl", "closicdn"]),
             (Part::Roll, w - 17, ["iconicup", "iconicsl", "iconicdn"]),
@@ -65,13 +71,34 @@ impl Desk<'_> {
         if win.folded {
             return;
         }
+        if let Some(editor) = &win.trade {
+            self.trade(win, editor, run);
+            return;
+        }
         if self.statistics(win, run) {
             return;
         }
         let order = (win.view == View::Transport).then(|| l.transport_order());
         let vessel = run.campaign().and_then(|c| c.ships().get(win.page));
+        if win.view == View::Fleet {
+            self.sprite(&art.sprites["iobob_00"], rect(11, 21, 230, 162).center());
+        }
         win.buttons(art, |part, r, icon, _| {
             let (down, hover) = s.state(win.view, part);
+            if let Part::MapButton(control) = part {
+                let red = control != minimap::Control::Zoom;
+                self.bevel(r, usize::from(red), down, hover);
+                self.clipped_sprite(&art.icons[&icon], r, r.center(), 128);
+                return;
+            }
+            if part == Part::Ship(14) {
+                self.gold_button(r, down, hover);
+                self.button_label(b"Handelsrouten", r, down);
+                if run.campaign().is_none() {
+                    self.tint(r, &self.gfx.panel_shade);
+                }
+                return;
+            }
             if part == Part::CloseMission {
                 self.gold_button(r, down, hover);
                 self.button_label(&art.labels[&144], r, down);
@@ -101,14 +128,6 @@ impl Desk<'_> {
                 }
                 return;
             }
-            if let Part::Ship(i) = part {
-                if i >= 5
-                    && vessel
-                        .is_none_or(|v| !v.expedition || v.sailing() || (i == 11 && !v.landed()))
-                {
-                    return;
-                }
-            }
             let disabled = matches!(part, Part::Ship(_)) && vessel.is_none();
             self.gold_button(r, down && !disabled, hover && !disabled);
             self.sprite(&art.icons[&icon], r.center());
@@ -129,25 +148,69 @@ impl Desk<'_> {
             }
             View::Transport => {}
             View::Fleet => {
-                if let Some(v) = vessel {
-                    let slot = v.facing() as usize * 2 + if v.sailing() { 12 } else { 0 };
-                    for i in [slot + 1, slot] {
-                        if let Some(sprite) = &self.gfx.boats[i] {
-                            self.sprite(sprite, (win.area.0 + 165, win.area.1 + 130));
+                if let (Some(v), Some(c)) = (vessel, run.campaign()) {
+                    use crate::logistics::StockItem;
+                    let name = trade::ship_name(art, win.page);
+                    let panel = rect(11, 21, 230, 162);
+                    let count = format!("{}/{}", win.page + 1, c.ships().len());
+                    for (left, label) in [(30, name.as_slice()), (180, count.as_bytes())] {
+                        let right = panel.0 + left + text_width(&art.font, label);
+                        self.caption(label, panel, false, Some((right, panel.1 + 21, 26)));
+                    }
+                    if let Some(shape) = &self.gfx.boats[12] {
+                        self.sprite(shape, (panel.0 + 126, panel.1 + 97));
+                    }
+                    let mut cargo = c.manifest(win.page);
+                    self.register_status(win, c, cargo.len());
+                    cargo.sort_by_key(|item| match item {
+                        StockItem::Ware(m) => *m as usize,
+                        StockItem::Worker(j) => {
+                            31 + art
+                                .jobs
+                                .iter()
+                                .position(|&(k, _)| k == *j as usize)
+                                .unwrap()
+                        }
+                    });
+                    for (i, item) in cargo.into_iter().enumerate() {
+                        let x = panel.0 + 40 + 10 * (i as i32 % 16);
+                        let y = panel.1 + 108 + 14 * (i as i32 / 16);
+                        match item {
+                            StockItem::Ware(m) => {
+                                self.slot(2200 + self.gfx.carry[m as usize], (x, y))
+                            }
+                            StockItem::Worker(job) => {
+                                if let Some(art) = workers {
+                                    crate::render::settlement::Painter {
+                                        color: c.color_slot(0),
+                                        dst: self.dst,
+                                        node: v.position(),
+                                        cues: &mut vec![],
+                                        gfx: self.gfx,
+                                        flags: art.national(flags, c.cast(0)),
+                                        phase: 0,
+                                    }
+                                    .figure(
+                                        art,
+                                        job,
+                                        None,
+                                        false,
+                                        (Direction::SouthWest as usize, 0),
+                                        (x + 10, y + 7),
+                                    );
+                                }
+                            }
                         }
                     }
-                    self.label(
-                        format!(
-                            "{} / {}",
-                            win.page + 1,
-                            run.campaign().unwrap().ships().len()
-                        )
-                        .as_bytes(),
-                        rect(12, 147, 228, 20),
-                        false,
-                    );
                 } else {
-                    self.label(&art.labels[&533], rect(12, 85, 228, 30), false);
+                    self.draw_caption(
+                        &art.labels[&533],
+                        rect(11, 21, 230, 162),
+                        false,
+                        None,
+                        Some(26),
+                        None,
+                    );
                 }
             }
             View::Goods | View::Tools => {
@@ -235,7 +298,7 @@ impl Desk<'_> {
             | View::Buildings
             | View::Inventory
             | View::Productivity => unreachable!(),
-            View::Main | View::Midi | View::Quit => {}
+            View::Map | View::Main | View::Midi | View::Quit | View::Trade => {}
         }
         let tip = match win.view {
             View::Tools => Some(rect(11, 364, 144, 16)),

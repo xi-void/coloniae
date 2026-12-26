@@ -35,6 +35,7 @@ pub(super) enum Action {
     HouseLabels,
     Observe,
     Follow,
+    Trade,
     Count(u8),
     Strong(bool),
     Confirm(Node, bool),
@@ -50,6 +51,7 @@ pub(super) enum Icon {
     Io(u8),
     Coin(bool),
     Cell,
+    Trade,
     Sign(bool),
     House(usize),
     Tab(u8, bool),
@@ -469,6 +471,7 @@ impl Menu {
         self.page = page;
         let b = l.building_at(n);
         let store = matches!(page, Page::Stock(_) | Page::Reserve);
+        let harbor = store && b.is_some_and(|b| b.kind == BuildingKind::Harbor);
         let (w, h, flag) = if store {
             (167, 416, l.depot_at(n).unwrap().flag)
         } else {
@@ -513,7 +516,6 @@ impl Menu {
                 502,
                 Action::Page(next),
             );
-            let harbor = b.is_some_and(|b| b.kind == BuildingKind::Harbor);
             let d = if harbor { 33 } else { 45 };
             let workers = page == Page::Stock(true);
             for (i, (icon, tip, action)) in [
@@ -536,16 +538,11 @@ impl Menu {
                 );
             }
             if harbor && run.campaign().is_some() {
-                let action = if run
-                    .campaign()
-                    .unwrap()
-                    .ships()
-                    .iter()
-                    .any(|v| !v.sailing() && !v.loading() && !v.expedition)
-                {
-                    Action::Stay(Command::Campaign(Order::Expedition(n)))
-                } else {
+                self.button(Rect(16, 404, 135, 24), Icon::Trade, 0, Action::Trade);
+                let action = if run.campaign().is_some_and(|c| c.preparing(flag)) {
                     Action::Disabled
+                } else {
+                    Action::Stay(Command::Campaign(Order::Expedition(n)))
                 };
                 self.button(
                     Rect(16 + (d + 2) * 3, h - 81, d - 2, 32),
@@ -599,7 +596,10 @@ impl Menu {
                 );
             } else if k != BuildingKind::Lookout {
                 let mut x = 90;
-                if let Some(c) = run.campaign().filter(|_| k == BuildingKind::Shipyard) {
+                if let Some(c) = run
+                    .campaign()
+                    .filter(|c| k == BuildingKind::Shipyard && c.ship_selection())
+                {
                     let ship = c.building_ships(n);
                     self.button(
                         Rect(x, h - 47, 48, 32),
@@ -618,7 +618,11 @@ impl Menu {
                 );
             }
         }
-        h
+        if harbor && run.campaign().is_some() {
+            444
+        } else {
+            h
+        }
     }
 
     fn activity(&mut self, run: &Replay, art: &InterfaceArt, requested: Option<Page>) -> i32 {
@@ -781,7 +785,10 @@ impl Menu {
         let restricted = economy.is_some_and(|l| l.military_near(net, n));
         let mut count = 0;
         for (id, entry) in art.catalogue.iter().enumerate() {
-            if id == HQ
+            let Some(kind) = BuildingKind::ALL.into_iter().find(|&k| k as usize == id) else {
+                continue;
+            };
+            if run.campaign().is_some_and(|c| !c.permits(kind))
                 || entry.size != selected
                 || entry.locked
                 || (entry.military && restricted)
@@ -789,10 +796,9 @@ impl Menu {
             {
                 continue;
             }
-            let action = BuildingKind::ALL
-                .into_iter()
-                .find(|&k| k as usize == id)
-                .filter(|&k| economy.is_some_and(|l| l.plan_site(net, 0, n, k).is_ok()))
+            let action = economy
+                .and_then(|l| l.plan_site(net, 0, n, kind).ok())
+                .map(|_| kind)
                 .map_or(Action::Disabled, |kind| {
                     Action::Issue(Command::Found {
                         player: 0,
@@ -1710,7 +1716,8 @@ mod installed_buildings {
                 // Storehouse and harbor keep the raised, highlighted
                 // export mode (DOS button crops in installation.rs).
                 0xf15a283d109e5ebd,
-                0x22ae61a56889b4b9,
+                // The completed Roman harbor also shows its shared beacon.
+                0xa355795e7790d5ca,
                 0x0346472cf95e3dca,
                 0xc5df162a972d1374,
                 0x55bc14b84faf7562,

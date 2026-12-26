@@ -13,7 +13,7 @@ mod overlay;
 mod raster;
 mod roads;
 mod settlement;
-use crate::{assets::Workers, logistics::Job, sim::replay::Replay};
+use crate::{assets::Workers, sim::replay::Replay};
 
 use crate::assets::{Face, FlagSprites, Graphics, Shape, Span};
 use crate::roads::Network;
@@ -24,6 +24,31 @@ use raster::{triangle, Clip, Vertex};
 
 pub const WIDTH: usize = 1024;
 pub const HEIGHT: usize = 768;
+
+// Gold's LightAt revisits the center on its walk around the node.
+// Both views use the stored light until leveling affects this stencil.
+fn terrain_light(world: &World, grades: &std::collections::BTreeMap<Node, u8>, n: Node) -> u8 {
+    if !grades.is_empty() {
+        let n = world.wrap(n);
+        let west = world.neighbour(n, West);
+        let ww = world.neighbour(west, West);
+        let sw = world.neighbour(west, SouthWest);
+        let ne = world.neighbour(n, NorthEast);
+        if [n, west, ww, sw, ne].iter().any(|p| grades.contains_key(p)) {
+            let height = |p| {
+                i32::from(
+                    grades
+                        .get(&p)
+                        .copied()
+                        .unwrap_or_else(|| world.elevation(p)),
+                )
+            };
+            let slope = 2 * height(west) + height(ww) + 3 * (height(sw) - height(ne) - height(n));
+            return (64 - 3 * slope).clamp(0, 128) as u8;
+        }
+    }
+    world.get(Layer::Light, n)
+}
 
 // The destination may be across a seam. Form the displacement in the
 // local unwrapped hex and sample the two elevations through wrapped queries.
@@ -162,6 +187,7 @@ impl<'a> Renderer<'a> {
         ui: &Interface,
     ) -> &[u32] {
         self.live = None;
+        ui.invalidate_minimap();
         self.draw_live(camera, palette_step, run, (flags, workers), ui, || None)
     }
 
@@ -416,12 +442,7 @@ impl<'a> Renderer<'a> {
             }
         }
         let mut fighting = std::collections::BTreeMap::new();
-        let mut patrols = std::collections::BTreeMap::new();
         if let Some(c) = campaign {
-            let mut add = |at, job, d| patrols.entry(at).or_insert_with(Vec::new).push((job, d));
-            for (at, d, _) in c.shipwrights() {
-                add(at, Job::Shipwright, d);
-            }
             c.military_scene(
                 self.world,
                 |n, owner, job, m| {
@@ -489,6 +510,38 @@ impl<'a> Renderer<'a> {
                             garrison(l, site),
                             crossing.contains(&n),
                         );
+                        if let Some((loads, builder)) =
+                            campaign.and_then(|c| c.preparation(site.flag))
+                        {
+                            use crate::logistics::{Job, Material};
+                            let positions = &workers.harbor[3 * paint.flags.nation..];
+                            for (i, m) in [Material::Board, Material::Stone].into_iter().enumerate()
+                            {
+                                let (dx, dy) = positions[i];
+                                if let Some(s) = self.gfx.shape(2200 + self.gfx.carry[m as usize]) {
+                                    for j in 0..loads[i] {
+                                        blit(
+                                            paint.dst,
+                                            s,
+                                            x + dx,
+                                            y + dy - 4 * i32::from(j),
+                                            &self.gfx.shadow,
+                                        );
+                                    }
+                                }
+                            }
+                            if builder {
+                                let (dx, dy) = positions[2];
+                                paint.figure(
+                                    workers,
+                                    Job::Builder,
+                                    None,
+                                    false,
+                                    (2, 0),
+                                    (x + dx, y + dy),
+                                );
+                            }
+                        }
                     }
                     for &(top, side) in rivals {
                         let cast = campaign.unwrap().cast(side.depot().owner);
@@ -559,7 +612,22 @@ impl<'a> Renderer<'a> {
             } else {
                 self.world.object(n)
             };
-            if let Some(remains) = Remains::read(object) {
+            if let Some(count) = crate::logistics::campaign::hull_boards(object) {
+                let stage = usize::from(count - 1) / 4;
+                let image = 24 + stage * 2;
+                let progress = (usize::from(count - 1) % 4 + 1) * 25;
+                for (slot, portion) in [
+                    (image + 1, 100),
+                    (image - 2, if stage > 0 { 100 } else { 0 }),
+                    (image, progress),
+                ] {
+                    if portion > 0 {
+                        if let Some(shape) = &self.gfx.boats[slot] {
+                            blit_part(&mut self.indexed, shape, x, y, &self.gfx.shadow, portion)
+                        }
+                    }
+                }
+            } else if let Some(remains) = Remains::read(object) {
                 if draw_remains(&mut self.indexed, self.gfx, n, remains, phase, (x, y)) {
                     self.cues.push((n, 46, 0));
                 }
@@ -626,29 +694,18 @@ impl<'a> Renderer<'a> {
                         paint.worker(net, side, w, art, x, y)
                     }
                 }
-                for (_, count) in c.hulls().filter(|&(at, _)| at == n) {
-                    let stage = usize::from(count - 1) / 4;
-                    let image = 24 + stage * 2;
-                    let progress = (usize::from(count - 1) % 4 + 1) * 25;
-                    for (slot, portion) in [
-                        (image + 1, 100),
-                        (image - 2, if stage > 0 { 100 } else { 0 }),
-                        (image, progress),
-                    ] {
-                        if portion > 0 {
-                            if let Some(shape) = &self.gfx.boats[slot] {
-                                blit_part(paint.dst, shape, x, y, &self.gfx.shadow, portion)
-                            }
-                        }
-                    }
-                }
                 for (id, v) in c
                     .ships()
                     .iter()
                     .enumerate()
                     .filter(|(_, v)| v.position() == n)
                 {
-                    let (sx, sy) = step_offset(net, n, v.facing(), v.remaining());
+                    let mut remaining = v.remaining();
+                    if remaining != 0 {
+                        self.interpolating = true;
+                        remaining += 15 - self.military_substep;
+                    }
+                    let (sx, sy) = step_offset(net, n, v.facing(), remaining);
                     let (x, y) = (x + sx, y + sy);
                     let dir = v.facing() as usize;
                     let image = dir * 2 + if v.sailing() { 12 } else { 0 };
@@ -734,7 +791,7 @@ impl<'a> Renderer<'a> {
                         (
                             motion.direction as usize,
                             if motion.speed == 0 {
-                                0
+                                6 // DrawMapFigure's standing frame
                             } else {
                                 usize::from((255 - motion.remaining) / 32)
                             },
@@ -744,37 +801,22 @@ impl<'a> Renderer<'a> {
                 }
                 for &f in fighting.get(&n).into_iter().flatten() {
                     let c = campaign.unwrap();
-                    if let Some(step) = art.fight(c.cast(f.owner), f) {
+                    let cast = c.cast(f.owner);
+                    if let Some(step) = art.fight(cast, f) {
                         let mut paint = settlement::Painter {
                             color: c.color_slot(f.owner),
                             node: n,
                             cues: &mut self.cues,
                             dst: &mut self.indexed,
                             gfx: self.gfx,
-                            flags,
+                            // The shared ready scripts draw walkers. Resolve
+                            // their uniforms from the same fighter as the
+                            // script, even when the home nation isn't Roman.
+                            flags: art.national(installed.unwrap().1, cast),
                             phase,
                         };
                         paint.script(art, step, x, y);
                     }
-                }
-                for &(job, d) in patrols.get(&n).into_iter().flatten() {
-                    let mut paint = settlement::Painter {
-                        color: 0,
-                        node: n,
-                        cues: &mut self.cues,
-                        dst: &mut self.indexed,
-                        gfx: self.gfx,
-                        flags,
-                        phase,
-                    };
-                    paint.figure(
-                        art,
-                        job,
-                        None,
-                        false,
-                        (d as usize, phase as usize % 8),
-                        (x, y),
-                    )
                 }
             }
             if let (Some((_, flags)), Some((l, workers)), Some(here)) =
@@ -840,39 +882,20 @@ impl<'a> Renderer<'a> {
         let left = origin_x.div_euclid(STEP_X) - 3;
         let right = (origin_x + size.w).div_euclid(STEP_X) + 2;
         let top = origin_y.div_euclid(STEP_Y) - 3;
-        let bottom = (origin_y + size.h + self.max_lift + 128).div_euclid(STEP_Y);
+        // The Roman harbor flame reaches 115 + 26 pixels above its node.
+        const MAX_SPRITE_RISE: i32 = 141;
+        let bottom = (origin_y + size.h + self.max_lift + MAX_SPRITE_RISE).div_euclid(STEP_Y);
         let world = self.world;
         let grades = &self.grades;
-        let height = |n| {
-            i32::from(
-                grades
-                    .get(&world.wrap(n))
-                    .copied()
-                    .unwrap_or_else(|| world.elevation(n)),
-            )
-        };
         let vertex = |n| {
             let (x, mut y) = project(world, n);
-            let mut light = i32::from(world.get(Layer::Light, n));
-            if !grades.is_empty() {
-                y += (i32::from(world.elevation(n)) - height(n)) * HEIGHT_SCALE;
-                let west = world.neighbour(n, West);
-                let ww = world.neighbour(west, West);
-                let sw = world.neighbour(west, SouthWest);
-                let ne = world.neighbour(n, NorthEast);
-                if [world.wrap(n), west, ww, sw, ne]
-                    .iter()
-                    .any(|p| grades.contains_key(p))
-                {
-                    let slope =
-                        2 * height(west) + height(ww) + 3 * (height(sw) - height(ne) - height(n));
-                    light = (64 - 3 * slope).clamp(0, 128);
-                }
+            if let Some(&height) = grades.get(&world.wrap(n)) {
+                y += (i32::from(world.elevation(n)) - i32::from(height)) * HEIGHT_SCALE;
             }
             Vertex {
                 x: x - origin_x,
                 y: y - origin_y,
-                light,
+                light: i32::from(terrain_light(world, grades, n)),
             }
         };
         // A vertex belongs to several faces. Sample height, grading,
