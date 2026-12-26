@@ -79,15 +79,15 @@ impl<'a> Desk<'a> {
         let y = y + h - 12;
         if active {
             if first {
-                self.tile("rahm_02", Rect(x, y, 2, 12));
+                self.tile(P::GreenEdge, Rect(x, y, 2, 12));
             } else {
-                self.tile("back_05", Rect(x, y + 2, 2, 10));
+                self.tile(P::Green, Rect(x, y + 2, 2, 10));
             }
             if !last {
-                self.tile("back_05", Rect(x + w - 2, y + 2, 2, 10));
+                self.tile(P::Green, Rect(x + w - 2, y + 2, 2, 10));
             }
             self.tile(
-                "back_05",
+                P::Green,
                 Rect(
                     x + if first { 2 } else { 0 },
                     y + 10,
@@ -96,10 +96,10 @@ impl<'a> Desk<'a> {
                 ),
             );
         } else {
-            self.tile("rahm_02", Rect(x, y, w, 2));
-            self.tile("back_05", Rect(x, y + 2, w, 9));
+            self.tile(P::GreenEdge, Rect(x, y, w, 2));
+            self.tile(P::Green, Rect(x, y + 2, w, 9));
             if first {
-                self.tile("rahm_02", Rect(x, y, 2, 11));
+                self.tile(P::GreenEdge, Rect(x, y, 2, 11));
             }
         }
         if last {
@@ -118,10 +118,10 @@ impl<'a> Desk<'a> {
             return;
         }
         let Rect(x, y, w, _) = m.area.offset(11 + 36 * count, top, 180 - 36 * count, 44);
-        self.tile("back_03", Rect(x, y, w, 32));
-        self.tile("rahm_02", Rect(x, y + 32, w, 2));
+        self.tile(P::Red, Rect(x, y, w, 32));
+        self.tile(P::GreenEdge, Rect(x, y + 32, w, 2));
         self.black(Rect(x, y + 34, w, 10));
-        self.tile("back_04", Rect(x, y + 34, w - 2, 9));
+        self.tile(P::GreenHover, Rect(x, y + 34, w - 2, 9));
     }
 
     pub(super) fn menu(
@@ -144,9 +144,9 @@ impl<'a> Desk<'a> {
             m.area,
             match m.page {
                 Page::Site | Page::Workshop | Page::Stock(_) | Page::Reserve | Page::Destroy(_) => {
-                    "patter01"
+                    P::Pattern
                 }
-                _ => "back_01",
+                _ => P::Button,
             },
         );
         let cursor = self
@@ -155,9 +155,9 @@ impl<'a> Desk<'a> {
             .filter(|_| !self.ui.right && under_mouse && (!self.ui.left || active));
         let title = m.area.offset(36, 1, w - 71, 20);
         if m.pressed == Some(Action::Move) {
-            self.tile("titleslc", title);
+            self.tile(P::SelectedTitle, title);
         } else if !active && !m.folded {
-            self.tile("titlepas", title);
+            self.tile(P::InactiveTitle, title);
         }
         if let Some(c) = run.campaign().filter(|_| {
             matches!(m.page, Page::Stock(_))
@@ -174,8 +174,12 @@ impl<'a> Desk<'a> {
             self.label(&art.labels[&m.title], title, false);
         }
         for (action, dx, names) in [
-            (Action::Close, 1, ["closicup", "closicsl", "closicdn"]),
-            (Action::Roll, w - 17, ["iconicup", "iconicsl", "iconicdn"]),
+            (Action::Close, 1, [P::Close, P::CloseHover, P::ClosePressed]),
+            (
+                Action::Roll,
+                w - 17,
+                [P::Roll, P::RollHover, P::RollPressed],
+            ),
         ] {
             let r = m.area.offset(dx, 1, 16, 16);
             let over = cursor.is_some_and(|p| r.contains(p));
@@ -361,7 +365,8 @@ impl<'a> Desk<'a> {
                     self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
                 }
                 Icon::Cell => {}
-                Icon::Label(text) => {
+                Icon::Label(key) => {
+                    let text = art.tr(key);
                     self.gold_button(r, down, hover);
                     self.button_label(text, r, down);
                 }
@@ -401,7 +406,7 @@ impl<'a> Desk<'a> {
                 }
                 Icon::House(id) => {
                     if hover {
-                        self.tile("back_00", r);
+                        self.tile(P::ButtonHover, r);
                     }
                     if let Some(shape) = &art.buildings[id] {
                         self.sprite(shape, r.center());

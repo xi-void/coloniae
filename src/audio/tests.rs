@@ -203,3 +203,15 @@ fn render_installed_tracks_and_switch_backends() {
         assert_eq!(block, [0; 1024]);
     }
 }
+
+#[test]
+fn scale_does_not_select_an_installation_language() {
+    use settlers2_rs::{assets::Language, render::UiScale};
+    let mut host = Audio::with_config(Path::new(""), true, None);
+    host.set_ui_scale(UiScale::Large);
+    assert_eq!(host.display().language, None);
+    host.set_language(Language::En);
+    assert_eq!(host.display().ui_scale, UiScale::Large);
+    host.set_ui_scale(UiScale::Original);
+    assert_eq!(host.display().language, Some(Language::En));
+}

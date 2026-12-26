@@ -178,16 +178,17 @@ impl Desk<'_> {
         if general {
             self.portrait_row(win, run);
             let name = &art.labels[&(520 + metric)];
-            self.caption(
-                name,
-                area,
-                false,
-                Some((
-                    x + 115 + settings::text_width(&art.font, name) / 2,
-                    y + 20,
-                    26,
-                )),
-            );
+            // TEXT_OUT ignores codes after BF in the centering calculation.
+            // Keep the observed Gold chart origin (e.g. Größe), while the
+            // glyph pass still paints every character at its real advance.
+            let gold_width: i32 = name
+                .iter()
+                .filter(|&&b| (32..=191).contains(&b))
+                .filter_map(|&b| art.font[(b - 32) as usize].as_ref().map(|g| g.0))
+                .sum();
+            let right =
+                x + 115 + gold_width / 2 - gold_width + settings::text_width(&art.font, name);
+            self.caption(name, area, false, Some((right, y + 20, 26)));
         }
         let series = || {
             let players = std::iter::once(home)

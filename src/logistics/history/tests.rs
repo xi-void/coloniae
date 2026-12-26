@@ -162,7 +162,7 @@ fn invalid_lengths_rates_and_future_samples_are_rejected() {
 #[ignore = "requires German Gold game files"]
 fn two_long_intervals_match_physical_output_across_a_mid_sample_restore() {
     let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
-    let exe = std::fs::read(root.join("S2.EXE")).unwrap();
+    let exe = crate::assets::records(&root).unwrap();
     for kind in BuildingKind::ALL {
         assert_eq!(
             kind.in_productivity_chart(),

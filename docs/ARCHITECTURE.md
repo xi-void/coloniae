@@ -2,6 +2,18 @@
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
+## Interface boundary
+
+[Desktop layout](M015_5_INTERFACE.md) maps host input through the physical
+viewport and then into a shared reference canvas. Terrain picking stays
+in camera coordinates. Indexed coverage and the palette are independent.
+A [verified installation](LOCALIZATION.md) supplies gameplay data, while
+the selected text source, theme roles and scale belong to presentation.
+Changing language reloads display resources and invalidates translated
+drawing caches. Loading a replacement builds its desktop against the new
+local player before swapping sessions. Save version and command ordering
+are unchanged.
+
 ## Reference hierarchy
 
 1. **German Gold.** Use `/home/anon/Work/settlers2decompiled/sources/`

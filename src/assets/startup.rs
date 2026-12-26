@@ -35,7 +35,7 @@ impl Picture {
         phase: usize,
     ) -> Result<Self> {
         if let Some((true, n)) = mission {
-            let exe = read(&root.join("S2.EXE"))?;
+            let exe = super::records(root)?;
             let rec = Mission::world_record(&exe, n)?;
             let raw = rec[43..].split(|&b| b == 0).next().unwrap();
             let name = std::str::from_utf8(raw).map_err(|_| invalid("invalid loading picture"))?;
@@ -81,7 +81,7 @@ impl Atlas {
         }
         let colors = iff::palette(&read(&root.join("GFX/PALETTE/PAL5.BBM"))?)?;
         let shade = graphics::remap(&colors, |rgb| rgb.map(|c| i32::from(c) / 2));
-        let exe = read(&root.join("S2.EXE"))?;
+        let exe = super::records(root)?;
         let mut regions = Vec::new();
         for n in 1..=9 {
             let rec = Mission::world_record(&exe, n)?;

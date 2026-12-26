@@ -1,4 +1,8 @@
 //! Local desktop for player zero. Only the returned commands can change a replay.
+#[cfg(test)]
+mod acceptance;
+mod layout;
+pub use layout::UiScale;
 mod files;
 pub use files::{
     FileAction, FileDialog, FileEntry, FileMode, Interval, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
@@ -92,10 +96,11 @@ fn panel(size: Resolution, i: i32) -> Rect {
     Rect(size.w / 2 - 74 + i * 37, size.h - 36, 37, 34)
 }
 fn field(size: Resolution, p: Point) -> bool {
-    Rect(12, 12, size.w - 24, size.h - 24).contains(p)
+    use crate::assets::theme::INSET as D;
+    Rect(D, D, size.w - 2 * D, size.h - 2 * D).contains(p)
         && !Rect(size.w / 2 - 118, size.h - 40, 236, 40).contains(p)
-        && !((p.0 < 96 || p.0 >= size.w - 96) && p.1 >= size.h - 112)
-        && !((p.0 < 48 || p.0 >= size.w - 48) && p.1 < 84)
+        && !((p.0 < D + 96 || p.0 >= size.w - D - 96) && p.1 >= size.h - D - 112)
+        && !((p.0 < D + 48 || p.0 >= size.w - D - 48) && p.1 < D + 84)
 }
 
 mod context;
@@ -167,6 +172,8 @@ pub(super) struct MapOverlays {
 
 /// Interface state has no tick, RNG, or authority to edit the map.
 pub struct Interface {
+    layout: layout::Layout,
+    world_mouse: Option<Point>,
     size: Resolution,
     mask: crate::assets::Shape,
     art: InterfaceArt,
@@ -193,15 +200,21 @@ pub struct Interface {
 }
 
 impl Interface {
+    /// X11 titles need Unicode, while the indexed desktop consumes Gold glyph bytes.
+    pub fn host_text(&self, key: &str) -> &str {
+        self.art.catalog.utf8(key)
+    }
     pub fn new(art: InterfaceArt) -> Self {
         Self::with_resolution(art, Resolution::default())
     }
-    pub fn with_resolution(mut art: InterfaceArt, size: Resolution) -> Self {
-        let mask = paint::desktop_mask(&mut art, size);
+    pub fn with_resolution(art: InterfaceArt, size: Resolution) -> Self {
+        let mask = paint::desktop_mask(&art, size);
         let desktop = Desktop::new(size);
         Self {
             size,
             mask,
+            layout: layout::Layout::new(size, size, UiScale::Original),
+            world_mouse: None,
             desktop,
             art,
             aid: false,
@@ -245,6 +258,7 @@ impl Interface {
         right: bool,
         won: bool,
     ) -> Option<bool> {
+        let point = self.pointer_position(point);
         let over = Self::diary_controls(self.size, won)
             .into_iter()
             .find(|&(r, g)| (!g || won) && point.is_some_and(|p| r.contains(p)))
@@ -266,6 +280,7 @@ impl Interface {
         ]
     }
     pub fn winner_input(&mut self, point: Option<Point>, left: bool, right: bool) -> Option<bool> {
+        let point = self.pointer_position(point);
         let close = Rect(self.size.w / 2 - 119, self.size.h / 2 - 119, 15, 15);
         let over = Self::winner_controls(self.size)
             .into_iter()
@@ -345,12 +360,20 @@ impl Interface {
         self.warp = None;
         self.files = Some(dialog.on_screen(self.size));
     }
+    // Keep the precise world sample even when multiple world pixels
+    // map to the same UI pixel. Modal dialogs also move the pointer.
+    fn pointer_position(&mut self, mouse: Option<Point>) -> Option<Point> {
+        self.world_mouse = mouse;
+        mouse.map(|p| self.layout.point(p))
+    }
+
     pub fn files_input(
         &mut self,
         mouse: Option<Point>,
         left: bool,
         right: bool,
     ) -> Option<FileAction> {
+        let mouse = self.pointer_position(mouse);
         let moved = self.mouse != mouse;
         self.mouse = mouse;
         let old = self.left;
@@ -389,7 +412,8 @@ impl Interface {
         if current != node {
             self.back = Some(current);
         }
-        *camera = Camera::at_site(run.world(), run.network(), node).with_resolution(self.size);
+        *camera =
+            Camera::at_site(run.world(), run.network(), node).with_resolution(self.layout.world);
         // GAMEWIN::ID_GOTO targets the grid origin. DrawObjects adds a
         // half cell, plus the odd-row offset, when painting the object.
         let shift = (1 + (node.y & 1)) * (super::camera::STEP_X / 2);
@@ -539,14 +563,18 @@ impl Interface {
             return;
         }
         if let Some(p) = self.warp.take() {
-            if move_to(p) {
-                self.mouse = Some(p);
+            let world = self.layout.screen(p);
+            if move_to(world) {
+                self.world_mouse = Some(world);
+                self.mouse = Some(self.layout.point(world));
             }
         } else if let Some(Pane::Context(menu)) = self.desktop.stack.last_mut() {
             if let Some(target) = menu.focus.take() {
-                if move_to(target) {
+                let world = self.layout.screen(target);
+                if move_to(world) {
                     menu.restore = self.mouse;
-                    self.mouse = Some(target);
+                    self.world_mouse = Some(world);
+                    self.mouse = Some(self.layout.point(world));
                 }
             }
         }
@@ -584,7 +612,7 @@ impl Interface {
             3 => *page = last,
             4 => {
                 *camera = Camera::at_site(run.world(), run.network(), ship.position())
-                    .with_resolution(self.size)
+                    .with_resolution(self.layout.world)
             }
             5..=10 if ship.expedition && !ship.sailing() => {
                 return Some(Command::Campaign(Order::Explore(
@@ -620,6 +648,8 @@ impl Interface {
         left: bool,
         right: bool,
     ) -> Option<Command> {
+        let world_mouse = mouse;
+        let mouse = self.pointer_position(mouse);
         let click = left && !self.left;
         let release = !left && self.left;
         let right_edge = right && !self.right;
@@ -654,19 +684,21 @@ impl Interface {
                 }
                 self.warp = self.desktop.remove(i);
             } else if !self.desktop.modal() {
-                self.scroll = mouse.filter(|&p| field(self.size, p)).map(Scroll::new);
+                self.scroll = world_mouse
+                    .filter(|&p| field(self.size, self.layout.point(p)))
+                    .map(Scroll::new);
             }
             return None;
         }
         if right || releasing {
             if let Some(scroll) = &mut self.scroll {
                 if right {
-                    if let Some(p) = mouse {
+                    if let Some(p) = world_mouse {
                         let (dx, dy) = scroll.motion(p);
                         camera.pan(run.world(), dx, dy);
                     }
                 }
-                self.mouse = Some(scroll.anchor);
+                self.mouse = Some(self.layout.point(scroll.anchor));
             }
             if releasing {
                 self.warp = self.warp.or(self.mouse);
@@ -817,7 +849,7 @@ impl Interface {
                         // Center the sampled node itself, including odd-row
                         // stagger and live grading, at either map seam.
                         *camera = Camera::at_site(run.world(), run.network(), node)
-                            .with_resolution(self.size);
+                            .with_resolution(self.layout.world);
                     }
                 }
                 return None;
@@ -846,6 +878,8 @@ impl Interface {
         }
         let world = run.world();
         let net = run.network();
+        let context = p;
+        let p = world_mouse?;
         let mut n = camera.pick(world, net, p);
         let drafting = net.draft().is_some();
         if drafting && self.cancel_pending {
@@ -954,7 +988,7 @@ impl Interface {
                 }
             }
         }
-        self.inspect(run, n, p);
+        self.inspect(run, n, context);
         None
     }
 }

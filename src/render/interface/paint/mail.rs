@@ -126,7 +126,7 @@ impl Desk<'_> {
     }
 
     pub(super) fn mission_hint(&mut self, win: &Window, run: &Replay) {
-        let Some((_, hint)) = run.campaign().and_then(|c| c.briefing()) else {
+        let Some((_, hint)) = run.campaign().and_then(|c| self.ui.art.briefing(c)) else {
             return;
         };
         let art = &self.ui.art;

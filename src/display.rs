@@ -60,6 +60,8 @@ pub struct Preferences {
     pub resolution: usize,
     pub fullscreen: bool,
     pub scaling: Scaling,
+    pub language: Option<settlers2_rs::assets::Language>,
+    pub ui_scale: settlers2_rs::render::UiScale,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -67,6 +69,8 @@ impl Default for Preferences {
             resolution: 2,
             fullscreen: false,
             scaling: Scaling::Sharp,
+            ui_scale: Default::default(),
+            language: None,
         }
     }
 }
@@ -241,6 +245,8 @@ fn display_config_accepts_legacy_modes_and_rejects_bad_settings() {
             resolution: i,
             fullscreen: true,
             scaling: Scaling::Integer,
+            ui_scale: settlers2_rs::render::UiScale::Smaller,
+            language: Some(settlers2_rs::assets::Language::En),
         };
         let text = toml::to_string(&prefs).unwrap();
         assert_eq!(toml::from_str::<Preferences>(&text).unwrap(), prefs);

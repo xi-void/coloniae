@@ -170,6 +170,24 @@ conditions and scheduled actions such as a message after a delivery. Validate
 initial placement and later actions through the same engine rules. Distinguish
 scenario setup from in-progress logistics. Record which one-shot events fired.
 
+### Interface themes in M015.5
+
+The [interface](M015_5_INTERFACE.md) resolves a validated built-in `gold`
+theme once per desktop. The internal registry associates stable theme IDs
+with local nation IDs. An explicit registered choice takes precedence,
+then the local nation mapping, then Gold. Menu desktops have no nation.
+Language, scale, hovered objects and diplomatic ownership cannot select
+a theme. An omitted or invalid optional role falls back individually.
+There are no alternate production themes.
+
+A future presentation pack could register an ID and a partial mapping of
+ornaments and panel tiles at profile activation. Validate dimensions, caps,
+hotspots, palette compatibility and memory budgets before installing a
+mapping. Keep translated display names separate from IDs and retain shared
+hit regions. A pack that changes commands or rules belongs to a different
+contract. No directory discovery, external theme format, installer or theme
+selector is provided here.
+
 ## Saves, replay and determinism
 
 Preserve the [native save contract](NATIVE_SAVES.md). Ordinary settlements

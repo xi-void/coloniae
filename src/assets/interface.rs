@@ -1,8 +1,9 @@
 //! Named records from the German desktop and icon archives.
-use super::{invalid, read, shapes, Graphics, Reader, Result, Shape};
+use super::{invalid, locale::Catalog, read, shapes, Graphics, Language, Reader, Result, Shape};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+pub(crate) mod theme;
 pub(crate) struct Tile {
     pub w: usize,
     pub pixels: Vec<u8>,
@@ -21,12 +22,16 @@ pub(crate) struct CatalogueEntry {
 }
 
 pub struct InterfaceArt {
+    pub(crate) language: Language,
+    pub(crate) catalog: Catalog,
+    diaries: Vec<Vec<Vec<u8>>>,
+    pub(crate) original: Language,
     pub(crate) charts: Charts,
     pub(crate) portraits: Vec<Shape>,
     pub(crate) cast_width: i32,
     pub(crate) catalogue: Vec<CatalogueEntry>,
     pub(crate) sprites: BTreeMap<&'static str, Shape>,
-    pub(crate) tiles: BTreeMap<&'static str, Tile>,
+    pub(crate) theme: theme::Theme,
     pub(crate) icons: BTreeMap<u8, Shape>,
     pub(crate) font: Glyphs,
     pub(crate) large: Glyphs,
@@ -190,6 +195,21 @@ fn bitmap(r: &mut Reader<'_>, glyph: bool) -> Result<(i32, Shape)> {
 }
 
 impl InterfaceArt {
+    pub(crate) fn tr(&self, key: &str) -> &[u8] {
+        self.catalog.get(key)
+    }
+    pub(crate) fn briefing<'a>(
+        &'a self,
+        c: &'a crate::logistics::campaign::Campaign,
+    ) -> Option<(&'a [u8], &'a [u8])> {
+        let i = c.briefing_index()?;
+        if let Some(entries) = self.diaries.get(c.chapter() as usize) {
+            if let (Some(a), Some(b)) = (entries.get(i), entries.get(i + 1)) {
+                return Some((a, b));
+            }
+        }
+        c.briefing()
+    }
     pub(crate) fn load_startup(&mut self, root: &Path) -> Result<()> {
         let io = Archive::load(root, "DATA/IO/IO")?;
         for id in ["iobob_03", "iobob_04"] {
@@ -198,11 +218,13 @@ impl InterfaceArt {
         for id in [14, 22] {
             self.icons.insert(id, io.sprite(&format!("iocon_{id:03}"))?);
         }
-        let bytes = read(&root.join("DATA/TXT/ONGAME.GER"))?;
+        let source = self.language.source(root);
+        let original = self.original;
+        let bytes = read(&source.join(format!("DATA/TXT/ONGAME.{}", original.ext())))?;
         let game = texts_from(&bytes, 600)?;
-        let names = read(&root.join("DATA/TXT/NAMES.GER"))?;
+        let names = read(&source.join(format!("DATA/TXT/NAMES.{}", original.ext())))?;
         let people = texts_from(&names, 300)?;
-        for id in (341..=357)
+        for id in (if original == Language::En { 340 } else { 341 }..=357)
             .chain([359, 382, 383, 384, 385, 386, 387, 389, 390, 391, 393])
             .chain(394..=409)
             .chain(418..=432)
@@ -222,29 +244,38 @@ impl InterfaceArt {
     }
 
     pub fn load(root: &Path, gfx: &Graphics) -> Result<Self> {
+        Self::localized(root, gfx, Language::installed(root))
+    }
+    pub fn localized(root: &Path, gfx: &Graphics, language: Language) -> Result<Self> {
+        Self::for_player(root, gfx, language, None)
+    }
+    pub fn for_player(
+        root: &Path,
+        gfx: &Graphics,
+        language: Language,
+        player: Option<&crate::logistics::campaign::Campaign>,
+    ) -> Result<Self> {
+        let exe = super::records(root)?;
+        let nation = player
+            .map(|c| super::free::cast_record(&exe, c.cast(0)).map(|rec| rec.0.to_string()))
+            .transpose()?;
+        let source = language.source(root);
+        let original = Language::installed(&source);
+        let mut diaries = vec![Vec::new(); 11];
+        if source != root {
+            for (chapter, entry) in diaries.iter_mut().enumerate().skip(1) {
+                let data =
+                    read(&source.join(format!("DATA/TXT/MISS_{chapter:03}.{}", original.ext())))?;
+                *entry = texts_from(&data, if chapter <= 2 { 120 } else { 50 })?
+                    .into_iter()
+                    .map(Vec::from)
+                    .collect();
+            }
+        }
         let desk = Archive::load(root, "DATA/RESOURCE")?;
         let io = Archive::load(root, "DATA/IO/IO")?;
         let mut sprites = BTreeMap::new();
-        for name in [
-            "msk_6_1", "msk_8_1", "msk10_1", "dskbobol", "dskbobor", "dskbobul", "dskbobur",
-            "dskbobic", "handa", "handb", "handc", "handk", "handl", "handw",
-        ] {
-            sprites.insert(name, desk.sprite(name)?);
-        }
-        let mut tiles = BTreeMap::new();
-        for name in [
-            "titleact", "leftbord", "rghtbord", "leftfram", "rghtfram", "bottfram", "patter01",
-            "closicup", "dmmyicup", "closicdn", "closicsl", "iconicup", "iconicdn", "iconicsl",
-            "titlepas", "titleslc",
-        ] {
-            tiles.insert(name, desk.tile(name)?);
-        }
-        for name in [
-            "back_00", "back_01", "back_02", "back_03", "back_04", "back_05", "rahm_00", "rahm_01",
-            "rahm_02", "rahm_03", "back_06", "back_07",
-        ] {
-            tiles.insert(name, io.tile(name)?);
-        }
+        let theme = theme::Theme::load(&desk, &io, nation.as_deref())?;
         let (cast_width, cast) = bitmap(&mut io.record("cast_01", 2)?, false)?;
         if cast_width > 440 {
             return Err(invalid("oversized diary portrait"));
@@ -284,7 +315,6 @@ impl InterfaceArt {
             .spans
             .retain(|span| (-8..8).contains(&span.y));
         let buildings = shapes::pictures(&read(&root.join("DATA/MBOB/ROM_ICON.LST"))?, 50)?;
-        let exe = read(&root.join("S2.EXE"))?;
         let portraits = (0..12)
             .map(|id| {
                 let (_, _, name) = super::free::cast_record(&exe, id)?;
@@ -292,8 +322,8 @@ impl InterfaceArt {
             })
             .collect::<Result<Vec<_>>>()?;
         crate::world::WorldRules::parse(&exe)?;
-        let texts = read(&root.join("DATA/TXT/ONGAME.GER"))?;
-        let names = read(&root.join("DATA/TXT/NAMES.GER"))?;
+        let texts = read(&source.join(format!("DATA/TXT/ONGAME.{}", original.ext())))?;
+        let names = read(&source.join(format!("DATA/TXT/NAMES.{}", original.ext())))?;
         let game = texts_from(&texts, 600)?;
         let names = texts_from(&names, 300)?;
         let mut labels = BTreeMap::new();
@@ -389,7 +419,7 @@ impl InterfaceArt {
         for id in (0..31).chain(50..82).chain(120..150) {
             label(65536 + id)?;
         }
-        let mut help = vec![help_lines(root, 1006)?, help_lines(root, 1005)?];
+        let mut help = vec![help_lines(&source, 1006)?, help_lines(&source, 1005)?];
         let mut catalogue = Vec::new();
         for id in 0..32 {
             use crate::world::Size;
@@ -422,14 +452,14 @@ impl InterfaceArt {
                 outputs,
                 inputs,
             });
-            help.push(help_lines(root, id as u16)?);
+            help.push(help_lines(&source, id as u16)?);
         }
         for topic in [1001, 1003, 1008, 1007, 1010] {
-            help.push(help_lines(root, topic)?);
+            help.push(help_lines(&source, topic)?);
         }
-        help.push(help_lines(root, 1009)?);
-        help.push(help_lines(root, 1002)?);
-        help.push(help_lines(root, 1004)?);
+        help.push(help_lines(&source, 1009)?);
+        help.push(help_lines(&source, 1002)?);
+        help.push(help_lines(&source, 1004)?);
         let mut wares = [0; 31];
         for (i, slot) in wares.iter_mut().enumerate() {
             *slot = 2200 + usize::from(Reader(&exe[0x1cb4ba + i * 5..]).word()?);
@@ -481,20 +511,24 @@ impl InterfaceArt {
             }
         });
         Ok(Self {
+            language,
+            original,
+            diaries,
+            catalog: Catalog::load(language)?,
             portraits,
             garrisons,
             catalogue,
             sprites,
             cast_width,
-            tiles,
+            theme,
             icons,
             buildings,
             labels,
             tabs,
             tools,
             documents: [
-                document(root, "DATA/TXT2/KEYS.GER"),
-                document(root, "README.TXT"),
+                document(&source, &format!("DATA/TXT2/KEYS.{}", original.ext())),
+                document(&source, "README.TXT"),
             ],
             help,
             wares,
@@ -536,7 +570,10 @@ pub(super) fn texts_from(bytes: &[u8], count: usize) -> Result<Vec<&[u8]>> {
 }
 
 fn help_lines(root: &Path, id: u16) -> Result<Vec<Vec<u8>>> {
-    let bytes = read(&root.join(format!("DATA/ONLINE/HELP{id:04}.GER")))?;
+    let bytes = read(&root.join(format!(
+        "DATA/ONLINE/HELP{id:04}.{}",
+        Language::installed(root).ext()
+    )))?;
     let limit = if id < 32 { 32 } else { 33 };
     let mut lines = Vec::new();
     let mut line = Vec::new();

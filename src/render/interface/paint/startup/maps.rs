@@ -14,6 +14,33 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    // Only the title crosses editions. Keep the actual map path, ordering,
+    // start slots and identity from the active installation.
+    pub(super) fn translate_title(&mut self, source: &Path) {
+        let Some(name) = self.path.file_name().and_then(|n| n.to_str()) else {
+            return;
+        };
+        for (prefix, other) in [
+            ("AKARTE", "OMAP"),
+            ("KARTE", "MAP"),
+            ("OMAP", "AKARTE"),
+            ("MAP", "KARTE"),
+        ] {
+            if let Some(tail) = name.strip_prefix(prefix) {
+                if let Some(entry) =
+                    Self::open(source, self.path.with_file_name(format!("{other}{tail}")))
+                {
+                    if (entry.width, entry.height, entry.players)
+                        == (self.width, self.height, self.players)
+                    {
+                        self.title = entry.title;
+                    }
+                }
+                break;
+            }
+        }
+    }
+
     fn open(root: &Path, path: PathBuf) -> Option<Self> {
         let mut h = [0; 56];
         std::fs::File::open(root.join(&path))

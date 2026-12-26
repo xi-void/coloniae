@@ -330,6 +330,15 @@ as the primary continuation and a controlled Roman V *Im Ödland* frontier
 as an additional check. Manual acceptance and remaining DOS comparisons
 are open. Civilian capture and inventory transfers remain outside vanilla.
 
+## M015.5 · Interface fidelity and localization
+
+[Proportional UI and the Gold theme](M015_5_INTERFACE.md) share a reference
+desktop for painting and input. Both [German and English](LOCALIZATION.md)
+installations are supported. Language, scale and theme stay outside the
+simulation. See [verification](M015_5_VERIFICATION.md) for private fixtures,
+measurements and remaining manual acceptance. No new national artwork or
+theme loader is enabled.
+
 ## Upcoming vanilla work
 
 ### M016 · AI development, economic planning and expansion

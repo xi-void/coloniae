@@ -1,23 +1,15 @@
-//! Gameplay metadata for the verified German Gold installation.
-use super::{invalid, read, Reader, Result};
+//! Gameplay metadata for the verified Gold installations.
+use super::{invalid, Reader, Result};
 use crate::world::{Ground as Kind, WorldRules};
 use std::path::Path;
 
 impl WorldRules {
     /// Headless games only need the gameplay data records.
     pub fn load(root: &Path) -> Result<Self> {
-        Self::parse(&read(&root.join("S2.EXE"))?)
+        Self::parse(&super::records(root)?)
     }
 
     pub(super) fn parse(exe: &[u8]) -> Result<Self> {
-        if exe.len() != 1_939_570
-            || !exe[0x141645..].starts_with(b"15:21:40\0Aug 11 1997")
-            || !exe[0x140c17..].starts_with(b"Die Siedler II Gold Edition V1.51")
-        {
-            return Err(invalid(
-                "expected the German Gold V1.51 August 1997 data layout in S2.EXE",
-            ));
-        }
         use Kind::*;
         let mut grounds = [Meadow; 23];
         let mut decor_removable = [false; 55];

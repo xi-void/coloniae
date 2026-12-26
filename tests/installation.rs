@@ -1,4 +1,4 @@
-//! Opt-in, read-only tests for the German Gold installation described in
+//! Opt-in, read-only tests for the verified Gold installations described in
 //! docs/ARCHAEOLOGY.md. Run in release mode. No window server required.
 use settlers2_rs::assets::{FlagSprites, Graphics, Map};
 use settlers2_rs::render::{Camera, Renderer, HEIGHT, WIDTH};
@@ -27,9 +27,21 @@ fn maps(dir: &std::path::Path) -> Vec<PathBuf> {
 }
 
 #[test]
-#[ignore = "requires German Gold game files"]
+#[ignore = "requires German Gold or English GOG game files"]
 fn installed_maps_and_terrain_pages() {
+    use settlers2_rs::assets::{Edition, Mission};
     let dir = root();
+    let edition = Edition::detect(&dir).unwrap();
+    // Exercise every regional mission block, including the world table in
+    // the executable. No sibling installation is involved in this check.
+    for chapter in 1..=10 {
+        let mission = Mission::load(&dir, chapter).unwrap();
+        assert!(dir.join(mission.path()).is_file());
+    }
+    for chapter in 1..=9 {
+        let mission = Mission::world(&dir, chapter).unwrap();
+        assert!(dir.join(mission.path()).is_file());
+    }
     let sets = [0, 1, 2].map(|n| Graphics::load(&dir, n).unwrap());
     for set in 0..=2 {
         let flags = FlagSprites::load(&dir, set).unwrap();
@@ -68,8 +80,19 @@ fn installed_maps_and_terrain_pages() {
     println!(
         "rendered per set {rendered:?}, differing size hints {mismatches}, rejected {rejected:?}"
     );
-    assert_eq!(rendered, [35, 7, 6]);
-    assert_eq!((mismatches, rejected.len()), (7, 1));
+    assert_eq!(mismatches, 7);
+    match edition {
+        Edition::German => {
+            assert_eq!(rendered, [35, 7, 6]);
+            assert_eq!(rejected.len(), 1);
+        }
+        Edition::English => {
+            // OMAP08 has a valid WORLD record. Its German counterpart
+            // AKARTE08 still fails the original shifted-map guard.
+            assert_eq!(rendered, [36, 7, 6]);
+            assert!(rejected.is_empty());
+        }
+    }
 }
 
 #[test]
@@ -938,7 +961,8 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
             .input(&run, &mut c, &flags, Some(p), false, false)
             .is_none());
     }
-    assert_eq!(draw(&mut scene, c, &ui), 0xf06307faad65b9f1);
+    // Full-frame fingerprints include the corrected M015.5 ornament insets.
+    assert_eq!(draw(&mut scene, c, &ui), 0x12b2075bfd7d693c);
     assert_ne!(hashes[2], hashes[3]);
     assert!(ui.dismiss());
     for (p, left, right) in [
@@ -962,12 +986,12 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
     assert_eq!(
         hashes,
         [
-            0x0d06f5645def4239,
-            0x1c3315db9fd42197,
+            0x7ab2d781a25217f0,
+            0xab2fdb2a26f6064e,
             // Both stock pages default to Gold’s illuminated Auslagern control.
-            0x6c8cd15578200d14,
-            0xe48cd0a838c67ffe,
-            0x5bc9d4deb4eba5f6
+            0x11f7ace948949e75,
+            0x670dfc767817dfcf,
+            0x745cba23d28f2af6
         ]
     );
 }
@@ -1040,7 +1064,7 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             }
             assert_eq!(a.logistics().unwrap().mailbox().fresh(), t == 50000);
             if t == 50000 {
-                assert_eq!(pixel_hash(frame), 0xf40f875383898411);
+                assert_eq!(pixel_hash(frame), 0x1d34108f35374486);
             }
             let mut original = frame.to_vec();
             for (r, empty) in post().zip(&empty_post) {
@@ -1057,12 +1081,14 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
     assert_eq!(
         hashes,
         [
-            0xc5e6f3d9f1abea88,
+            // M015.5 moves the four figures inward. All pixels outside
+            // the corner regions still match the M015 economy frames.
+            0x9b06f7ee0c8623e3,
             // These native frames include the active production doors in
             // addition to mill, chimney and traffic effects.
-            0xfad001fd169312da,
-            0xa5c46701b3c164a0,
-            0xf7cdfc0cc77c738d
+            0x24aa9058cf7c3fc1,
+            0x8bf893350855eec7,
+            0x09af18e5d3f0275a
         ]
     );
     let l = a.logistics().unwrap();
@@ -1310,20 +1336,20 @@ fn gold_distribution_tabs_buttons_and_non_interactive_bars() {
     assert_eq!(
         hashes,
         [
-            0x84847263b1f842b6,
-            0x0dc64f938f2657f7,
-            0xa61e2c91f654924c,
-            0x7125fbb4bd26470d,
-            0xe8c35de5b094a512,
-            0x255eb265bf2e2197,
-            0xa35485b934f877ca,
-            0x0abb69edb85f7dba,
-            0x94eebbf0533a95c7,
-            0xe6147e3b2923868d,
+            0x16f0ee1fb80207c3,
+            0x198b21905650cdde,
+            0xbfb1f6e70964da25,
+            0x55fab05898b277b8,
+            0xd5ffaa4e0cdcb3f7,
+            0xaa0f7e59932f7602,
+            0x8bdef37a9f5c45bf,
+            0x7542ce10987334ff,
+            0x1184a18ecd108ef2,
+            0x662424d97a994864,
             // Hauptauswahl with five live reports and the pointer on
             // Werkzeuge. The following tools panel is unchanged.
-            0x1df0e8b23cf2ca07,
-            0x18369c9210ef4bea
+            0x3a8e1bb8fe293032,
+            0x6220392033851dc3
         ]
     );
 }
@@ -1741,6 +1767,38 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
             };
             assert_eq!(ink(242, 36), 0);
             assert_eq!(ink(278, 32), 1480);
+
+            // PANEL_DARK shades the frame underneath the diary. At 1.25×
+            // the mask and the diary itself should sample exactly the same
+            // VGA pixels. A second draw must not re-shade the cached world.
+            use settlers2_rs::render::{Resolution, UiScale};
+            let draw = |size| {
+                let mut desktop =
+                    Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+                desktop.set_ui_scale(UiScale::Auto);
+                desktop.fit_ui(true);
+                let mut renderer = Renderer::with_resolution(run.world(), &gfx, size);
+                let cam = at.with_resolution(size);
+                let frame = renderer
+                    .draw_play(cam, 3, &run, &flags, &workers, &desktop)
+                    .to_vec();
+                assert_eq!(
+                    frame.as_slice(),
+                    renderer.draw_play(cam, 3, &run, &flags, &workers, &desktop)
+                );
+                frame
+            };
+            let vga = draw(Resolution::VGA);
+            let scaled = draw(Resolution::ALL[1]);
+            for y in 0..600 {
+                for x in 0..800 {
+                    let u = (2 * x + 1) * 2 / 5;
+                    let v = (2 * y + 1) * 2 / 5;
+                    if v < 10 || (24..616).contains(&u) && (24..456).contains(&v) {
+                        assert_eq!(scaled[y * 800 + x], vga[v * 640 + u], "at {x},{y}");
+                    }
+                }
+            }
         }
         hashes.push(pixel_hash(image));
         assert!(
@@ -1773,7 +1831,7 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
         run.logistics().unwrap().depot().position,
         Node { x: 33, y: 38 }
     );
-    assert_eq!(hashes, [33810725768393394, 6966681780922669035]);
+    assert_eq!(hashes, [0xa03eacf891fb1711, 0xf7bb0a599c7c50dd]);
 }
 
 #[test]
@@ -1802,7 +1860,9 @@ fn gold_options_audio_panels_documents_and_host_events() {
     let mut c = Camera::at(run.world(), Node { x: 33, y: 39 });
     let mut scene = Renderer::new(run.world(), &gfx);
     let unchanged = run.checkpoint();
-    // DOS F12 capture had no digital driver. Compare raw RGB, excluding
+    // The F12 crop now includes the M015.5 language and scale controls.
+    // Other crops retain the DOS reference. The DOS F12 driver was off.
+    // Compare raw RGB, excluding
     // the leftmost ten columns only on pages touched by the DOS hand.
     ui.set_audio(AudioSettings {
         effects: false,
@@ -1810,7 +1870,7 @@ fn gold_options_audio_panels_documents_and_host_events() {
         ..AudioSettings::default()
     });
     for (key, w, h, skip, expected) in [
-        (Key::F12, 244, 434, 0, 0x86de7aef),
+        (Key::F12, 244, 434, 0, 0x46781276),
         (Key::F11, 222, 152, 0, 0xbb33e631),
         (Key::F10, 222, 62, 0, 0xcc79dddb),
         (Key::F8, 440, 400, 10, 0x5086d7e7),

@@ -9,18 +9,18 @@ use crate::logistics::{
     StockItem,
 };
 
-fn status(c: &Campaign, i: usize) -> &'static [u8] {
+fn status<'a>(art: &'a InterfaceArt, c: &Campaign, i: usize) -> &'a [u8] {
     match c.trade_status(i) {
-        TradeStatus::Manual => b"Handbetrieb",
-        TradeStatus::Free => b"Nicht zugewiesen",
-        TradeStatus::Expedition => b"Expedition",
-        TradeStatus::Freight => b"Warentransport",
-        TradeStatus::Waiting => b"Wartet auf Waren",
-        TradeStatus::Loading => b"Wartet auf volle Ladung",
-        TradeStatus::Sailing if c.manifest(i).is_empty() => b"Leerfahrt",
-        TradeStatus::Sailing => b"Unterwegs",
-        TradeStatus::Paused => b"Angehalten",
-        TradeStatus::Interrupted => b"Unterbrochen",
+        TradeStatus::Manual => art.tr("ship.manual"),
+        TradeStatus::Free => art.tr("ship.idle"),
+        TradeStatus::Expedition => art.tr("ship.expedition"),
+        TradeStatus::Freight => art.tr("ship.freight"),
+        TradeStatus::Waiting => art.tr("ship.waiting"),
+        TradeStatus::Loading => art.tr("ship.loading"),
+        TradeStatus::Sailing if c.manifest(i).is_empty() => art.tr("ship.empty_trip"),
+        TradeStatus::Sailing => art.tr("ship.sailing"),
+        TradeStatus::Paused => art.tr("ship.paused"),
+        TradeStatus::Interrupted => art.tr("ship.interrupted"),
     }
 }
 
@@ -29,7 +29,7 @@ fn destination(run: &Replay, i: usize) -> Option<Node> {
     run.logistics()?.building(f).map(|d| d.position)
 }
 
-fn route_status(c: &Campaign, id: u32) -> (&'static [u8], usize, u8) {
+fn route_status<'a>(art: &'a InterfaceArt, c: &Campaign, id: u32) -> (&'a [u8], usize, u8) {
     let mut count = 0;
     let mut waiting = true;
     for i in 0..c.ships().len() {
@@ -42,30 +42,25 @@ fn route_status(c: &Campaign, id: u32) -> (&'static [u8], usize, u8) {
         }
     }
     if c.route_interrupted(id) {
-        (b"Unterbrochen", count, 136)
+        (art.tr("ship.interrupted"), count, 136)
     } else if c.trade_routes()[&id].paused {
-        (b"Angehalten", count, 136)
+        (art.tr("ship.paused"), count, 136)
     } else if count == 0 {
-        (b"Kein Schiff", 0, 1)
+        (art.tr("trade.no_ship"), 0, 1)
     } else if waiting {
-        (b"Wartet auf Waren", count, 1)
+        (art.tr("ship.waiting"), count, 1)
     } else {
-        (b"Aktiv", count, 45)
+        (art.tr("trade.active"), count, 45)
     }
 }
 
 fn width(font: &crate::assets::Glyphs, text: &[u8]) -> i32 {
-    text.iter()
-        .filter_map(|&b| font.get(b.checked_sub(32)? as usize)?.as_ref().map(|g| g.0))
-        .sum()
+    super::settings::text_width(font, text)
 }
 impl Desk<'_> {
     // Fit names independently of Gold's historic width cutoff at BF (ß).
     pub(super) fn maritime_text(&mut self, text: &[u8], r: Rect, color: u8) {
-        let mut font = &self.ui.art.font;
-        if width(font, text) > r.2 - 4 {
-            font = &self.ui.art.numbers;
-        }
+        let font = &self.ui.art.font;
         let mut short = Vec::new();
         let mut shown = text;
         if width(font, text) > r.2 - 4 {
@@ -76,20 +71,7 @@ impl Desk<'_> {
             short.extend(b"..");
             shown = &short;
         }
-        let small = std::ptr::eq(font, &self.ui.art.numbers);
-        let right = r.0 + (r.2 + width(font, shown)) / 2;
-        let y = r.1 + (r.3 - if small { 9 } else { 11 }) / 2 + 1;
-        // The native printer positions from the supplied right edge.
-        self.caption(
-            shown,
-            r,
-            small,
-            Some((
-                right - width(font, shown) + settings::text_width(font, shown),
-                y,
-                color,
-            )),
-        );
+        self.draw_caption(shown, r, false, None, Some(color), None);
     }
     pub(super) fn register_status(&mut self, win: &Window, c: &Campaign) {
         let mut text = Vec::new();
@@ -97,7 +79,7 @@ impl Desk<'_> {
             text = label(&self.ui.art, c, NameTarget::Route(id));
             text.extend(b" - ");
         }
-        text.extend(status(c, win.page));
+        text.extend(status(&self.ui.art, c, win.page));
         self.maritime_text(&text, win.rect(16, 223, 220, 20), 1);
     }
     fn cargo_icon(&mut self, item: StockItem, at: Point) {
@@ -141,7 +123,7 @@ impl Desk<'_> {
                 name.extend(label(art, c, NameTarget::Route(id)));
             }
         }
-        let mut activity = status(c, i).to_vec();
+        let mut activity = status(art, c, i).to_vec();
         let berth = || {
             let l = run.logistics()?;
             l.building(c.moored(run.network(), l, i)?)
@@ -228,12 +210,12 @@ impl Desk<'_> {
             }
             if e.draft.is_some() {
                 tip = if e.replacing {
-                    b"Ersatzhafen auf Karte w\x84hlen".to_vec()
+                    art.tr("trade.replace_port").to_vec()
                 } else {
-                    b"Freien Hafen anklicken".to_vec()
+                    art.tr("trade.click_free").to_vec()
                 };
             } else if let Some(i) = e.selected_ship() {
-                tip = status(c, i).to_vec();
+                tip = status(art, c, i).to_vec();
                 if let Some(n) = destination(run, i) {
                     tip.extend(b" > ");
                     tip.extend(label(art, c, NameTarget::Harbor(n)));
@@ -249,12 +231,10 @@ impl Desk<'_> {
                 Rect(mid - 145, win.area.1 + 27, 290, 24),
                 1,
             );
-            let mut other = if e.unload {
-                b"Aus ".to_vec()
-            } else {
-                b"Nach ".to_vec()
-            };
-            other.extend(label(art, c, NameTarget::Harbor(to.port)));
+            let other = art.catalog.format(
+                if e.unload { "trade.from" } else { "trade.to" },
+                &[("name", &label(art, c, NameTarget::Harbor(to.port)))],
+            );
             self.maritime_text(&other, Rect(mid - 118, win.area.1 + 80, 236, 22), 1);
             if let Some(item) = e.item {
                 self.maritime_text(
@@ -273,11 +253,7 @@ impl Desk<'_> {
                     false,
                 );
             }
-            self.maritime_text(
-                b"* Unbegrenzt       - Keine Ladung",
-                win.rect(x, 399, w, 24),
-                1,
-            );
+            self.maritime_text(art.tr("trade.legend"), win.rect(x, 399, w, 24), 1);
         }
         if e.page == Page::Delete {
             self.maritime_text(
@@ -297,8 +273,10 @@ impl Desk<'_> {
                 .and_then(|i| c.assigned_route(i))
                 .filter(|&id| Some(id) != e.id)
             {
-                let mut text = b"Ersetzt ".to_vec();
-                text.extend(label(art, c, NameTarget::Route(old)));
+                let text = art.catalog.format(
+                    "trade.replaces",
+                    &[("name", &label(art, c, NameTarget::Route(old)))],
+                );
                 self.maritime_text(&text, win.rect(x, win.height - 89, w, 22), 136);
             }
         }
@@ -317,18 +295,18 @@ impl Desk<'_> {
                     Harbor(n) => {
                         let mut t = label(art, c, NameTarget::Harbor(n));
                         if e.ports.contains(&(n, false)) {
-                            t.extend(b" - nicht erreichbar");
+                            t = art.catalog.format("common.unreachable", &[("name", &t)]);
                         }
                         t
                     }
                     Route(id) => label(art, c, NameTarget::Route(id)),
                     Stop(i) => label(art, c, NameTarget::Harbor(route.unwrap().stops[i].port)),
                     Vessel(i) | Ship(i) | Choose(i) => label(art, c, NameTarget::Ship(i)),
-                    NameRoute => b"Route umbenennen".to_vec(),
-                    Rename => b"Name \x84ndern".to_vec(),
-                    Add => b"Hafen auf der Karte w\x84hlen".to_vec(),
-                    Release => b"Schiff freigeben".to_vec(),
-                    Select(_) if !enabled => b"Laderaum zu klein".to_vec(),
+                    NameRoute => art.tr("trade.rename").to_vec(),
+                    Rename => art.tr("common.change_name").to_vec(),
+                    Add => art.tr("trade.choose_port").to_vec(),
+                    Release => art.tr("ship.free").to_vec(),
+                    Select(_) if !enabled => art.tr("trade.no_space").to_vec(),
                     Select(_) | Focus(_) => art.labels[&ctl.tip()].clone(),
                     _ => std::mem::take(&mut tip),
                 };
@@ -403,7 +381,7 @@ impl Desk<'_> {
             );
             match ctl {
                 Route(id) => {
-                    let (state, count, color) = route_status(c, id);
+                    let (state, count, color) = route_status(art, c, id);
                     let stops = c.trade_routes()[&id].stops.len();
                     self.maritime_text(
                         &label(art, c, NameTarget::Route(id)),
@@ -412,7 +390,13 @@ impl Desk<'_> {
                     );
                     self.maritime_text(state, r.offset(r.2 - 195, 1, 112, 19), color);
                     self.maritime_text(
-                        format!("{count} S   {stops} H").as_bytes(),
+                        &art.catalog.format(
+                            "trade.summary",
+                            &[
+                                ("ships", count.to_string().as_bytes()),
+                                ("ports", stops.to_string().as_bytes()),
+                            ],
+                        ),
                         r.offset(r.2 - 82, 1, 80, 19),
                         1,
                     );
@@ -425,9 +409,9 @@ impl Desk<'_> {
                     name.extend(label(art, c, NameTarget::Harbor(s.port)));
                     self.maritime_text(&name, r.offset(3, 2, 126, 17), 1);
                     let policy: &[u8] = if s.wait {
-                        b"Volle Ladung"
+                        art.tr("trade.full")
                     } else {
-                        b"Verf\x81gbar"
+                        art.tr("trade.available")
                     };
                     self.draw_caption(policy, r.offset(3, 20, 126, 16), true, None, Some(45), None);
                     let unloads = plan
@@ -448,32 +432,32 @@ impl Desk<'_> {
             }
             let dynamic;
             let text: &[u8] = match ctl {
-                New => b"Neue Handelsroute",
-                Edit => b"Bearbeiten",
-                Pause if route.is_some_and(|r| r.paused) => b"Fortsetzen",
-                Pause => b"Anhalten",
-                Remove => b"L\x94schen",
-                Confirm => b"Route l\x94schen",
-                Apply => b"\x9abernehmen",
-                Back => b"Abbrechen",
-                Add => b"Hafen hinzuf\x81gen",
-                Assign => b"Schiff hinzuf\x81gen",
-                Release => b"Freigeben",
-                Cargo => b"Ladung",
+                New => art.tr("trade.new"),
+                Edit => art.tr("trade.edit"),
+                Pause if route.is_some_and(|r| r.paused) => art.tr("trade.resume"),
+                Pause => art.tr("trade.pause"),
+                Remove => art.tr("trade.remove"),
+                Confirm => art.tr("trade.delete"),
+                Apply => art.tr("common.apply"),
+                Back => art.tr("common.cancel"),
+                Add => art.tr("trade.add_port"),
+                Assign => art.tr("trade.add_ship"),
+                Release => art.tr("trade.release"),
+                Cargo => art.tr("ship.hold"),
                 AcceptShip
                     if e.selected_ship()
                         .and_then(|i| c.assigned_route(i))
                         .is_some() =>
                 {
-                    b"Neu zuweisen"
+                    art.tr("trade.reassign")
                 }
-                AcceptShip => b"Schiff zuweisen",
+                AcceptShip => art.tr("trade.assign"),
                 Details(true) | Scroll(_, true) | Partner(true) => b">",
                 Details(false) | Scroll(_, false) | Partner(false) => b"<",
-                Move(true) => b"Hoch",
-                Move(false) => b"Runter",
-                Replace => b"Ersetzen",
-                Drop => b"Entfernen",
+                Move(true) => art.tr("trade.up"),
+                Move(false) => art.tr("trade.down"),
+                Replace => art.tr("trade.replace"),
+                Drop => art.tr("trade.drop"),
                 NameRoute if e.draft.is_some() => {
                     dynamic = e
                         .name
@@ -481,48 +465,45 @@ impl Desk<'_> {
                         .unwrap_or_else(|| label(art, c, NameTarget::Route(e.id.unwrap())));
                     &dynamic
                 }
-                NameRoute => b"Umbenennen",
+                NameRoute => art.tr("common.rename"),
                 Rename => {
-                    dynamic = e.focus.map_or_else(
-                        || b"Hafen oder Schiff w\x84hlen".to_vec(),
-                        |t| label(art, c, t),
-                    );
+                    dynamic = e
+                        .focus
+                        .map_or_else(|| art.tr("trade.choose").to_vec(), |t| label(art, c, t));
                     &dynamic
                 }
-                Register => b"Schiffsregister",
-                Zoom if e.map.region.is_some() => b"Ganze Karte",
-                Zoom => b"Flotte zeigen",
-                Locate => b"Karte zentrieren",
-                Workers if e.workers => b"Waren",
-                Workers => b"Berufe",
-                AllGoods => b"Alle Waren",
+                Register => art.tr("ship.register"),
+                Zoom if e.map.region.is_some() => art.tr("map.all"),
+                Zoom => art.tr("map.fleet"),
+                Locate => art.tr("map.center"),
+                Workers if e.workers => art.tr("ship.wares"),
+                Workers => art.tr("ship.jobs"),
+                AllGoods => art.tr("trade.all_goods"),
                 Adjust(true) => b"+",
                 Adjust(false) => b"-",
-                Maximum(0) => b"Unbegrenzt",
+                Maximum(0) => art.tr("trade.unlimited"),
                 Maximum(n) => {
                     dynamic = n.to_string().into_bytes();
                     &dynamic
                 }
-                Unload(true) => b"- Entladen",
-                Unload(false) => b"+ Beladen",
-                Done => b"Zur Karte",
+                Unload(true) => art.tr("trade.unload"),
+                Unload(false) => art.tr("trade.load"),
+                Done => art.tr("trade.to_map"),
                 Wait(full) => {
-                    let lines: [&[u8]; 2] = if full {
-                        [b"Auf volle Ladung", b"warten"]
+                    let text = art.tr(if full {
+                        "trade.wait_full"
                     } else {
-                        [b"Verf\x81gbare Waren", b"laden"]
-                    };
-                    for (dy, line) in [3, 16].into_iter().zip(lines) {
-                        self.label(line, r.offset(2, dy, r.2 - 4, 14), false);
-                    }
+                        "trade.take_available"
+                    });
+                    self.button_label(text, r, down);
                     return;
                 }
                 _ => return,
             };
-            if matches!(ctl, Edit | Pause | Remove) || ctl == NameRoute && e.draft.is_none() {
-                self.button_label(text, r, down);
-            } else {
+            if ctl == Rename {
                 self.maritime_text(text, r, if down { 3 } else { 1 });
+            } else {
+                self.button_label(text, r, down);
             }
             if !enabled {
                 self.tint(r, &self.gfx.panel_shade);
@@ -530,10 +511,10 @@ impl Desk<'_> {
         });
         self.name_panel(win, e);
         if e.paused {
-            tip = b"Pause - P zum Fortsetzen".to_vec();
+            tip = art.tr("common.pause").to_vec();
         }
         if e.rejected {
-            tip = b"Route ge\x84ndert - H\x84fen pr\x81fen".to_vec();
+            tip = art.tr("trade.rejected").to_vec();
         }
         let offset = if e.page == Page::Overview && e.selected_ship().is_some() && e.draft.is_none()
         {
@@ -562,15 +543,27 @@ impl Desk<'_> {
             let panel = win.rect(x - 141, y, 282, 123);
             let mid = panel.center().0;
             if !e.port_name {
-                self.frame(panel, "patter01");
-                self.label(b"Name \x84ndern", panel.offset(36, 1, 210, 20), false);
+                self.frame(panel, P::Pattern);
+                self.label(
+                    art.tr("common.change_name"),
+                    panel.offset(36, 1, 210, 20),
+                    false,
+                );
             }
             let field = panel.offset(14, 32, 254, 36);
             self.bevel(field, 2, true, n.selected);
             self.maritime_text(&n.text, field, 1);
             let cursor =
                 mid - width(&art.font, &n.text) / 2 + width(&art.font, &n.text[..n.cursor]);
-            self.label(b"|", Rect(cursor - 3, field.1, 7, 36), false);
+            // Gold has no vertical-bar glyph. Keep the caret inside the text field.
+            let col = cursor.clamp(field.0 + 3, field.0 + field.2 - 4);
+            for y in field.1 + 12..field.1 + 24 {
+                if self.dst.size.contains((col, y)) {
+                    let i = y as usize * self.dst.stride() + col as usize;
+                    self.dst[i] = 1;
+                    self.dst.cover(i, 1);
+                }
+            }
             win.buttons(art, |part, r, _, _| {
                 let Part::Route(ctl @ (SaveName | CancelName | ResetName)) = part else {
                     return;
@@ -579,11 +572,11 @@ impl Desk<'_> {
                 self.bevel(r, 0, down, over);
                 self.label(
                     if ctl == SaveName {
-                        b"\x9abernehmen"
+                        art.tr("common.apply")
                     } else if ctl == ResetName {
-                        b"Standard"
+                        art.tr("common.standard")
                     } else {
-                        b"Abbrechen"
+                        art.tr("common.cancel")
                     },
                     r,
                     false,

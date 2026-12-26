@@ -149,8 +149,16 @@ pub(super) fn label(art: &InterfaceArt, c: &Campaign, target: NameTarget) -> Vec
             }
             n
         }
-        NameTarget::Route(id) => format!("Route {id}").into_bytes(),
-        NameTarget::Harbor(n) => format!("Hafen {},{}", n.x, n.y).into_bytes(),
+        NameTarget::Route(id) => art
+            .catalog
+            .format("trade.route_name", &[("id", id.to_string().as_bytes())]),
+        NameTarget::Harbor(n) => art.catalog.format(
+            "trade.port_name",
+            &[
+                ("x", n.x.to_string().as_bytes()),
+                ("y", n.y.to_string().as_bytes()),
+            ],
+        ),
     }
 }
 
@@ -164,19 +172,24 @@ fn harbors<'a>(run: &'a Replay<'_>) -> impl Iterator<Item = Node> + 'a {
 }
 
 impl Editor {
-    pub fn title(&self) -> &'static [u8] {
+    pub(super) fn resize(&mut self, w: i32, h: i32) {
+        self.width = w;
+        self.height = h;
+        self.map.invalidate();
+    }
+    pub fn title<'a>(&self, art: &'a InterfaceArt) -> &'a [u8] {
         if self.naming.is_some() {
-            return b"Name \x84ndern";
+            return art.tr("common.change_name");
         }
         if let Some(v) = &self.captain {
-            return v.title();
+            return v.title(art);
         }
         match self.page {
-            Page::Cargo => b"Ladung",
-            Page::Ships => b"Schiff hinzuf\x81gen",
-            Page::Delete => b"Route l\x94schen?",
-            _ if self.draft.is_some() => b"Handelsroute bearbeiten",
-            _ => b"Handelsrouten",
+            Page::Cargo => art.tr("ship.hold"),
+            Page::Ships => art.tr("trade.add_ship"),
+            Page::Delete => art.tr("trade.delete_confirm"),
+            _ if self.draft.is_some() => art.tr("trade.edit_title"),
+            _ => art.tr("trade.title"),
         }
     }
     pub fn route<'a>(&'a self, c: &'a Campaign) -> Option<&'a TradeRoute> {
@@ -969,16 +982,9 @@ impl Interface {
         let e = win.trade.as_mut()?;
         let n = e.naming.as_mut()?;
         if let Some(ch) = ch {
-            let code = match ch {
-                'ä' => 132,
-                'ö' => 148,
-                'ü' => 129,
-                'Ä' => 142,
-                'Ö' => 153,
-                'Ü' => 154,
-                'ß' => 225,
-                ' '..='~' => ch as u8,
-                _ => return None,
+            let Some(code) = crate::assets::locale::code(ch) else {
+                eprintln!("Unsupported Gold glyph {ch:?}");
+                return None;
             };
             let font = &self.art.font;
             font.get(usize::from(code - 32))?.as_ref()?;

@@ -51,7 +51,7 @@ pub(super) enum Icon {
     Io(u8),
     Coin(bool),
     Cell,
-    Label(&'static [u8]),
+    Label(&'static str),
     Sign(bool),
     House(usize),
     Tab(u8, bool),
@@ -89,7 +89,7 @@ impl Subject {
 
 pub(super) struct Menu {
     subject: Option<Subject>,
-    size: Resolution,
+    pub(super) size: Resolution,
     pub node: Node,
     pub area: Rect,
     pub title: usize,
@@ -108,7 +108,7 @@ pub(super) struct Menu {
     refreshed: u64,
     pub hover: bool,
     grip: Point,
-    height: i32,
+    pub(super) height: i32,
 }
 
 pub(super) fn build(edit: Edit) -> Command {
@@ -122,8 +122,8 @@ fn placement(size: Resolution, (x, y): Point, w: i32, h: i32) -> Rect {
         x - w - 40
     };
     Rect(
-        left.clamp(0, size.w - w),
-        (y - h / 2 - 10).clamp(0, size.h - h),
+        left.clamp(0, (size.w - w).max(0)),
+        (y - h / 2 - 10).clamp(0, (size.h - h).max(0)),
         w,
         h,
     )
@@ -264,7 +264,7 @@ impl Menu {
         self.title = 158;
         let (w, h) = [(262, 192), (302, 248), (342, 312)][usize::from(size)];
         self.area.2 = w;
-        self.area.0 = self.area.0.clamp(0, self.size.w - w);
+        self.area.0 = self.area.0.clamp(0, (self.size.w - w).max(0));
         for (i, (icon, tip, action)) in [
             (18, 206, Action::Page(Page::Watch(size, (zoom + 1) % 3))),
             (25, 207, Action::Follow),
@@ -478,7 +478,7 @@ impl Menu {
             (226, 194, b.unwrap().flag)
         };
         self.area.2 = w;
-        self.area.0 = self.area.0.clamp(0, self.size.w - w);
+        self.area.0 = self.area.0.clamp(0, (self.size.w - w).max(0));
         let go = run
             .network()
             .flag(flag)
@@ -540,7 +540,7 @@ impl Menu {
             if harbor && run.campaign().is_some() {
                 self.button(
                     Rect(16, h - 12, 135, 24),
-                    Icon::Label(b"Umbenennen"),
+                    Icon::Label("common.rename"),
                     0,
                     Action::RenameHarbor,
                 );
@@ -832,7 +832,7 @@ impl Menu {
     }
     fn fit(&mut self) {
         self.area.3 = if self.folded { 32 } else { self.height };
-        self.area.1 = self.area.1.clamp(0, self.size.h - self.area.3);
+        self.area.1 = self.area.1.clamp(0, (self.size.h - self.area.3).max(0));
     }
     pub fn fold(&mut self) {
         self.folded = !self.folded;
@@ -875,8 +875,8 @@ impl Menu {
         }
         if matches!(self.pressed, Some(Action::Move)) {
             if let Some((x, y)) = mouse {
-                self.area.0 = (x - self.grip.0).clamp(0, self.size.w - self.area.2);
-                self.area.1 = (y - self.grip.1).clamp(0, self.size.h - self.area.3);
+                self.area.0 = (x - self.grip.0).clamp(0, (self.size.w - self.area.2).max(0));
+                self.area.1 = (y - self.grip.1).clamp(0, (self.size.h - self.area.3).max(0));
             }
         }
         if release {
@@ -1818,30 +1818,30 @@ mod installed_buildings {
             assert!(ui.menu().is_none());
             assert!(before == run.checkpoint());
         }
-        // Inspection frames without the activity marker, including production and coin controls.
+        // Full frames include the corrected M015.5 stone border and corner figures.
         assert_eq!(
             frames,
             [
-                0x340fbf8121ee75a3,
-                0x7c81d17a4f75a9f7,
-                0xd7a5909761bffcc2,
-                0xc986bc4920ed88df,
-                0x8ac074197bc9ea65,
-                0xfe99a966b97c0460,
-                0x6708d1c36c4e593e,
-                0x2291de9f97a71b7f,
+                0x22e40d23765c666c,
+                0x9c47760c6af8a290,
+                0x17c4224869c511c9,
+                0xeeef673ce5921ec4,
+                0xbf276c791e09b27a,
+                0xc3a2cc9615e2324f,
+                0xc2662f8f9c6e54ad,
+                0x0f5894bd44a5aa10,
                 // Storehouse and harbor keep the raised, highlighted
                 // export mode (DOS button crops in installation.rs).
-                0xcb416a20d8c690cf,
+                0xff1e3d5e053f3c1c,
                 // The completed Roman harbor also shows its shared beacon.
-                0x309b02d7e95e6118,
-                0x631bee46f38de918,
-                0x51af6f1d56db16c2,
-                0x30d2f9f63f4f3350,
-                0x987377148a9d0e6b,
-                0x4758be1981269bb2,
+                0x9c6f945adc12d993,
+                0xd4864570fe2e2a9f,
+                0xbd1e704cc1c0bf21,
+                0xdbb50e60edda63df,
+                0x8c5e2e735f6d2c8c,
+                0x1e468c82d832e861,
                 // BLDWIN omits both the switch and gauge on catapults.
-                0x6958b6f0f5dd4c57,
+                0x2c94fb09ffb210ec,
             ]
         );
     }

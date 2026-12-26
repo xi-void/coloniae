@@ -85,10 +85,22 @@ impl Startup {
             Title => {}
             Main => {
                 d.label(text(355), Rect(0, 460, 270, 20), false);
-                let date = String::from_utf8_lossy(text(356))
-                    .replacen("%s", "Aug 11 1997", 1)
-                    .replacen("%s", "15:21:40", 1);
-                d.label(date.as_bytes(), Rect(420, 460, 220, 20), false);
+                if art.original == crate::assets::Language::De {
+                    let date = String::from_utf8_lossy(text(356))
+                        .replacen("%s", "Aug 11 1997", 1)
+                        .replacen("%s", "15:21:40", 1);
+                    d.label(date.as_bytes(), Rect(420, 460, 220, 20), false);
+                } else {
+                    // PAGE_MAIN uses the translated large title on the English release.
+                    d.draw_caption(
+                        text(340),
+                        Rect(0, 16, 320, 100),
+                        false,
+                        None,
+                        None,
+                        Some(&art.large),
+                    );
+                }
             }
             Roman => {
                 heading(&mut d, 394, 40);
@@ -192,7 +204,15 @@ impl Startup {
                 continue;
             }
             let title;
-            let name = if label == 0 {
+            let name = if matches!(action, Action::Scale | Action::Language) {
+                let (label, value) = if action == Action::Language {
+                    ("settings.language", art.language.name())
+                } else {
+                    ("settings.interface_scale", self.scale.label(art))
+                };
+                title = [art.tr(label), b"  ", value].concat();
+                &title
+            } else if label == 0 {
                 title = self.maps[self.chosen.0]
                     .get(self.chosen.1)
                     .map_or_else(|| b"-".to_vec(), |m| [&b"'"[..], &m.title, b"'"].concat());
@@ -210,11 +230,13 @@ impl Startup {
             d.files(dialog)
         }
         if let Some(message) = self.message {
-            d.label(message, Rect(190, 0, 260, 20), false)
+            d.label(art.tr(message), Rect(190, 0, 260, 20), false)
         }
         if let Some(p) = self.ui.mouse {
             d.sprite(
-                &art.sprites[if self.ui.left { "handb" } else { "handa" }],
+                &art.theme
+                    .image(if self.ui.left { O::Pressed } else { O::Pointer })
+                    .shape,
                 p,
             );
         }
@@ -262,8 +284,8 @@ impl Desk<'_> {
 
     fn picker(&mut self, picker: &Picker, entries: &[maps::Entry]) {
         let text = |id| self.ui.art.labels[&id].as_slice();
-        self.frame(Rect(214, 101, 213, 278), "patter01");
-        self.tile("dmmyicup", Rect(215, 102, 16, 16));
+        self.frame(Rect(214, 101, 213, 278), P::Pattern);
+        self.tile(P::Corner, Rect(215, 102, 16, 16));
         self.label(text(359), Rect(250, 102, 142, 20), false);
         self.black(Rect(230, 126, 74, 172));
         for (i, m) in entries.iter().skip(picker.top).take(15).enumerate() {

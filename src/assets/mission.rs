@@ -100,7 +100,10 @@ impl Mission {
         }
         let bytes = read(&root.join(format!("DATA/MISSIONS/MIS_{:04}.RTX", chapter - 1)))?;
         let mut m = Self::parse(chapter, &bytes)?;
-        let text = read(&root.join(format!("DATA/TXT/MISS_{chapter:03}.GER")))?;
+        let text = read(&root.join(format!(
+            "DATA/TXT/MISS_{chapter:03}.{}",
+            super::Edition::detect(root)?.extension()
+        )))?;
         let count = u16::from_le_bytes(
             text.get(2..4)
                 .ok_or_else(|| invalid("missing diary header"))?
@@ -144,7 +147,7 @@ impl Mission {
             .ok_or_else(|| invalid("missing world record"))
     }
     pub fn world(root: &Path, chapter: u8) -> Result<Self> {
-        let exe = read(&root.join("S2.EXE"))?;
+        let exe = super::records(root)?;
         let rec = Self::world_record(&exe, chapter)?;
         let mut m = Self {
             chapter,

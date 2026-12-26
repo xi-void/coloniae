@@ -27,6 +27,8 @@ pub enum HostRequest {
     Files(FileMode),
     Leave,
     RestartMusic,
+    Language,
+    Scale,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,8 @@ pub(super) enum Control {
     Open(View),
     Files(FileMode),
     Music,
+    Language,
+    Scale,
     Effects,
     Volume { music: bool, up: bool },
     Track(u8),
@@ -49,6 +53,8 @@ impl Window {
             |control, x, y, w, h, icon| add(Part::Control(control), self.rect(x, y, w, h), icon, 0);
         match self.view {
             View::Options => {
+                button(Language, 124, 57, 103, 23, 0);
+                button(Scale, 145, 82, 82, 23, 0);
                 for (y, icon, control) in [
                     (108, 61, Open(View::Document(0))),
                     (148, 61, Open(View::Document(1))),
@@ -117,6 +123,8 @@ impl Desktop {
             Cancel => {
                 self.dismiss();
             }
+            Language => self.request = Some(HostRequest::Language),
+            Scale => self.request = Some(HostRequest::Scale),
             Music => self.audio.track = u8::from(self.audio.track == 0),
             Effects => self.audio.effects = !self.audio.effects,
             Volume { music, up } => {

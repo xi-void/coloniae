@@ -119,7 +119,7 @@ impl Workers {
         let folder = root.join("DATA/BOBS");
         let jobs = read(&folder.join("JOBS.BOB"))?;
         let loads = read(&folder.join("CARRIER.BOB"))?;
-        let exe = read(&root.join("S2.EXE"))?;
+        let exe = super::records(root)?;
         crate::world::WorldRules::parse(&exe)?;
         let row = |i: usize| &exe[0x1cb96c + i * 8..][..8];
         let body = |i: usize| (usize::from(row(i)[1]), row(i)[2] != 0);

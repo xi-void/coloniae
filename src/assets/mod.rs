@@ -1,9 +1,15 @@
 //! Read-only adapters. No asset paths or game data are compiled into the binary.
+pub(crate) mod locale;
+pub use locale::Language;
+mod edition;
+pub(crate) use edition::records;
+pub use edition::{effect_metadata, Edition};
 mod free;
 mod graphics;
 pub(crate) mod mission;
 pub use mission::Mission;
 mod interface;
+pub(crate) use interface::theme;
 pub(crate) mod startup;
 pub(crate) use interface::Glyphs;
 pub use interface::InterfaceArt;

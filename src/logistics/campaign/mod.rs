@@ -151,6 +151,9 @@ impl Campaign {
     pub fn signals(&self) -> u64 {
         self.signals
     }
+    pub(crate) fn briefing_index(&self) -> Option<usize> {
+        self.last_text.map(usize::from)
+    }
     pub fn briefing(&self) -> Option<(&[u8], &[u8])> {
         let i = self.last_text? as usize;
         Some((self.spec.diary.get(i)?, self.spec.diary.get(i + 1)?))

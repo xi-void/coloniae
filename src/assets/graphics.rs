@@ -149,7 +149,7 @@ impl Graphics {
             return Err(invalid("unknown texture set"));
         }
         let file = set + 5;
-        let exe = read(&root.join("S2.EXE"))?;
+        let exe = super::records(root)?;
         let tables = Tables::parse(&exe, set.into())?;
         let mut carry = [0; 31];
         for (i, p) in carry.iter_mut().enumerate() {

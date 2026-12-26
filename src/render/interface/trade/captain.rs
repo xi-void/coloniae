@@ -45,16 +45,16 @@ fn count(list: &[(StockItem, u8)], item: StockItem) -> u8 {
 }
 
 impl Captain {
-    pub fn title(&self) -> &'static [u8] {
+    pub fn title<'a>(&self, art: &'a InterfaceArt) -> &'a [u8] {
         match self.page {
-            Deck => b"Schiff",
-            Source => b"Ladehafen w\x84hlen",
-            Pick => b"Waren verschiffen",
-            Load => b"Schiff beladen",
-            Discharge => b"Schiff entladen",
-            Hold => b"Ladung",
-            Map => b"Zielhafen w\x84hlen",
-            Routes => b"Handelsroute zuweisen",
+            Deck => art.tr("ship.title"),
+            Source => art.tr("ship.source"),
+            Pick => art.tr("ship.goods"),
+            Load => art.tr("ship.load"),
+            Discharge => art.tr("ship.unload"),
+            Hold => art.tr("ship.hold"),
+            Map => art.tr("ship.destination"),
+            Routes => art.tr("ship.assign"),
         }
     }
     pub fn selected(&self, item: StockItem) -> u8 {

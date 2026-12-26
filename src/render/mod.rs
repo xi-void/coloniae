@@ -7,7 +7,7 @@ use resolution::Surface;
 mod interface;
 pub use interface::{
     Aid, AudioSettings, FileAction, FileDialog, FileEntry, FileMode, HostRequest, Interface,
-    Interval, StartAction, StartScreen, Startup, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
+    Interval, StartAction, StartScreen, Startup, UiScale, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
 };
 mod overlay;
 mod projectiles;
@@ -159,6 +159,9 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    pub fn invalidate_language(&mut self) {
+        self.live = None;
+    }
     pub fn draw(&mut self, camera: Camera, phase: u8, palette_step: usize) -> &[u32] {
         self.paint_world(camera, phase, None, None, None, false);
         self.frame(palette_step, false).into_rgb()
@@ -1279,6 +1282,9 @@ fn blit_part(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256
             continue;
         }
         let offset = row as usize * stride;
+        if !pixels.is_empty() {
+            dst.cover(offset + start as usize, (end - start) as usize);
+        }
         let run = &mut dst[offset + start as usize..offset + end as usize];
         if pixels.is_empty() {
             for out in run {

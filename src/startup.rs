@@ -187,13 +187,32 @@ fn selection(action: StartAction, files: &Files) -> Result<Session> {
 
 pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
     let mut host = Launcher {
-        menu: Startup::load(&root)?,
+        menu: Startup::localized(&root, audio.language())?,
         phase: 0,
     };
     host.menu.set_resolution(video.mode);
     host.progress();
     loop {
+        host.menu.configure(audio.display().ui_scale);
         let action = host.next(audio, video)?;
+        if action == StartAction::Scale {
+            audio.set_ui_scale(audio.display().ui_scale.next());
+            continue;
+        }
+        if action == StartAction::Language {
+            let language = audio.language().other();
+            match Startup::localized(&root, language) {
+                Ok(mut menu) => {
+                    menu.set_resolution(host.menu.resolution());
+                    menu.options();
+                    host.menu = menu;
+                    host.progress();
+                    audio.set_language(language);
+                }
+                Err(e) => eprintln!("Cannot switch language: {e}"),
+            }
+            continue;
+        }
         video.mode = host.menu.resolution();
         if action == StartAction::Quit {
             break;
@@ -215,6 +234,10 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
         {
             Ok(Exit::Quit) => break,
             Ok(end) => {
+                if host.menu.language() != audio.language() {
+                    host.menu = Startup::localized(&root, audio.language())?;
+                    host.menu.set_resolution(video.mode);
+                }
                 host.progress();
                 host.menu.returned(if let Exit::Won(world, n) = end {
                     Some((world, n))
@@ -365,6 +388,8 @@ impl Candidate {
         save: settlers2_rs::sim::replay::save::Save,
         override_map: Option<PathBuf>,
         size: Resolution,
+        language: settlers2_rs::assets::Language,
+        scale: settlers2_rs::render::UiScale,
     ) -> Result<Self> {
         let path = files::resolve(&save, root, override_map)?;
         let spec = save.mission_base(root)?;
@@ -375,13 +400,21 @@ impl Candidate {
         let graphics = Graphics::load(root, map.set)?;
         let sprites = FlagSprites::load(root, map.set)?;
         let workers = Workers::load(root, &graphics, &sprites)?;
-        let desktop = Interface::with_resolution(InterfaceArt::load(root, &graphics)?, size);
+        let mut desktop = None;
         let prepared = settlers2_rs::sim::replay::save::Prepared::new(
             save,
             map,
             graphics.rules(),
-            |map, rules| settlement(root, map, rules, spec, None),
+            |map, rules| -> Result<_> {
+                let base = settlement(root, map, rules, spec, None)?;
+                let art = InterfaceArt::for_player(root, &graphics, language, base.campaign())?;
+                let mut ui = Interface::with_resolution(art, size);
+                ui.set_ui_scale(scale);
+                desktop = Some(ui);
+                Ok(base)
+            },
         )?;
+        let desktop = desktop.expect("prepared session initialized");
         Ok(Self {
             prepared,
             path,
@@ -439,8 +472,24 @@ fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
             .encode()
             .unwrap();
         let source = Path::new("not-a-slot.s2rs");
-        let mut session =
-            Candidate::load(&root, source, Save::decode(&bytes).unwrap(), None, size).unwrap();
+        let mut session = Candidate::load(
+            &root,
+            source,
+            Save::decode(&bytes).unwrap(),
+            None,
+            size,
+            settlers2_rs::assets::Language::En,
+            settlers2_rs::render::UiScale::Large,
+        )
+        .unwrap();
+        assert_eq!(
+            session.desktop.language(),
+            settlers2_rs::assets::Language::En
+        );
+        assert_eq!(
+            session.desktop.ui_scale(),
+            settlers2_rs::render::UiScale::Large
+        );
         let mut live = session.prepared.take().unwrap();
         assert_eq!(live.checkpoint(), run.checkpoint());
         if let Some(bad) = previous.as_deref() {
@@ -450,7 +499,9 @@ fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
                 source,
                 Save::decode(bad).unwrap(),
                 Some(root.join(path)),
-                size
+                size,
+                settlers2_rs::assets::Language::De,
+                settlers2_rs::render::UiScale::Auto
             )
             .is_err());
             assert_eq!(before, live.checkpoint());

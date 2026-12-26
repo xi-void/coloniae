@@ -375,17 +375,17 @@ impl Files {
 pub fn message(error: &io::Error) -> String {
     let e = error.to_string();
     if e.contains("version") {
-        "Inkompatible Version"
+        "save.version"
     } else if e.contains("map mismatch") {
-        "Karte stimmt nicht"
+        "save.map"
     } else if e.contains("installation") {
-        "Installation pruefen"
+        "save.installation"
     } else if error.kind() == io::ErrorKind::NotFound {
-        "Kein Spielstand"
+        "save.missing"
     } else if error.kind() == io::ErrorKind::InvalidData {
-        "Ungueltiger Spielstand"
+        "save.invalid"
     } else {
-        "Dateifehler - siehe Konsole"
+        "save.io"
     }
     .into()
 }
@@ -478,11 +478,12 @@ mod tests {
     #[ignore = "requires German Gold game files"]
     fn manual_slots_and_repeating_autosaves_are_independent_and_resume_exactly() {
         use settlers2_rs::{
-            logistics::{schedule_economy, GoldStart, Stock, ECONOMY_MAP},
+            logistics::{schedule_economy, GoldStart, Stock},
             world::WorldRules,
         };
         let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
-        let path = root.join(ECONOMY_MAP);
+        let economy_map = crate::economy_path(&root);
+        let path = root.join(economy_map);
         let mut map = Map::load(&path).unwrap();
         let rules = WorldRules::load(&root).unwrap();
         let mut run = Replay::with_hq(
@@ -494,7 +495,7 @@ mod tests {
         )
         .unwrap();
         schedule_economy(&mut run).unwrap();
-        let mut live = Save::capture(&run, ECONOMY_MAP, Scenario::Economy)
+        let mut live = Save::capture(&run, economy_map, Scenario::Economy)
             .unwrap()
             .resume(&run)
             .unwrap();

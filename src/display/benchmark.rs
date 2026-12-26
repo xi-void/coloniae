@@ -105,6 +105,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
         let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
         let mut camera = Camera::at_site(run.world(), run.network(), at).with_resolution(size);
         let mut ui = Interface::with_resolution(InterfaceArt::load(root, &gfx).unwrap(), size);
+        ui.set_ui_scale(crate::render::UiScale::Auto);
         match case {
             "windows" => {
                 ui.toggle_priorities();

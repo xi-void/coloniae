@@ -161,7 +161,7 @@ pub(super) fn valid_name(name: &[u8]) -> bool {
         && name.iter().any(|&b| b != b' ')
         && name
             .iter()
-            .all(|&b| matches!(b, b' '..=b'~' | 129 | 132 | 142 | 148 | 153 | 154 | 225))
+            .all(|&b| matches!(b, b' '..=b'~' | 128..=133 | 135..=142 | 147..=151 | 153 | 154 | 160..=164 | 225))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

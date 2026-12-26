@@ -1,6 +1,7 @@
 //! Draw into the same indexed surface as the world, before the DAC conversion.
 use super::settings::Part;
 use super::*;
+use crate::assets::theme::{Ornament as O, Panel as P, END_CAP, INSET};
 mod labels;
 mod mail;
 mod settings;
@@ -13,10 +14,17 @@ use crate::logistics::Stage;
 use crate::render::blit;
 use crate::roads::Step;
 
-struct Desk<'a> {
-    dst: &'a mut Surface,
-    gfx: &'a Graphics,
-    ui: &'a Interface,
+pub(super) struct Desk<'a> {
+    pub(super) dst: &'a mut Surface,
+    pub(super) gfx: &'a Graphics,
+    pub(super) ui: &'a Interface,
+}
+
+fn dim_behind_diary(dst: &mut Surface, gfx: &Graphics) {
+    let dark = gfx.shadow.map(|v| gfx.shadow[usize::from(v)]);
+    for pixel in dst.iter_mut() {
+        *pixel = dark[usize::from(*pixel)];
+    }
 }
 
 impl Interface {
@@ -29,19 +37,34 @@ impl Interface {
         (flags, workers): (&FlagSprites, Option<&crate::assets::Workers>),
         sample: impl FnOnce() -> Option<Point>,
     ) {
+        debug_assert_eq!(dst.size, self.layout.world);
+        Desk { dst, gfx, ui: self }.markers(camera, run.network());
+        // DESKTOP::ShowMessage adds PANEL_DARK below the diary. With a
+        // separate UI layer the uncovered world needs the same two remaps.
+        if self.size != dst.size && run.campaign().is_some_and(|c| c.diary().is_some()) {
+            dim_behind_diary(dst, gfx);
+        }
+        self.layout.paint(dst, |dst| {
+            self.draw_ui(dst, gfx, camera, run, (flags, workers), sample)
+        });
+    }
+    fn draw_ui(
+        &self,
+        dst: &mut Surface,
+        gfx: &Graphics,
+        camera: Camera,
+        run: &Replay,
+        (flags, workers): (&FlagSprites, Option<&crate::assets::Workers>),
+        sample: impl FnOnce() -> Option<Point>,
+    ) {
         debug_assert_eq!(dst.size, self.size);
         let net = run.network();
 
         let mut desk = Desk { dst, gfx, ui: self };
-        desk.markers(camera, net);
+
         desk.sprite(&self.mask, (0, 0));
-        for (name, x, y) in [
-            ("dskbobol", 0, 0),
-            ("dskbobor", self.size.w - 48, 0),
-            ("dskbobul", 0, self.size.h - 112),
-            ("dskbobur", self.size.w - 96, self.size.h - 112),
-        ] {
-            desk.sprite(&self.art.sprites[name], (x, y));
+        for role in [O::UpperLeft, O::UpperRight, O::LowerLeft, O::LowerRight] {
+            desk.ornament(role);
         }
         let mail = run.logistics().map(|l| l.mailbox());
         let unread = mail.is_some_and(|m| m.fresh())
@@ -70,7 +93,7 @@ impl Interface {
             };
             // Gold LOOK_BACKONLY tiles the full cell. Only a physical press
             // brightens both the background and icon, before Post adds text.
-            desk.tile(if hover { "back_04" } else { "back_05" }, r);
+            desk.tile(if hover { P::GreenHover } else { P::Green }, r);
             desk.clipped_sprite(&self.art.icons[&id], r, r.center(), 128);
             if self.left && captured && inside {
                 for _ in 0..2 {
@@ -91,15 +114,12 @@ impl Interface {
             }
         }
         // DESK::Draw lays the stone lip over the bottom two rows of the cells.
-        desk.sprite(
-            &self.art.sprites["dskbobic"],
-            (self.size.w / 2 - 118, self.size.h - 40),
-        );
+        desk.ornament(O::Toolbar);
         if self.accelerated {
             desk.sprite(&self.art.icons[&146], (self.size.w - 56, 32));
         }
         if let Some(rate) = self.rate {
-            desk.tile("back_01", Rect(self.size.w - 108, 21, 33, 21));
+            desk.tile(P::Button, Rect(self.size.w - 108, 21, 33, 21));
             desk.label(
                 format!("{rate}x").as_bytes(),
                 Rect(self.size.w - 113, 20, 43, 23),
@@ -128,6 +148,7 @@ impl Interface {
             }
         }
         if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {
+            dim_behind_diary(desk.dst, gfx);
             desk.diary(c)
         }
         if self.show_winner(run) {
@@ -142,12 +163,12 @@ impl Interface {
         {
             self.mouse
         } else {
-            sample().or(self.mouse)
+            sample().map(|p| self.layout.point(p)).or(self.mouse)
         };
         if let Some((x, y)) = position {
             if self.files.as_ref().is_some_and(|d| d.waiting) {
                 // POINTER::Create centers the 32 x 32 wait hand.
-                desk.sprite(&self.art.sprites["handw"], (x - 16, y - 16));
+                desk.sprite(&self.art.theme.image(O::Wait).shape, (x - 16, y - 16));
                 return;
             }
             let road = self.files.is_none()
@@ -155,13 +176,13 @@ impl Interface {
                 && self.activity().is_none()
                 && !self.mouse.is_some_and(|p| self.desktop.covers(p));
             let (name, dx, dy) = match (self.right, road, self.left) {
-                (true, _, _) => ("handc", 15, 10),
-                (_, true, true) => ("handl", 10, 6),
-                (_, true, false) => ("handk", 10, 7),
-                (_, _, true) => ("handb", 0, 0),
-                _ => ("handa", 0, 0),
+                (true, _, _) => (O::Scroll, 15, 10),
+                (_, true, true) => (O::RoadPressed, 10, 6),
+                (_, true, false) => (O::Road, 10, 7),
+                (_, _, true) => (O::Pressed, 0, 0),
+                _ => (O::Pointer, 0, 0),
             };
-            desk.sprite(&self.art.sprites[name], (x - dx, y - dy));
+            desk.sprite(&self.art.theme.image(name).shape, (x - dx, y - dy));
         }
     }
 }
@@ -171,16 +192,16 @@ impl Desk<'_> {
         use super::files::Part as Control;
         let art = &self.ui.art;
         let state = |part| d.state(part, self.ui.mouse);
-        self.frame(d.area, "patter01");
+        self.frame(d.area, P::Pattern);
         let title = d.rect(Control::Title);
         if state(Control::Title).0 {
-            self.tile("titleslc", title);
+            self.tile(P::SelectedTitle, title);
         }
         let title_id = if d.mode == FileMode::Save { 194 } else { 195 };
         self.label(&art.labels[&title_id], title, false);
         for (part, names) in [
-            (Control::Close, ["closicup", "closicsl", "closicdn"]),
-            (Control::Roll, ["iconicup", "iconicsl", "iconicdn"]),
+            (Control::Close, [P::Close, P::CloseHover, P::ClosePressed]),
+            (Control::Roll, [P::Roll, P::RollHover, P::RollPressed]),
         ] {
             let (down, over) = state(part);
             self.tile(
@@ -207,7 +228,7 @@ impl Desk<'_> {
             let text: &[u8] = match &d.entries[i] {
                 FileEntry::Saved(s) => s,
                 FileEntry::Empty => &art.labels[&316],
-                FileEntry::Damaged => b"Nicht lesbar",
+                FileEntry::Damaged => art.tr("save.damaged"),
             };
             button(Control::Row(i), text, false);
         }
@@ -230,11 +251,19 @@ impl Desk<'_> {
         }
         if !d.message.is_empty() {
             let cancel = d.rect(Control::Cancel);
-            self.label(d.message.as_bytes(), cancel.offset(-7, -22, 224, 20), false);
+            self.label(art.tr(&d.message), cancel.offset(-7, -22, 224, 20), false);
         }
     }
 
-    fn sprite(&mut self, shape: &Shape, (x, y): Point) {
+    fn ornament(&mut self, role: O) {
+        let image = self.ui.art.theme.image(role);
+        let origin = anchor(self.ui.size, role, image.width, image.shape.height as i32);
+        self.sprite(
+            &image.shape,
+            (origin.0 + image.hotspot.0, origin.1 + image.hotspot.1),
+        );
+    }
+    pub(super) fn sprite(&mut self, shape: &Shape, (x, y): Point) {
         blit(self.dst, shape, x, y, &self.gfx.shadow);
     }
     fn slot(&mut self, id: usize, p: Point) {
@@ -284,7 +313,13 @@ impl Desk<'_> {
             .mouse
             .filter(|&p| field(self.ui.size, p) && !self.ui.desktop.covers(p) && !self.ui.right)
         {
-            let node = camera.pick(world, net, p);
+            let node = camera.pick(
+                world,
+                net,
+                self.ui
+                    .world_mouse
+                    .unwrap_or_else(|| self.ui.layout.screen(p)),
+            );
             let cursor = if draft.is_none() {
                 Aid::at(net, node).map(Aid::cursor)
             } else {
@@ -304,16 +339,16 @@ impl Desk<'_> {
         }
     }
 
-    fn tile(&mut self, name: &str, r: Rect) {
+    fn tile(&mut self, name: P, r: Rect) {
         self.tile_from(name, r, (0, 0));
     }
     // BACKDROP::Draw aligns the pattern with the outer window, even
     // when the client rectangle is clipped by the frame.
-    fn backdrop(&mut self, name: &str, r: Rect) {
+    fn backdrop(&mut self, name: P, r: Rect) {
         self.tile_from(name, r, (11, 21));
     }
-    fn tile_from(&mut self, name: &str, Rect(x, y, w, h): Rect, (ox, oy): (usize, usize)) {
-        let tile = &self.ui.art.tiles[name];
+    fn tile_from(&mut self, name: P, Rect(x, y, w, h): Rect, (ox, oy): (usize, usize)) {
+        let tile = self.ui.art.theme.tile(name);
         let rows = tile.pixels.len() / tile.w;
         // A chart-sized backdrop repeats the same source rows many
         // times. Copy contiguous runs with the original outer-frame phase.
@@ -323,6 +358,7 @@ impl Desk<'_> {
         let first = width.min(tile.w - col);
         for dy in 0..h as usize {
             let start = (y as usize + dy) * stride + x as usize;
+            self.dst.cover(start, width);
             if dy >= rows {
                 let previous = start - rows * stride;
                 self.dst.copy_within(previous..previous + width, start);
@@ -340,6 +376,7 @@ impl Desk<'_> {
     fn black(&mut self, Rect(x, y, w, h): Rect) {
         for dy in y..y + h {
             let start = dy as usize * self.dst.stride() + x as usize;
+            self.dst.cover(start, w as usize);
             self.dst[start..start + w as usize].fill(252);
         }
     }
@@ -349,7 +386,7 @@ impl Desk<'_> {
             .collect();
         let art = &self.ui.art;
         let (x, y) = (self.ui.size.w / 2 - 120, self.ui.size.h / 2 - 120);
-        self.frame(Rect(x, y, 240, 240), "back_05");
+        self.frame(Rect(x, y, 240, 240), P::Green);
         self.label(&art.labels[&561], Rect(x + 36, y + 1, 169, 20), false);
         self.label(
             &art.labels[&if ids.len() > 1 { 565 } else { 564 }],
@@ -372,12 +409,12 @@ impl Desk<'_> {
         }
     }
     fn diary(&mut self, c: &crate::logistics::campaign::Campaign) {
-        let Some((story, hint)) = c.briefing() else {
+        let Some((story, hint)) = self.ui.art.briefing(c) else {
             return;
         };
         let art = &self.ui.art;
         let (x, y) = (self.ui.size.w / 2 - 300, self.ui.size.h / 2 - 220);
-        self.frame(Rect(x, y, 600, 440), "back_05");
+        self.frame(Rect(x, y, 600, 440), P::Green);
         self.label(&art.labels[&180], Rect(x + 36, y + 1, 529, 20), false);
         let cast = &art.sprites["cast_01"];
         let width = art.cast_width;
@@ -418,20 +455,20 @@ impl Desk<'_> {
             self.button_label(&art.labels[&if gate { 145 } else { 144 }], r, down);
         }
     }
-    fn frame(&mut self, area: Rect, pattern: &str) {
+    fn frame(&mut self, area: Rect, pattern: P) {
         let Rect(x, y, w, h) = area;
         self.black(area);
-        self.tile("leftbord", Rect(x + 1, y + 1, 35, 20));
-        self.tile("rghtbord", Rect(x + w - 35, y + 1, 34, 20));
-        self.tile("titleact", Rect(x + 36, y + 1, w - 71, 20));
-        self.tile("leftfram", Rect(x + 1, y + 21, 10, h - 22));
-        self.tile("rghtfram", Rect(x + w - 11, y + 21, 10, h - 22));
-        self.tile("bottfram", Rect(x + 1, y + h - 12, w - 2, 11));
+        self.tile(P::LeftCap, Rect(x + 1, y + 1, 35, 20));
+        self.tile(P::RightCap, Rect(x + w - 35, y + 1, 34, 20));
+        self.tile(P::ActiveTitle, Rect(x + 36, y + 1, w - 71, 20));
+        self.tile(P::LeftFrame, Rect(x + 1, y + 21, 10, h - 22));
+        self.tile(P::RightFrame, Rect(x + w - 11, y + 21, 10, h - 22));
+        self.tile(P::BottomFrame, Rect(x + 1, y + h - 12, w - 2, 11));
         self.backdrop(pattern, Rect(x + 11, y + 21, w - 22, h - 32));
         for (dx, dy) in [(1, h - 17), (w - 17, 1), (w - 17, h - 17)] {
-            self.tile("dmmyicup", Rect(x + dx, y + dy, 16, 16));
+            self.tile(P::Corner, Rect(x + dx, y + dy, 16, 16));
         }
-        self.tile("closicup", Rect(x + 1, y + 1, 16, 16));
+        self.tile(P::Close, Rect(x + 1, y + 1, 16, 16));
     }
     fn mouse_down_on(&self, rect: Rect) -> bool {
         self.ui.left && self.ui.mouse.is_some_and(|p| rect.contains(p))
@@ -440,7 +477,7 @@ impl Desk<'_> {
     fn button(&mut self, rect: Rect, look: usize, pressed: bool, active: bool) {
         let hover = active && self.ui.mouse.is_some_and(|p| rect.contains(p));
         let Rect(x, y, w, h) = rect;
-        let edge = ["rahm_00", "rahm_01", "rahm_02"][look];
+        let edge = [P::ButtonEdge, P::RedEdge, P::GreenEdge][look];
         self.black(rect);
         if pressed {
             self.tile(edge, Rect(x + w - 2, y + 2, 2, h - 2));
@@ -451,9 +488,9 @@ impl Desk<'_> {
         }
         self.tile(
             [
-                ["back_01", "back_00"],
-                ["back_03", "back_02"],
-                ["back_05", "back_04"],
+                [P::Button, P::ButtonHover],
+                [P::Red, P::RedHover],
+                [P::Green, P::GreenHover],
             ][look][usize::from(hover)],
             Rect(x + 2, y + 2, w - 4, h - 4),
         );
@@ -598,47 +635,62 @@ fn installed_road_markers_follow_signed_grade_and_skip_illegal_directions() {
 // DESKRES uses one full-size mask, then separate statues and panel.
 // Keep each native mask verbatim. Extend the straight runs once at startup
 // for wide desktops, leaving both ends and their transparency untouched.
-pub(super) fn desktop_mask(art: &mut InterfaceArt, size: Resolution) -> Shape {
-    use crate::assets::Span;
-    let name = match size.w {
-        800 => "msk_8_1",
-        1024 => "msk10_1",
-        _ => "msk_6_1",
-    };
-    let original = art.sprites.remove(name).unwrap();
-    if size.w * 3 == size.h * 4 {
-        return original;
+pub(super) fn anchor(size: Resolution, role: O, width: i32, height: i32) -> Point {
+    let right = size.w - INSET - width;
+    let bottom = size.h - INSET - height;
+    match role {
+        O::UpperLeft => (INSET, INSET),
+        O::UpperRight => (right, INSET),
+        O::LowerLeft => (INSET, bottom),
+        O::LowerRight => (right, bottom),
+        O::Toolbar => ((size.w - width) / 2, size.h - height),
+        _ => unreachable!(),
     }
+}
+
+pub(super) fn desktop_mask(art: &InterfaceArt, size: Resolution) -> Shape {
+    use crate::assets::Span;
+    let name = match (size.w, size.h) {
+        (800, 600) => O::Frame800,
+        (1024, 768) => O::Frame1024,
+        _ => O::Frame640,
+    };
+    let image = art.theme.image(name);
+    let original = &image.shape;
     // Preserve 128px at both ends, repeating the interior of the VGA frame.
     fn runs(source: i32, dest: i32) -> Vec<(i32, i32, i32)> {
-        let mut v = vec![(0, 128, 0)];
-        let mut start = 128;
-        while start < dest - 128 {
-            let count = (source - 256).min(dest - 128 - start);
-            v.push((128, 128 + count, start - 128));
+        if source == dest {
+            return vec![(0, source, 0)];
+        }
+        let mut v = vec![(0, END_CAP, 0)];
+        let mut start = END_CAP;
+        while start < dest - END_CAP {
+            let count = (source - 2 * END_CAP).min(dest - END_CAP - start);
+            v.push((END_CAP, END_CAP + count, start - END_CAP));
             start += count;
         }
-        v.push((source - 128, source, dest - source));
+        v.push((source - END_CAP, source, dest - source));
         v
     }
-    let xs = runs(640, size.w);
+    let xs = runs(image.width, size.w);
     let mut spans = Vec::new();
-    for (top, bottom, dy) in runs(480, size.h) {
+    for (top, bottom, dy) in runs(original.height as i32, size.h) {
         for s in &original.spans {
-            if !(top..bottom).contains(&s.y) {
+            let (sx, sy) = (s.x + image.hotspot.0, s.y + image.hotspot.1);
+            if !(top..bottom).contains(&sy) {
                 continue;
             }
             for &(left, right, dx) in &xs {
-                let x = left.max(s.x);
-                let end = right.min(s.x + s.len as i32);
+                let x = left.max(sx);
+                let end = right.min(sx + s.len as i32);
                 if x >= end {
                     continue;
                 }
                 let len = (end - x) as usize;
-                let offset = (x - s.x) as usize;
+                let offset = (x - sx) as usize;
                 spans.push(Span {
                     x: x + dx,
-                    y: s.y + dy,
+                    y: sy + dy,
                     len,
                     pixels: if s.pixels.is_empty() {
                         vec![]

@@ -477,3 +477,23 @@ Keep a resume button solely for catapults stopped in older native saves.
 Retain existing paid, delayed hits from those saves with their original
 deadline and ownership guard. Do not infer missing misses or create stock.
 [Regression checks](M015_VERIFICATION.md) exercise these boundaries.
+
+## M015.5 · Interface size and translation
+
+**Intentional presentation changes.** Automatic sizing uses a 480-line
+reference desktop instead of shrinking the controls at higher game
+resolutions. Optional relative factors, fixed size and language selection
+share the original option panels. Full-width masks repeat their straight
+interior sections. The launcher retains its original canvas. These settings
+are per host. They do not appear in command streams, campaigns or saves.
+
+Primary controls keep the normal face when a label is long. The UI can use
+wider columns, balanced lines or a small reduction in inter-glyph spacing.
+The legacy compact face still serves numerical and secondary roles. Live
+language changes retain the game and use an independent original text source
+when available. Newly supported Latin name bytes use existing name storage.
+
+The corrected ornament positions follow Gold. The built-in theme assigns
+the same art to every nation. No new national appearance, brightness filter,
+terrain lighting rule or gameplay rule is introduced. See [source evidence](ARCHAEOLOGY.md#m0155--edition-and-desktop-evidence),
+[layout](M015_5_INTERFACE.md) and [verification](M015_5_VERIFICATION.md).

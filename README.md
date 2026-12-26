@@ -3,12 +3,17 @@
 A native Rust reimplementation of **The Settlers II Gold Edition** for Linux.
 
 You can build the [GPLv3 engine](LICENSE) and run its default tests without game files.
-To play, supply your own [German Gold Edition V1.51 installation](#run-with-an-original-installation).
+To play, supply your own [German Gold or English GOG V1.51 installation](#run-with-an-original-installation).
 
 The goal is to preserve the experience of building a settlement, from the shape of the land
 to the time a carrier spends walking a road. The engine can change where DOS limits,
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
+
+**[M015.5](docs/M015_5_INTERFACE.md)** adds English GOG support, corrected
+frame ornaments and proportional menus. Choose **Options** on the main menu
+or press **F12** in a settlement to change language and interface scale.
+See [translation notes](docs/LOCALIZATION.md) and [verification](docs/M015_5_VERIFICATION.md).
 
 **[Catapults](docs/M015_CATAPULTS.md)** operate automatically. Connect a
 **Katapult** to the road network for a helper and up to four ammunition
@@ -66,7 +71,7 @@ documents, save, load or end the session. The default FM player uses the
 instruments in your installation. OPL3 and FluidSynth are selectable.
 See [verification](docs/M011_VERIFICATION.md) for measurements and limits.
 
-**M010 adds the [German startup menu](#starting-a-game).** Run the release
+**M010 adds the [startup menu](#starting-a-game).** Run the release
 without arguments to choose a campaign, start free play, load a native save
 or resume the latest game. [Verification](docs/M010_VERIFICATION.md) covers
 the menu paths and comparisons with the DOS interface.
@@ -78,11 +83,11 @@ and unfinished jobs. See [save and load](#save-and-load) for controls and backup
 **[M008 added the remaining 16 building types](docs/M008_VERIFICATION.md).**
 A Roman settlement now has 31 construction choices plus the starting HQ.
 Grow timber, cut stone, hunt, distribute supplies through several stores and
-turn beer and weapons into recruits. The German installation supplies the
+turn beer and weapons into recruits. Your Gold installation supplies the
 artwork, labels, fonts and work animations.
 
 **M009 adds [campaign play](#campaign-play).** The ten Roman missions use
-the German scripts and diary. Nine World Campaign maps use the installed
+the installed scripts and localized diary. Nine World Campaign maps use the installed
 chapter records. Players can survey, contest borders and launch expeditions.
 Campaign AI, combat and naval orders are still partial. The direct
 `--play` sandbox retains one settlement, open terrain and land-based
@@ -97,7 +102,7 @@ semantics while improving determinism, reliability and performance.
 
 ## What works
 
-- The resizable X11 window supports [six logical resolutions and fullscreen](#display). The CPU renderer uses `minifb` and `x11rb`.
+- The resizable X11 window supports [seven logical resolutions and fullscreen](#display). The CPU renderer uses `minifb` and `x11rb`.
   It runs on X11 or XWayland without DOSBox or Wine.
 - The viewer reads original WLD maps and draws the wrapped hex grid with height,
   textured terrain, shadows, rocks, animated trees, mission scenery and palette cycling.
@@ -105,7 +110,7 @@ semantics while improving determinism, reliability and performance.
   markers, context buttons, road grades and inventory pages.
 - The simulation advances at **8 Hz**. The accumulator retains fractional time and
   overdue ticks. Rendering and animation never draw from the seeded gameplay RNG.
-- HQ mode uses the map start, the German Gold stock records and a local
+- HQ mode uses the map start, the installed Gold stock records and a local
   territory claim. The entrance, store porter, road carriers and boards use
   original graphics. A flag holds at most eight wares.
 - Levelers prepare uneven medium and large sites. Builders use delivered boards and stone.
@@ -149,15 +154,22 @@ Clippy for your toolchain. With rustup, run `rustup component add rustfmt clippy
 
 ## Run with an original installation
 
-Supply your own **German Gold Edition V1.51** installation. The loader checks the size
-and build markers of the verified `S2.EXE` dated `Aug 11 1997 15:21:40`. It reads
+Supply your own **German Gold Edition V1.51** or **English GOG Gold V1.51**
+installation. Either works independently. The loader checks the length,
+CRC32 and internal markers of the corresponding `S2.EXE`. It reads
 terrain, decoration, starting stock and travel data from that file without executing it. Other builds
 need separate verification. Keep the installation outside the repository, with
 `S2.EXE`, `DATA/`, `DRIVERS/`, `README.TXT` and `GFX/` together and the original filename case intact.
 The engine opens these files read-only. No original files are included here.
 
 ```sh
-# Open the German title and main menu
+# English GOG, using the installed folder that contains S2.EXE
+./target/release/settlers2-rs --data "$HOME/Games/settlers2"
+
+# German Gold
+./target/release/settlers2-rs --data "$HOME/Games/siedler2"
+
+# Default search order is S2_DATA, ~/Games/siedler2, then ~/Games/settlers2
 ./target/release/settlers2-rs
 
 # Inspect DATA/MAPS/MISS200.WLD in the original terrain viewer
@@ -205,7 +217,7 @@ for island navigation and harbor lights.
 
 ## Building names and stock management
 
-In a running settlement press **C** for yellow German building names and
+In a running settlement press **C** for yellow localized building names and
 **S** for status. Press either again to hide just that line. Try **C, S,
 C, S** in sequence to see names, both, status alone and neither. The
 magnifying glass in the action window has a combined **Häusernamen**
@@ -249,10 +261,26 @@ See [conquest and combat](docs/M013_CONQUEST.md) for the checks and open questio
 
 In **Militär**, hover over either end of the last three rows. The open
 **Hauptauswahl**, **Gebäude** and **Produktivität** windows show the same
-German description. Occupied posts show the corresponding flag with zero,
+localized description. Occupied posts show the corresponding flag with zero,
 one or two bars. The coin stop sign has a separate role. Personnel marked
 **Auslagern** now leave individually as the door frees up. See the
 [M013 playtest](docs/M013_PLAYTESTING.md) for timings and limitations.
+
+## Language and scale
+
+The first launch follows the selected installation. Use **Options → Language**
+or **Optionen → Sprache** to switch live. With both editions side by side
+the game also switches original text, help and diaries. For other locations
+set `S2_DATA_DE` and `S2_DATA_EN` to the respective roots. With a single
+installation, native controls switch and original text stays in the available
+language. Save data and map selection stay with the active installation.
+
+**Interface scale** / **Oberflächengröße** cycles through Automatic,
+Original size, 75%, 100%, 125% and 150%. Automatic keeps a 480-line interface
+at every gameplay resolution. Percentages adjust that scale. Large panels
+temporarily reduce magnification to keep all controls reachable. Original size
+uses one game pixel per interface pixel. For a wide view with large controls
+try `--resolution 1920x1080 --fullscreen` and Automatic.
 
 ## Display
 
@@ -289,6 +317,8 @@ edit the existing display section. For example, on a 1080p laptop use
 fullscreen = true
 resolution = "854x480"
 scaling = "sharp"
+ui_scale = "auto"  # also "original", "75%", "100%", "125%", "150%"
+language = "en"    # "de" for German, omit to follow the installation
 ```
 
 **sharp** fits and centers the image using nearest-neighbor sampling.
@@ -316,7 +346,7 @@ or **Programm verlassen** exits. Save before leaving a session.
 | Freies Spiel | Click the scenario name, choose **Alte**, **Neue** or **Eigene**, select a map and click **Ok**. Cycle the supply level under **Waren im Lager** and click **Spiel starten**. |
 | Spiel laden | Click a saved game or select it with the keyboard and press Enter. Right-click the window or press Escape to cancel. |
 | Letztes Spiel fortsetzen | Open the newest valid numbered native slot, including autosaves. No automatic save occurs on exit. |
-| Optionen | Choose a saved 4:3 game resolution. The menu stays at 640 × 480. Widescreen is available in the config or on the command line. |
+| Optionen | Choose language, interface scale and a saved 4:3 game resolution. The menu stays at 640 × 480. Widescreen is available in the config or on the command line. |
 
 A fresh Roman campaign offers **I · Es geht los** and **II · Erster Kontakt**.
 Chapter I is initially selected. To play II, choose **Kapitel auswählen**,
@@ -343,7 +373,7 @@ for reference details, limits and map validation.
 | Control | Action |
 |---|---|
 | F12 or M and the bottom button | Open Optionsfenster. The bird controls effects and the music button toggles MIDI. Use the arrows to adjust levels independently. |
-| F8 and F9 | Read the German DOS keyboard guide or README. Scroll with arrows or Page Up and Page Down. |
+| F8 and F9 | Read the installed DOS keyboard guide or README. Scroll with arrows or Page Up and Page Down. |
 | F10 and F11 | Open the no-disc CD panel or select one of fourteen MIDI tracks. |
 | Shift+F12 | Reload audio preferences from disk during a session. |
 | Alt+Q or Spiel beenden | Confirm return to the main menu. Quit the application there. |
@@ -368,7 +398,7 @@ are read-only and remain outside the repository.
 
 ## Campaign play
 
-Use the German Gold installation described above. No mission files, diary
+Use either verified installation described above. No mission files, diary
 text, sprites or sound samples are included in this repository.
 
 ```sh
@@ -604,7 +634,7 @@ toggles distribution. Click the six category pictures to view food, grain,
 iron, coal, boards or water. Use **−** and **+** to adjust one setting by ten
 on release. The bars display the values. They do not accept dragging.
 The arrows at bottom right restore the current category or all tool weights.
-The **i** button opens German help. Drag the title to move a window, roll it
+The **i** button opens the installed help. Drag the title to move a window, roll it
 up at top right, or close it at top left, with right click or with **Escape**.
 
 Food priorities apply to all three meals. Delivery also depends on local
@@ -612,9 +642,10 @@ stock and travel cost. Tool weights are relative. Set them all to zero to
 hold production until you enable a tool. The distribution settings include
 the new workplaces. Economic reports use the same stack of windows.
 
-Keep `DATA/TXT/ONGAME.GER`, `DATA/TXT/NAMES.GER` and the German help files
-`DATA/ONLINE/HELP0000.GER` through `HELP0031.GER` and `HELP1001.GER` through
-`HELP1010.GER` in the installation.
+Keep the original `DATA/TXT`, `DATA/TXT2` and `DATA/ONLINE` directories
+intact, including the `.GER` files for German or `.ENG` files for English.
+See [localization](docs/LOCALIZATION.md) for the available bitmap characters
+and how to use two installations.
 
 ## Build with the mouse
 
@@ -633,7 +664,7 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
 - Left-click a yellow marker to open **Aktionsfenster**. Its tabs show what
   the terrain permits. Choose a size, then a building. The five-column grid
   follows German Gold order. Grey pictures show unavailable actions. Hover
-  over an icon for its German name. Release on the same icon to confirm.
+  over an icon for its localized name. Release on the same icon to confirm.
 - On a flag-only site, the hand moves onto **Fahne setzen**. On a building
   site it moves onto the first size tab. Select the flag tab to place a
   flag there. At a valid road tip the hand targets the flag again. Release
@@ -687,7 +718,7 @@ that flag at (32, 40). From (32, 41) build three steps east and finish at
 (35, 41). Select **Sägewerk** at (35, 40). Watch the HQ stock change as
 the buildings receive supplies and the first cut tree reaches the mill.
 
-Keep the German `DATA/RESOURCE` and `DATA/IO/IO` IDX/DAT pairs and
+Keep the matching `DATA/RESOURCE` and `DATA/IO/IO` IDX/DAT pairs and
 `DATA/MBOB/ROM_ICON.LST` for the desktop. All graphical modes read
 `DATA/MIS0BOBS.LST` through `DATA/MIS4BOBS.LST` for mission decorations.
 
@@ -782,7 +813,8 @@ cargo run --release --locked --example baseline
 cargo run --release --locked --example routing
 ```
 
-The optional installation tests expect the German map collection described in the
+See [M015.5 verification](docs/M015_5_VERIFICATION.md) for the bilingual checks.
+The historical installation tests expect the German map collection described in the
 [M001 report](docs/M001_VERIFICATION.md). These tests and the viewport benchmark
 also run without a display. The viewport example includes a fully visible
 256 × 256 sheet with the Landkarte closed and open.
@@ -907,6 +939,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [Seafaring · in progress](docs/M013_SEAFARING.md) | Physical shipyards, expeditions, automatic freight, [player-defined routes](docs/M013_TRADE_ROUTES.md), [Landkarte and harbor lights](docs/M013_SEAFARING_PRESENTATION.md) |
 | [M014](docs/M014_VERIFICATION.md) | Pathfinding, movement, [maritime management and cross-map loading](docs/M014_MARITIME_VERIFICATION.md) |
 | [M015](docs/M015_VERIFICATION.md) | Catapults, siege warfare and territorial consequences |
+| [M015.5 · interface](docs/M015_5_VERIFICATION.md) | Proportional desktop, Gold theme, German and English |
 | [M016 · planned](docs/MILESTONES.md#upcoming-vanilla-work) | AI development, economic planning and expansion |
 | [M017 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |
 | [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Economy, gameplay and presentation extensions |

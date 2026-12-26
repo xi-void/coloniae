@@ -171,7 +171,7 @@ fn national_territorial_flags_use_the_installed_offsets_and_four_tick_cycles() {
     let gfx = Graphics::load(&root, 0).unwrap();
     let flags = FlagSprites::load(&root, 0).unwrap();
     let workers = Workers::load(&root, &gfx, &flags).unwrap();
-    let exe = std::fs::read(root.join("S2.EXE")).unwrap();
+    let exe = crate::assets::records(&root).unwrap();
     let mut actual = Surface::new(Resolution::VGA, 0);
     let mut expected = Surface::new(Resolution::VGA, 0);
     assert_eq!(workers.sites.len(), 4);
@@ -218,7 +218,7 @@ fn garrison_stacks_use_national_anchors_owner_shades_and_staggered_frames() {
     let gfx = Graphics::load(&root, 0).unwrap();
     let flags = FlagSprites::load(&root, 0).unwrap();
     let workers = Workers::load(&root, &gfx, &flags).unwrap();
-    let exe = std::fs::read(root.join("S2.EXE")).unwrap();
+    let exe = crate::assets::records(&root).unwrap();
     let signed = |i| i32::from(i16::from_le_bytes([exe[i], exe[i + 1]]));
     let size = Resolution { w: 32, h: 32 };
     let mut actual = Surface::new(size, 57);

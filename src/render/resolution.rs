@@ -43,12 +43,24 @@ impl Default for Resolution {
 pub(super) struct Surface {
     pub size: Resolution,
     pixels: Vec<u8>,
+    pub coverage: Vec<u8>,
 }
 impl Surface {
     pub fn new(size: Resolution, color: u8) -> Self {
         Self {
             size,
+            coverage: Vec::new(),
             pixels: vec![color; (size.w * size.h) as usize],
+        }
+    }
+    pub fn layer(size: Resolution) -> Self {
+        let mut s = Self::new(size, 0);
+        s.coverage.resize(s.len(), 0);
+        s
+    }
+    pub fn cover(&mut self, start: usize, width: usize) {
+        if !self.coverage.is_empty() {
+            self.coverage[start..start + width].fill(1);
         }
     }
     pub fn stride(&self) -> usize {

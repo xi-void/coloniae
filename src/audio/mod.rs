@@ -50,7 +50,9 @@ pub(super) struct Audio {
 }
 impl Audio {
     pub fn new(root: &Path, silent: bool) -> Self {
-        let mut path = config::path();
+        Self::with_config(root, silent, config::path())
+    }
+    fn with_config(root: &Path, silent: bool, mut path: Option<PathBuf>) -> Self {
         let config = match path.as_ref().map(|f| Config::load(f)).transpose() {
             Ok(c) => c.unwrap_or_default(),
             Err(e) => {
@@ -80,6 +82,21 @@ impl Audio {
     }
     pub fn display(&self) -> crate::display::Preferences {
         self.config.display
+    }
+    pub fn language(&self) -> settlers2_rs::assets::Language {
+        self.config
+            .display
+            .language
+            .unwrap_or_else(|| settlers2_rs::assets::Language::installed(&self.root))
+    }
+    pub fn set_language(&mut self, language: settlers2_rs::assets::Language) {
+        self.config.display.language = Some(language);
+        self.save();
+    }
+    pub fn set_ui_scale(&mut self, scale: settlers2_rs::render::UiScale) {
+        // An unset language follows the installation used at next startup.
+        self.config.display.ui_scale = scale;
+        self.save();
     }
     pub fn set_fullscreen(&mut self, on: bool) {
         self.config.display.fullscreen = on;

@@ -31,6 +31,8 @@ pub enum StartAction {
     Resume,
     Load,
     Slot(usize),
+    Language,
+    Scale,
     Quit,
 }
 
@@ -40,6 +42,8 @@ enum Action {
     Start,
     Chapter(u8),
     SetSize(usize),
+    Language,
+    Scale,
     Supplies,
     Participate(u8),
     Leader(u8),
@@ -99,31 +103,51 @@ pub struct Startup {
     picker: Picker,
     free: FreeConfig,
     resolution: usize,
+    scale: UiScale,
     pressed: Option<Action>,
     keyboard: Option<Action>,
-    message: Option<&'static [u8]>,
+    message: Option<&'static str>,
 }
 
 impl Startup {
     pub fn load(root: &Path) -> io::Result<Self> {
+        Self::localized(root, crate::assets::Language::installed(root))
+    }
+    pub fn localized(root: &Path, language: crate::assets::Language) -> io::Result<Self> {
         let root = root.canonicalize()?;
+        let source = language.source(&root);
         let gfx = Graphics::load(&root, 0)?;
 
-        let mut art = InterfaceArt::load(&root, &gfx)?;
+        let mut art = InterfaceArt::localized(&root, &gfx, language)?;
         art.load_startup(&root)?;
         let mut pages = BTreeMap::new();
         for n in [997, 10, 13, 15, 990, 895, 896, 666, 667] {
-            pages.insert(n, Picture::setup(&root, n)?);
+            pages.insert(
+                n,
+                Picture::setup(
+                    &source,
+                    if n == 997 && art.original == crate::assets::Language::En {
+                        998
+                    } else {
+                        n
+                    },
+                )?,
+            );
         }
-        let maps = [
+        let mut maps = [
             ("WORLDS", "swd"),
             ("DATA/MAPS3", "wld"),
             ("DATA/MAPS4", "wld"),
         ]
         .map(|(folder, ext)| maps::catalogue(&root, folder, ext));
+        if source != root {
+            for entry in maps[1..].iter_mut().flatten() {
+                entry.translate_title(&source);
+            }
+        }
         let initial = maps[2]
             .iter()
-            .position(|m| m.name == b"karte01")
+            .position(|m| m.name == b"karte01" || m.name == b"map01")
             .unwrap_or(0);
         let (open, roman) = roman_selection(0);
         Ok(Self {
@@ -144,6 +168,7 @@ impl Startup {
             picker: Picker::default(),
             free: FreeConfig::default(),
             resolution: 2,
+            scale: UiScale::Auto,
             pressed: None,
             keyboard: None,
             message: None,
@@ -162,6 +187,15 @@ impl Startup {
     }
     pub fn screen(&self) -> StartScreen {
         self.page
+    }
+    pub fn language(&self) -> crate::assets::Language {
+        self.ui.art.language
+    }
+    pub fn configure(&mut self, scale: UiScale) {
+        self.scale = scale;
+    }
+    pub fn options(&mut self) {
+        self.go(StartScreen::Options);
     }
     pub fn resolution(&self) -> usize {
         self.resolution
@@ -207,7 +241,7 @@ impl Startup {
     }
     pub fn failed(&mut self) {
         self.pressed = None;
-        self.message = Some(b"Start fehlgeschlagen");
+        self.message = Some("startup.error");
     }
     pub fn open_load(&mut self, dialog: FileDialog) {
         self.keyboard = None;
@@ -373,6 +407,8 @@ impl Startup {
                 add(Rect(328, 266, 83, 30), 383, 1, Go(Free));
             }
             Options => {
+                add(Rect(170, 178, 300, 22), 0, 3, Language);
+                add(Rect(170, 205, 300, 22), 0, 3, Scale);
                 add(Rect(170, 150, 300, 20), 391, 3, Go(StartScreen::Resolution));
                 add(back, 393, 1, Go(Main));
             }
@@ -443,6 +479,8 @@ impl Startup {
                 self.roman = i;
                 self.go(Roman)
             }
+            Language => return Some(StartAction::Language),
+            Scale => return Some(StartAction::Scale),
             SetSize(i) => {
                 self.resolution = i;
                 self.go(Options)

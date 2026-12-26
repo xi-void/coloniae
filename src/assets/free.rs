@@ -1,5 +1,5 @@
 //! Resolve a free-game request using only the supplied Gold installation.
-use super::{invalid, mission::Start, read, Mission, Result};
+use super::{invalid, mission::Start, Mission, Result};
 use crate::{
     logistics::{
         campaign::{ComputerPolicy, FreeConfig},
@@ -121,7 +121,7 @@ impl FreeConfig {
                 starts.swap(i, j);
             }
         }
-        let exe = read(&root.join("S2.EXE"))?;
+        let exe = super::records(root)?;
         let stock = GoldStart::load(root, self.stock)?.inventory;
         let initial = self.initial();
         let mut digest = crc32fast::Hasher::new();

@@ -398,7 +398,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 With no mode, open the Gold menu. --viewer or a map alone opens the terrain viewer.\n\
                 --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
                 --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720|1920x1080 sets the game framebuffer.\n\
-                DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
+                DIR defaults to S2_DATA, ~/Games/siedler2 or ~/Games/settlers2. FILE is absolute or relative to DIR.\n\
                 --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
                 Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for Shift+F8 ships, harbor for Shift+F9 expedition, destination for Shift+F10 sail, Shift+F11 found after landfall.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
@@ -406,7 +406,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 --timber opens the MISS200 timber chain. Enter starts, Space pauses, Tab toggles 16x playback.\n\
                 In --timber, C starts a woodcutter and M a sawmill on the selected site.\n\
                 --delivery opens the MISS200 demo. Enter starts, Space pauses or resumes.\n\
-                --economy starts AKARTE07 with a planned road network and twelve workplaces. Tab toggles 16x.\n\
+                --economy starts AKARTE07 or OMAP07 with a planned road network and twelve workplaces. Tab toggles 16x.\n\
                 Use L or the globe for the Landkarte. Click the map to center the view.\n\
                 Use M or the second panel button for the main menu. Distribution (F4) is at top left and tools at top right.\n\
                 --play or --hq starts a Roman HQ. Left-click terrain, buildings, flags and roads.\n\
@@ -426,8 +426,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let root = root
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join("Games/siedler2")))
-        .ok_or("supply the German Gold installation with --data DIR")?;
+        .or_else(|| {
+            env::var_os("HOME").map(|p| {
+                let games = PathBuf::from(p).join("Games");
+                let german = games.join("siedler2");
+                if german.join("S2.EXE").is_file() {
+                    german
+                } else {
+                    games.join("settlers2")
+                }
+            })
+        })
+        .ok_or("supply the Gold installation with --data DIR")?;
     let modes = [
         viewer,
         roads,
@@ -497,6 +507,14 @@ fn home_camera(replay: &Replay, size: Resolution, start: Node) -> Camera {
     Camera::at(replay.world(), at).with_resolution(size)
 }
 
+fn economy_path(root: &std::path::Path) -> &'static str {
+    if root.join(ECONOMY_MAP).is_file() {
+        ECONOMY_MAP
+    } else {
+        "DATA/MAPS3/OMAP07.WLD"
+    }
+}
+
 fn session(
     root: &std::path::Path,
     options: Session,
@@ -543,9 +561,10 @@ fn session(
         hq = true;
         map_file.get_or_insert_with(|| s.path().into());
     }
+    let economy_map = economy_path(root);
     let map_file = map_file.unwrap_or_else(|| {
         PathBuf::from(if economy {
-            ECONOMY_MAP
+            economy_map
         } else {
             "DATA/MAPS/MISS200.WLD"
         })
@@ -554,8 +573,10 @@ fn session(
         return Err("Both demos use the default MISS200 map. Use --hq for other maps.".into());
     }
     if economy && loaded.is_none() {
-        if !map_file.ends_with(ECONOMY_MAP) {
-            return Err("--economy requires AKARTE07. Use --play for other maps.".into());
+        if !map_file.ends_with(economy_map) {
+            return Err(
+                format!("--economy requires {economy_map}. Use --play for other maps.").into(),
+            );
         }
         hq = true;
     }
@@ -601,7 +622,7 @@ fn session(
     let size = Resolution::ALL[video.mode];
     let mut desktop = if interactive {
         Some(Interface::with_resolution(
-            InterfaceArt::load(root, &gfx)?,
+            InterfaceArt::for_player(root, &gfx, audio.language(), replay.campaign())?,
             size,
         ))
     } else {
@@ -675,6 +696,7 @@ fn session(
     let mut recorded = false;
     if let Some(ui) = &mut desktop {
         ui.set_audio(audio.controls());
+        ui.set_ui_scale(audio.display().ui_scale);
     }
     audio.reset(&replay, load_path.is_some());
     let mut started = Instant::now();
@@ -910,7 +932,7 @@ fn session(
                     Ok(false) => {}
                     Err(error) => {
                         eprintln!("Autosave failed: {error}");
-                        notice = Some((now, "AUTOSAVE FAILED"));
+                        notice = Some((now, "host.autosave_failed"));
                     }
                 }
                 // As with a mailbox click, only a stamped input reaches
@@ -951,7 +973,7 @@ fn session(
                 ),
                 Err(e) => {
                     eprintln!("Campaign progress: {e}");
-                    notice = Some((now, "PROGRESS WRITE FAILED"))
+                    notice = Some((now, "host.progress_failed"))
                 }
             }
             recorded = true;
@@ -978,6 +1000,7 @@ fn session(
         pan_fraction %= 1_000_000_000;
         camera.pan(world, horizontal * distance, vertical * distance);
         if let Some(ui) = &mut desktop {
+            ui.fit_ui(diary);
             ui.set_rate(speed.factor());
             ui.set_paused(paused);
             if modal || diary || block_pointer {
@@ -1021,7 +1044,7 @@ fn session(
                 }
                 let d = ui.files.as_mut().unwrap();
                 let result = if pending {
-                    d.message = "Erst Befehle ausfuehren".into();
+                    d.message = "save.pending".into();
                     Ok(ResultAction::Stay)
                 } else {
                     files.action(d, action, &mut replay, economy)
@@ -1035,11 +1058,19 @@ fn session(
                     }
                     Ok(ResultAction::Load(source, save)) => {
                         let external = files.external_map(&save);
-                        match startup::Candidate::load(root, &source, *save, external, size) {
+                        match startup::Candidate::load(
+                            root,
+                            &source,
+                            *save,
+                            external,
+                            size,
+                            audio.language(),
+                            audio.display().ui_scale,
+                        ) {
                             Err(err) => {
                                 audio.cue(59);
                                 eprintln!("Save/load: {err}");
-                                d.message = "Spielstand oder Karte ungueltig".into();
+                                d.message = "save.load_error".into();
                             }
                             Ok(candidate) => {
                                 // No further I/O or fallible validation after this
@@ -1096,7 +1127,7 @@ fn session(
                                 fps_start = started;
                                 frames = 0;
                                 fps = 0;
-                                notice = Some((started, "GELADEN"));
+                                notice = Some((started, "host.loaded"));
                                 continue 'display;
                             }
                         }
@@ -1105,7 +1136,7 @@ fn session(
                         ui.files = None;
                         block_pointer = true;
                         if matches!(outcome, ResultAction::Saved) {
-                            notice = Some((now, "GESPEICHERT"));
+                            notice = Some((now, "host.saved"));
                         }
                     }
                 }
@@ -1168,9 +1199,29 @@ fn session(
                     ui.open_files(files.open(mode));
                     notice = None;
                 }
+                Some(HostRequest::Language) => {
+                    match InterfaceArt::for_player(
+                        root,
+                        &gfx,
+                        ui.language().other(),
+                        replay.campaign(),
+                    ) {
+                        Ok(art) => {
+                            ui.change_language(art);
+                            scene.invalidate_language();
+                            audio.set_language(ui.language());
+                        }
+                        Err(e) => eprintln!("Cannot switch language: {e}"),
+                    }
+                }
+                Some(HostRequest::Scale) => {
+                    ui.set_ui_scale(ui.ui_scale().next());
+                    audio.set_ui_scale(ui.ui_scale());
+                }
                 Some(HostRequest::Leave) => return Ok(Exit::Menu),
                 _ => {}
             }
+            ui.fit_ui(diary);
             ui.reposition_pointer(|p| pointer.as_ref().is_some_and(|cursor| cursor.move_to(p)));
         } else if left {
             if let (Some((ax, ay)), Some((bx, by))) = (last_mouse, mouse) {
@@ -1181,15 +1232,22 @@ fn session(
             last_mouse = None;
         }
         if let Some(ui) = &mut desktop {
+            ui.fit_ui(diary);
             ui.set_cancel_pending(controls.cancel_pending());
         }
         if let Some(l) = replay.logistics() {
+            let text = |key| desktop.as_ref().map_or("", |ui| ui.host_text(key));
             let flash = notice
                 .filter(|(t, _)| now.duration_since(*t) < Duration::from_secs(2))
-                .map_or("", |(_, msg)| msg);
+                .map_or("", |(_, key)| text(key));
             let status = if interactive && !overlay {
-                let state = if paused { "Pause  " } else { "" };
-                format!("{state}{}×  {flash}{}", speed.factor(), throughput.warning)
+                let state = if paused { text("host.paused") } else { "" };
+                let gap = if paused { "  " } else { "" };
+                format!(
+                    "{state}{gap}{}×  {flash}{}",
+                    speed.factor(),
+                    throughput.warning
+                )
             } else {
                 let status = if let Some(d) = desktop.as_ref().and_then(|ui| ui.files.as_ref()) {
                     let slot = d
@@ -1197,7 +1255,12 @@ fn session(
                         .map(|n| format!("SLOT {} ", n + 1))
                         .unwrap_or_default();
                     let pause = if paused { "PAUSED  " } else { "" };
-                    format!("{pause}{:?}  |  {slot}{}", d.mode, d.message)
+                    let message = if d.message.is_empty() {
+                        ""
+                    } else {
+                        text(&d.message)
+                    };
+                    format!("{pause}{:?}  |  {slot}{message}", d.mode)
                 } else if diary {
                     if paused {
                         "TAGEBUCH   PAUSED   P TO RESUME"
@@ -1373,11 +1436,11 @@ fn v_preserves_pause_and_fractional_time_across_transitions() {
 }
 
 #[test]
-#[ignore = "requires German Gold game files"]
+#[ignore = "requires German Gold or English GOG game files"]
 fn playback_changes_keep_every_economy_tick_and_resource() {
     let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
-    let mut a = Map::load(&root.join(ECONOMY_MAP)).unwrap();
-    let mut b = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+    let mut a = Map::load(&root.join(economy_path(&root))).unwrap();
+    let mut b = Map::load(&root.join(economy_path(&root))).unwrap();
     let rules = WorldRules::load(&root).unwrap();
     let stock = GoldStart::load(&root, Stock::Normal).unwrap();
     let mut fixed =
@@ -1468,11 +1531,11 @@ fn slow_redraw_drains_multiple_batches_and_reports_lag() {
 }
 
 #[test]
-#[ignore = "requires German Gold game files"]
+#[ignore = "requires German Gold or English GOG game files"]
 fn all_playback_rates_and_reload_pairs_match_the_same_tick() {
     use settlers2_rs::sim::replay::{save::Save, Stamp};
     let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
-    let mut map = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+    let mut map = Map::load(&root.join(economy_path(&root))).unwrap();
     let stock = GoldStart::load(&root, Stock::Normal).unwrap();
     let rules = WorldRules::load(&root).unwrap();
     let mut live = Replay::with_hq(&mut map.world, &rules, map.start.unwrap(), stock, 481).unwrap();
@@ -1486,7 +1549,7 @@ fn all_playback_rates_and_reload_pairs_match_the_same_tick() {
     )
     .unwrap();
     let snap = |r: &Replay<'_>| {
-        Save::capture(r, ECONOMY_MAP, Scenario::Economy)
+        Save::capture(r, economy_path(&root), Scenario::Economy)
             .unwrap()
             .encode()
             .unwrap()

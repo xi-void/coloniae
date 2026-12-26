@@ -30,7 +30,7 @@ struct Effects {
 }
 impl Effects {
     fn load(root: &Path) -> io::Result<Self> {
-        let exe = read(&root.join("S2.EXE"), 4 << 20)?;
+        let exe = settlers2_rs::assets::effect_metadata(root)?;
         let b = read(&root.join("DATA/SOUNDDAT/SOUND.LST"), 4 << 20)?;
         let bad = || io::Error::other("invalid Gold sound archive or effect metadata");
         let mut tail = b
@@ -52,7 +52,7 @@ impl Effects {
                     tail = rest;
                     if (51..=114).contains(&slot) && !data.is_empty() {
                         // Read the installed V1.51 SOUND record, never copy a table.
-                        let offset = 0x1ca0d0 + 4 * (slot - 51);
+                        let offset = 4 * (slot - 51);
                         let row = exe.get(offset..offset + 4).ok_or_else(bad)?;
                         let rate = u16::from_le_bytes([row[2], row[3]]);
                         if row[0] > 127 || row[1] > 127 || !(4000..=48000).contains(&rate) {

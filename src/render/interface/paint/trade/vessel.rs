@@ -20,11 +20,16 @@ impl Desk<'_> {
                 .map(|b| label(art, c, NameTarget::Harbor(b.position)))
         };
         let name = || label(art, c, NameTarget::Ship(ship));
-        let capacity = format!(
-            "{}/{}     {} frei",
-            v.used,
-            SHIP_CAPACITY,
-            SHIP_CAPACITY.saturating_sub(v.used)
+        let capacity = art.catalog.format(
+            "ship.capacity",
+            &[
+                ("used", v.used.to_string().as_bytes()),
+                ("total", SHIP_CAPACITY.to_string().as_bytes()),
+                (
+                    "free",
+                    SHIP_CAPACITY.saturating_sub(v.used).to_string().as_bytes(),
+                ),
+            ],
         );
         let mut tip = Vec::new();
         match v.page {
@@ -33,7 +38,7 @@ impl Desk<'_> {
                 self.sprite(&art.sprites["iobob_00"], panel.center());
                 // Between the activity line and the port name.
                 self.ship_portrait(panel.offset(0, 35, panel.2, 81));
-                self.maritime_text(status(c, ship), panel.offset(15, 18, 200, 17), 26);
+                self.maritime_text(status(art, c, ship), panel.offset(15, 18, 200, 17), 26);
                 if let Some(p) = destination(run, ship)
                     .map(|p| label(art, c, NameTarget::Harbor(p)))
                     .or_else(|| v.dock.and_then(port))
@@ -60,14 +65,14 @@ impl Desk<'_> {
                     tip = label(art, c, NameTarget::Route(id));
                 } else if c.manual_target(ship).is_some() {
                     tip = if c.automatic_unload(ship) {
-                        b"Automatisch entladen".to_vec()
+                        art.tr("ship.auto").to_vec()
                     } else {
-                        b"Ladung behalten".to_vec()
+                        art.tr("ship.keep").to_vec()
                     };
                 } else if c.manual_ship(ship) && c.trade_status(ship) == TradeStatus::Interrupted {
-                    tip = b"Auftrag unterbrochen - Ladung pr\x81fen".to_vec();
+                    tip = art.tr("ship.interrupt").to_vec();
                 } else {
-                    tip = capacity.into_bytes();
+                    tip = capacity;
                 }
                 let x = 180 - v.hold.len().min(7) as i32 * 23;
                 self.cargo_strip(
@@ -75,22 +80,22 @@ impl Desk<'_> {
                     v.hold.iter().map(|&(item, n)| (item, n, false)),
                 );
                 if v.hold.is_empty() {
-                    self.maritime_text(b"Keine Ladung", rect(16, 216, 328, 32), 1);
+                    self.maritime_text(art.tr("ship.empty"), rect(16, 216, 328, 32), 1);
                 }
             }
             Pick | Routes => {
                 let title = if v.page == Pick {
                     v.source
                         .and_then(port)
-                        .unwrap_or_else(|| b"Hafen verloren".to_vec())
+                        .unwrap_or_else(|| art.tr("ship.lost").to_vec())
                 } else {
                     name()
                 };
                 self.maritime_text(&title, rect(45, 28, 270, 24), 1);
                 if v.page == Pick && !e.enabled(run, Choose(ship)) {
-                    tip = b"Kein Schiff ausgew\x84hlt".to_vec();
+                    tip = art.tr("ship.none").to_vec();
                 } else if v.page == Pick && v.source != v.dock {
-                    tip = b"Schiff zum Hafen rufen".to_vec();
+                    tip = art.tr("ship.call").to_vec();
                 }
             }
             Source | Map => {
@@ -100,13 +105,16 @@ impl Desk<'_> {
                 let target = v
                     .target
                     .and_then(port)
-                    .unwrap_or_else(|| b"Hafen auf der Karte w\x84hlen".to_vec());
+                    .unwrap_or_else(|| art.tr("trade.choose_port").to_vec());
                 self.maritime_text(&target, rect(16, 295, 328, 27), 45);
-                tip = format!("Ladung {}/40", v.used + v.amount()).into_bytes();
+                tip = art.catalog.format(
+                    "ship.cargo",
+                    &[("count", (v.used + v.amount()).to_string().as_bytes())],
+                );
             }
             Hold => {
                 self.maritime_text(&name(), rect(16, 27, 328, 23), 1);
-                self.maritime_text(capacity.as_bytes(), rect(16, 51, 328, 22), 45);
+                self.maritime_text(&capacity, rect(16, 51, 328, 22), 45);
                 for (j, &(item, n)) in v.hold.iter().enumerate() {
                     let cols = (v.hold.len() - j / 8 * 8).min(8) as i32;
                     let cell = rect(
@@ -123,14 +131,14 @@ impl Desk<'_> {
                     }
                 }
                 if v.used == 0 {
-                    self.maritime_text(b"Keine Ladung", rect(16, 168, 328, 25), 1);
+                    self.maritime_text(art.tr("ship.empty"), rect(16, 168, 328, 25), 1);
                 }
             }
             Load | Discharge => {
                 let title = v
                     .dock
                     .and_then(port)
-                    .unwrap_or_else(|| b"Hafen verloren".to_vec());
+                    .unwrap_or_else(|| art.tr("ship.lost").to_vec());
                 self.maritime_text(&title, rect(16, 27, 328, 21), 1);
                 self.maritime_text(&name(), rect(16, 49, 328, 21), 45);
                 if let Some(item) = e.item {
@@ -140,16 +148,18 @@ impl Desk<'_> {
                         1,
                     );
                     self.maritime_text(
-                        format!("An Bord  {}", v.aboard(item)).as_bytes(),
+                        &art.catalog.format(
+                            "ship.aboard",
+                            &[("count", v.aboard(item).to_string().as_bytes())],
+                        ),
                         rect(172, 126, 170, 21),
                         1,
                     );
                     self.maritime_text(
-                        &[
-                            b"Verf\x81gbar  ".as_slice(),
-                            v.available(item).to_string().as_bytes(),
-                        ]
-                        .concat(),
+                        &art.catalog.format(
+                            "ship.available",
+                            &[("count", v.available(item).to_string().as_bytes())],
+                        ),
                         rect(172, 148, 170, 21),
                         1,
                     );
@@ -159,10 +169,13 @@ impl Desk<'_> {
                         45,
                     );
                 } else {
-                    self.maritime_text(b"Ladung ausw\x84hlen", rect(172, 125, 170, 23), 1);
+                    self.maritime_text(art.tr("ship.select"), rect(172, 125, 170, 23), 1);
                 }
                 self.maritime_text(
-                    format!("An Bord  {}/40", v.used).as_bytes(),
+                    &art.catalog.format(
+                        "ship.aboard",
+                        &[("count", format!("{}/40", v.used).as_bytes())],
+                    ),
                     rect(172, 313, 170, 19),
                     1,
                 );
@@ -181,7 +194,13 @@ impl Desk<'_> {
                     rect(172, 333, 170, 20),
                     45,
                 );
-                tip = format!("{} frei", SHIP_CAPACITY.saturating_sub(total)).into_bytes();
+                tip = art.catalog.format(
+                    "ship.remaining",
+                    &[(
+                        "free",
+                        SHIP_CAPACITY.saturating_sub(total).to_string().as_bytes(),
+                    )],
+                );
             }
         }
         win.buttons(art, |part, r, _, _| {
@@ -194,12 +213,12 @@ impl Desk<'_> {
                     Harbor(p) => {
                         tip = label(art, c, NameTarget::Harbor(p));
                         if !enabled {
-                            tip.extend(b" - nicht erreichbar");
+                            tip = art.catalog.format("common.unreachable", &[("name", &tip)]);
                         }
                     }
                     Select(_) | Focus(_) => tip = art.labels[&ctl.tip()].clone(),
-                    Rename => tip = b"Schiff umbenennen".to_vec(),
-                    FreeShip if enabled => tip = b"Automatische Transporte erlauben".to_vec(),
+                    Rename => tip = art.tr("ship.rename").to_vec(),
+                    FreeShip if enabled => tip = art.tr("ship.automatic").to_vec(),
                     _ => {}
                 }
             }
@@ -273,19 +292,19 @@ impl Desk<'_> {
                     dynamic = name();
                     &dynamic
                 }
-                Direct(Load) => b"Schiff beladen",
-                Direct(Discharge) => b"Schiff entladen",
-                Direct(Hold) => b"Ladung anzeigen",
-                Direct(Map) if v.used == 0 && v.target.is_none() => b"Hafen anlaufen",
-                Direct(Map) => b"Zielhafen w\x84hlen",
-                Direct(Routes) => b"Route zuweisen",
-                Services => b"Handelsrouten",
-                Direct(Source) => b"Waren verschiffen",
-                Release => b"Route verlassen",
-                CancelOrder => b"Auftrag abbrechen",
-                FreeShip => b"Schiff freigeben",
-                Locate => b"Karte zentrieren",
-                Register => b"Schiffsregister",
+                Direct(Load) => art.tr("ship.load"),
+                Direct(Discharge) => art.tr("ship.unload"),
+                Direct(Hold) => art.tr("ship.show"),
+                Direct(Map) if v.used == 0 && v.target.is_none() => art.tr("ship.visit"),
+                Direct(Map) => art.tr("ship.destination"),
+                Direct(Routes) => art.tr("ship.route"),
+                Services => art.tr("trade.title"),
+                Direct(Source) => art.tr("ship.goods"),
+                Release => art.tr("ship.release"),
+                CancelOrder => art.tr("ship.cancel"),
+                FreeShip => art.tr("ship.free"),
+                Locate => art.tr("map.center"),
+                Register => art.tr("ship.register"),
                 Choose(i) => {
                     self.ship_row(run, r, i, true);
                     if !enabled {
@@ -297,40 +316,44 @@ impl Desk<'_> {
                     dynamic = label(art, c, NameTarget::Route(id));
                     &dynamic
                 }
-                Auto(true) => b"Automatisch entladen",
-                Auto(false) => b"Ladung behalten",
-                Zoom if e.map.region.is_some() => b"Ganze Karte",
-                Zoom => b"Flotte zeigen",
-                Summon => b"Schiff anfordern",
-                Workers if e.workers => b"Waren",
-                Workers => b"Berufe",
+                Auto(true) => art.tr("ship.auto"),
+                Auto(false) => art.tr("ship.keep"),
+                Zoom if e.map.region.is_some() => art.tr("map.all"),
+                Zoom => art.tr("map.fleet"),
+                Summon => art.tr("ship.request"),
+                Workers if e.workers => art.tr("ship.wares"),
+                Workers => art.tr("ship.jobs"),
                 Adjust(true) => b"+",
                 Adjust(false) => b"-",
-                Maximum(0) => b"Alle dieser Art",
+                Maximum(0) => art.tr("ship.max"),
                 Maximum(n) => {
                     dynamic = n.to_string().into_bytes();
                     &dynamic
                 }
-                AllGoods if v.page == Discharge => b"Alles entladen",
-                AllGoods => b"Alles laden",
-                Clear => b"Auswahl l\x94schen",
-                Apply if v.page == Map => b"Hafen anlaufen",
-                Apply if v.page == Load && v.source.is_some() => b"Zielhafen w\x84hlen",
-                Apply => b"\x9abernehmen",
-                Back if matches!(v.page, Hold | Source) => b"Zur\x81ck",
-                Back => b"Abbrechen",
+                AllGoods if v.page == Discharge => art.tr("ship.unload_all"),
+                AllGoods => art.tr("ship.load_all"),
+                Clear => art.tr("ship.clear"),
+                Apply if v.page == Map => art.tr("ship.visit"),
+                Apply if v.page == Load && v.source.is_some() => art.tr("ship.destination"),
+                Apply => art.tr("common.apply"),
+                Back if matches!(v.page, Hold | Source) => art.tr("common.back"),
+                Back => art.tr("common.cancel"),
                 _ => return,
             };
-            self.maritime_text(text, r, if down { 3 } else { 1 });
+            if ctl == Rename {
+                self.maritime_text(text, r, if down { 3 } else { 1 });
+            } else {
+                self.button_label(text, r, down);
+            }
             if !enabled {
                 self.tint(r, &self.gfx.panel_shade);
             }
         });
         if e.paused {
-            tip = b"Pause - P zum Fortsetzen".to_vec();
+            tip = art.tr("common.pause").to_vec();
         }
         if e.rejected {
-            tip = b"Auftrag abgelehnt - Bestand pr\x81fen".to_vec();
+            tip = art.tr("ship.rejected").to_vec();
         }
         self.maritime_text(
             &tip,

@@ -271,7 +271,7 @@ fn invalid_controls_leave_state_unchanged() {
 #[ignore = "reads the German Gold executable from S2_DATA"]
 fn german_gold_settings_and_carry_groups_match_the_installed_tables() {
     let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").expect("S2_DATA"));
-    let exe = std::fs::read(root.join("S2.EXE")).unwrap();
+    let exe = crate::assets::records(&root).unwrap();
     let (mut w, r) = flat();
     let mut run = start(&mut w, &r, 8, 2);
     run.initialize_reserve();

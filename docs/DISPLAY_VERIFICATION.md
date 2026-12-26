@@ -1,5 +1,15 @@
 # Intermediate milestone · Fullscreen and logical resolution
 
+## M015.5 follow-up
+
+[Reference coordinates](M015_5_INTERFACE.md) now separate interface size
+from world resolution. The final physical scaling policies still apply to
+the completed framebuffer. Full HD is a supported game mode. See the
+[bilingual matrix, palette comparison and timing runs](M015_5_VERIFICATION.md).
+The original report below describes the earlier display implementation.
+
+## Original display checks
+
 The X270 profile uses **854 × 480, sharp, fullscreen**. On a 1920 × 1080
 panel this keeps all 480 lines of the VGA game view and adds 107 columns
 of terrain at each side. That increases horizontal coverage by 33.44%.

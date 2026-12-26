@@ -43,7 +43,7 @@ impl Desk<'_> {
         self.frame(
             win.area,
             if matches!(win.view, View::Help(_) | View::Document(_)) {
-                "back_01"
+                P::Button
             } else if matches!(
                 win.view,
                 View::Map
@@ -62,29 +62,29 @@ impl Desk<'_> {
                     | View::Vessel
                     | View::PortName
             ) {
-                "patter01"
+                P::Pattern
             } else {
-                "back_05"
+                P::Green
             },
         );
         let title = rect(36, 1, w - 71, 20);
 
         let title_tile = if s.state(win.view, Part::Title).0 {
-            "titleslc"
+            P::SelectedTitle
         } else if active || win.folded {
-            "titleact"
+            P::ActiveTitle
         } else {
-            "titlepas"
+            P::InactiveTitle
         };
         self.tile(title_tile, title);
         let caption = win.trade.as_ref().map_or_else(
             || art.labels[&win.title()].as_slice(),
-            |editor| editor.title(),
+            |editor| editor.title(art),
         );
         self.label(caption, title, false);
         for (part, x, tiles) in [
-            (Part::Close, 1, ["closicup", "closicsl", "closicdn"]),
-            (Part::Roll, w - 17, ["iconicup", "iconicsl", "iconicdn"]),
+            (Part::Close, 1, [P::Close, P::CloseHover, P::ClosePressed]),
+            (Part::Roll, w - 17, [P::Roll, P::RollHover, P::RollPressed]),
         ] {
             let (down, over) = s.state(win.view, part);
             self.tile(
@@ -119,7 +119,10 @@ impl Desk<'_> {
                 self.gold_button(r, down, hover);
                 if let Some(c) = run.campaign().filter(|_| vessel.is_some()) {
                     self.maritime_text(
-                        format!("Ladung {}/40", c.manifest(win.page).len()).as_bytes(),
+                        &art.catalog.format(
+                            "ship.cargo",
+                            &[("count", c.manifest(win.page).len().to_string().as_bytes())],
+                        ),
                         r,
                         if down { 3 } else { 1 },
                     );
@@ -130,7 +133,7 @@ impl Desk<'_> {
             }
             if part == Part::Ship(14) {
                 self.gold_button(r, down, hover);
-                self.button_label(b"Handelsrouten", r, down);
+                self.button_label(art.tr("trade.title"), r, down);
                 if run.campaign().is_none() {
                     self.tint(r, &self.gfx.panel_shade);
                 }
@@ -284,18 +287,21 @@ impl Desk<'_> {
                 }
             }
             View::Options => {
-                self.sprite(&art.icons[&12], rect(12, 30, 222, 16).center());
-                for id in 0..4 {
-                    let area = rect(12, 46 + id as i32 * 12, 222, 16);
-                    self.draw_caption(
-                        &art.labels[&id],
-                        area,
-                        false,
-                        None,
-                        Some(if id == 3 { 98 } else { 1 }),
-                        None,
-                    );
-                }
+                self.sprite(&art.icons[&12], rect(12, 23, 222, 16).center());
+                self.draw_caption(
+                    &art.labels[&3],
+                    rect(12, 39, 222, 16),
+                    false,
+                    None,
+                    Some(98),
+                    None,
+                );
+                self.label(art.tr("settings.language"), rect(17, 57, 106, 23), false);
+                self.label(
+                    art.tr("settings.interface_scale"),
+                    rect(14, 82, 130, 23),
+                    false,
+                );
                 for (y, width, id) in [
                     (108, 162, 182),
                     (148, 162, 251),
@@ -367,6 +373,8 @@ impl Desk<'_> {
         };
         self.bevel(r, look, down, hover);
         let id = match action {
+            Language => return self.button_label(art.language.name(), r, down),
+            Scale => return self.button_label(self.ui.ui_scale().label(art), r, down),
             Open(View::Quit) => 125,
             Open(View::Midi) => 188,
             Open(View::Cd) => 181,
@@ -427,14 +435,17 @@ impl Desk<'_> {
             return;
         }
         for edge in edges {
-            self.tile(["rahm_00", "rahm_01", "rahm_02", "rahm_03"][look], edge);
+            self.tile(
+                [P::ButtonEdge, P::RedEdge, P::GreenEdge, P::LightEdge][look],
+                edge,
+            );
         }
         self.tile(
             [
-                ["back_01", "back_00"],
-                ["back_03", "back_02"],
-                ["back_05", "back_04"],
-                ["back_07", "back_06"],
+                [P::Button, P::ButtonHover],
+                [P::Red, P::RedHover],
+                [P::Green, P::GreenHover],
+                [P::Light, P::LightHover],
             ][look][usize::from(hover)],
             Rect(x + 2, y + 2, w - 4, h - 4),
         );
@@ -451,7 +462,7 @@ impl Desk<'_> {
         self.caption(text, r, small, None);
     }
     // A CANVAS print uses a baseline origin and a supplied foreground ramp.
-    // Other text is centered in its control, with the original small-font fit.
+    // The caller chooses a semantic role. Width never selects a different face.
     pub(super) fn caption(
         &mut self,
         text: &[u8],
@@ -464,7 +475,30 @@ impl Desk<'_> {
 
     // STRBUTTON / TEXTBUTTON keep FONT_NORMAL even when the title overflows.
     pub(super) fn button_label(&mut self, text: &[u8], r: Rect, down: bool) {
-        self.draw_caption(text, r, false, None, Some(if down { 3 } else { 1 }), None);
+        let font = &self.ui.art.font;
+        let color = Some(if down { 3 } else { 1 });
+        // The DOS save-slot press changes the ramp and bevel, not the baseline.
+        if r.3 >= 28 && text_width(font, text) > r.2 - 4 {
+            if let Some((_, i)) = text
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| **b == b' ')
+                .map(|(i, _)| {
+                    (
+                        text_width(font, &text[..i]).max(text_width(font, &text[i + 1..])),
+                        i,
+                    )
+                })
+                .min()
+            {
+                let half = r.3 / 2;
+                for (y, line) in [(0, &text[..i]), (half, &text[i + 1..])] {
+                    self.draw_caption(line, r.offset(0, y, r.2, half), false, None, color, None);
+                }
+                return;
+            }
+        }
+        self.draw_caption(text, r, false, None, color, None);
     }
 
     pub(super) fn draw_caption(
@@ -478,19 +512,16 @@ impl Desk<'_> {
     ) {
         let art = &self.ui.art;
         let font = heading.unwrap_or(if small { &art.numbers } else { &art.font });
-        let glyphs = text
-            .iter()
-            .filter_map(|&c| font.get(c.checked_sub(32)? as usize)?.as_ref());
+        let glyphs = text.iter().filter_map(|&c| glyph(font, c));
         let width = text_width(font, text);
-        if print.is_none()
-            && fixed.is_none()
-            && heading.is_none()
-            && width > r.2
-            && !small
-            && text.len() > 1
-        {
-            return self.label(text, r, true);
-        }
+        // A final one-pixel tightening for short fixed Gold controls.
+        let gaps = text.len().saturating_sub(1) as i32;
+        let tighten = if print.is_none() && !small {
+            (width - r.2 + 2).clamp(0, gaps)
+        } else {
+            0
+        };
+        let width = width - tighten;
         let (mut x, y, color) = if let Some((right, y, c)) = print {
             (right - width, y, c)
         } else {
@@ -509,9 +540,12 @@ impl Desk<'_> {
                 fixed.unwrap_or(1),
             )
         };
-        for (advance, glyph) in glyphs {
+        for (i, (advance, glyph)) in glyphs.enumerate() {
             self.clipped_sprite(glyph, r, (x, y), color);
             x += advance;
+            if gaps > 0 {
+                x -= ((i as i32 + 1) * tighten / gaps) - (i as i32 * tighten / gaps);
+            }
         }
     }
     // A ramp base of 128 preserves the sprite's original palette.
@@ -533,10 +567,16 @@ impl Desk<'_> {
     }
 }
 
+fn glyph(font: &crate::assets::Glyphs, c: u8) -> Option<&(i32, Shape)> {
+    let i = c.checked_sub(32)? as usize;
+    font.get(i)?
+        .as_ref()
+        .or_else(|| font[(b'?' - 32) as usize].as_ref())
+}
+
 pub(super) fn text_width(font: &crate::assets::Glyphs, text: &[u8]) -> i32 {
     text.iter()
-        .filter(|&&c| (32..=191).contains(&c))
-        .filter_map(|&c| font[(c - 32) as usize].as_ref())
+        .filter_map(|&c| glyph(font, c))
         .map(|g| g.0)
         .sum()
 }

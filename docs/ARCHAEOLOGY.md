@@ -1910,3 +1910,101 @@ from the work and shot call order. The terrain cases above follow
 from the object-slot check. Timing, audible playback, seam trajectories,
 clipping, collateral drift and
 an interrupted duel still lack matched DOS frame or audio traces.
+
+## M015.5 · Edition and desktop evidence
+
+### Verified original behavior
+
+* `game/layout.cpp:40–48,100–128` sets and exposes the 12-pixel desktop
+  margins. `game/deskdata.cpp:20–36` names the masks and BOB roles.
+  `game/deskres.cpp:68–79` subtracts the appropriate right or bottom
+  margin **and** the loaded BOB dimensions. `game/desk.cpp:263–275`
+  places the center panel separately. Both DATA/RESOURCE archives report
+  zero hotspots for the four figures and center panel. The paired headers
+  give 48 × 84, 96 × 112 and 236 × 40. The old native zero origin omitted
+  the margins. See [positioning](M015_5_INTERFACE.md#the-stone-desktop).
+* `game/setupmenu.cpp:866–898,1294` distinguishes release and language
+  branches. The English setup uses picture 998 and the large GUI title in
+  ONGAME 340. The German one uses 997, its menu logo in picture 010 and
+  the formatted build date. The English version string at index 3 belongs
+  to the version display. It does not go in the lower-right date field.
+* `game/font.cpp:286–296` loads 224 possible positions after the baseline
+  metadata. In the two installations the used faces have 115 populated
+  slots each. `game/textout.cpp:166–194` distinguishes actual cell advance
+  from the historical proportional cutoff at BF. The German statistics
+  caption retains its measured Gold origin. New controls measure the complete
+  glyph run. See the [mapping](LOCALIZATION.md#fonts-and-registration).
+* `game/palette.cpp:198–220` sends six significant bits to the DAC.
+  `game/gamectl.cpp:151–220` builds lookup tables on palette colors.
+  The original RGB entries, palette index, shadow remap and final physical
+  color transform are distinct. See [the controlled test](M015_5_VERIFICATION.md#palette-and-brightness).
+* `game/desktop.cpp:1730,2157–2161,2368` connects the diary and pause
+  handling to `PANEL_DARK`. In `game/controls.cpp:924–937` it applies
+  shade zero twice. The first shade targets three quarters of each
+  component before palette matching (`game/gamectl.cpp:211`). Native
+  `dim_behind_diary` now applies the indexed table twice behind the
+  diary, including the exposed desktop and world on scaled displays.
+  The ordinary unpaused desktop retains its original palette.
+
+### Verified installed files
+
+The primary data profiles below are for the specific local binaries. The
+CRC is an identity check for supported builds. Each profile also checks
+length and internal markers before any record access.
+
+| Edition | S2.EXE bytes | CRC32 | Internal evidence |
+|---|---:|---|---|
+| German Gold | 1,939,570 | 286fa457 | Gold V1.51 at 140c17, 15:21:40 and Aug 11 1997 at 141645 |
+| English GOG | 1,934,962 | 98c4e727 | Mission CD V1.51 marker at 13fa17, English text and setup resources, no German August build stamp |
+
+Offsets here are hexadecimal and end addresses are exclusive. Comparing
+known record runs for ground, travel, occupations, stock, effects, cast,
+buildings, workers and world missions revealed **two** displacements.
+German 1c81e0..1cdba1 begins at English 1c6f18 (−12c8).
+German 1ce094..1ce80c begins at English 1ccdbc (−12d8).
+The file length delta is 1200. Applying that delta to records fails.
+The adapter normalizes just these ranges in private scratch memory, later
+range first because they overlap their destinations. The executable on
+disk is never changed. Address fields differ. The readers consume validated
+data fields only and never follow relocated executable pointers. The
+installation tests and continuation checks cover the used metadata. We
+make no equivalence claim for the complete executables.
+
+The DATA and GFX trees held 294 German and 291 English files. There are
+80 pairs of locale-suffixed files. The following names are relative to DATA.
+
+| Files in each language | Format and use |
+|---|---|
+| TXT/ONGAME, TXT/NAMES | 600 and 300 indexed DOS strings |
+| TXT/MISS_000 through MISS_010 | 120 records in 000–002, 50 in 003–010, including empty entries |
+| ONLINE/HELP0000 through HELP0031 and HELP1000 through HELP1010 | 43 DOS text topics |
+| TXT2/KEYS and CREDIT00 through CREDIT21 | Keyboard guide and 22 credit files |
+| TXT3/ONGAME | Separate editor text, outside the game UI |
+
+German uses GER, English uses ENG. TXT arrays have a little-endian 64999
+tag, 16-bit count and a type-1 memory block with 32-bit length. Its 32-bit
+offsets are relative to the block. Zero denotes an absent entry. A nonzero
+offset must follow the table and lead to a bounded NUL-terminated string.
+All thirteen paired TXT arrays agreed on counts and occupied indices.
+The game reuses the established record roles. No translated sentence is
+used for dispatch. Plain documents are bounded separately.
+
+Of common paths with different bytes, 18 are campaign map headers with
+localized titles, three are IDX files (RESOURCE, IO/IO and IO/EDITIO with
+matching DAT contents) and one is SETUP010.LBM. The palettes and terrain
+art compared equal. The regional free maps pair MAPS3/AKARTE00–17 with
+OMAP00–17 and MAPS4/KARTE01–12 with MAP01–12. Differences in pairs 08
+and 15 of MAPS3 extend beyond their titles. A localized title is no proof
+that two files can host the same save.
+
+### Observed original behavior and uncertainty
+
+On disposable copies in DOSBox Staging, the German menu showed the embedded
+logo and build date. The English GOG menu displayed its large English title,
+the English V1.51 copyright line and no German date. The supplied gameplay
+capture independently suggests a 27-pixel inset after pillarboxing and
+2.25× presentation. In raw German and English DOSBox captures at 640 × 480
+the opaque pixels of all four figures matched this placement within one
+RGB level. The two supplied gameplay images show different scenes.
+No synchronized DOS/native campaign
+replay or full DOS dialog corpus is claimed. See [verification](M015_5_VERIFICATION.md).

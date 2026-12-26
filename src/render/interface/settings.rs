@@ -638,14 +638,14 @@ impl Desktop {
             Vessel => (360, 424),
             PortName => (282, 123),
             Fleet => (252, 285),
-            Trade => (self.size.w - 8, self.size.h - 8),
+            Trade => (self.size.w.max(640) - 8, self.size.h.max(480) - 8),
             Post => (252, 284),
             Mission => (500, 300),
             Goods => (226, 256),
             Tools => (166, 432),
             Help(t) => (
                 if t < 2 { 290 } else { 280 },
-                (33 + 14 * (art.help[t].len() as i32 + 1)).min(self.size.h),
+                (33 + 14 * (art.help[t].len() as i32 + 1)).min(self.size.h.max(480)),
             ),
         };
         let (x, y) = self.positions[slot].unwrap_or((
@@ -660,8 +660,8 @@ impl Desktop {
             view,
             page: if view == Transport { 4 } else { 0 },
             area: Rect(
-                x.clamp(0, self.size.w - w),
-                y.clamp(0, self.size.h - h),
+                x.clamp(0, (self.size.w - w).max(0)),
+                y.clamp(0, (self.size.h - h).max(0)),
                 w,
                 h,
             ),
@@ -752,8 +752,8 @@ impl Desktop {
         if let Some((view, part)) = self.pressed {
             if part == Title && (left || release) {
                 if let (Some((x, y)), Some(Pane::Settings(win))) = (mouse, self.stack.last_mut()) {
-                    win.area.0 = (x - self.drag.0).clamp(0, self.size.w - win.area.2);
-                    win.area.1 = (y - self.drag.1).clamp(0, self.size.h - win.area.3);
+                    win.area.0 = (x - self.drag.0).clamp(0, (self.size.w - win.area.2).max(0));
+                    win.area.1 = (y - self.drag.1).clamp(0, (self.size.h - win.area.3).max(0));
                 }
             }
             if release {

@@ -5,6 +5,23 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M015.5 · Interface review
+
+See [verification](M015_5_VERIFICATION.md). With one edition installed,
+selecting the other language mixes translated engine controls with the
+available Gold text. Unsupported glyphs cannot be authored in Gold names.
+Free-play saves retain their original file paths and map checks. Renamed
+regional maps are not interchangeable by filename alone. A full matched
+DOS gameplay comparison and exhaustive manual review of all translated
+dialogs remain open. No alternate national theme ships.
+
+On the X270, the [paired HQ test](M015_5_VERIFICATION.md#drawing-cost-after-review)
+measured 0.374 ms of extra drawing CPU time per frame for Full HD Automatic
+after review, down from 1.755 ms. The earlier [45 fullscreen runs](M015_5_VERIFICATION.md#comparison-with-earlier-builds)
+finished without outstanding ticks, but siege frame p95 increased even at
+854 × 480 where no extra UI composition occurs. The effect of the revised
+compositor on fullscreen frame pacing remains unverified.
+
 ## M015 · Apparently disappearing stones
 
 **Corrected on Roman IV save 34.** The first stone reached the four-place

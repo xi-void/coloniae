@@ -1,13 +1,13 @@
 //! Read the stock records and movement rates from the supplied edition.
 //! Keep the executable outside the build and never execute it.
-use super::{invalid, read, Reader, Result};
+use super::{invalid, Reader, Result};
 use crate::logistics::{BuildingKind, GoldStart, Inventory, Material, Priorities, Stock};
 use crate::world::WorldRules;
 use std::path::Path;
 
 impl GoldStart {
     pub fn load(root: &Path, stock: Stock) -> Result<Self> {
-        let exe = read(&root.join("S2.EXE"))?;
+        let exe = super::records(root)?;
         WorldRules::parse(&exe)?;
         let mut r = Reader(&exe[0x1caf6a..]);
         let mut inventory = Inventory::default();
