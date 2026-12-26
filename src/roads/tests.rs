@@ -892,3 +892,40 @@ fn promotion_counts_staffed_uses_before_decay_and_follows_both_wrapped_halves() 
         assert!(net.state.usage.improved.is_empty());
     }
 }
+
+#[test]
+fn supplier_ties_live_load_and_recycled_graph_slots() {
+    let (w, r) = (flat(), rules());
+    let mut net = Network::new(&w, &r);
+    let goal = place(&mut net, n(0, 0));
+    // West has the earlier permanent ID. East is discovered first.
+    let west = place(&mut net, n(22, 0));
+    let east = place(&mut net, n(2, 0));
+    let mut load = Load::default();
+    let select =
+        |net: &Network, mode, load: &Load, a, b| net.supplier(goal, mode, load, [b, a].into_iter());
+    assert_eq!(select(&net, Mode::Walk, &load, west, east), None);
+    let a = connect(&mut net, goal, Kind::Land, &[West; 2]);
+    let b = connect(&mut net, goal, Kind::Land, &[East; 2]);
+    assert_eq!(select(&net, Mode::Walk, &load, west, east), Some(west));
+    load.busy(a, 0);
+    load.busy(b, 0);
+    load.waiting(west, 8).unwrap();
+    assert_eq!(select(&net, Mode::Ware, &load, west, east), Some(east));
+    load.busy(b, 6);
+    assert_eq!(select(&net, Mode::Ware, &load, west, east), Some(west));
+    net.apply(0, RemoveFlag(west)).unwrap();
+    let new = place(&mut net, n(22, 0));
+    assert_ne!(new, west);
+    assert_eq!(net.route(new, goal, Mode::Walk).unwrap().stats.expanded, 0);
+    connect(&mut net, goal, Kind::Land, &[West; 2]);
+    assert_eq!(select(&net, Mode::Walk, &load, new, east), Some(east));
+    assert_eq!(net.route(west, goal, Mode::Walk), Err(Error::MissingFlag));
+    let cold = Network::from_queries(net.queries());
+    for mode in [Mode::Walk, Mode::Ware] {
+        assert_eq!(
+            cold.search(new, east, mode, 250, &load),
+            net.search(new, east, mode, 250, &load)
+        );
+    }
+}

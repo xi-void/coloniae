@@ -19,6 +19,8 @@ pub(super) fn path_avoiding(
     sea: bool,
     occupied: impl Fn(Node) -> bool,
 ) -> Option<VecDeque<Node>> {
+    #[cfg(test)]
+    let _timing = crate::profile::time("field");
     let w = net.base.world;
     if w.wrap(to) != to || w.wrap(from) != from {
         return None;
@@ -494,12 +496,12 @@ fn heading(w: &World, from: Node, to: Node) -> Option<Direction> {
 
 fn pass(net: &Network, from: Node, d: Direction, to: Node) -> bool {
     let q = net.queries();
-    q.terrain(from).edge(d).walk && !net.base.world.blocked(to) && q.site(to).can_pass
+    q.terrain(from).edge(d).walk && !net.base.world.blocked(to) && q.can_pass(to)
 }
 
 fn sign_site(net: &Network, n: Node) -> bool {
     let q = net.queries();
-    net.flag_at(n).is_none() && q.object(n) & 0xfc00 != 0xc400 && q.site(n).can_pass
+    net.flag_at(n).is_none() && q.object(n) & 0xfc00 != 0xc400 && q.can_pass(n)
 }
 
 // Two opposite scout destinations can be 30 steps apart. Leave room for
@@ -575,7 +577,7 @@ impl Logistics {
                         },
                         |c| c.seen(n),
                     );
-                    !seen && net.queries().site(n).can_pass
+                    !seen && net.queries().can_pass(n)
                 } else {
                     !self.field.signs.contains_key(&n) && sign_site(net, n)
                 }

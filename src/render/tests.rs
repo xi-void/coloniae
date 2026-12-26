@@ -136,6 +136,7 @@ fn fortress_occupation_matches_across_playback_speeds_and_reload() {
                         &art,
                         m,
                         (0, 0),
+                        0,
                     );
                     assert_eq!(dx, (56 * (16 - elapsed) as i32) / 16);
                     // Compare the entire composed road, including shadows,
@@ -307,6 +308,7 @@ impl Renderer<'_> {
             Some((run.network(), flags)),
             Some((run, art)),
             None,
+            false,
         );
         let mut expected = Surface::new(self.indexed.size, 0);
         expected.copy_from_slice(&self.ground);
@@ -371,5 +373,82 @@ impl Renderer<'_> {
             expected != self.ground && expected == self.indexed,
             "{pair:?}"
         );
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn clipped_scanlines_match_direct_barycentric_sampling() {
+    let gfx = Graphics::load(&root(), 0).unwrap();
+    let size = Resolution { w: 97, h: 73 };
+    let clip = Clip {
+        left: 7,
+        top: 4,
+        right: 81,
+        bottom: 69,
+    };
+    let mut surface = Surface::new(size, 0);
+    // Include a reversed face, a thin blend, an empty triangle and a
+    // clipped face large enough to exercise the wide division path.
+    for coords in [
+        [(43, 62), (76, 25), (14, 33)],
+        [(0, -5), (80, 4), (29, 68)],
+        [(94, 31), (36, 34), (11, 33)],
+        [(0, 0), (40, 20), (80, 40)],
+        [(-270, -140), (400, -55), (12, 340)],
+    ] {
+        let vertices = std::array::from_fn(|i| Vertex {
+            x: coords[i].0,
+            y: coords[i].1,
+            light: [0, 128, 69][i],
+        });
+        let [a, b, c] = vertices;
+        let edge = |a: Vertex, b: Vertex, x, y| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+        let area: i32 = edge(a, b, c.x, c.y);
+        for (flat, transparent) in [(false, false), (true, true), (false, true)] {
+            let material = crate::assets::Material {
+                flat,
+                uv: [[65535, 0], [0, 65535], [25745, 36928]],
+            };
+            surface.fill(93);
+            triangle(&mut surface, &gfx, vertices, material, transparent, clip);
+            for y in 0..size.h {
+                for x in 0..size.w {
+                    let weights = [edge(b, c, x, y), edge(c, a, x, y), edge(a, b, x, y)]
+                        .map(|w| i64::from(w * area.signum()));
+                    let mut expected = 93;
+                    if (clip.left..clip.right).contains(&x)
+                        && (clip.top..clip.bottom).contains(&y)
+                        && area != 0
+                        && weights.iter().all(|&w| w >= 0)
+                    {
+                        let sample = |values: [i32; 3]| {
+                            let sum: i64 = weights
+                                .into_iter()
+                                .zip(values)
+                                .map(|(w, v)| w * i64::from(v))
+                                .sum();
+                            (sum / i64::from(area.abs())) as usize
+                        };
+                        let u = sample(material.uv.map(|p| p[0])) >> 8;
+                        let v = sample(material.uv.map(|p| p[1])) >> 8;
+                        let texel = gfx.page[v * 256 + u];
+                        if !transparent || texel != 0 {
+                            let light = if flat {
+                                64
+                            } else {
+                                sample(vertices.map(|v| v.light))
+                            };
+                            expected = gfx.shades[light * 256 + usize::from(texel)];
+                        }
+                    }
+                    assert_eq!(
+                        surface[(y * size.w + x) as usize],
+                        expected,
+                        "{coords:?} at {x},{y}"
+                    );
+                }
+            }
+        }
     }
 }

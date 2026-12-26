@@ -127,3 +127,12 @@ which can still cost a component search. The useful distinction is between
 physical custody and an order that can end independently. Native dispatch
 retains Gold's schedule, cost and stock policy. No district mechanism,
 code or data was imported.
+
+## M014 · Complementary routing evidence
+
+The [M014 comparison](M014_WIDELANDS_COMPARISON.md) uses the revisions
+and license review above for Settlers-specific context. It follows
+Widelands separately for search workspaces, task transitions, capacity
+wakeups and timed walking. Native regression oracles retain Gold exit
+order, loading terms, carrier turns, projection and sprite cadence.
+See [results](M014_VERIFICATION.md) for the Rust measurements.

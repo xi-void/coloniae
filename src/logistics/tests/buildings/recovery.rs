@@ -578,3 +578,42 @@ fn map_stop_sign_matches_the_installed_sprite_and_national_anchor() {
         assert!(scene(&on) == scene(&resume_copy(&off)));
     }
 }
+
+#[test]
+fn outdoor_trails_match_fifo_even_at_closed_endpoints_and_seams() {
+    // Keep an independent comparison with the full multi-target traversal,
+    // including the exact sequence of directions on equal-length walks.
+    let world = World::new(13, 10).unwrap();
+    let rules = WorldRules::uniform_fixture(Ground::Meadow);
+    let mut net = Network::new(&world, &rules);
+    let nodes: Vec<_> = (0..world.height())
+        .flat_map(|y| (0..world.width()).map(move |x| Node { x, y }))
+        .collect();
+    for &n in &nodes {
+        if (n.x * 23 + n.y * 11 + n.x * n.y) % 7 < 2 {
+            net.set_object(n, 0xcc00);
+        }
+    }
+    let isolated = Node { x: 0, y: 0 };
+    for d in Direction::ALL {
+        net.set_object(world.neighbour(isolated, d), 0xcc00);
+    }
+    for &from in nodes.iter().step_by(7) {
+        for &to in &nodes {
+            let expected = forestry::trail_to(&net, from, Some(forestry::MAX_WALK), |n| {
+                (n == to).then_some(())
+            })
+            .map(|(_, p)| p);
+            assert_eq!(
+                forestry::trail(&net, from, to),
+                expected,
+                "{from:?} to {to:?}"
+            );
+        }
+    }
+    assert!(forestry::trail(&net, Node { x: 5, y: 5 }, isolated).is_none());
+    let adjacent = world.neighbour(isolated, West);
+    assert_eq!(forestry::trail(&net, adjacent, isolated).unwrap(), [East]);
+    net.set_object(adjacent, 0);
+    assert!(forestry::trail(&net, world.neighbour(adjacent, West), isolated).is_some());
+}

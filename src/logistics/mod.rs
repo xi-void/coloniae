@@ -451,10 +451,29 @@ impl Logistics {
         player: u8,
         edit: Edit,
     ) -> Result<Change, Error> {
+        #[cfg(test)]
+        let _timing = crate::profile::time("edit");
         if let Edit::RemoveFlag(id) = edit {
             if self.protects(id) {
                 return Err(Error::ProtectedFlag);
             }
+        }
+        // Only a removal or an interior split can retire an assignment.
+        // Capture those IDs before the change destroys the old incidence.
+        let mut affected = [None; 6];
+        if let Edit::RemoveFlag(f) = edit {
+            if let Some(j) = net.flag(f) {
+                affected = j.exits;
+            }
+            affected.sort_unstable();
+        } else {
+            affected[0] = match edit {
+                Edit::RemoveRoad(r) => Some(r),
+                Edit::Place(n) => net.road_at(n),
+                Edit::Step(d) => net.draft().and_then(|b| net.road_at(b.tip().adjacent(d))),
+                Edit::Finish => net.draft().and_then(|b| net.road_at(b.tip())),
+                _ => None,
+            };
         }
         let rev = net.revision();
         let change = net.apply(player, edit)?;
@@ -463,13 +482,10 @@ impl Logistics {
         }
         // Any shortcut can change an outstanding next hop. Never invalidate
         // physical cargo. Drop obsolete reservations and wake waiting jobs.
-        let retired: Vec<_> = self
-            .staff
-            .keys()
-            .copied()
-            .filter(|&r| net.road(r).is_none())
-            .collect();
-        for r in retired {
+        for r in affected.into_iter().flatten() {
+            if net.road(r).is_some() {
+                continue;
+            }
             if let Some(id) = self.donkeys.remove(&r) {
                 self.retire_carrier(net, id);
             }
@@ -540,13 +556,18 @@ impl Logistics {
         let mut deaths = Vec::new();
         // Process by persistent figure ID. Spawns from this tick's later
         // order phase first move on the following tick.
+        #[cfg(test)]
+        let worker_time = crate::profile::time("workers");
         let mut active = std::mem::take(&mut self.workers);
         active.retain(|_, w| {
             // Land assignments wake on topology edits. A displaced worker
             // also rechecks when a new depot opens or an obstruction clears.
             let retry_overland = frame.is_multiple_of(240)
                 && matches!(w.duty, Duty::Returning | Duty::EvacuatingPorter);
-            if w.retry_revision == Some(net.revision()) && !retry_overland {
+            if w.retry_revision == Some(net.revision())
+                && !retry_overland
+                && (w.waiting != Some(Wait::FullFlag) || self.full(w.home))
+            {
                 return true;
             }
             w.retry_revision = None;
@@ -579,6 +600,8 @@ impl Logistics {
             keep
         });
         self.workers = active;
+        #[cfg(test)]
+        drop(worker_time);
         self.roam(net, rng);
         if frame.is_multiple_of(240) {
             self.request_inputs(net);
@@ -802,6 +825,8 @@ impl Logistics {
     }
 
     fn send_freight(&mut self, net: &Network) {
+        #[cfg(test)]
+        let _timing = crate::profile::time("send_freight");
         self.order_materials(net);
         if self.requests.is_empty() {
             return;

@@ -96,7 +96,7 @@ impl Output {
         &mut self,
         window: &mut Window,
         view: Viewport,
-        frame: &[u32],
+        frame: s2_gl_present::Pixels<'_>,
     ) -> bool {
         let Some(gl) = &mut self.gpu else {
             return false;

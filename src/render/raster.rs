@@ -121,36 +121,41 @@ pub(super) fn triangle(
     let sign = area.signum();
     let area = area.abs();
     let normalize = normalizer(area);
-    let interp = |u: [i32; 3], p: i32, q: i32, r: i32| {
-        let weighted = i64::from(p) * i64::from(u[0])
-            + i64::from(q) * i64::from(u[1])
-            + i64::from(r) * i64::from(u[2]);
-        normalize(weighted)
-    };
+    // Keep the full barycentric numerator until the final division. The
+    // change for one step along a scan line is constant for all three
+    // attributes, including across clipped or uncovered pixels.
+    let dp = (b.y - c.y) * sign;
+    let dq = (c.y - a.y) * sign;
     let us = mat.uv.map(|p| p[0]);
     let vs = mat.uv.map(|p| p[1]);
     let lights = v.map(|pt| pt.light);
+    let dot = |[a, b, c]: [i32; 3], p, q, r| {
+        i64::from(p) * i64::from(a) + i64::from(q) * i64::from(b) + i64::from(r) * i64::from(c)
+    };
+    let delta = |values| dot(values, dp, dq, -dp - dq);
+    let (du, dv, dl) = (delta(us), delta(vs), delta(lights));
     for y in y0..=y1 {
         let mut p = edge(b, c, x0, y) * sign;
         let mut q = edge(c, a, x0, y) * sign;
+        let start = |values| dot(values, p, q, area - p - q);
+        let (mut u, mut v, mut light) = (start(us), start(vs), start(lights));
         let row = &mut dst[y as usize * stride..][..stride];
         for pixel in &mut row[x0 as usize..=x1 as usize] {
             let r = area - p - q;
             if p >= 0 && q >= 0 && r >= 0 {
-                let u = interp(us, p, q, r) >> 8;
-                let v = interp(vs, p, q, r) >> 8;
+                let u = normalize(u) >> 8;
+                let v = normalize(v) >> 8;
                 let index = gfx.page[v * 256 + u];
                 if !transparent || index != 0 {
-                    let light = if mat.flat {
-                        64
-                    } else {
-                        interp(lights, p, q, r)
-                    };
+                    let light = if mat.flat { 64 } else { normalize(light) };
                     *pixel = gfx.shades[light * 256 + usize::from(index)];
                 }
             }
-            p += (b.y - c.y) * sign;
-            q += (c.y - a.y) * sign;
+            p += dp;
+            q += dq;
+            u += du;
+            v += dv;
+            light += dl;
         }
     }
 }

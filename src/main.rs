@@ -1177,27 +1177,36 @@ fn session(
         }
         // Two presentation-only color cycles, one step per nine nominal IRQs.
         let cycle = ((now - started).as_millis() / 150) as usize;
-        scene.military_substep(pacer.substep());
+        scene.motion_substep(pacer.substep());
         let sim = replay.simulation();
-        let frame = if let (Some(sprites), Some(art)) = (&sprites, &workers) {
+        let rgb = if let (Some(sprites), Some(art)) = (&sprites, &workers) {
             if let Some(ui) = &desktop {
-                scene.draw_live(camera, cycle, &replay, (sprites, art), ui, || {
-                    pointer.as_ref().and_then(pointer::Pointer::position)
-                })
+                let frame =
+                    scene.draw_live_indexed(camera, cycle, &replay, (sprites, art), ui, || {
+                        pointer.as_ref().and_then(pointer::Pointer::position)
+                    });
+                if overlay {
+                    Some(frame.into_rgb())
+                } else {
+                    screen.present_live(frame)?;
+                    None
+                }
             } else {
-                scene.draw_settlement(camera, cycle, &replay, sprites, art)
+                Some(scene.draw_settlement(camera, cycle, &replay, sprites, art))
             }
         } else if let Some(sprites) = &sprites {
-            scene.draw_roads(camera, sim.animation(), cycle, replay.network(), sprites)
+            Some(scene.draw_roads(camera, sim.animation(), cycle, replay.network(), sprites))
         } else {
-            scene.draw(camera, sim.animation(), cycle)
+            Some(scene.draw(camera, sim.animation(), cycle))
         };
-        let output = if overlay {
-            scene.present_status(camera, sim.ticks(), fps, &last_status)
-        } else {
-            frame
-        };
-        screen.present(output)?;
+        if let Some(frame) = rgb {
+            let output = if overlay {
+                scene.present_status(camera, sim.ticks(), fps, &last_status)
+            } else {
+                frame
+            };
+            screen.present(output)?;
+        }
         audio.poses(scene.cues(), paused || diary || lost);
         frames += 1;
     }

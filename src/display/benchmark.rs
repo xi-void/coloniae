@@ -8,6 +8,7 @@ use crate::{
     sim::{Pacer, TICK},
 };
 use minifb::{Key, MouseMode, Window, WindowOptions};
+use s2_gl_present::Pixels;
 use std::path::Path;
 #[path = "pump.rs"]
 mod pump;
@@ -20,7 +21,14 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[path = "wm.rs"]
 mod wm;
 
-const SIZE: Resolution = Resolution::ALL[3];
+fn scene_size() -> Resolution {
+    match std::env::var("S2_BENCH_SIZE").as_deref() {
+        Ok("800x600") => Resolution::ALL[1],
+        Ok("1920x1080") => Resolution::full_hd_fixture(),
+        Ok("854x480") | Err(_) => Resolution::ALL[3],
+        Ok(other) => panic!("unsupported benchmark size {other}"),
+    }
+}
 fn proc_value(file: &str, key: &str) -> u64 {
     std::fs::read_to_string(file)
         .unwrap()
@@ -32,6 +40,13 @@ fn proc_value(file: &str, key: &str) -> u64 {
         .unwrap()
         .parse()
         .unwrap()
+}
+// schedstat can lag by a time slice. Use the thread clock for short
+// intervals and keep the original aggregate counter for comparability.
+fn thread_ns() -> u64 {
+    use rustix::time::{clock_gettime, ClockId};
+    let t = clock_gettime(ClockId::ThreadCPUTime);
+    t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
 }
 fn cpu_ms() -> f64 {
     std::fs::read_to_string("/proc/thread-self/schedstat")
@@ -50,6 +65,7 @@ fn quantile(v: &[u128], p: usize) -> f64 {
     v[(v.len() * p).div_ceil(100) - 1] as f64 / 1e6
 }
 fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut Window) {
+    let size = scene_size();
     let mut output = output::Output::new(window);
     let gfx = Graphics::load(root, set).unwrap();
     let flags = FlagSprites::load(root, set).unwrap();
@@ -75,7 +91,8 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
     );
     let rates = std::env::var("S2_RATES").unwrap_or_default();
     let trace = std::env::var_os("S2_TRACE_FRAMES").is_some();
-    for rate in [0, 1, 2, 4, 8] {
+    let trace_cpu = std::env::var_os("S2_TRACE_CPU").is_some();
+    for rate in [0, 1, 2, 4, 8, 16] {
         if !rates.is_empty() && !rates.split(',').any(|r| r.parse() == Ok(rate)) {
             continue;
         }
@@ -85,9 +102,9 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
             .resume(run)
             .unwrap();
         assert_eq!(checkpoint, run.checkpoint());
-        let mut scene = Renderer::with_resolution(run.world(), &gfx, SIZE);
-        let mut camera = Camera::at_site(run.world(), run.network(), at).with_resolution(SIZE);
-        let mut ui = Interface::with_resolution(InterfaceArt::load(root, &gfx).unwrap(), SIZE);
+        let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+        let mut camera = Camera::at_site(run.world(), run.network(), at).with_resolution(size);
+        let mut ui = Interface::with_resolution(InterfaceArt::load(root, &gfx).unwrap(), size);
         match case {
             "windows" => {
                 ui.toggle_priorities();
@@ -115,6 +132,9 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
         if trace {
             samples.reserve(count);
         }
+        let mut cpu_frames = Vec::with_capacity(if trace_cpu { count } else { 0 });
+        let mut cpu_ticks = Vec::with_capacity(if trace_cpu { count * 3 } else { 0 });
+        let sample = || if trace_cpu { thread_ns() } else { 0 };
         let mut pacer = Pacer::default();
         let mut debt = 0;
         let mut last = Instant::now();
@@ -132,14 +152,19 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
             }
             output.begin(window);
             let now = Instant::now();
+            let cpu_start = sample();
             let elapsed = now - last;
             last = now;
             if i >= 12 {
                 pacer.accrue(elapsed * rate);
                 pump::pump_until(&mut pacer, || {
+                    let before = sample();
                     let tick = Instant::now();
                     events += run.step().len();
                     ticks.push(tick.elapsed().as_nanos());
+                    if trace_cpu {
+                        cpu_ticks.push((run.simulation().ticks(), sample() - before));
+                    }
                     false
                 });
                 debt = debt.max(pacer.due());
@@ -147,7 +172,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
             if matches!(case, "pan" | "campaign-pan" | "minimap-pan") {
                 camera.pan(run.world(), 7, 0);
             }
-            let view = viewport::Viewport::new(SIZE, window.get_size(), Scaling::Sharp);
+            let view = viewport::Viewport::new(size, window.get_size(), Scaling::Sharp);
             if i == 10 {
                 eprintln!("client {:?} center {:?}", view.window, view.center());
             }
@@ -155,9 +180,10 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                 .get_mouse_pos(MouseMode::Discard)
                 .and_then(|(x, y)| view.logical((x as i32, y as i32)));
             ui.input(&run, &mut camera, &flags, mouse, false, false);
-            scene.military_substep(pacer.substep());
+            scene.motion_substep(pacer.substep());
+            let cpu_draw = sample();
             let a = Instant::now();
-            let frame = scene.draw_live(
+            let frame = scene.draw_live_indexed(
                 camera,
                 (now - start).as_millis() as usize / 150,
                 &run,
@@ -166,16 +192,28 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                 || None,
             );
             let b = Instant::now();
-            let c = if output.present_gl(window, view, frame) {
+            let cpu_submit = sample();
+            let c = if output.present_gl(
+                window,
+                view,
+                Pixels::Indexed(frame.indices, &frame.palette),
+            ) {
                 b
             } else {
-                let pixels = presenter.scale(view, frame);
+                let pixels = presenter.scale(view, frame.into_rgb());
                 let scaled = Instant::now();
                 output.submit(window, pixels, view.window).unwrap();
                 scaled
             };
             let end = Instant::now();
             if i >= 12 {
+                if trace_cpu {
+                    cpu_frames.push((
+                        cpu_draw - cpu_start,
+                        cpu_submit - cpu_draw,
+                        sample() - cpu_submit,
+                    ));
+                }
                 if trace {
                     samples.push((
                         run.simulation().ticks(),
@@ -193,6 +231,16 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
         }
         let secs = start.elapsed().as_secs_f64();
         let util = (cpu_ms() - cpu) / secs / 10.;
+        if trace_cpu {
+            eprintln!("CPU case rate frame sim_ui_ns draw_ns submit_ns");
+            for (i, (work, paint, show)) in cpu_frames.into_iter().enumerate() {
+                eprintln!("CPU {case} {rate} {i} {work} {paint} {show}");
+            }
+            eprintln!("TICK case rate tick wall_ns cpu_ns");
+            for ((tick, used), wall) in cpu_ticks.into_iter().zip(&ticks) {
+                eprintln!("TICK {case} {rate} {tick} {wall} {used}");
+            }
+        }
         // Keep trace I/O outside the measured interval and retain frame order.
         if trace {
             eprintln!("TRACE case rate frame tick debt total_ns wait_poll_ns sim_ui_ns draw_ns scale_ns submit_ns");
@@ -212,7 +260,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
         let rss = proc_value("/proc/self/status", "VmRSS:");
         eprintln!(
             "FRAME {case} {rate} {fps:.2} {low:.2} {:.3} {:.3} {:.3} {:.3} {} \
-             {:.4} {:.4} {:.4} {debt} {util:.1} {rss} {:.3} {:.3} {:.3} {events}",
+             {:.4} {:.4} {:.4} {:.4} {debt} {} {util:.1} {rss} {:.3} {:.3} {:.3} {events}",
             quantile(&frames, 50),
             quantile(&frames, 95),
             quantile(&frames, 99),
@@ -220,7 +268,9 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
             ticks.len(),
             quantile(&ticks, 50),
             quantile(&ticks, 95),
+            quantile(&ticks, 99),
             quantile(&ticks, 100),
+            pacer.due(),
             quantile(&draw, 50),
             quantile(&scale, 50),
             quantile(&present, 50)
@@ -236,9 +286,9 @@ fn frame_matrix() {
     let path = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
     let root = &path;
     let mut window = Window::new(
-        "M013 frame benchmark",
-        854,
-        480,
+        "Settlement frame benchmark",
+        scene_size().size().0,
+        scene_size().size().1,
         WindowOptions {
             resize: true,
             scale_mode: minifb::ScaleMode::UpperLeft,
@@ -248,11 +298,12 @@ fn frame_matrix() {
     .unwrap();
     window.set_cursor_visibility(false);
     let mut wm = wm::Manager::new(&window).unwrap();
-    wm.resize(SIZE.size()).unwrap();
+    wm.resize(scene_size().size()).unwrap();
     wm.toggle().unwrap();
+    eprintln!("logical {:?}", scene_size().size());
     let stock = GoldStart::load(root, Stock::Normal).unwrap();
     let rules = WorldRules::load(root).unwrap();
-    eprintln!("FRAME case rate fps low1 p50_ms p95_ms p99_ms worst_ms ticks tick50_ms tick95_ms tickmax_ms peak_debt cpu_pct rss_kib draw50_ms scale50_ms submit50_ms commands");
+    eprintln!("FRAME case rate fps low1 p50_ms p95_ms p99_ms worst_ms ticks tick50_ms tick95_ms tick99_ms tickmax_ms peak_debt end_debt cpu_pct rss_kib draw50_ms scale50_ms submit50_ms commands");
     let only = std::env::var("S2_CASES").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|s| s == name);
     if wanted("fresh") {
@@ -436,7 +487,10 @@ fn gl_pixels() {
             assert_eq!(size, (w, h));
         }
         eprintln!("Testing {w} × {h}");
-        for mode in Resolution::ALL {
+        for mode in Resolution::ALL
+            .into_iter()
+            .chain([Resolution::full_hd_fixture()])
+        {
             let (sw, sh) = mode.size();
             let src: Vec<_> = (0..(sw * sh) as u32)
                 .map(|p| {
@@ -447,39 +501,113 @@ fn gl_pixels() {
                     }
                 })
                 .collect();
+            let ids: Vec<_> = (0..sw * sh).map(|i| i as u8).collect();
+            let palette = std::array::from_fn(|i| (i as u32 * 0x397b17) & 0xffffff);
+            let mut rotated = palette;
+            rotated[240..248].rotate_left(1);
+            rotated[248..252].rotate_left(1);
             for scaling in [Scaling::Sharp, Scaling::Integer, Scaling::Stretch] {
                 let view = viewport::Viewport::new(mode, (w, h), scaling);
-                let expected = cpu.scale(view, &src).pixels;
-                // A resize can take effect on the first swap.
-                for _ in 0..2 {
-                    output.begin(&mut window);
-                    assert!(output.present_gl(&mut window, view, &src));
+                for frame in [
+                    Pixels::Rgb(&src),
+                    Pixels::Indexed(&ids, &palette),
+                    Pixels::Indexed(&ids, &rotated),
+                ] {
+                    let rgb: Vec<u32>;
+                    let reference = match frame {
+                        Pixels::Rgb(pixels) => pixels,
+                        Pixels::Indexed(indices, colors) => {
+                            rgb = indices.iter().map(|&i| colors[usize::from(i)]).collect();
+                            &rgb
+                        }
+                    };
+                    let expected = cpu.scale(view, reference).pixels;
+                    // A resize can take effect on the first swap.
+                    for _ in 0..2 {
+                        output.begin(&mut window);
+                        assert!(output.present_gl(&mut window, view, frame));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    let bytes = conn
+                        .get_image(
+                            ImageFormat::Z_PIXMAP,
+                            xid,
+                            0,
+                            0,
+                            w as u16,
+                            h as u16,
+                            u32::MAX,
+                        )
+                        .unwrap()
+                        .reply()
+                        .unwrap()
+                        .data;
+                    assert_eq!(bytes.len(), expected.len() * 4);
+                    let different = bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .zip(expected)
+                        .filter(|(px, want)| u32::from_le_bytes(**px) & 0xffffff != **want)
+                        .count();
+                    assert_eq!(different, 0, "{view:?} {scaling:?}");
                 }
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                let bytes = conn
-                    .get_image(
-                        ImageFormat::Z_PIXMAP,
-                        xid,
-                        0,
-                        0,
-                        w as u16,
-                        h as u16,
-                        u32::MAX,
-                    )
-                    .unwrap()
-                    .reply()
-                    .unwrap()
-                    .data;
-                assert_eq!(bytes.len(), expected.len() * 4);
-                let different = bytes
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .zip(expected)
-                    .filter(|(px, want)| u32::from_le_bytes(**px) & 0xffffff != **want)
-                    .count();
-                assert_eq!(different, 0, "{view:?} {scaling:?}");
             }
         }
     }
+}
+
+#[test]
+#[ignore = "requires German Gold and the private Roman IV service replay"]
+fn service_ticks() {
+    let Some(path) = std::env::var_os("S2_SERVICE_SAVE") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let save = Save::read(Path::new(&path)).unwrap();
+    assert_eq!(save.map(), "DATA/MAPS/MISS203.WLD");
+    assert_eq!(save.tick(), 36_363);
+    let file = save.map().to_owned();
+    let scenario = save.scenario();
+    let mut map = Map::load(&dir.join(&file)).unwrap();
+    let rules = WorldRules::load(&dir).unwrap();
+    let base = Replay::mission(
+        &mut map.world,
+        &rules,
+        save.mission_base(&dir).unwrap().unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut run = save.resume(&base).unwrap();
+    let mut production = Vec::new();
+    let mut other = Vec::new();
+    for _ in 0..800 {
+        let start = thread_ns();
+        run.step();
+        let elapsed = thread_ns() - start;
+        let tick = run.simulation().ticks();
+        if tick % 48 == 45 {
+            production.push(elapsed);
+        } else {
+            other.push(elapsed);
+        }
+        // Native continuation captured before the approach check. Include
+        // both the original debt boundary and a further 542 ticks.
+        let expected = match tick {
+            36_477 => 0x5291_cb08,
+            36_621 => 0xf8cb_7505,
+            37_163 => 0xf335_3697,
+            _ => continue,
+        };
+        let bytes = Save::capture(&run, &file, scenario)
+            .unwrap()
+            .encode()
+            .unwrap();
+        assert_eq!(crc32fast::hash(&bytes), expected, "tick {tick}");
+    }
+    eprintln!(
+        "PRODUCTION {production:?} other_ns={}",
+        other.iter().sum::<u64>()
+    );
 }

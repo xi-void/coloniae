@@ -66,11 +66,14 @@ impl Logistics {
         to: FlagId,
         accept: impl Fn(&Depot) -> bool,
     ) -> Option<FlagId> {
-        self.depots()
-            .filter(|d| accept(d))
-            .filter_map(|d| Some((net.route(d.flag, to, Mode::Walk).ok()?.route?.cost, d.flag)))
-            .min()
-            .map(|(_, f)| f)
+        #[cfg(test)]
+        let _timing = crate::profile::time("worker_source");
+        net.supplier(
+            to,
+            Mode::Walk,
+            &self.load,
+            self.depots().filter(|d| accept(d)).map(|d| d.flag),
+        )
     }
     pub(super) fn can_hire(&self, d: &Depot, job: Job) -> bool {
         if Job::RANKS.contains(&job) {
@@ -129,11 +132,16 @@ impl Logistics {
         usize::from(d.stock.wares[m as usize]) - held
     }
     pub(super) fn supply(&self, net: &Network, to: FlagId, m: Material) -> Option<FlagId> {
-        self.depots()
-            .filter(|d| self.stock_left(d, m) > 0)
-            .filter_map(|d| Some((net.freight(d.flag, to, &self.load)?.cost, d.flag)))
-            .min()
-            .map(|(_, f)| f)
+        #[cfg(test)]
+        let _timing = crate::profile::time("ware_source");
+        net.supplier(
+            to,
+            Mode::Ware,
+            &self.load,
+            self.depots()
+                .filter(|d| self.stock_left(d, m) > 0)
+                .map(|d| d.flag),
+        )
     }
     pub(super) fn replenish_stores(&mut self) {
         let share = (usize::from(self.depot.land) / 200 / self.depots().count().max(1)) as u16;

@@ -804,6 +804,31 @@ command streams, the military tests and the interpretation of their timings.
 Run `cargo test --locked --lib continuous_construction -- --nocapture`
 to repeat the opening comparison without a local installation.
 
+The [M014 measurements](docs/M014_VERIFICATION.md) include pre-staffed
+two-step roads, competing suppliers and sub-tick movement. Set `S2_DATA`
+as above. The motion example samples synthetic display schedules and optionally
+uses the occupation, expedition and service copies listed above. The
+[frame cost comparison](docs/M014_FRAME_COSTS.md) replays the medium
+economy with eight display samples per tick. With `S2_DISPATCH_SAVE`
+set, the same driver measures the three Roman II captures instead. Only
+the last command opens a fullscreen X11 window. Repeat with
+`S2_BENCH_SIZE=800x600` and `S2_BENCH_SIZE=1920x1080` for the other
+benchmark surfaces. Full HD is a benchmark fixture.
+
+The [M014 pacing investigation](docs/M014_PACING.md) uses
+`S2_TRACE_CPU=1` alongside `S2_TRACE_FRAMES=1` for per-stage thread
+time and individual simulation ticks. The optional `service_ticks`
+check replays 800 ticks headlessly from the Roman IV service copy.
+The GL readback test above covers RGB, indexed pixels and palette rotation.
+
+```sh
+cargo run --release --locked --example motion
+S2_TRIALS=9 cargo run --release --locked --example frame_cost
+S2_LARGE_SOAK=1 cargo run --release --locked --example economy
+S2_PROFILE=1 cargo test --release --locked --lib scale::movement -- --ignored --nocapture
+S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo test --release --locked --lib frame_matrix -- --ignored --nocapture
+```
+
 ## Roadmap
 
 | Milestone | Scope |
@@ -825,11 +850,13 @@ to repeat the opening comparison without a local installation.
 | [Display · verified](docs/DISPLAY_VERIFICATION.md) | Six logical game resolutions, resizable windows and fullscreen with shared pointer mapping |
 | [M013 · in progress](docs/M013_VERIFICATION.md) | Automatic road upgrades, donkey service, wildlife, reports, mail and configurable single-player games. Campaign acceptance remains open |
 | [Seafaring · in progress](docs/M013_SEAFARING.md) | Physical shipyards, expeditions, automatic freight, [player-defined routes](docs/M013_TRADE_ROUTES.md), [Landkarte and harbor lights](docs/M013_SEAFARING_PRESENTATION.md) |
-| [M014 · planned](docs/PATHFINDING_AND_MOVEMENT.md) | Pathfinding, Worker Movement and Logistics Optimization |
-| [M015 · proposed](docs/MILESTONES.md#future-extension-work) | Content definitions and profiles |
-| [M016 · proposed](docs/MILESTONES.md#future-extension-work) | Economy and presentation extensions |
-| [M017 · proposed](docs/MILESTONES.md#future-extension-work) | Maps and scenarios |
-| [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Optional scripting evaluation |
+| [M014 · under review](docs/M014_VERIFICATION.md) | Pathfinding, movement and logistics optimization |
+| [M015 · planned](docs/MILESTONES.md#upcoming-vanilla-work) | Catapults, siege warfare and territorial consequences |
+| [M016 · planned](docs/MILESTONES.md#upcoming-vanilla-work) | AI development, economic planning and expansion |
+| [M017 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |
+| [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Economy, gameplay and presentation extensions |
+| [M019 · proposed](docs/MILESTONES.md#future-extension-work) | Maps and scenarios |
+| [M020 · proposed](docs/MILESTONES.md#future-extension-work) | Optional scripting evaluation |
 
 German Gold remains the default when optional extensions arrive.
 

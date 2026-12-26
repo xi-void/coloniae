@@ -14,6 +14,20 @@ pub(super) const MAX_WALK: usize = 60;
 
 /// Shortest passable path on the wrapped sheet, bounded by Gold MAX_WALK.
 pub(super) fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Direction>> {
+    #[cfg(test)]
+    let _timing = crate::profile::time("terrain_goal");
+    // The target may be closed (e.g. fish in water). Every walk longer
+    // than one step must enter it from a passable neighbour. The start
+    // itself can be closed, so allow both zero and one step from there.
+    let q = net.queries();
+    if from != to
+        && !Direction::ALL.into_iter().any(|d| {
+            let n = net.base.world.neighbour(to, d);
+            n == from || q.can_pass(n)
+        })
+    {
+        return None;
+    }
     trail_to(net, from, Some(MAX_WALK), |n| (n == to).then_some(())).map(|(_, path)| path)
 }
 
@@ -25,34 +39,64 @@ pub(super) fn trail_to<T>(
     limit: Option<usize>,
     mut destination: impl FnMut(Node) -> Option<T>,
 ) -> Option<(T, VecDeque<Direction>)> {
+    #[cfg(test)]
+    let mut timing = crate::profile::time("terrain");
+    #[cfg(test)]
+    let mut expanded = 0;
     let world = net.base.world;
     let q = net.queries();
-    let mut fringe = VecDeque::from([(from, 0)]);
-    let mut seen = BTreeMap::new();
+    // The local WLD sheet is bounded and dense. Store just the incoming
+    // direction, and reuse the queue and parent storage on subsequent walks.
+    thread_local! {
+        static SCRATCH: std::cell::Cell<Trail> = std::cell::Cell::default();
+    }
+    #[derive(Default)]
+    struct Trail {
+        fringe: VecDeque<(Node, usize)>,
+        seen: Vec<Option<Direction>>,
+    }
+    let mut work = SCRATCH.take();
+    let Trail { fringe, seen } = &mut work;
+    let index = |p: Node| (p.y * world.width() + p.x) as usize;
+    seen.clear();
+    seen.resize(world.plane(Layer::Height).len(), None);
+    fringe.clear();
+    fringe.push_back((from, 0));
+    let mut result = None;
     while let Some((at, distance)) = fringe.pop_front() {
+        #[cfg(test)]
+        {
+            expanded += 1;
+        }
         if let Some(goal) = destination(at) {
             let mut path = VecDeque::new();
             let mut n = at;
             while n != from {
-                let (p, d) = seen[&n];
+                let d = seen[index(n)].unwrap();
                 path.push_front(d);
-                n = p;
+                n = world.neighbour(n, d.opposite());
             }
-            return Some((goal, path));
+            result = Some((goal, path));
+            break;
         }
-        if Some(distance) == limit || (at != from && !q.site(at).can_pass) {
+        if Some(distance) == limit || (at != from && !q.can_pass(at)) {
             continue;
         }
         for d in Direction::ALL {
             let n = world.neighbour(at, d);
-            if n == from || seen.contains_key(&n) {
+            if n == from || seen[index(n)].is_some() {
                 continue;
             }
-            seen.insert(n, (at, d));
+            seen[index(n)] = Some(d);
             fringe.push_back((n, distance + 1));
         }
     }
-    None
+    #[cfg(test)]
+    if let Some(t) = timing.as_mut() {
+        t.expanded(expanded);
+    }
+    SCRATCH.set(work);
+    result
 }
 
 impl Logistics {

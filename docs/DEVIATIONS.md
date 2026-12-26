@@ -290,3 +290,52 @@ the existing native Bauhilfe toggle on mouse-down. Gold sends the command
 on release inside the button (`game/controls.cpp:216–237`). Dragging out
 before release can therefore leave different map markers. The temporary
 highlight follows the Gold press and release sequence in both cases.
+
+## M014 · Display sampling and recovery
+
+**Intentional engineering deviation, 26 December 2026.** The native
+display samples an already committed civilian walk between the 8 Hz
+ticks. Gold's signed projection, discrete animation and speed debit still
+define each tick. The display interpolates the two projected endpoints
+in sixteenths, rounding once per axis. This adds no history buffer or
+extra tick of input delay. A turn, a pickup, an idle actor and a missing
+next step cannot generate a speculative leg. The first debit can still
+be visible and nearest-pixel motion can repeat. The [movement tests](M014_VERIFICATION.md)
+compare a held pose, delayed history and bounded forward sampling.
+Exact DOS subframe equivalence remains unresolved.
+
+**Intentional native recovery policy.** Keep the existing reconstruction
+grace and displaced-carrier rules. A returning worker holding a load
+at an admitting home gate with eight occupied slots can look outward
+in bounded land walk order. Require a real vacancy and either an
+unassigned load, its target, or a feasible onward freight path. Walk the
+actual steps and retry placement at flags. A candidate is never a capacity
+reservation. A full chosen flag can require another trip. A failed search
+keeps custody. A free home slot wakes the actor immediately, otherwise
+use the existing revision, management and periodic recovery checks.
+Ordinary carriers still wait or exchange on their own segment. Indoor
+porter tokens cannot use this detour. The change can alter the delivery
+and later actor order in formerly blocked games. It does not authorize
+a new good, storage slot, transport rule or change to a ship's schedule.
+
+The derived adjacency, component labels, heaps, generation tags and
+outdoor scratch replace internal search representations. They must retain
+exact native route and supplier decisions. A disconnected failure now
+reports zero expanded vertices. No new save field or gameplay RNG draw
+is needed. See [Gold evidence](ARCHAEOLOGY.md#m014--routing-and-motion).
+
+**Intentional engineering deviation.** The [frame cost follow-up](M014_FRAME_COSTS.md)
+uses ordered scratch storage during conquest, smaller terrain redraws,
+incremental texture and light sampling and an occupied-tile list during
+interpolation. These change computation
+cost only. The acceptance checks compare the capture ticks and encoded
+saves, rendered pixels and animation cues. No simulation work is deferred
+to a later tick to meet a display budget.
+
+**Intentional engineering deviation.** [M014 pacing](M014_PACING.md)
+moves the final lookup to the optional GL presenter. Readback checks
+preserve the native CPU colors and scaling. The worker search also
+rejects a fixed goal with no possible last step before allocating or
+clearing its search queue. This happens after selection, preserving
+the draw, failed attempt, blocker and retry schedule. No new rule
+excludes water or other closed destinations.

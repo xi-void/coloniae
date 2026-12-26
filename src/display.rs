@@ -203,9 +203,24 @@ impl Screen {
         self.output.begin(&mut self.window);
         self.window.is_open()
     }
+    pub fn present_live(
+        &mut self,
+        frame: settlers2_rs::render::IndexedFrame<'_>,
+    ) -> minifb::Result<()> {
+        let view = self.viewport();
+        let pixels = s2_gl_present::Pixels::Indexed(frame.indices, &frame.palette);
+        if self.output.present_gl(&mut self.window, view, pixels) {
+            return Ok(());
+        }
+        self.present(frame.into_rgb())
+    }
+
     pub fn present(&mut self, frame: &[u32]) -> minifb::Result<()> {
         let view = self.viewport();
-        if self.output.present_gl(&mut self.window, view, frame) {
+        if self
+            .output
+            .present_gl(&mut self.window, view, s2_gl_present::Pixels::Rgb(frame))
+        {
             return Ok(());
         }
         let pixels = self.presenter.scale(view, frame);

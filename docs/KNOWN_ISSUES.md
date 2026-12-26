@@ -5,6 +5,28 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M014 · Movement and returning loads
+
+**Corrected in native tests.** A returning worker carrying a ware could
+wait at a permanently full home flag after a reachable alternative opened.
+The [new regression](M014_VERIFICATION.md) preserves all eight original
+slots, saves and reloads at reconnection and follows the ninth load to its
+physical destination. With all eligible flags full, the worker still waits.
+A newly freed remote slot can take until the next recovery pass to notice.
+
+**Open.** At the start of a step the first speed debit is already visible.
+Very fast playback skips some tick poses, and the final rounded pixels can
+repeat on successive displays. The [frame cost follow-up](M014_FRAME_COSTS.md) found that
+conquest accounted for all four slowest frames in each original 16×
+combat sample. In the [next X270 comparison](M014_PACING.md),
+indexed presentation lowered Full HD 16× p99 from 31.90 to 27.53 ms.
+Two of 1,440 Roman IV pan displays still owed a tick, down from 15.
+Both recovered on the following display. Short-run tails vary. The
+854×480 combat 16× low went from 27.1 to 25.9 FPS across six repeats
+despite lower drawing and submission CPU. Captures can miss a refresh.
+Matched DOS frames and continuous
+human pacing review remain open. M013 acceptance remains independent.
+
 ## M013 · Bottom toolbar
 
 **Corrected.** The four toolbar icons had raised edges that obscured
@@ -212,7 +234,7 @@ archived tick 24,570 copy for `S2_SOLDIER_SAVE` and leave the live slot alone.
 3. At 24,731 both posts have eight reserve soldiers each. Compare
    checkpoints, RNG and orders. Rendering cadence and variable physical
    column widths can still affect perceived smoothness.
-   [M014](MILESTONES.md#m014--pathfinding-worker-movement-and-logistics-optimization)
+   [M014](MILESTONES.md#m014--pathfinding-movement-and-logistics-optimization)
    retains broader navigation and between-tick interpolation work.
 
 ### B01 Building destruction lifecycle

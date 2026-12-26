@@ -316,6 +316,8 @@ impl Logistics {
     }
 
     pub(super) fn reroute(&mut self, net: &Network, removed: bool) {
+        #[cfg(test)]
+        let _timing = crate::profile::time("reroute");
         if removed {
             self.cancel_disconnected(net);
         }
@@ -631,7 +633,7 @@ impl Logistics {
         for i in [5, 0, 1, 2, 3, 4] {
             let d = Direction::ALL[i];
             let to = net.base.world.neighbour(w.node, d);
-            if !net.queries().site(to).can_pass {
+            if !net.queries().can_pass(to) {
                 continue;
             }
             let weight = if matches!(i.abs_diff(w.facing as usize), 1 | 5) {
@@ -650,6 +652,30 @@ impl Logistics {
         w.waiting = Some(Wait::Disconnected);
         self.walk(net, w, choices[usize::from(rng.draw()) % len], false);
         true
+    }
+
+    // A displaced load cannot be put down at a permanently saturated
+    // home entrance. Look for an actual free slot on the same return
+    // network. Do not send indoor porter tokens out as road carriers.
+    fn overflow_path(&self, net: &Network, w: &Worker, id: WareId) -> Option<VecDeque<Direction>> {
+        let target = self.wares[&id].target;
+        let route = net.walk_from(w.home, |f| {
+            !self.full(f)
+                && (target == FlagId::UNASSIGNED
+                    || f == target
+                    || net.freight(f, target, &self.load).is_some())
+        })?;
+        let mut path = VecDeque::new();
+        // Search started at home. Its predecessor chain points back there.
+        for (&end, &id) in route.flags.iter().zip(&route.roads).rev() {
+            let road = net.road(id)?;
+            if road.to == end {
+                path.extend(road.steps.iter().copied());
+            } else {
+                path.extend(road.steps.iter().rev().map(|d| d.opposite()));
+            }
+        }
+        Some(path)
     }
 
     /// Returns false only once this actor has physically passed a door.
@@ -683,7 +709,9 @@ impl Logistics {
         }
 
         if let Some(f) = flag {
-            w.path.clear();
+            if w.cargo.is_none() || f == w.home || !self.full(f) {
+                w.path.clear();
+            }
             if let Some(id) = w.cargo {
                 let v = &self.wares[&id];
                 if v.to_building && v.target == f {
@@ -694,8 +722,20 @@ impl Logistics {
                 if self.put(net, f, id) {
                     w.cargo = None;
                 } else if f == w.home {
-                    w.waiting = Some(Wait::FullFlag);
-                    return true;
+                    if w.duty == Duty::Returning && self.admits(f, w.job) {
+                        if let Some(path) = self.overflow_path(net, w, id) {
+                            w.walk = None;
+                            w.path = path;
+                        } else {
+                            // A free home slot wakes this worker immediately.
+                            // Other options use the existing overland retry.
+                            w.retry_revision = Some(net.revision());
+                        }
+                    }
+                    if w.path.is_empty() {
+                        w.waiting = Some(Wait::FullFlag);
+                        return true;
+                    }
                 }
             }
             if w.porter() && w.cargo.is_none() && self.depots().next().is_none() {
@@ -709,7 +749,7 @@ impl Logistics {
                     w.walk = None;
                 }
             }
-            if f == w.home && self.admits(w.home, w.job) {
+            if w.cargo.is_none() && f == w.home && self.admits(w.home, w.job) {
                 // Returning personnel can enter while a worker leaves.
                 // Neither the dispatch token nor a ware slot is needed.
                 self.store_mut(w.home).door_open = true;
@@ -740,7 +780,7 @@ impl Logistics {
         let world = net.base.world;
         if w.path.front().is_none_or(|&d| {
             let next = world.neighbour(w.node, d);
-            net.flag_at(next).is_none() && !net.queries().site(next).can_pass
+            net.flag_at(next).is_none() && !net.queries().can_pass(next)
         }) {
             if !self.depots().any(|d| self.admits(d.flag, w.job)) {
                 w.waiting = Some(Wait::Disconnected);

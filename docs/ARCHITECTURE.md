@@ -398,11 +398,15 @@ The [display host](DISPLAY_VERIFICATION.md) owns the following boundaries.
   with DRI3 it first tries the small `host/gl` adapter. This isolates the
   dynamic EGL 1.5 and desktop GL 3.3 calls from safe engine code. The
   adapter matches the X11 visual, rejects known software drivers in
-  automatic mode and keeps one context, program and texture. The 32-bit
-  logical RGB frame already includes every layer, palette change and hand.
-  An integer shader samples the exact source pixel at each destination
-  center. Resizing changes viewport parameters. A logical resolution
-  change also changes texture storage. No graphics state enters a save.
+  automatic mode and keeps one context, program and texture. Live play
+  sends the composited indices including the hand as tightly packed R8,
+  plus the rotated 256-color palette. The shader selects the exact source
+  pixel at each destination center, then looks up its RGB. Menus and
+  debug overlays use the same mapping with an RGB upload. Changing
+  logical size or format reallocates the texture. Window resizing only
+  changes the viewport. If GL fails, expand the same frame on the CPU
+  without resampling the pointer or drawing twice. No graphics state
+  enters a save.
 * The CPU path checks the client visual and MIT-SHM
   support. A compatible local server can read an anonymous file descriptor
   containing the complete 32-bit RGB surface. The host compares **final**
@@ -456,7 +460,7 @@ or effects RNG enters canonical state. Explicit bank reload builds the
 replacement before locking, then releases the previous synth after unlocking.
 
 The [audio guide](M011_AUDIO.md) lists resource formats and failure modes.
-For M015–M018, the sequence and timbre loaders are possible consumers of
+For M017–M020, the sequence and timbre loaders are possible consumers of
 namespaced presentation resources. Keep playback preferences host-local.
 No registry, manifest runtime, gameplay callback or mod dependency is added.
 
@@ -539,8 +543,7 @@ surface. These boundaries apply equally to startup, free play and campaigns.
 ## M013 · Vanilla integration in progress
 
 The [verification record](M013_VERIFICATION.md) tracks acceptance. The
-following paths are implemented. The [movement plan](PATHFINDING_AND_MOVEMENT.md)
-remains future work.
+following paths are implemented. See also the [M014 changes](#m014--pathfinding-movement-and-logistics-optimization).
 
 * **Road use.** `roads/usage.rs` holds a sparse, ordered set of positive
   ages, permanent improvements and upgraded flag IDs per topology. The
@@ -763,23 +766,95 @@ merge independent Gold events. Reconsider scheduling changes only with
 tick profiles and equivalent replay results. No external code, timing
 policy, art or balance data has been imported.
 
-### M014 · Pathfinding, Worker Movement and Logistics Optimization
+### M014 · Pathfinding, movement and logistics optimization
 
-**Proposed.** Take M013's verified simulation, movement and campaigns as
-the baseline. Profile network routing, off-road navigation, warehouse
-selection, scheduling and display separately. Evaluate selective invalidation
-against fresh searches after both topology and load changes. Keep route
-decisions, inventory, animation event timing and authoritative motion in
-integer tick order. A renderer may sample completed states using a bounded
-host fraction. It cannot move the simulation, alter occupancy, consume RNG
-or serialize its interpolation history. Test the renderer independently of
-the search implementation. The [M014 plan](PATHFINDING_AND_MOVEMENT.md)
-defines reference comparisons, hardware baselines and release criteria.
-No optimization or interpolation design is selected yet.
+**Roads.** The authoritative topology still owns IDs, geometry, exits,
+occupancy and revision. A lazy index maps live flag IDs to dense slots,
+retains holes for reuse and stores up to six directed edges per vertex.
+It starts cold after deserialization or cloning and is excluded from
+equality, checkpoints and save bytes. Insert, split, unlink and deletion
+update incident adjacency. A land edge change invalidates both land and
+mixed connectivity. Water changes invalidate mixed connectivity alone.
+The next query for those labels floods the graph once. Adding an isolated
+flag only needs a singleton label. A disconnected pair returns without a
+frontier. Connectivity is necessary but the live cost and range still
+decide reachability.
+
+**Search.** Each query borrows independent reusable scratch on the calling
+thread. Nested scorers cannot disturb the outer heap. A generation marks
+visited slots, with a full clear on wrap. Heap order is cost then the same
+recycled discovery slot as M003. A strict improvement keeps its slot,
+and a stale heap record can neither score nor release that slot. The
+predecessor includes the actual road, including for parallel roads.
+One reverse scan tests eligible suppliers and finishes the winning cost
+band for the lowest persistent flag ID. The busy-door check still follows
+selection. The producer's forward search, its ten-customer limit and
+priority function remain separate. No saved route cache can hide a change
+to traffic, ownership, a shortcut or reservation.
+
+**Individual movement.** Outdoor searches reuse a FIFO and a dense array
+of incoming directions, reconstructed through wrapped neighbours. Each
+search clears the active area. Passability uses the same occupancy and
+terrain rules without the separate checks for placing construction.
+This does not change automatic road construction or its RNG. See the
+[engineering comparison](M014_WIDELANDS_COMPARISON.md) for the cost model.
+
+**Freight.** Before an edit, capture the affected road IDs from the
+flag's exits or the road being cut or split. Process actual retirements in
+ID order and keep the existing wider next-hop check for new shortcuts.
+An empty, uncommitted carrier skips the road lookup between its service
+turns. Moving actors, pickup owners and loaded actors keep their existing
+order. A returning worker blocked by eight occupied home slots can walk
+a connected path to a free flag while retaining the same load. See the
+[scope and retry rules](DEVIATIONS.md#m014--display-sampling-and-recovery).
+
+**Display.** The host accumulator supplies a fraction from 0 to 15.
+A visible civilian step can invalidate the frame when that fraction
+changes. Interpolate the projected pixel offsets of the current debit
+and the next one clamped at arrival. Apply the door correction and
+separate signed height shift before sampling. The same anchor feeds
+body, shadow and pose-relative load. Animation, arrival, turns and
+transfers remain tick events. Pausing holds the fraction. Loading starts
+from a fresh host clock. Military and ship paths keep their existing
+sampling conventions. There is no actor history in the renderer.
+
+**Repeated samples.** A live renderer belongs to one replay. A tick,
+camera or map-overlay change rebuilds its list of occupied projected
+tiles, including duplicate views across a seam. Between samples of that
+scene, restore the indexed ground and redraw those tiles in their original
+order. Mark a tile whenever its branch can draw or emit a cue, even if a
+sprite happens to be clipped. Labels belong to building tiles. Repaint
+the desktop and apply the current palette on every sample. When discovery
+or grading changes, bound the old and new projected footprints separately
+within horizontal strips. Replay intersecting faces in each strip. Within each triangle, advance
+the signed texture and light numerators by a constant per-pixel delta.
+Normalize at the original coverage test to avoid cumulative rounding.
+
+**Occupation.** When origins change, a scratch bit mask collects the
+union of claims and affected disks in x-major `Node` order. The existing
+row-major flood field also holds previous overlay values. Absence falls
+back to the imported planes. Explicit owner 7 and false border entries
+override them. Compare interior loss only after marking both ends of all
+edges. Publish the sparse overlays before removing exposed buildings and
+pruning roads. Neither scratch representation survives the operation.
+
+**Outdoor work.** A worker can start on a closed node and finish on a
+closed target. For a fixed target, check its six wrapped neighbors
+before starting the queue. At least one must be the start or permit
+passage, unless the worker is already at the target. Recheck against
+the live topology on every attempt. Keep the original breadth-first
+walk, direction order and step bound for all remaining cases. Rescue
+searches with several possible destinations still use the full queue.
+
+See the [pacing investigation](M014_PACING.md),
+[frame cost follow-up](M014_FRAME_COSTS.md) and
+[verification record](M014_VERIFICATION.md) for measured costs
+and unresolved checks. [M015 and M016](MILESTONES.md#upcoming-vanilla-work)
+cover siege mechanics and AI respectively.
 
 ## Future extensions
 
-After M014 verification, [M015–M018](MILESTONES.md#future-extension-work)
+After M016 verification, [M017–M020](MILESTONES.md#future-extension-work)
 cover profiles and catalogs, economy and presentation extensions, larger maps
 and scenarios, then optional scripting evaluation. The [modding proposal](MODDING_ARCHITECTURE.md)
 preserves the default Gold profile, read-only adapters, native save

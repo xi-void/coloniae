@@ -119,6 +119,8 @@ impl Fleet {
         from: Node,
         port: Node,
     ) -> Option<VecDeque<Node>> {
+        #[cfg(test)]
+        let _timing = crate::profile::time("sea_route");
         let w = net.base.world;
         let chart = self.seas(net);
         let sea = chart.components[index(w, from)];

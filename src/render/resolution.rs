@@ -7,6 +7,11 @@ pub struct Resolution {
 }
 
 impl Resolution {
+    // Exercise native-size drawing without adding a player setting.
+    #[cfg(test)]
+    pub(crate) const fn full_hd_fixture() -> Self {
+        Self { w: 1920, h: 1080 }
+    }
     pub const VGA: Self = Self { w: 640, h: 480 };
     pub const ALL: [Self; 6] = [
         Self::VGA,

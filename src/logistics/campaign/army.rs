@@ -1007,6 +1007,8 @@ impl Campaign {
         frame: u16,
         rng: &mut GameplayRng,
     ) {
+        #[cfg(test)]
+        let _timing = crate::profile::time("military");
         if review_due(frame) {
             self.reinforce(net, l)
         }

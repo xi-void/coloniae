@@ -355,6 +355,12 @@ impl<'a> Queries<'a> {
         self.occupancy(n, self.terrain(n)) == Occupancy::Clear && !self.near_flag(n)
     }
 
+    /// Same occupancy decision as Site::can_pass. A walker has no need
+    /// for the surrounding construction footprint or entrance checks.
+    pub(crate) fn can_pass(self, n: Node) -> bool {
+        self.occupancy(n, self.terrain(n)) != Occupancy::Closed
+    }
+
     /// Recompute from local facts rather than trusting the editor's cached size.
     pub fn site(self, n: Node) -> Site {
         let w = self.world;

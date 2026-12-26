@@ -781,6 +781,8 @@ impl Logistics {
     }
 
     pub(super) fn production(&mut self, net: &mut Network, rng: &mut GameplayRng, update: bool) {
+        #[cfg(test)]
+        let _timing = crate::profile::time("production");
         use BuildingKind::*;
         self.fill_reserve();
         let ids: Vec<_> = self.works.buildings.keys().copied().collect();

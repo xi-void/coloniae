@@ -2387,6 +2387,22 @@ fn live_frames_match_fresh_worlds_and_sample_the_hand_without_moving_the_selecti
         1234,
     )
     .unwrap();
+    // Keep an actual loaded carrier on screen while the overlay keys and
+    // substeps change, including a return to the tick boundary.
+    settlers2_rs::logistics::schedule_delivery(&mut run).unwrap();
+    let moving = |run: &Replay| {
+        run.logistics()
+            .unwrap()
+            .workers()
+            .any(|w| w.motion.is_some() && w.cargo.is_some())
+    };
+    for _ in 0..512 {
+        if moving(&run) {
+            break;
+        }
+        run.step();
+    }
+    assert!(moving(&run));
     let mode = Resolution::ALL[3];
     let mut ui = Interface::with_resolution(InterfaceArt::load(&dir, &gfx).unwrap(), mode);
     let mut scene = Renderer::with_resolution(run.world(), &gfx, mode);
@@ -2416,7 +2432,9 @@ fn live_frames_match_fresh_worlds_and_sample_the_hand_without_moving_the_selecti
         let before = run.checkpoint();
         ui.input(&run, &mut c, &flags, Some((208 + step, 120)), false, false);
         let mut fresh = Renderer::with_resolution(run.world(), &gfx, mode);
-        for cycle in [0, 3, 5] {
+        for (cycle, fraction) in [(0, 0), (3, 7), (5, 15), (5, 15), (0, 0)] {
+            scene.motion_substep(fraction);
+            fresh.motion_substep(fraction);
             let frame = scene.draw_live(c, cycle, &run, art, &ui, || None);
             assert!(frame == fresh.draw_play(c, cycle, &run, &flags, &workers, &ui));
             assert_eq!(scene.cues(), fresh.cues());
@@ -2452,9 +2470,9 @@ fn live_frames_match_fresh_worlds_and_sample_the_hand_without_moving_the_selecti
 #[ignore = "requires German Gold and a private copy of Roman II at tick 49396"]
 fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
     use settlers2_rs::{
-        assets::Workers,
+        assets::{InterfaceArt, Workers},
         logistics::{campaign::Order, BuildingKind, GoldStart, Job, Stock},
-        render::Resolution,
+        render::{Interface, Resolution},
         sim::replay::{save::Save, Outcome},
     };
     let Some(path) = std::env::var_os("S2_DISPATCH_SAVE") else {
@@ -2487,6 +2505,7 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
     let flags = FlagSprites::load(&dir, map.set).unwrap();
     let workers = Workers::load(&dir, &gfx, &flags).unwrap();
     let size = Resolution::ALL[3];
+    let ui = Interface::with_resolution(InterfaceArt::load(&dir, &gfx).unwrap(), size);
     for (strong, wins) in [(false, 2), (true, 3)] {
         let mut run = Save::read(std::path::Path::new(&path))
             .unwrap()
@@ -2539,6 +2558,16 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
                         "terrain or border mismatch at {tick}"
                     );
                     assert_eq!(scene.cues(), cold.cues());
+                    for fraction in [0, 11, 15, 2, 0] {
+                        scene.motion_substep(fraction);
+                        cold.motion_substep(fraction);
+                        assert!(
+                            scene.draw_live(view, 3, &run, (&flags, &workers), &ui, || None)
+                                == cold.draw_play(view, 3, &run, &flags, &workers, &ui),
+                            "combat resample at {tick} fraction {fraction}"
+                        );
+                        assert_eq!(scene.cues(), cold.cues());
+                    }
                 }
             }
             if dt == 1 {

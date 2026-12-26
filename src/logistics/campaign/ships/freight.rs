@@ -342,6 +342,8 @@ impl Fleet {
         frame: u16,
         docked: &[usize],
     ) {
+        #[cfg(test)]
+        let _timing = crate::profile::time("maritime_freight");
         let received = !l.harbor_receipts.is_empty();
         self.freight.receipts(l);
         self.prune_inland(l);

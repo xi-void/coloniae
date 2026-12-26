@@ -186,7 +186,11 @@ impl World {
         self.height
     }
 
+    #[inline]
     pub fn wrap(&self, n: Node) -> Node {
+        if (n.x as u32) < self.width as u32 && (n.y as u32) < self.height as u32 {
+            return n;
+        }
         Node {
             x: n.x.rem_euclid(self.width),
             y: n.y.rem_euclid(self.height),
@@ -291,6 +295,25 @@ mod tests {
             }
         }
         assert_eq!(w.wrap(Node { x: -17, y: 12 }), Node { x: 7, y: 0 });
+    }
+
+    #[test]
+    fn wrapping_preserves_canonical_and_distant_coordinates() {
+        let w = World::new(13, 10).unwrap();
+        let coords = [i32::MIN, -257, -1, 0, 1, 9, 10, 12, 13, 256, i32::MAX];
+        for x in coords {
+            for y in coords {
+                let n = Node { x, y };
+                let expected = Node {
+                    x: x.rem_euclid(w.width()),
+                    y: y.rem_euclid(w.height()),
+                };
+                assert_eq!(w.wrap(n), expected);
+                for d in Direction::ALL {
+                    assert_eq!(w.neighbour(n, d), w.wrap(expected.adjacent(d)));
+                }
+            }
+        }
     }
 
     #[test]

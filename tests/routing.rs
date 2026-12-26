@@ -40,6 +40,19 @@ fn seeded_weighted_graph_matches_independent_distances_after_edits() {
     let tied = net.route(g.ids[0], g.ids[11], Mode::Walk).unwrap();
     assert_eq!(tied.route.unwrap().flags, [g.ids[0], g.ids[10], g.ids[11]]);
     for pass in 0..3 {
+        let mut probes = Stream(SEED);
+        for _ in 0..64 {
+            let (a, b) = (probes.next() % 100, probes.next() % 100);
+            let limit = [0, 12, 65, 250][probes.next() % 4];
+            for mode in [Mode::Walk, Mode::Ware] {
+                assert_eq!(
+                    net.search(g.ids[a], g.ids[b], mode, limit, &g.load)
+                        .unwrap()
+                        .route,
+                    slot_path(&net, &g, a, b, mode, limit)
+                );
+            }
+        }
         for start in [0, 17, 50, 94] {
             for mode in [Mode::Walk, Mode::Ware] {
                 let costs = reference(&g, start, mode == Mode::Ware);
@@ -84,5 +97,68 @@ fn seeded_weighted_graph_matches_independent_distances_after_edits() {
                 net.apply(0, Edit::RemoveRoad(id)).unwrap();
             }
         }
+    }
+}
+
+// Slow slot-by-slot control for the complete ordered path. Independent of
+// the dense index and heap, including after both halves become connected.
+fn slot_path(
+    net: &Network,
+    g: &Grid,
+    from: usize,
+    to: usize,
+    mode: Mode,
+    limit: u32,
+) -> Option<settlers2_rs::roads::Route> {
+    use settlers2_rs::roads::Route;
+    let mut slots = vec![Some(to)];
+    let mut closed = vec![false; g.ids.len()];
+    let mut distances = vec![u32::MAX; g.ids.len()];
+    let mut parent = vec![None; g.ids.len()];
+    distances[to] = 0;
+    loop {
+        let (cost, slot, i) = slots
+            .iter()
+            .enumerate()
+            .filter_map(|(s, &v)| v.map(|i| (distances[i], s, i)))
+            .min()?;
+        if i == from {
+            let mut path = Route {
+                flags: vec![g.ids[i]],
+                roads: Vec::new(),
+                cost,
+            };
+            let mut at = i;
+            while let Some((j, id)) = parent[at] {
+                path.flags.push(g.ids[j]);
+                path.roads.push(id);
+                at = j;
+            }
+            return Some(path);
+        }
+        closed[i] = true;
+        for id in net.flag(g.ids[i]).unwrap().exits.iter().flatten() {
+            let &(a, b, _, weight) = g.edges.iter().find(|e| e.2 == *id).unwrap();
+            let j = if i == a { b } else { a };
+            let next = cost
+                + if mode == Mode::Walk {
+                    2
+                } else {
+                    weight + g.queue[j]
+                };
+            if closed[j] || next > limit || next >= distances[j] {
+                continue;
+            }
+            if distances[j] == u32::MAX {
+                if let Some(empty) = slots.iter_mut().find(|v| v.is_none()) {
+                    *empty = Some(j);
+                } else {
+                    slots.push(Some(j));
+                }
+            }
+            distances[j] = next;
+            parent[j] = Some((i, *id));
+        }
+        slots[slot] = None;
     }
 }

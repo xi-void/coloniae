@@ -276,10 +276,15 @@ impl Logistics {
     }
 
     fn service(&mut self, net: &mut Network, w: &mut Worker, r: RoadId) {
+        // An empty carrier without a claim only examines its road on
+        // its original service phase. Preserve every loaded/claimed pass.
+        if w.cargo.is_none() && w.pickup.is_none() && !(self.tick + w.id.0).is_multiple_of(3) {
+            return;
+        }
         let road = net.road(r).unwrap();
         let pos = net.offset(r, w.node).unwrap();
         let len = road.steps.len();
-        let mut target = pos;
+        let target;
         if let Some(id) = w.cargo {
             let f = w.goal.unwrap();
             target = if f == road.from { 0 } else { len };
@@ -326,7 +331,7 @@ impl Logistics {
                 w.last_progress = self.tick;
                 return;
             }
-        } else if (self.tick + w.id.0).is_multiple_of(3) {
+        } else {
             let usage = self.load.usage(r);
             if let Some((f, id)) = self.select(road, r, pos) {
                 self.load.busy(r, usage.saturating_add(1));
@@ -334,6 +339,7 @@ impl Logistics {
                 w.pickup = Some(id);
                 w.goal = Some(f);
                 // RunCarrier claims now and starts approaching on next idle.
+                return;
             } else {
                 self.load.busy(r, usage.saturating_sub(10));
                 target = len / 2;

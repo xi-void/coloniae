@@ -1,7 +1,11 @@
 //! Gold's bounded backward cost search. The key after cost is a temporary
 //! discovery slot, not a flag ID. Slots are reused only after expansion.
 use super::{Error, FlagId, Kind, Network, RoadId};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::Cell,
+    cmp::Reverse,
+    collections::{BTreeMap, BinaryHeap},
+};
 
 pub const FIND_LIMIT: u32 = 250;
 
@@ -72,11 +76,44 @@ pub struct Search {
     pub stats: Stats,
 }
 
+#[derive(Default, Clone, Copy)]
 struct Visit {
+    epoch: u32,
     cost: u32,
     slot: usize,
-    via: Option<(FlagId, RoadId)>,
+    via: Option<(usize, RoadId)>,
     closed: bool,
+}
+
+#[derive(Default)]
+struct Workspace {
+    visits: Vec<Visit>,
+    epoch: u32,
+    open: BinaryHeap<Reverse<(u32, usize, usize)>>,
+    free: BinaryHeap<Reverse<usize>>,
+}
+thread_local! {
+    static WORK:Cell<Workspace>=Cell::default();
+}
+impl Workspace {
+    fn begin(&mut self, n: usize) {
+        self.open.clear();
+        self.free.clear();
+        if self.visits.len() < n {
+            self.visits.resize(n, Visit::default());
+        }
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.visits.fill(Visit::default());
+            self.epoch = 1;
+        }
+    }
+}
+
+enum Decision {
+    Continue,
+    Finish,
+    Route,
 }
 
 impl Network<'_> {
@@ -113,7 +150,79 @@ impl Network<'_> {
     ) -> Result<Search, Error> {
         let owner = self.flag(from).ok_or(Error::MissingFlag)?.flag.owner;
         self.owned(owner, to)?;
-        Ok(self.scan(to, mode, limit, load, water, |f, _| f == from))
+        let g = self.state.graph();
+        if g.component(from, water) != g.component(to, water) {
+            return Ok(Search {
+                revision: self.revision(),
+                route: None,
+                stats: Stats::default(),
+            });
+        }
+        Ok(self.scan(to, mode, limit, load, water, |f, _| {
+            if f == from {
+                Decision::Route
+            } else {
+                Decision::Continue
+            }
+        }))
+    }
+
+    /// Return the first qualifying walk back to the origin in range order.
+    pub(crate) fn walk_from(
+        &self,
+        origin: FlagId,
+        accept: impl Fn(FlagId) -> bool,
+    ) -> Option<Route> {
+        self.flag(origin)?;
+        self.scan(
+            origin,
+            Mode::Walk,
+            FIND_LIMIT,
+            &Load::default(),
+            false,
+            |f, _| {
+                if accept(f) {
+                    Decision::Route
+                } else {
+                    Decision::Continue
+                }
+            },
+        )
+        .route
+    }
+
+    /// The scoring rule for stores is (cost, persistent flag ID). Scan
+    /// backwards once and finish the entire winning cost band. A temporary
+    /// discovery slot breaks path ties, never supplier ties.
+    pub(crate) fn supplier(
+        &self,
+        to: FlagId,
+        mode: Mode,
+        load: &Load,
+        candidates: impl Iterator<Item = FlagId>,
+    ) -> Option<FlagId> {
+        let owner = self.flag(to)?.flag.owner;
+        let g = self.state.graph();
+        let mut sources = candidates.filter(|&f| {
+            self.owned(owner, f).is_ok() && g.component(f, false) == g.component(to, false)
+        });
+        let first = sources.next()?;
+        let mut others: Vec<_> = sources.collect();
+        others.sort_unstable();
+        let mut best: Option<(u32, FlagId)> = None;
+        self.scan(to, mode, FIND_LIMIT, load, false, |f, cost| {
+            if best.is_some_and(|(c, _)| cost > c) {
+                return Decision::Finish;
+            }
+            if first == f || others.binary_search(&f).is_ok() {
+                best = Some(best.map_or((cost, f), |prev| prev.min((cost, f))));
+                if others.is_empty() || cost == 0 {
+                    return Decision::Finish;
+                }
+            }
+            Decision::Continue
+        });
+        best.map(|(_, f)| f)
     }
 
     /// Walk outwards from a producer. The first ten eligible destinations
@@ -137,7 +246,11 @@ impl Network<'_> {
                 }
                 tries += 1;
             }
-            tries == 10
+            if tries == 10 {
+                Decision::Finish
+            } else {
+                Decision::Continue
+            }
         });
         best
     }
@@ -149,8 +262,10 @@ impl Network<'_> {
         limit: u32,
         load: &Load,
         water: bool,
-        mut stop: impl FnMut(FlagId, u32) -> bool,
+        mut stop: impl FnMut(FlagId, u32) -> Decision,
     ) -> Search {
+        #[cfg(test)]
+        let mut timing = crate::profile::time("road_search");
         let mut result = Search {
             revision: self.revision(),
             route: None,
@@ -159,87 +274,109 @@ impl Network<'_> {
                 ..Stats::default()
             },
         };
-        let mut visits = BTreeMap::from([(
-            to,
-            Visit {
-                cost: 0,
-                slot: 0,
-                via: None,
-                closed: false,
-            },
-        )]);
-        let mut open = BTreeSet::from([(0u32, 0usize, to)]);
-        let mut free = BTreeSet::new();
-        let mut next_slot = 1usize;
-        while let Some((cost, slot, here)) = open.pop_first() {
-            if stop(here, cost) {
-                let mut path = Route {
-                    flags: vec![here],
-                    roads: Vec::new(),
-                    cost,
-                };
-                let mut at = here;
-                while let Some((next, road)) = visits[&at].via {
-                    path.roads.push(road);
-                    path.flags.push(next);
-                    at = next;
-                }
-                result.route = Some(path);
-                break;
+        let graph = self.state.graph();
+        let start = graph.slots[&to];
+        // Take and return scratch, so even nested queries from a scorer
+        // get independent storage. A cold workspace is always equivalent.
+        let mut work = WORK.take();
+        work.begin(graph.nodes.len());
+        let Workspace {
+            visits,
+            epoch,
+            open,
+            free,
+        } = &mut work;
+        visits[start] = Visit {
+            epoch: *epoch,
+            ..Visit::default()
+        };
+        open.push(Reverse((0, 0, start)));
+        let mut next_slot = 1;
+        let mut pending = 1;
+        while let Some(Reverse((cost, slot, i))) = open.pop() {
+            // A strict improvement leaves an obsolete heap entry. It must
+            // neither invoke the customer callback nor free a slot twice.
+            if visits[i].cost != cost {
+                continue;
             }
-            visits.get_mut(&here).unwrap().closed = true;
+            let node = &graph.nodes[i];
+            match stop(node.flag, cost) {
+                Decision::Finish => break,
+                Decision::Route => {
+                    let mut path = Route {
+                        flags: vec![node.flag],
+                        roads: Vec::new(),
+                        cost,
+                    };
+                    let mut at = i;
+                    while let Some((next, road)) = visits[at].via {
+                        path.roads.push(road);
+                        path.flags.push(graph.nodes[next].flag);
+                        at = next;
+                    }
+                    result.route = Some(path);
+                    break;
+                }
+                Decision::Continue => {}
+            }
+            visits[i].closed = true;
             result.stats.expanded += 1;
-            for &id in self.state.flags[&here].exits.iter().flatten() {
-                let segment = &self.state.roads[&id];
-                if !water && segment.kind == Kind::Water {
+            pending -= 1;
+            for edge in node.exits.iter().flatten() {
+                if !water && edge.kind == Kind::Water {
                     continue;
                 }
-                let next = segment.other(here).unwrap();
-                if visits.get(&next).is_some_and(|v| v.closed) {
+                let visit = &mut visits[edge.next];
+                let known = visit.epoch == *epoch;
+                if known && visit.closed {
                     continue;
                 }
-                // The entered flag in a backward search is nearer the sender.
+                // Enter the neighbour nearer the sender, not the current
+                // flag. Both congestion terms are live for every search.
                 let extra = if mode == Mode::Ware {
-                    load.penalty(id, next)
+                    load.penalty(edge.road, graph.nodes[edge.next].flag)
                 } else {
                     0
                 };
-                let weight = segment.steps.len() as u32 + extra;
+                let weight = edge.steps + extra;
                 if weight > limit - cost {
                     result.stats.over_limit += 1;
                     continue;
                 }
                 let candidate = cost + weight;
-                let rank = if let Some(old) = visits.get(&next) {
-                    if candidate == old.cost {
+                let rank = if known {
+                    if candidate == visit.cost {
                         result.stats.equal_cost += 1;
                     }
-                    if candidate >= old.cost {
+                    if candidate >= visit.cost {
                         continue;
                     }
                     result.stats.improved += 1;
-                    open.remove(&(old.cost, old.slot, next));
-                    old.slot
+                    visit.slot
                 } else {
-                    free.pop_first().unwrap_or_else(|| {
+                    pending += 1;
+                    free.pop().map(|Reverse(s)| s).unwrap_or_else(|| {
                         let s = next_slot;
                         next_slot += 1;
                         s
                     })
                 };
-                visits.insert(
-                    next,
-                    Visit {
-                        cost: candidate,
-                        slot: rank,
-                        via: Some((here, id)),
-                        closed: false,
-                    },
-                );
-                open.insert((candidate, rank, next));
+                *visit = Visit {
+                    epoch: *epoch,
+                    cost: candidate,
+                    slot: rank,
+                    via: Some((i, edge.road)),
+                    closed: false,
+                };
+                open.push(Reverse((candidate, rank, edge.next)));
             }
-            free.insert(slot);
-            result.stats.peak_frontier = result.stats.peak_frontier.max(open.len());
+            free.push(Reverse(slot));
+            result.stats.peak_frontier = result.stats.peak_frontier.max(pending);
+        }
+        WORK.set(work);
+        #[cfg(test)]
+        if let Some(span) = &mut timing {
+            span.expanded(result.stats.expanded);
         }
         result
     }
@@ -249,4 +386,16 @@ impl Load {
     pub(crate) fn consistent(&self, net: &Network, waiting: &BTreeMap<FlagId, u8>) -> bool {
         self.waiting == *waiting && self.busy.keys().all(|&id| net.road(id).is_some())
     }
+}
+
+#[test]
+fn epoch_wrap_clears_marks_beyond_the_current_network() {
+    let mut w = Workspace::default();
+    w.begin(24);
+    w.visits[23].epoch = 1;
+    w.visits[23].closed = true;
+    w.epoch = u32::MAX;
+    w.begin(2);
+    assert_eq!(w.epoch, 1);
+    assert_ne!(w.visits[23].epoch, w.epoch);
 }

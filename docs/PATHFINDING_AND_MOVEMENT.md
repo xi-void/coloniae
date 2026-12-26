@@ -1,30 +1,32 @@
 # M014 — Pathfinding, Worker Movement and Logistics Optimization
 
-**Plan only.** Start after the [M013 vanilla review](MILESTONES.md#m013--vanilla-fidelity-stability-and-refinement).
-The goal is smooth motion and predictable, scalable transportation on large
-settlements without changing who works, which consignment arrives, or when
-it arrives. No search algorithm, cache, renderer change or numerical
-performance target has been selected.
+**Native release under review, 26 December 2026.** The control is
+`89d730f06a55119b7f31518e893357f37feb35f9`, including the toolbar
+correction and intermediate shipping. [M013 campaign acceptance](MILESTONES.md#m013--vanilla-fidelity-stability-and-refinement)
+continues separately. See the [measurements and remaining checks](M014_VERIFICATION.md)
+and the [source-level comparison](M014_WIDELANDS_COMPARISON.md).
+Later comparisons use successive working M014 builds for
+[combat and interpolation](M014_FRAME_COSTS.md) and
+[Full HD and Roman IV pacing](M014_PACING.md).
 
 ## Scope and dependencies
 
-M013 supplies verified campaign journeys, known defects, reference captures
-and a release baseline. Freeze that baseline and its seeds before comparing
-candidates. Recheck the map, manifest of external installation files, engine
-revision and scenario inputs. Record any unresolved issue separately from
-a regression introduced during M014.
+The baseline already has donkey service, congestion exchange, scheduled gate
+turns, explicit pickup claims, interrupted order redistribution, shared
+military approaches, sea components, sleeping vessels, automatic freight and
+player-defined trade. Preserve those systems. The inventory below describes
+the M013 control before the M014 changes. Downstream users are
+[M015 siege warfare and M016 planning](MILESTONES.md#upcoming-vanilla-work),
+then [M017–M020](MODDING_ARCHITECTURE.md#extension-milestones).
 
-M014 precedes [M015–M018](MODDING_ARCHITECTURE.md#extension-milestones).
-Provide reproducible vanilla scenarios, a description of route dependencies
-and tests for movement, saves and redraw independence. M015 can reuse them
-for profile isolation, M016 for content and cosmetic changes, M017 for larger
-worlds and scenario edits, and M018 for any deterministic script boundary.
-Keep package discovery, content schemas and scripting out of M014.
+M014 uses a derived graph, reusable search storage, separate connectivity
+by mode and one reverse search per supplier decision. Outdoor walks avoid
+construction eligibility checks. Only the current physical worker step is
+sampled at display time. See [architecture](ARCHITECTURE.md#m014--pathfinding-movement-and-logistics-optimization).
+The remaining candidate and acceptance sections describe evaluation criteria.
+No performance target or gameplay change follows from a benchmark alone.
 
-## Current implementation and audit starting points
-
-This is a reading of the M012 working tree. Repeat the inventory on M013.
-Potential costs below are hypotheses until measured.
+## Control implementation and audit starting points
 
 | Concern | Current path | What to measure or verify |
 |---|---|---|
@@ -34,7 +36,7 @@ Potential costs below are hypotheses until measured.
 | Workers, construction and recovery | `travel.rs` advances physical steps and carrier service. `industry.rs` assigns builders. `forestry.rs` handles workplace approaches and off-road paths. `recovery.rs` keeps identity and cargo during interruption. | Trace handoffs, bounded detours, repeated searches during evacuation, retries after edits and any needless reversals. Check approach, work, dismissal and return separately. |
 | Scouts and geologists | `src/logistics/campaign/field.rs` resolves requests, routes to a flag, chooses reachable field sites and schedules exploration or digging. | Count candidate probes, repeated reachability work, RNG calls and target conflicts. Preserve sight, survey results and actual visit order. |
 | Troops, ports and ships | `campaign/army.rs`, `ships.rs` and `field.rs` use road approaches, terrain paths and separate timed journeys. | Check ownership, marches, canceled objectives, boarding, berth selection, water connectivity and landing. Verify each travel mode's passability and timing. |
-| Simulation and display | `src/sim.rs` retains elapsed time. `src/sim/replay.rs` applies ordered commands. `src/render/settlement.rs` already projects fractional worker steps from integer motion, including door shifts, signed height differences and seam-local offsets. | Compare discrete poses with display-time samples. Measure tick boundaries, stalls and frame pacing. Preserve installed animation frames and Gold projection at exact tick boundaries. |
+| Simulation and display | `src/sim.rs` retains elapsed time. `src/sim/replay.rs` applies ordered commands. `src/render/settlement.rs` projects integer-tick worker progress and samples military and ship substeps, including door shifts, signed height differences and seam-local offsets. | Compare discrete poses with display-time samples. Measure tick boundaries, stalls and frame pacing. Preserve installed animation frames and Gold projection at exact tick boundaries. |
 
 The [M003 routing report](M003_VERIFICATION.md), [M004 transport report](M004_VERIFICATION.md)
 and [M005 cancellation checks](M005_VERIFICATION.md) provide small controls.
@@ -61,6 +63,10 @@ promotion threshold, optional mechanics and visuals cannot establish Gold
 behavior. See [the road use trace](M012_ROAD_USAGE.md).
 
 ### Widelands engineering review
+
+The [complete investigation](M014_WIDELANDS_COMPARISON.md) supersedes
+the initial hypotheses below. For M014, Widelands is the primary external
+engineering comparison and RttR complements it on Settlers-specific issues.
 
 **Secondary engineering evidence only.** Reviewed the local checkout at
 `/home/anon/Work/widelands/`, revision
@@ -139,8 +145,7 @@ concurrency.
 
 Keep one human per staffed land segment, a distinct donkey role for eligible
 upgraded roads, eight ware slots per flag, real consignments and physical
-worker steps. Automatic donkey service remains a native gap in M012. Check
-its status against M013 before benchmarking it. Never add helpers to the
+worker steps. M013 added [automatic donkey service](M013_DONKEYS.md). Never add helpers to the
 same segment to hide congestion. Do not teleport workers or wares.
 
 Drive empty, partial, fully occupied and reserved entrances with simultaneous
@@ -181,8 +186,7 @@ Establish representative control runs before proposing binding targets.
 | Edit stress | Proposed scripted cuts, splits, ownership changes, evacuations and reconnections at fixed ticks, including a wrapped seam | How local is recovery? Which events cause worst-case delays? |
 | Extended and campaign | Repeated long production cycles, frame wraps, snapshot reloads, Roman II and the M013 campaign suite | Are queues, memory, jobs and progression stable? |
 
-Start with [existing release commands](../README.md#verify). The proposed
-workloads require future fixtures. Report mean, p95, p99 and worst simulation
+Start with [existing release commands](../README.md#verify). Compare the synthetic active populations with ordinary recruitment separately. Report mean, p95, p99 and worst simulation
 tick times, route requests per tick, cost and nodes visited by query type,
 cache hits, misses, invalidations and rebuilds, peak RSS and retained memory.
 Measure worker trips and delivered wares per simulated minute, latency,

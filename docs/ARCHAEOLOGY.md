@@ -1621,3 +1621,67 @@ across control changes, both map sizes and window restoration. Two Roman
 harbor views matched both light layers at the corresponding phases.
 The other nations have file evidence. See [native acceptance](M013_SEAFARING_PRESENTATION.md)
 and [D82](DEVIATIONS.md#d82--landkarte-and-harbor-lights).
+
+## M014 · Routing and motion
+
+26 December 2026. Source locations below refer to the reconstructed
+German Gold tree. [M003](#m003-flag-and-road-network), [M012 recovery](M012_RECOVERY.md)
+and [M013 freight](M013_FREIGHT.md) supply earlier evidence.
+
+**Verified original behavior.** In `range.cpp` 149–254, 283–392 and
+394–495 follow the range initialization, cheapest temporary entry,
+successive exits, distance and load terms, predecessor update and path
+readout. Find works back from the requested end. The side of a flag at
+which the penalty is taken matters. The first equal predecessor survives.
+For the native ordered supplier comparison retain the existing secondary
+flag ID rule. A closest store and a free departure slot answer separate
+questions. See `transport.cpp` around 175, 277, 361 and 453 for placement,
+recipient choice, dispatch and cancellation.
+
+**Verified original behavior.** Follow `road_carrier.cpp` from RunCarrier
+around 109 through the phased examination near 158 and the loaded end
+checks around 265. An empty road turn depends on figure ID and game
+time modulo three. Pickup and loaded work have their own branches.
+Check a return load at the full end before treating congestion as a
+dead end. See `trans.cpp` 414–522 and `chaot.cpp` 153–266 for interruption
+and wandering. These paths do not establish the native rescue guarantees.
+
+**Verified original behavior.** In `figures.cpp` 101–127 and 420–505
+follow the logical destination, direction, speed selection and remaining
+step. The drawing path through `mapview.cpp` around 1253 and
+`mapdraw.cpp` DrawMapFigure from 819 offsets the destination by the
+remaining step. Preserve arithmetic right shifts on negative products,
+separate height and planar terms, entrance shifts, facing and sprite
+phase. An adjacent offset remains local when map coordinates wrap.
+The installed art supplies the relative load and shadow placement.
+
+**Verified original behavior.** The occupation code in `game/owner.cpp`
+634–824 and 1075–1175 distinguishes the protected post and entrance,
+strength falling with distance and the border formed by neighboring
+triangles. Preserve the incumbent on an equal claim. In `mapview.cpp`
+285–350, 405–565 and 1069–1253, later rows can draw across earlier
+figures. A moving worker cannot simply be placed on top of a finished
+map. The [native follow-up](M014_FRAME_COSTS.md) checks those constraints
+with conquest saves and full redraws. The same file at 780–895
+supplies road texture and shading inputs. The cache and incremental
+barycentric evaluation are native engineering choices. The direct pixel
+oracle checks native arithmetic, leaving DOS scan conversion open.
+
+**Verified original behavior.** `game/trans.cpp:1096–1120` advances
+figures before building work, scheduled when the frame plus two is
+divisible by 48. In `game/mapaimer.cpp:75–85,116–128` a map walk has a
+bound and can fail. The fisher uses a distinct destination argument.
+The [Roman IV investigation](M014_PACING.md) checks an equivalent early
+failure in the native walk. Equivalence to every DOS search tie remains
+unresolved. `game/display.cpp:68–71,124–136` and
+`game/palette.cpp:626–694` establish the two independent palette ranges
+and timer gate. The host can look up the final color after selecting a
+logical pixel because it samples a single index.
+
+**Inferred behavior and unresolved uncertainty.** Equal outcomes in
+the native route oracle and installation runs establish regression
+coverage. They cannot establish original DOS pacing on a particular
+machine or match every pickup, doorway and recovery pose. No new matched
+DOS observation was made. [Native deviations](DEVIATIONS.md#m014--display-sampling-and-recovery)
+cover sampling and recovery. The [Widelands comparison](M014_WIDELANDS_COMPARISON.md)
+records secondary engineering evidence separately.

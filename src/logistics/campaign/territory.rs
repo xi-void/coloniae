@@ -244,21 +244,44 @@ impl Campaign {
             #[derive(Clone, Copy, Default)]
             struct Cell {
                 claim: Option<(u8, u8)>,
+                previous_owner: Option<u8>,
+                previous_border: Option<bool>,
                 visited: usize,
                 border: bool,
                 edges: u8,
             }
             let index = |n: Node| (n.y * w.width() + n.x) as usize;
             let mut field = vec![Cell::default(); (w.width() * w.height()) as usize];
-            let mut dirty: Vec<_> = net.state.claims.keys().copied().collect();
+            // Node sorts by x, then y. A bit per cell coalesces overlapping
+            // disks and lets us emit the same ordered union without sorting.
+            let height = w.height() as usize;
+            let mut touched = vec![0u64; field.len().div_ceil(64)];
+            let mut touch = |n: Node| {
+                let bit = n.x as usize * height + n.y as usize;
+                touched[bit / 64] |= 1 << (bit % 64);
+            };
+            // Overlay values include explicit unowned (7) and false. Missing
+            // keys still fall back to the original map planes.
+            for (&n, &owner) in &net.state.claims {
+                touch(n);
+                field[index(n)].previous_owner = Some(owner);
+            }
+            for (&n, &border) in &net.state.borders {
+                field[index(n)].previous_border = Some(border);
+            }
+            let incumbent = |n, cell: &Cell| {
+                cell.previous_owner
+                    .or_else(|| w.owner(n))
+                    .filter(|&p| p != 7)
+            };
             for (&n, &(p, radius)) in &origins {
                 let gate = w.neighbour(n, Direction::SouthEast);
                 for center in [n, gate] {
-                    dirty.push(center);
+                    touch(center);
                     field[index(center)].claim = Some((p, 255));
                     for d in Direction::ALL {
                         let t = w.neighbour(center, d);
-                        dirty.push(t);
+                        touch(t);
                         field[index(t)].claim = Some((p, 255));
                     }
                 }
@@ -293,8 +316,7 @@ impl Campaign {
                         let next = r - 1;
                         if let Some((o, old)) = cell.claim {
                             if o != p
-                                && (old > next
-                                    || (old == next && net.queries().owner(t) != Some(p)))
+                                && (old > next || (old == next && incumbent(t, cell) != Some(p)))
                             {
                                 continue;
                             }
@@ -303,7 +325,7 @@ impl Campaign {
                                 continue;
                             }
                         } else {
-                            dirty.push(t);
+                            touch(t);
                         }
                         cell.claim = Some((p, next));
                         queue.push_back((t, next));
@@ -311,11 +333,20 @@ impl Campaign {
                 }
             }
             for (&n, &(_, r)) in &self.domain.origins {
-                dirty.push(n);
-                dirty.extend(fields::nearby(w, n, r as usize));
+                touch(n);
+                fields::nearby(w, n, r as usize).for_each(&mut touch);
             }
-            dirty.sort_unstable();
-            dirty.dedup();
+            let mut dirty = Vec::with_capacity(net.state.borders.len());
+            for (i, mut bits) in touched.into_iter().enumerate() {
+                while bits != 0 {
+                    let bit = 64 * i + bits.trailing_zeros() as usize;
+                    dirty.push(Node {
+                        x: (bit / height) as i32,
+                        y: (bit % height) as i32,
+                    });
+                    bits &= bits - 1;
+                }
+            }
             let mut land = [0u16; 7];
             for &n in &dirty {
                 if let Some((owner, _)) = field[index(n)].claim {
@@ -374,11 +405,7 @@ impl Campaign {
             }
             // Compare against the previous frontier. A pre-existing
             // contested edge outside the lost area is not part of this event.
-            let mut interior = Vec::new();
             for &n in &dirty {
-                if let Some(p) = net.queries().owner(n).filter(|_| !net.queries().border(n)) {
-                    interior.push((p, n));
-                }
                 if let Some((p, _)) = field[index(n)].claim {
                     if self.domain.seen.contains(&n) {
                         self.contacts |= 1 << p;
@@ -398,6 +425,22 @@ impl Campaign {
                     }
                 }
             }
+            // Both ends of every edge are now marked. Compare the completed
+            // field directly before publishing it. Demolition and pruning
+            // consume those overlays in their original order below.
+            let mut lost = BTreeMap::<u8, BTreeSet<Node>>::new();
+            for &n in &dirty {
+                let cell = &field[index(n)];
+                let old = incumbent(n, cell);
+                debug_assert_eq!(old, net.queries().owner(n));
+                if let Some(p) = old {
+                    let was_border = cell.previous_border.unwrap_or_else(|| w.border(n));
+                    debug_assert_eq!(was_border, net.queries().border(n));
+                    if !was_border && (cell.border || cell.claim.map(|v| v.0) != old) {
+                        lost.entry(p).or_default().insert(n);
+                    }
+                }
+            }
             net.state.claims = dirty
                 .iter()
                 .filter_map(|&n| {
@@ -414,12 +457,6 @@ impl Campaign {
             }
             self.domain.origins = origins;
             self.lost_buildings(net, home, exposed);
-            let mut lost = BTreeMap::<u8, BTreeSet<Node>>::new();
-            for (p, n) in interior {
-                if net.queries().owner(n) != Some(p) || net.queries().border(n) {
-                    lost.entry(p).or_default().insert(n);
-                }
-            }
             for (p, cells) in lost {
                 let prune = |view: &mut Network, l: &mut Logistics| {
                     let flags: Vec<_> = view

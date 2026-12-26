@@ -7,3 +7,6 @@ pub mod render;
 pub mod roads;
 pub mod sim;
 pub mod world;
+
+#[cfg(test)]
+mod profile;

@@ -380,6 +380,7 @@ impl Painter<'_> {
         art: &Workers,
         m: crate::logistics::Motion,
         (mut x, mut y): (i32, i32),
+        substep: u8,
     ) -> (i32, i32) {
         let door = |n| {
             if l.has_headquarters() && n == l.depot().position {
@@ -407,10 +408,8 @@ impl Painter<'_> {
             dy -= v;
         }
         let delta = i32::from(world.elevation(self.node)) - i32::from(world.elevation(m.from));
-        let t = i32::from(m.remaining);
-        x += (dx * t) >> 8;
-        y += ((dy * t) >> 8) + ((delta * HEIGHT_SCALE * t) >> 8);
-        (x, y)
+        let (u, v) = walk_offset((dx, dy), delta, m.remaining, m.speed, substep);
+        (x + u, y + v)
     }
     pub fn worker(
         &mut self,
@@ -418,8 +417,8 @@ impl Painter<'_> {
         l: &Logistics,
         w: &Worker,
         art: &Workers,
-        mut x: i32,
-        mut y: i32,
+        (mut x, mut y): (i32, i32),
+        substep: u8,
     ) {
         if matches!(w.duty, Duty::Workplace(_, Task::Inside | Task::Builder)) {
             return;
@@ -440,7 +439,7 @@ impl Painter<'_> {
         }
         let dir = w.facing as usize;
         let frame = if let Some(m) = w.motion {
-            (x, y) = self.step_position(net, l, art, m, (x, y));
+            (x, y) = self.step_position(net, l, art, m, (x, y), substep);
             usize::from(self.phase & 7)
         } else {
             // DrawMapFigure hides the whole animal once it reaches the
@@ -459,6 +458,33 @@ impl Painter<'_> {
             (x, y),
         );
     }
+}
+
+/// Keep both Gold tick endpoints exact, including the two separate
+/// arithmetic shifts on Y. Rounding them independently at *each display
+/// sample* can wobble on slopes where the two contributions oppose.
+fn walk_offset(
+    (dx, dy): (i32, i32),
+    rise: i32,
+    remaining: u8,
+    speed: u8,
+    substep: u8,
+) -> (i32, i32) {
+    let at = |t: u8| {
+        let t = i32::from(t);
+        (
+            (dx * t) >> 8,
+            ((dy * t) >> 8) + ((rise * HEIGHT_SCALE * t) >> 8),
+        )
+    };
+    let (x, y) = at(remaining);
+    if substep == 0 {
+        return (x, y);
+    }
+    // No prediction across a junction, a pickup, or a terminal idle tick.
+    let (u, v) = at(remaining.saturating_sub(speed));
+    let sample = |a: i32, b: i32| a + (((b - a) * i32::from(substep) + 8) >> 4);
+    (sample(x, u), sample(y, v))
 }
 
 #[cfg(test)]
@@ -549,5 +575,77 @@ fn national_production_phases_shadows_and_transport_art() {
             }
         }
         assert_eq!(nations.len(), 4);
+    }
+}
+
+#[test]
+fn substeps_preserve_signed_grade_endpoints_and_never_overshoot() {
+    // Includes both door-shifted and ordinary projected steps.
+    for delta in [
+        (-56, 0),
+        (56, 0),
+        (-28, -28),
+        (28, -28),
+        (-28, 28),
+        (28, 28),
+        (17, 36),
+        (-17, -36),
+    ] {
+        for rise in -5..=5 {
+            let at = |t: i32| {
+                (
+                    (delta.0 * t) >> 8,
+                    ((delta.1 * t) >> 8) + ((rise * HEIGHT_SCALE * t) >> 8),
+                )
+            };
+            for speed in [8, 14, 16, 20] {
+                for left in [0u8, 1, 7, 14, 31, 128, 236, 242] {
+                    let from = at(i32::from(left));
+                    let to = at(i32::from(left.saturating_sub(speed)));
+                    let mut prev = from;
+                    for phase in 0..=16 {
+                        let p = walk_offset(delta, rise, left, speed, phase);
+                        if phase == 0 {
+                            assert_eq!(p, from);
+                        }
+                        for (a, b, c) in [(prev.0, p.0, to.0), (prev.1, p.1, to.1)] {
+                            assert!((a.min(c)..=a.max(c)).contains(&b));
+                        }
+                        prev = p;
+                    }
+                    assert_eq!(prev, to);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn display_samples_follow_the_committed_step_without_history_delay() {
+    // Sixteen ticks for a level fixture edge. Compare a step function,
+    // a one-tick history and the current-edge sample in logical pixels.
+    for hz in [30u32, 60, 120] {
+        let mut errors = [0u32; 3];
+        for i in 0..hz {
+            let t = i * 16 / hz;
+            let phase = (i * 256 / hz) % 16;
+            let left = 240 - t * 16;
+            let x = |r, p| 56 + walk_offset((-56, 0), 0, r as u8, 16, p as u8).0;
+            let positions = [
+                x(left, 0),
+                if t == 0 { 0 } else { x(left + 16, phase) },
+                x(left, phase),
+            ];
+            for (e, p) in errors.iter_mut().zip(positions) {
+                // Error in hundredths of a pixel, including pixel rounding.
+                let ideal = ((t + 1) * hz + i * 16 % hz).min(16 * hz) * 5600 / (16 * hz);
+                *e += (p as u32 * 100).abs_diff(ideal);
+            }
+        }
+        println!(
+            "hz={hz} mean_error_centipixels={:?}",
+            errors.map(|v| v / hz)
+        );
+        assert!(errors[2] < errors[0] && errors[2] < errors[1]);
     }
 }

@@ -1,5 +1,6 @@
 //! Physical road topology. One construction cursor, no carrier or ware state.
 mod construction;
+mod index;
 mod routing;
 mod usage;
 mod validate;
@@ -139,6 +140,8 @@ impl Draft {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Topology {
+    #[serde(skip)]
+    index: index::Index,
     // Derived from the other settlements. Foreign IDs never enter local routing.
     #[serde(skip)]
     pub(crate) foreign: OccupancyIndex,
@@ -266,6 +269,9 @@ impl Topology {
             let old = self.interiors.insert(node, (id, i));
             debug_assert!(old.is_none());
         }
+        if let Some(g) = self.index.active() {
+            g.connect(id, &road);
+        }
         self.roads.insert(id, road);
         id
     }
@@ -273,6 +279,9 @@ impl Topology {
     fn unlink(&mut self, id: RoadId) -> (Segment, u8) {
         let age = self.usage.remove(id);
         let road = self.roads.remove(&id).unwrap();
+        if let Some(g) = self.index.active() {
+            g.disconnect(&road);
+        }
         for (f, d) in road.ends() {
             self.flags.get_mut(&f).unwrap().exits[d as usize] = None;
         }
@@ -300,6 +309,9 @@ impl Topology {
                 exits: [None; 6],
             },
         );
+        if let Some(g) = self.index.active() {
+            g.add(id);
+        }
         self.cleared.insert(n);
         self.clear_fading(n);
         if let Some(&(road, i)) = self.interiors.get(&n) {
@@ -633,6 +645,9 @@ impl<'a> Network<'a> {
                 }
                 self.state.positions.remove(&n);
                 self.state.usage.remove_flag(id);
+                if let Some(g) = self.state.index.active() {
+                    g.remove(id);
+                }
                 self.state.flags.remove(&id);
                 Change::Removed
             }

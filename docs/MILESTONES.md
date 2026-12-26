@@ -1,10 +1,9 @@
 # Milestone roadmap
 
-**[M013 vanilla review](M013_VERIFICATION.md) is in progress.**
-[Player controls](#m012--complete-player-interaction) and
-[vanilla verification](#m013--vanilla-fidelity-stability-and-refinement)
-precede [M014 movement and logistics](PATHFINDING_AND_MOVEMENT.md),
-then [optional extensions](#future-extension-work). M014–M018 remain plans.
+**[M014 movement and logistics](M014_VERIFICATION.md) is implemented and under review.**
+[M013](M013_VERIFICATION.md) campaign acceptance and outstanding presentation
+checks continue independently, including [shipping](M013_SEAFARING_VERIFICATION.md).
+[Siege warfare and AI](#upcoming-vanilla-work) precede [optional extensions](#future-extension-work).
 
 | Priority | What counts as complete |
 |---|---|
@@ -248,7 +247,7 @@ faithful and substantially complete vanilla release before extension work.
 
 ## Intermediate milestone · Ship construction, seafaring and maritime logistics
 
-**In progress between M013 and M014.** M013 remains open for campaign and
+**Native build available for M014.** M013 remains open for campaign and
 presentation acceptance. Track shipping here, including the outstanding
 M009 and M012 work. See the [implementation report](M013_SEAFARING.md)
 and [verification record](M013_SEAFARING_VERIFICATION.md).
@@ -266,19 +265,26 @@ and [verification record](M013_SEAFARING_VERIFICATION.md).
 controls through extended demand, route failures, harbor loss and reload.
 Keep staged tests and complete campaign acceptance distinct.
 
-## M014 · Pathfinding, Worker Movement and Logistics Optimization
+## M014 · Pathfinding, movement and logistics optimization
 
-**Planned after M013 and the intermediate shipping milestone.** Use the accepted vanilla release and its campaign
-traces as the control for the [movement and logistics plan](PATHFINDING_AND_MOVEMENT.md).
-Keep the 8 Hz simulation authoritative. Separate network routes, individual
-navigation, scheduling and visual interpolation. Profile the current code
-before selecting any search, cache or spatial index. Improve smoothness
-without changing arrival ticks, economic priorities or road occupancy.
+**Native release under review.** The control is the M013 toolbar revision, including maritime
+trade. See the [design](PATHFINDING_AND_MOVEMENT.md), [Widelands comparison](M014_WIDELANDS_COMPARISON.md)
+and [verification record](M014_VERIFICATION.md).
+The release uses reusable search storage, mode-specific connectivity,
+shared supplier searches and display-time civilian movement. It retains
+8 Hz timing, economic priorities, road occupancy and the maritime trade
+implementation. Physical X11 results, synthetic movement comparisons
+and remaining acceptance checks are recorded separately. The
+[frame cost follow-up](M014_FRAME_COSTS.md) compares the first M014
+release with the optimized occupation and interpolation paths on the
+same X270. The [pacing follow-up](M014_PACING.md) measures indexed GL
+presentation and the cost of unreachable outdoor work in Roman IV.
 
-Reuse the [L03 fortress occupation trace](KNOWN_ISSUES.md#l03-fortress-occupation)
-from M013 to evaluate shared-road navigation and render-time interpolation
-at multiple frame rates. Compare individual tracks and entrance queues
-against the recorded simulation ticks. Keep the private save outside Git.
+The original private copy for the [L03 fortress occupation trace](KNOWN_ISSUES.md#l03-fortress-occupation)
+from M013 remains outstanding. The Roman III occupation check and
+Roman II combat timings exercise other traces. Compare the original
+individual tracks and entrance queues against the recorded ticks when
+that copy becomes available. Keep private saves outside Git.
 
 | Required evidence | Exit check |
 |---|---|
@@ -292,17 +298,35 @@ evidence, automated regressions, interactive verification and tested native
 release specified in the plan. Investigate unexplained route, timing or
 economic differences before sign-off. Keep extension development separate.
 
+## Upcoming vanilla work
+
+### M015 · Catapults, siege warfare and territorial consequences
+
+Use the planned Roman V *Im Ödland* (MISS204.WLD) checkpoint to reproduce
+fire from an operational catapult against reachable enemy fortifications.
+Trace target selection, supplies, projectiles, impact and post destruction
+against Gold. Verify border and road changes, remaining garrisons and loads
+across a save in flight. Keep civilian capture and inventory transfer out
+of vanilla. The checkpoint and these changes are outside M014.
+
+### M016 · AI development, economic planning and expansion
+
+Investigate sustainable industry, short road segments, military planning,
+expansion, harbors and maritime service under the same economic constraints
+as the player. Compare deterministic openings, recovery and long-running
+multi-settlement outcomes. Keep player-defined trade routes intact.
+
 ## Future extension work
 
-M015–M018 follow M014 verification. The [modding architecture](MODDING_ARCHITECTURE.md)
+M017–M020 follow M016 verification. The [modding architecture](MODDING_ARCHITECTURE.md)
 remains a proposal. Each stage preserves the default Gold profile, original
 asset adapters, native save compatibility and independent vanilla regressions.
 
 | Stage | Scope and exit evidence |
 |---|---|
-| M015 · Content definitions and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaced IDs, explicit profiles, dependency resolution, stable load order, explicit patches and configurable content catalogs frozen per session. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
-| M016 · Economy and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the existing native save foundation. |
-| M017 · Maps and scenarios | Test larger native worlds, campaign extensions, new scenario definitions, objectives and custom declarative events across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
-| M018 · Optional scripting evaluation | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, deterministic execution, resource limits, save compatibility, replay and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
+| M017 · Modding infrastructure and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaced IDs, explicit profiles, dependency resolution, stable load order, explicit patches and configurable content catalogs frozen per session. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
+| M018 · Economy, gameplay and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the existing native save foundation. |
+| M019 · Maps and scenarios | Test larger native worlds, campaign extensions, new scenario definitions, objectives and custom declarative events across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
+| M020 · Optional scripting evaluation | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, deterministic execution, resource limits, save compatibility, replay and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
 
 Use the [RttR comparison](RTTR_COMPARISON.md) for experiments and bottleneck hypotheses. Keep upstream balance and optional extensions out of the default rule set.

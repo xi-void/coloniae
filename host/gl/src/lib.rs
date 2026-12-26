@@ -63,6 +63,9 @@ api! { Gl, "libOpenGL.so.0",
     glGetProgramiv(u32,u32,*mut i32);
     glUseProgram(u32);
     glGetUniformLocation(u32,*const c_char) -> i32;
+    glUniform1i(i32,i32);
+    glUniform4uiv(i32,i32,*const u32);
+    glPixelStorei(u32,i32);
     glUniform4i(i32,i32,i32,i32,i32);
     glGenVertexArrays(i32,*mut u32);
     glBindVertexArray(u32);
@@ -87,6 +90,8 @@ void main() {
 const FRAGMENT: &CStr = c"#version 330 core
 uniform sampler2D frame;
 uniform ivec4 view;
+uniform bool indexed;
+uniform uvec4 palette[64];
 out vec4 color;
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -94,7 +99,13 @@ void main() {
     color = vec4(0, 0, 0, 1);
     if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, view.zw))) {
         ivec2 texel = (2 * p + 1) * textureSize(frame, 0) / (2 * view.zw);
-        color.rgb = texelFetch(frame, texel, 0).rgb;
+        vec3 sample_rgb = texelFetch(frame, texel, 0).rgb;
+        if (indexed) {
+            int id = int(sample_rgb.r * 255.0 + 0.5);
+            uint rgb = palette[id / 4][id % 4];
+            sample_rgb = vec3((rgb >> 16u) & 255u, (rgb >> 8u) & 255u, rgb & 255u) / 255.0;
+        }
+        color.rgb = sample_rgb;
     }
 }";
 
@@ -103,6 +114,12 @@ const TEXTURE: u32 = 0x0de1;
 const BGRA: u32 = 0x80e1;
 const BYTE: u32 = 0x1401;
 
+#[derive(Clone, Copy)]
+pub enum Pixels<'a> {
+    Rgb(&'a [u32]),
+    Indexed(&'a [u8], &'a [u32; 256]),
+}
+
 pub struct Presenter {
     egl: Egl,
     gl: Gl,
@@ -110,7 +127,9 @@ pub struct Presenter {
     surface: Handle,
     context: Handle,
     view: i32,
-    size: (usize, usize),
+    indexed: i32,
+    palette: i32,
+    storage: (usize, usize, u32),
     renderer: String,
 }
 
@@ -140,7 +159,9 @@ impl Presenter {
                 surface: null_mut(),
                 context: null_mut(),
                 view: -1,
-                size: (0, 0),
+                indexed: -1,
+                palette: -1,
+                storage: (0, 0, 0),
                 renderer: String::new(),
             };
             let e = &out.egl;
@@ -208,6 +229,10 @@ impl Presenter {
             }
             (g.glUseProgram)(program);
             out.view = (g.glGetUniformLocation)(program, c"view".as_ptr());
+            out.indexed = (g.glGetUniformLocation)(program, c"indexed".as_ptr());
+            out.palette = (g.glGetUniformLocation)(program, c"palette[0]".as_ptr());
+            // Indexed rows (including 854 pixels) have no trailing padding.
+            (g.glPixelStorei)(0x0cf5, 1); // GL_UNPACK_ALIGNMENT
             let mut vao = 0;
             (g.glGenVertexArrays)(1, &mut vao);
             (g.glBindVertexArray)(vao);
@@ -218,7 +243,7 @@ impl Presenter {
                 (g.glTexParameteri)(TEXTURE, param, 0x2600); // GL_NEAREST
             }
             (g.glDisable)(0x0bd0); // GL_DITHER
-            if out.view < 0 || (g.glGetError)() != 0 {
+            if out.view < 0 || out.indexed < 0 || out.palette < 0 || (g.glGetError)() != 0 {
                 return Err("OpenGL presentation setup failed".into());
             }
             Ok(out)
@@ -231,32 +256,43 @@ impl Presenter {
 
     pub fn show(
         &mut self,
-        pixels: &[u32],
+        pixels: Pixels<'_>,
         source: (usize, usize),
         window: (usize, usize),
         origin: (i32, i32),
         extent: (usize, usize),
     ) -> bool {
         let (w, h) = source;
-        if w == 0 || h == 0 || w > 16384 || h > 16384 || w * h != pixels.len() {
+        let (len, ptr, storage, format, palette) = match pixels {
+            Pixels::Rgb(rgb) => (rgb.len(), rgb.as_ptr().cast(), 0x8058, BGRA, None),
+            Pixels::Indexed(ids, colors) => {
+                (ids.len(), ids.as_ptr().cast(), 0x8229, 0x1903, Some(colors))
+            } // R8 / RED
+        };
+        if w == 0 || h == 0 || w > 16384 || h > 16384 || w * h != len {
             return false;
         }
         let (width, height) = (window.0 as i32, window.1 as i32);
         let (tw, th) = (extent.0 as i32, extent.1 as i32);
         let g = &self.gl;
-        // SAFETY: the thread owns a private context with default unpack
-        // alignment and no pixel buffer bound. Each row has exactly w
-        // four-byte pixels. The borrowed slice lives through the upload.
+        // SAFETY: the private context unpacks tight rows with no buffer
+        // bound. The format is paired with the checked slice element type.
+        // 64 uvec4s read exactly 256 entries. All borrows span the calls.
         unsafe {
             if (self.egl.eglGetCurrentContext)() != self.context {
                 return false;
             }
-            let ptr = pixels.as_ptr().cast();
-            if self.size != source {
-                (g.glTexImage2D)(TEXTURE, 0, 0x8058, w as i32, h as i32, 0, BGRA, BYTE, ptr);
-                self.size = source;
+            (g.glUniform1i)(self.indexed, i32::from(palette.is_some()));
+            if let Some(colors) = palette {
+                (g.glUniform4uiv)(self.palette, 64, colors.as_ptr());
+            }
+            if self.storage != (w, h, format) {
+                (g.glTexImage2D)(
+                    TEXTURE, 0, storage, w as i32, h as i32, 0, format, BYTE, ptr,
+                );
+                self.storage = (w, h, format);
             } else {
-                (g.glTexSubImage2D)(TEXTURE, 0, 0, 0, w as i32, h as i32, BGRA, BYTE, ptr);
+                (g.glTexSubImage2D)(TEXTURE, 0, 0, 0, w as i32, h as i32, format, BYTE, ptr);
             }
             (g.glViewport)(0, 0, width, height);
             (g.glUniform4i)(self.view, origin.0, height - origin.1, tw, th);

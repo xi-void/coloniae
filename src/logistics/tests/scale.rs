@@ -301,3 +301,5 @@ fn repeated_freight_cuts() {
         assert!(l.stalled(2400).next().is_none());
     });
 }
+
+mod movement;

@@ -548,6 +548,8 @@ impl Logistics {
     }
 
     pub(super) fn process_transfers(&mut self, net: &Network, goods_due: bool) {
+        #[cfg(test)]
+        let _timing = crate::profile::time("transfers");
         let active: Vec<_> = self
             .management()
             .storage

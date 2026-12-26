@@ -479,3 +479,163 @@ fn redistribution_scores_competing_consumers_and_local_storage() {
         conserved(&candidate, &[(Grain, 6)]);
     }
 }
+
+#[test]
+fn loaded_coin_cut_keeps_custody_through_rebuild_detour_loss_and_isolation() {
+    #[derive(Debug, Clone, Copy)]
+    enum Case {
+        Rebuild,
+        Detour,
+        NoRoad,
+        Demolish,
+        Isolated,
+    }
+    use Case::*;
+    for case in [Rebuild, Detour, NoRoad, Demolish, Isolated] {
+        let (mut w, r) = flat();
+        let mut run = coin_route(&mut w, &r);
+        let mid = run.network().flag_at(MID).unwrap();
+        let home = run.logistics().unwrap().depot.flag;
+        let id = wait_for_coin(&mut run, |l, v| {
+            matches!(v.location,Location::Carried(by) if {
+                let a=&l.workers[&by];
+                a.goal==Some(mid) && a.motion.is_some() && a.node!=MID
+            })
+        });
+        let Location::Carried(by) = run.logistics().unwrap().wares[&id].location else {
+            unreachable!()
+        };
+        let stop = Command::Manage(Manage::Storage(
+            home,
+            StockItem::Worker(Job::Helper),
+            Policy::Stop,
+        ));
+        cut(&mut run, GATE);
+        assert_eq!(run.network().flag_at(GATE), Some(home));
+        assert_eq!(run.network().flag_at(MID), Some(mid));
+        let a = &run.logistics().unwrap().workers[&by];
+        assert_eq!((a.duty, a.cargo), (Duty::Displaced, Some(id)));
+        let stranded = a.node;
+        let mut twin = resume_copy(&run);
+        for sim in [&mut run, &mut twin] {
+            match case {
+                Rebuild => {
+                    assert_eq!(link(sim, GATE, 3), mid);
+                }
+                Detour => {
+                    edit(sim, Edit::Begin(home, Kind::Land));
+                    for dir in [SouthEast, SouthEast, East, NorthEast, NorthEast] {
+                        edit(sim, Edit::Step(dir));
+                    }
+                    assert!(sim
+                        .network()
+                        .route(home, mid, Mode::Walk)
+                        .unwrap()
+                        .route
+                        .is_some());
+                }
+                Demolish => {
+                    let entrance = sim.logistics().unwrap().building_at(SITE).unwrap().flag;
+                    assert_eq!(
+                        send(
+                            sim,
+                            Command::Demolish {
+                                at: SITE,
+                                entrance,
+                                remove_flag: false
+                            }
+                        ),
+                        Outcome::Campaign(Ok(()))
+                    );
+                }
+                Isolated => {
+                    assert_eq!(send(sim, stop), Outcome::Campaign(Ok(())));
+                    advance(sim, 500);
+                    let l = sim.logistics().unwrap();
+                    assert_eq!(l.workers[&by].node, stranded);
+                    assert_eq!(l.wares[&id].location, Location::Carried(by));
+                    assert_eq!(l.workers[&by].waiting, Some(Wait::Disconnected));
+                    assert_eq!(send(sim, stop), Outcome::Campaign(Ok(())));
+                }
+                NoRoad => {}
+            }
+        }
+        assert_eq!(run.checkpoint(), twin.checkpoint());
+        twin = resume_copy(&run);
+        let mut deposited = false;
+        for _ in 0..2400 {
+            let previous = run.logistics().unwrap().workers.get(&by).map(|w| w.node);
+            assert_eq!(run.step(), twin.step());
+            let l = run.logistics().unwrap();
+            conserved(l, &[(Coin, 1)]);
+            if let Some(a) = l.workers.get(&by) {
+                if let Some(p) = previous.filter(|&p| p != a.node) {
+                    let m = a.motion.unwrap();
+                    assert_eq!(m.from, p);
+                    assert_eq!(run.world().neighbour(p, m.direction), a.node);
+                }
+            }
+            if let Some(v) = l.ware(id) {
+                if matches!(v.location, Location::Flag { .. }) {
+                    deposited = true;
+                }
+                if !deposited {
+                    assert_eq!(v.location, Location::Carried(by));
+                }
+            }
+        }
+        assert_eq!(run.checkpoint(), twin.checkpoint());
+        let l = run.logistics().unwrap();
+        assert!(deposited && l.ware(id).is_none(), "{case:?}");
+        if matches!(case, Rebuild | Detour) {
+            assert_eq!(l.production_stats().promotions, 1, "{case:?}");
+        } else {
+            assert_eq!(l.depot.stock.wares[COIN], 1, "{case:?}");
+        }
+    }
+}
+
+#[test]
+fn returning_load_at_a_saturated_home_walks_to_a_free_connected_slot() {
+    let (mut w, r) = flat();
+    let (mut net, mut l) = Logistics::found(&mut w, &r, START, fixture(0, 8)).unwrap();
+    let home = l.depot.flag;
+    let to = match l.edit(&mut net, 0, Edit::Place(DEST)).unwrap() {
+        Change::Placed(f) => f,
+        _ => unreachable!(),
+    };
+    for _ in 0..8 {
+        let id = l.reserve(Board, home, false, 0);
+        l.requests.pop_back();
+        l.depot.stock.wares[BOARD] -= 1;
+        assert!(l.put(&net, home, id));
+    }
+    let full = l.slots(home);
+    let load = l.reserve(Board, to, false, 0);
+    l.requests.pop_back();
+    let actor = l.new_worker(home, GATE, Job::Helper, West, Duty::Returning);
+    actor.cargo = Some(load);
+    let by = actor.id;
+    l.wares.get_mut(&load).unwrap().location = Location::Carried(by);
+    let mut run = Replay::prepared(net, l, 1234);
+    advance(&mut run, 24);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.workers[&by].waiting, Some(Wait::FullFlag));
+    assert_eq!(l.wares[&load].location, Location::Carried(by));
+    assert_eq!(link(&mut run, GATE, 4), to);
+    let mut twin = resume_copy(&run);
+    for _ in 0..200 {
+        assert_eq!(run.step(), twin.step());
+        let l = run.logistics().unwrap();
+        assert_eq!(l.slots(home), full);
+        assert_eq!(l.wares().count(), 9);
+        if l.wares[&load].delivered.is_some() {
+            break;
+        }
+        assert_eq!(l.wares[&load].location, Location::Carried(by));
+    }
+    assert_eq!(run.checkpoint(), twin.checkpoint());
+    let l = run.logistics().unwrap();
+    assert!(matches!(l.wares[&load].location,Location::Flag{flag,..} if flag==to));
+    assert_eq!(l.workers[&by].node, DEST);
+}
