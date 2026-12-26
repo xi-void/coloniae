@@ -820,7 +820,7 @@ mod tests {
                 player: 0,
                 edit: Edit::Cancel,
             };
-            for input in [cmd, cancel, cancel, cmd] {
+            for input in [cmd.clone(), cancel.clone(), cancel.clone(), cmd.clone()] {
                 controls.mouse(input, &rapid);
             }
             assert_eq!(
@@ -836,8 +836,11 @@ mod tests {
             let cloth = (site.0 + 5, site.1 - 24);
             assert_ne!(camera.pick(w, run.network(), cloth), at);
             for p in [cloth, site] {
-                assert_eq!(clicks(&mut ui, &mut camera, &flags, &run, &[p]), Some(cmd));
-                controls.mouse(cmd, &run);
+                assert_eq!(
+                    clicks(&mut ui, &mut camera, &flags, &run, &[p]),
+                    Some(cmd.clone())
+                );
+                controls.mouse(cmd.clone(), &run);
             }
             assert!(run.checkpoint() == before);
             // Persist the same future order and open draft, then compare the
@@ -931,10 +934,10 @@ mod tests {
             let at = (517, 360);
             assert_eq!(
                 clicks(&mut ui, &mut camera, &flags, &run, &[at]),
-                Some(cancel)
+                Some(cancel.clone())
             );
             assert_eq!(ui.selection(), None);
-            controls.mouse(cancel, &run);
+            controls.mouse(cancel.clone(), &run);
             let mut pending = Save::decode(&snapshot(&run)).unwrap().resume(&run).unwrap();
             pending
                 .schedule(

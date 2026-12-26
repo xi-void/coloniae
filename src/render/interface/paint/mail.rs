@@ -76,6 +76,29 @@ impl Desk<'_> {
             }
             self.post_lines(r, text, 100);
         }
+        // Position-only letters cannot identify a ship once it has moved.
+        // Never attach the name of an unrelated vessel at that location.
+        if let (Some(c), Some(at)) = (run.campaign(), m.at) {
+            use crate::logistics::campaign::NameTarget;
+            let key = match m.notice {
+                StoreReady => Some(NameTarget::Harbor(at)),
+                Landed | ExpeditionReady => {
+                    let mut ships = c
+                        .ships()
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, v)| v.position() == at && v.expedition && !v.sailing());
+                    ships
+                        .next()
+                        .map(|(i, _)| NameTarget::Ship(i))
+                        .filter(|_| ships.next().is_none())
+                }
+                _ => None,
+            };
+            if let Some(name) = key.and_then(|key| c.maritime_name(key)) {
+                self.maritime_text(name, r.offset(3, 3, 224, 17), 26);
+            }
+        }
         let seconds = m.tick / 8;
         let header = String::from_utf8_lossy(&art.labels[&476])
             .replacen("%ld", &pos.to_string(), 1)

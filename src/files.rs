@@ -29,7 +29,7 @@ pub enum ResultAction {
     Stay,
     Close,
     Saved,
-    Loaded(Scenario),
+    Load(PathBuf, Box<Save>),
 }
 
 // cntrl.autoTicks is measured in completed TRANS ticks. No host duration
@@ -97,6 +97,15 @@ pub fn startup(
     override_map: Option<PathBuf>,
 ) -> Result<(Save, PathBuf), Box<dyn std::error::Error>> {
     let save = Save::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let map = resolve(&save, root, override_map)?;
+    Ok((save, map))
+}
+
+pub fn resolve(
+    save: &Save,
+    root: &Path,
+    override_map: Option<PathBuf>,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let map = if let Some(specified) = override_map {
         specified
     } else {
@@ -109,7 +118,7 @@ pub fn startup(
         }
         target
     };
-    Ok((save, map))
+    Ok(map)
 }
 
 impl Files {
@@ -123,6 +132,15 @@ impl Files {
     }
 
     fn in_dir(root: &Path, map: &Path, dir: Option<PathBuf>) -> Self {
+        // A load resolves the map to an absolute path. Keep its installation
+        // directory components even with a relative or symlinked --data root.
+        let resolved;
+        let root = if map.is_absolute() && !map.starts_with(root) {
+            resolved = root.canonicalize().ok();
+            resolved.as_deref().unwrap_or(root)
+        } else {
+            root
+        };
         let name = map
             .strip_prefix(root)
             .ok()
@@ -145,6 +163,11 @@ impl Files {
             files.index();
         }
         files
+    }
+
+    pub fn external_map(&self, save: &Save) -> Option<PathBuf> {
+        (self.map == save.map() && !self.current_map.starts_with(&self.root))
+            .then(|| self.current_map.clone())
     }
 
     // Existing v1 slots predate the Gold-style running number. Give those
@@ -343,18 +366,7 @@ impl Files {
             FileMode::Load => {
                 let path = self.path(i)?;
                 let save = Save::read(&path)?;
-                let scenario = save.scenario();
-                let info = Info::read(&path, &save);
-                let candidate = save.resume(run)?;
-                println!(
-                    "Loaded {} tick={}",
-                    path.display(),
-                    candidate.simulation().ticks()
-                );
-                self.saved_at = candidate.simulation().ticks();
-                *run = candidate;
-                self.clock.reset(info.map_or(Interval::Off, |i| i.interval));
-                Ok(ResultAction::Loaded(scenario))
+                Ok(ResultAction::Load(path, Box::new(save)))
             }
         }
     }
@@ -365,7 +377,7 @@ pub fn message(error: &io::Error) -> String {
     if e.contains("version") {
         "Inkompatible Version"
     } else if e.contains("map mismatch") {
-        "Andere Karte - bitte --load verwenden"
+        "Karte stimmt nicht"
     } else if e.contains("installation") {
         "Installation pruefen"
     } else if error.kind() == io::ErrorKind::NotFound {
@@ -382,6 +394,15 @@ pub fn message(error: &io::Error) -> String {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn resolved_map_keeps_its_relative_identity_when_saving_again() {
+        let root = Path::new(".");
+        let map = root.canonicalize().unwrap().join("DATA/MAPS/MISS203.WLD");
+        let files = Files::in_dir(root, &map, None);
+        assert_eq!(files.map, "DATA/MAPS/MISS203.WLD");
+        assert!(files.current_map.starts_with(files.root));
+    }
 
     #[test]
     fn unsaved_time_uses_game_ticks_and_is_independent_of_autosave_preferences() {
@@ -539,11 +560,15 @@ mod tests {
         assert_eq!(f.clock.interval, Interval::Off);
         let mut load = f.open(FileMode::Load);
         let before = run.checkpoint();
-        assert!(matches!(
-            f.action(&mut load, FileAction::Use(AUTO_SLOT), &mut run, true)
-                .unwrap(),
-            ResultAction::Loaded(Scenario::Economy)
-        ));
+        let ResultAction::Load(path, save) = f
+            .action(&mut load, FileAction::Use(AUTO_SLOT), &mut run, true)
+            .unwrap()
+        else {
+            panic!("missing load request")
+        };
+        assert_eq!(save.scenario(), Scenario::Economy);
+        f.restore_interval(&path, &save);
+        run = save.resume(&run).unwrap();
         assert_eq!(before, run.checkpoint());
         assert_eq!(f.saved_at, run.simulation().ticks());
         assert_eq!(f.clock.interval, Interval::Minutes15);

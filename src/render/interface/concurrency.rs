@@ -974,7 +974,10 @@ fn explored_barracks_mouse_sortie_and_general_transfers_across_speeds() {
         assert!(!mouse.ui.menu().unwrap().strong);
         assert!(mouse.choose(&run, Action::Strong(true)).is_none());
         let attack = Command::Campaign(Order::Sortie(target, 2, true));
-        assert_eq!(mouse.choose(&run, Action::Issue(attack)), Some(attack));
+        assert_eq!(
+            mouse.choose(&run, Action::Issue(attack.clone())),
+            Some(attack.clone())
+        );
         let l = run.logistics().unwrap();
         let from = l.depot_at(Node { x: 17, y: 47 }).unwrap().flag;
         let to = l.depot_at(Node { x: 16, y: 57 }).unwrap().flag;

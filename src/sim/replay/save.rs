@@ -23,6 +23,7 @@ const COMBAT: u16 = 9;
 const EVACUATION: u16 = 10;
 const MARITIME: u16 = 11;
 const TRADE: u16 = 12;
+const ITINERARIES: u16 = 13;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -417,10 +418,12 @@ impl Save {
         };
         // Preserve the exact layout of old campaign saves. The bounded
         // extension precedes the complete inner payload (including v10).
-        let pending_trade = self
-            .pending
-            .values()
-            .any(|cmd| matches!(cmd, Command::Campaign(Order::Trade(_))));
+        let pending_trade = self.pending.values().any(|cmd| {
+            matches!(
+                cmd,
+                Command::Campaign(Order::Trade(_)) | Command::Maritime(_)
+            )
+        });
         let (version, payload) = if let Some(state) = self
             .campaign
             .as_deref()
@@ -432,7 +435,18 @@ impl Save {
                 .as_deref()
                 .and_then(|c| c.trade_records(pending_trade));
             let (outer, extra) = if let Some(trade) = routes {
-                (TRADE, codec().serialize(&(state, trade)).map_err(invalid)?)
+                let legacy = !self
+                    .pending
+                    .values()
+                    .any(|cmd| matches!(cmd, Command::Maritime(_)));
+                if let Some(pair) = legacy.then(|| trade.pairs()).flatten() {
+                    (TRADE, codec().serialize(&(state, pair)).map_err(invalid)?)
+                } else {
+                    (
+                        ITINERARIES,
+                        codec().serialize(&(state, trade)).map_err(invalid)?,
+                    )
+                }
             } else {
                 (MARITIME, codec().serialize(&state).map_err(invalid)?)
             };
@@ -476,9 +490,10 @@ impl Save {
                 | EVACUATION
                 | MARITIME
                 | TRADE
+                | ITINERARIES
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 12"
+                "unsupported native save version {version}, expected 1 through 13"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -489,7 +504,7 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
-        let (version, payload, maritime) = if matches!(version, MARITIME | TRADE) {
+        let (version, payload, maritime) = if matches!(version, MARITIME | TRADE | ITINERARIES) {
             let [inner, a, b, c, d, rest @ ..] = payload else {
                 return Err(invalid("truncated maritime records"));
             };
@@ -502,6 +517,10 @@ impl Save {
                 .split_at_checked(len)
                 .ok_or_else(|| invalid("bad maritime length"))?;
             let records = if version == TRADE {
+                let (freight, old): (_, crate::logistics::campaign::LegacyTrade) =
+                    codec().deserialize(extra).map_err(invalid)?;
+                (freight, old.into())
+            } else if version == ITINERARIES {
                 codec().deserialize(extra).map_err(invalid)?
             } else {
                 (
@@ -853,6 +872,64 @@ fn replace(
         return Err(e);
     }
     File::open(dir)?.sync_all()
+}
+
+/// Owning candidate for a host that must keep another, borrowed world live
+/// until validation succeeds. Moving this package cannot separate a replay
+/// from the exact world and rules against which it passed resume().
+pub struct Prepared {
+    world: World,
+    rules: WorldRules,
+    state: Option<Restored>,
+}
+
+struct Restored {
+    campaign: Option<Box<Campaign>>,
+    logistics: Option<Logistics>,
+    topology: Topology,
+    sim: Simulation,
+    pending: BTreeMap<Stamp, Command>,
+}
+
+impl Prepared {
+    pub fn new<E>(
+        snapshot: Save,
+        mut map: crate::assets::Map,
+        rules: &WorldRules,
+        start: impl for<'a> FnOnce(&'a mut crate::assets::Map, &'a WorldRules) -> Result<Replay<'a>, E>,
+    ) -> Result<Self, E>
+    where
+        E: From<io::Error>,
+    {
+        let mut base = start(&mut map, rules)?;
+        base.initialize_reserve();
+        let replay = snapshot.resume(&base)?;
+        let state = Restored {
+            campaign: replay.campaign,
+            logistics: replay.logistics,
+            topology: replay.network.state,
+            sim: replay.sim,
+            pending: replay.pending,
+        };
+        Ok(Self {
+            world: map.world,
+            rules: rules.clone(),
+            state: Some(state),
+        })
+    }
+    pub fn take(&mut self) -> Option<Replay<'_>> {
+        let state = self.state.take()?;
+        Some(Replay {
+            campaign: state.campaign,
+            logistics: state.logistics,
+            sim: state.sim,
+            pending: state.pending,
+            network: Network {
+                base: Queries::new(&self.world, &self.rules),
+                state: state.topology,
+            },
+        })
+    }
 }
 
 #[cfg(test)]

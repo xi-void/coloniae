@@ -345,3 +345,120 @@ fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation()
         assert_eq!(save.resume(&base).unwrap().checkpoint(), run.checkpoint());
     }
 }
+
+/// Nothing here mutates the active desktop, X11, audio, or the save clock.
+pub struct Candidate {
+    pub prepared: settlers2_rs::sim::replay::save::Prepared,
+    pub path: PathBuf,
+    pub files: Files,
+    pub graphics: Graphics,
+    pub sprites: FlagSprites,
+    pub workers: Workers,
+    pub desktop: Interface,
+    pub economy: bool,
+}
+
+impl Candidate {
+    pub fn load(
+        root: &Path,
+        source: &Path,
+        save: settlers2_rs::sim::replay::save::Save,
+        override_map: Option<PathBuf>,
+        size: Resolution,
+    ) -> Result<Self> {
+        let path = files::resolve(&save, root, override_map)?;
+        let spec = save.mission_base(root)?;
+        let economy = save.scenario() == Scenario::Economy;
+        let mut files = Files::new(root, &path, true);
+        files.restore_interval(source, &save);
+        let map = Map::load(&path)?;
+        let graphics = Graphics::load(root, map.set)?;
+        let sprites = FlagSprites::load(root, map.set)?;
+        let workers = Workers::load(root, &graphics, &sprites)?;
+        let desktop = Interface::with_resolution(InterfaceArt::load(root, &graphics)?, size);
+        let prepared = settlers2_rs::sim::replay::save::Prepared::new(
+            save,
+            map,
+            graphics.rules(),
+            |map, rules| settlement(root, map, rules, spec, None),
+        )?;
+        Ok(Self {
+            prepared,
+            path,
+            files,
+            graphics,
+            sprites,
+            workers,
+            desktop,
+            economy,
+        })
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
+    use settlers2_rs::sim::replay::save::Save;
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut launch = Startup::load(&root).unwrap();
+    launch.key(Key::Space);
+    launch.input(Some((120, 270)), true, false);
+    launch.input(Some((120, 270)), false, false);
+    for _ in 0..4 {
+        launch.draw();
+    }
+    launch.input(Some((120, 423)), true, false);
+    let Some(StartAction::Play(_, free)) = launch.input(Some((120, 423)), false, false) else {
+        panic!("missing free play")
+    };
+    let size = Resolution::ALL[3];
+    let rules = WorldRules::load(&root).unwrap();
+    let mut previous = None;
+    for (chapter, path) in [
+        (Some((false, 4)), "DATA/MAPS/MISS203.WLD"),
+        (Some((true, 1)), "DATA/MAPS2/EUROPE.WLD"),
+        (Some((true, 5)), "DATA/MAPS2/GREEN.WLD"),
+        (Some((false, 5)), "DATA/MAPS/MISS204.WLD"),
+        (None, "DATA/MAPS4/KARTE01.WLD"),
+        (Some((false, 2)), "DATA/MAPS/MISS201.WLD"),
+        (Some((false, 4)), "DATA/MAPS/MISS203.WLD"),
+    ] {
+        let mut map = Map::load(&root.join(path)).unwrap();
+        let spec = if chapter.is_none() {
+            Some(free.mission(&root, path).unwrap())
+        } else {
+            mission(&root, chapter).unwrap()
+        };
+        let mut run = settlement(&root, &mut map, &rules, spec, None).unwrap();
+        run.initialize_reserve();
+        for _ in 0..25 {
+            run.step();
+        }
+        let bytes = Save::capture(&run, path, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        let source = Path::new("not-a-slot.s2rs");
+        let mut session =
+            Candidate::load(&root, source, Save::decode(&bytes).unwrap(), None, size).unwrap();
+        let mut live = session.prepared.take().unwrap();
+        assert_eq!(live.checkpoint(), run.checkpoint());
+        if let Some(bad) = previous.as_deref() {
+            let before = live.checkpoint();
+            assert!(Candidate::load(
+                &root,
+                source,
+                Save::decode(bad).unwrap(),
+                Some(root.join(path)),
+                size
+            )
+            .is_err());
+            assert_eq!(before, live.checkpoint());
+        }
+        for _ in 0..64 {
+            assert_eq!(live.step(), run.step());
+        }
+        assert_eq!(live.checkpoint(), run.checkpoint());
+        previous = Some(bytes);
+    }
+}

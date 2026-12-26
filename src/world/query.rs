@@ -44,7 +44,7 @@ impl Ground {
 }
 
 /// Decoded from the installation. Kind 8 includes both fake water and mountain meadow.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WorldRules {
     pub(crate) grounds: [Ground; 23],
     pub(crate) decor_removable: [bool; 55],

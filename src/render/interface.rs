@@ -447,6 +447,9 @@ impl Interface {
         self.desktop.modal()
     }
     pub fn dismiss(&mut self) -> bool {
+        if self.back_trade() {
+            return true;
+        }
         let Some(i) = self.desktop.stack.len().checked_sub(1) else {
             return false;
         };
@@ -513,7 +516,13 @@ impl Interface {
                     }
                     true
                 }
-                Pane::Settings(_) => true,
+                Pane::Settings(win) => {
+                    if let Some(e) = win.trade.as_mut() {
+                        e.paused = self.paused;
+                        e.refresh(run);
+                    }
+                    true
+                }
             };
             removed_target |= !valid && Some(index) == target;
             index += 1;
@@ -633,6 +642,9 @@ impl Interface {
             self.panel_press = None;
             self.desktop.cancel_press();
             if let Some(i) = hit {
+                if i + 1 == self.desktop.stack.len() && self.back_trade() {
+                    return None;
+                }
                 self.warp = self.desktop.remove(i);
             } else if !self.desktop.modal() {
                 self.scroll = mouse.filter(|&p| field(self.size, p)).map(Scroll::new);

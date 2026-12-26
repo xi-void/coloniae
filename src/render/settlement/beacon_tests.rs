@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 fn issue(run: &mut Replay, command: Command) {
     let tick = run.simulation().ticks() + 1;
-    run.schedule(Stamp { tick, sequence: 0 }, command).unwrap();
+    run.schedule(Stamp { tick, sequence: 0 }, command.clone())
+        .unwrap();
     let outcome = run.step()[0].outcome;
     assert!(
         matches!(

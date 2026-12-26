@@ -5,33 +5,12 @@ use crate::{
     assets::{Graphics, Map, Workers},
     logistics::{GoldStart, Stock},
     render::Renderer,
-    sim::replay::{save::Save, Outcome, Stamp},
+    sim::replay::{
+        save::{Save, Scenario},
+        Outcome, Stamp,
+    },
 };
 use std::path::PathBuf;
-
-#[test]
-fn cargo_icon_and_quantity_field_are_independent() {
-    let board = StockItem::Ware(Material::Board);
-    let mut editor = Editor::default();
-    let leg = TradeLeg::default();
-    assert_eq!(
-        editor.replacement(&leg, Select(board)),
-        Some((board, Some(0)))
-    );
-    assert_eq!(editor.replacement(&leg, Maximum(40)), None);
-    editor.item = Some(board);
-    assert_eq!(
-        editor.replacement(&leg, Adjust(true)),
-        Some((board, Some(1)))
-    );
-    assert_eq!(
-        editor.replacement(&leg, Maximum(40)),
-        Some((board, Some(40)))
-    );
-    assert_eq!(editor.replacement(&leg, Maximum(41)), None);
-    assert_eq!(editor.replacement(&leg, Adjust(false)), None);
-    assert_eq!(editor.replacement(&leg, Focus(board)), None);
-}
 
 struct Mouse<'a> {
     run: Replay<'a>,
@@ -53,24 +32,21 @@ impl Mouse<'_> {
             right,
         )
     }
-    fn click(&mut self, p: Point) -> Option<TradeOrder> {
+    fn click(&mut self, p: Point) -> Option<Command> {
         assert!(self.sample(p, true, false).is_none());
         let command = self.sample(p, false, false)?;
-        let Command::Campaign(Order::Trade(order)) = command else {
-            panic!("{command:?}")
-        };
         let stamp = Stamp {
             tick: self.run.simulation().ticks() + 1,
             sequence: 0,
         };
-        self.run.schedule(stamp, command).unwrap();
+        self.run.schedule(stamp, command.clone()).unwrap();
         assert_eq!(
             self.run.step()[0].outcome,
             Outcome::Campaign(Ok(())),
-            "{order:?}"
+            "{command:?}"
         );
         self.ui.refresh_windows(&self.run);
-        Some(order)
+        Some(command)
     }
     fn front(&self) -> &Window {
         self.ui.desktop.front().unwrap()
@@ -94,9 +70,6 @@ impl Mouse<'_> {
     }
     fn go(&mut self, control: Control) {
         assert_eq!(self.click(self.button(control)), None, "{control:?}");
-    }
-    fn issue(&mut self, control: Control, order: TradeOrder) {
-        assert_eq!(self.click(self.button(control)), Some(order), "{control:?}");
     }
     fn frame(&mut self, name: &str) {
         let size = self.ui.size;
@@ -129,148 +102,146 @@ impl Mouse<'_> {
         assert_eq!((area.2, area.3), (167, 444));
         self.frame("harbor");
         assert_eq!(self.click((area.0 + 83, area.1 + 416)), None);
-        assert_eq!(self.editor().page, Page::Ports { new: true });
-        assert_eq!(self.editor().ports[0], Some(start));
+        let ports: Vec<_> = self
+            .editor()
+            .ports
+            .iter()
+            .filter(|(p, ok)| *ok && *p != start)
+            .map(|(p, _)| *p)
+            .collect();
+        assert!(ports.len() >= 3, "{:?}", self.editor().ports);
         self.frame("ports");
-        let r = self.front().area;
-        let fold = (r.0 + r.2 - 9, r.1 + 9);
-        assert_eq!(self.click(fold), None);
+        let fold = (
+            self.front().area.0 + self.front().area.2 - 9,
+            self.front().area.1 + 9,
+        );
+        self.click(fold);
         assert!(self.front().folded);
-        assert_eq!(self.click(fold), None);
+        self.click(fold);
         assert!(!self.front().folded);
-        assert_eq!(self.front().area.3, r.3);
-        let ports = self.editor().port_pair().unwrap();
-        self.go(Cycle(0, true));
-        assert_ne!(self.editor().ports[0], Some(start));
-        self.go(Cycle(0, false));
-        self.go(Cycle(1, true));
-        assert_ne!(self.editor().ports[1], Some(ports[1]));
-        self.go(Cycle(1, false));
-        assert_eq!(self.editor().port_pair(), Some(ports));
-        self.go(Port(1));
-        self.go(Port(0));
-        assert!(before == self.run.checkpoint());
-
-        let id = self.run.campaign().unwrap().next_trade_id();
-        self.issue(Apply, TradeOrder::Create(ports));
-        self.go(Leg(0));
-        let board = StockItem::Ware(Material::Board);
-        let stone = StockItem::Ware(Material::Stone);
-        let ore = StockItem::Ware(Material::Ore);
-        let helper = StockItem::Worker(Job::Helper);
-        let set = |item, value| TradeOrder::Set(id, 0, item, value);
-        let pos = self.button(Select(ore));
-        let area = self.front().area;
-        assert_eq!(pos, (area.0 + 130, area.1 + 158));
-        // A release over another inventory icon does not change either.
-        assert_eq!(self.sample(pos, false, false), None);
-        self.frame("hover");
-        assert_eq!(self.sample(pos, true, false), None);
-        self.frame("pressed");
-        assert_eq!(self.sample(self.button(Select(board)), false, false), None);
-        self.issue(Select(ore), set(ore, Some(0)));
-        self.frame("ore");
-        self.issue(Maximum(40), set(ore, Some(40)));
-        self.go(Select(stone));
-        self.go(Adjust(true));
-        self.frame("full");
-        self.issue(Adjust(false), set(ore, Some(39)));
-        self.issue(Maximum(0), set(ore, Some(0)));
-        self.issue(Select(ore), set(ore, None));
-        self.issue(Select(board), set(board, Some(0)));
-        self.issue(Maximum(10), set(board, Some(10)));
-        for amount in 11..=15 {
-            self.issue(Adjust(true), set(board, Some(amount)));
+        for &p in &ports[..3] {
+            self.go(Harbor(p));
         }
-        self.issue(Select(stone), set(stone, Some(0)));
-        self.go(Focus(board));
-        self.go(Maximum(40));
-        self.issue(Wait(true), TradeOrder::Wait(id, 0, true));
-        self.frame("mixed");
-        self.go(Workers);
-        self.go(AllGoods);
-        self.issue(Select(helper), set(helper, Some(0)));
-        self.issue(Maximum(5), set(helper, Some(5)));
-        self.frame("people");
-        self.go(Workers);
-        self.issue(AllGoods, TradeOrder::AllGoods(id, 0, true));
-        self.frame("all");
-        self.issue(AllGoods, TradeOrder::AllGoods(id, 0, false));
-        let c = self.run.campaign().unwrap();
-        let leg = &c.trade_routes()[&id].legs[0];
-        assert_eq!(leg.limit(helper), Some(5));
-        assert_eq!(leg.capacity(), 5);
-        assert!(leg.wait);
-        self.issue(Wait(false), TradeOrder::Wait(id, 0, false));
-        self.issue(Select(ore), set(ore, Some(0)));
-        self.go(Leg(1));
+        assert_eq!(self.editor().total, 4);
+        self.go(Move(true));
+        self.go(Drop);
+        assert_eq!(self.editor().total, 3);
+        self.go(Stop(0));
+        self.go(Cargo);
+        let ore = StockItem::Ware(Material::Ore);
+        let board = StockItem::Ware(Material::Board);
+        let p = self.button(Select(ore));
+        self.sample(p, false, false);
+        self.frame("hover");
+        self.sample(p, true, false);
+        self.frame("pressed");
+        let other = self.button(Select(board));
+        self.sample(other, false, false);
+        assert_eq!(self.editor().limit(ore), None);
+        self.go(Select(ore));
+        self.go(Adjust(true));
+        assert_eq!(self.editor().limit(ore), Some(1));
+        self.go(Adjust(false));
+        assert_eq!(self.editor().limit(ore), None);
+        self.go(Maximum(20));
+        self.go(Partner(true));
+        self.go(Select(ore));
+        self.go(Maximum(20));
+        self.go(Select(board));
+        assert_eq!(self.editor().limit(board), None);
+        self.go(Wait(true));
+        self.frame("cargo");
+        self.go(Done);
+        self.go(NameRoute);
+        for ch in "Erz Straße 2".chars() {
+            self.ui.name_input(None, Some(ch));
+        }
+        self.ui.name_input(Some(Key::Left), None);
+        self.ui.name_input(Some(Key::Delete), None);
+        self.ui.name_input(None, Some('3'));
+        self.frame("name");
+        self.go(SaveName);
         assert_eq!(
-            self.run.campaign().unwrap().trade_routes()[&id].legs[1].capacity(),
-            0
+            self.editor().name.as_deref(),
+            Some(b"Erz Stra\xe1e 3".as_slice())
         );
-        self.issue(Select(stone), TradeOrder::Set(id, 1, stone, Some(0)));
-        self.issue(Wait(true), TradeOrder::Wait(id, 1, true));
-        self.frame("return");
-        self.go(Back);
-
-        self.issue(Assign, TradeOrder::Assign(0, Some(id)));
-        self.go(Ship(true));
-        self.issue(Assign, TradeOrder::Assign(1, Some(id)));
-        self.go(Assign);
-        self.frame("assigned");
-        self.issue(Pause, TradeOrder::Pause(id, true));
-        self.frame("pause");
-        self.issue(Pause, TradeOrder::Pause(id, false));
+        self.frame("draft");
+        assert_eq!(self.run.checkpoint(), before);
+        self.go(Replace);
+        self.click(self.button(Apply)).unwrap();
+        assert!(!self.editor().replacing);
+        let id = self.editor().id.unwrap();
+        self.frame("overview");
+        for i in [0, 1] {
+            self.go(Assign);
+            self.go(Choose(i));
+            if i == 0 {
+                self.frame("assign");
+            }
+            self.click(self.button(AcceptShip)).unwrap();
+            assert_eq!(self.run.campaign().unwrap().assigned_route(i), Some(id));
+        }
+        self.frame("ships");
+        let live = self.run.checkpoint();
         self.go(Edit);
-        self.go(Cycle(1, true));
-        self.frame("edit");
-        self.issue(
-            Apply,
-            TradeOrder::Ports(id, self.editor().port_pair().unwrap()),
-        );
-        self.go(New);
-        let next = self.run.campaign().unwrap().next_trade_id();
-        self.issue(
-            Apply,
-            TradeOrder::Create(self.editor().port_pair().unwrap()),
-        );
-        self.go(Browse(false));
-        assert_eq!(self.editor().id, Some(id));
-        self.go(Browse(true));
-        self.issue(Assign, TradeOrder::Assign(1, Some(next)));
-        self.issue(Release, TradeOrder::Assign(1, None));
+        self.go(Ship(0));
+        self.go(Release);
+        assert_eq!(self.run.checkpoint(), live);
+        self.go(Stop(0));
+        self.go(Cargo);
+        self.go(Workers);
+        self.frame("people");
+        self.go(Done);
+        self.go(Drop);
+        self.go(Back);
+        assert_eq!(self.run.checkpoint(), live);
+        self.go(Zoom);
+        assert!(self.editor().map.region.is_none());
+        self.go(Zoom);
+        assert!(self.editor().map.region.is_some());
+        self.go(Edit);
+        self.go(Stop(1));
+        self.go(Cargo);
+        self.go(Unload(true));
+        self.go(Partner(true));
+        assert_eq!(self.editor().limit(ore), Some(20));
+        self.go(Unload(false));
+        self.go(AllGoods);
+        assert!(self.editor().all());
+        self.go(Done);
+        self.go(Details(true));
+        assert_eq!(self.editor().detail, 1);
+        self.go(Details(false));
+        self.go(Replace);
+        let free = self
+            .editor()
+            .ports
+            .iter()
+            .map(|&(n, _)| n)
+            .find(|&n| self.editor().available(self.run.campaign().unwrap(), n))
+            .unwrap();
+        self.go(Harbor(free));
+        assert_eq!(self.editor().draft.as_ref().unwrap().stops[1].port, free);
+        self.go(Back);
+        assert_eq!(self.run.checkpoint(), live);
         self.go(Remove);
-        assert!(self.ui.confirmation_open());
         self.frame("delete");
         self.go(Back);
-        assert!(!self.ui.confirmation_open());
+        assert_eq!(self.run.checkpoint(), live);
+        self.go(Ship(0));
+        self.click(self.button(Release)).unwrap();
+        self.click(self.button(Pause)).unwrap();
+        self.frame("pause");
         self.go(Remove);
-        self.issue(Confirm, TradeOrder::Delete(next));
-        self.go(Ship(false));
-        self.go(Register);
-        assert_eq!(self.front().view, View::Fleet);
-        self.frame("register");
-        let r = self.front().area;
-        assert_eq!(self.click((r.0 + 80, r.1 + 259)), None);
-        assert_eq!(self.editor().id, Some(id));
-        let r = self.front().area;
-        let title = (r.0 + 72, r.1 + 10);
-        let end = (self.ui.size.w - 1, 0);
-        for (pt, held) in [(title, true), (end, true), (end, false)] {
-            assert_eq!(self.sample(pt, held, false), None);
-        }
-        let r = self.front().area;
-        assert_eq!((r.0, r.1), (self.ui.size.w - r.2, 0));
-        self.go(Leg(0));
-        self.frame("drag");
-        let over = self.front().area.center();
-        assert!(self.sample(over, false, true).is_none());
-        assert!(self.sample(over, false, false).is_none());
-        assert_eq!(self.front().view, View::Fleet);
-        let c = self.run.campaign().unwrap();
-        assert_eq!(c.assigned_route(0), Some(id));
-        assert_eq!(c.assigned_route(1), None);
-        assert_eq!(c.trade_routes().len(), 1);
+        self.click(self.button(Confirm)).unwrap();
+        assert!(self.run.campaign().unwrap().trade_routes().is_empty());
+        // A map selection is useful even without an existing route.
+        self.go(Harbor(start));
+        self.run.step();
+        self.ui.refresh_windows(&self.run);
+        assert_eq!(self.editor().focus, Some(NameTarget::Harbor(start)));
+        self.go(Rename);
+        self.go(CancelName);
     }
 }
 
@@ -298,11 +269,7 @@ fn trade_routes_by_mouse_on_three_desktops() {
         1234,
     )
     .unwrap();
-    for size in [
-        Resolution::ALL[3],
-        Resolution::ALL[1],
-        Resolution { w: 1920, h: 1080 },
-    ] {
+    for size in Resolution::ALL {
         let run = load().resume(&base).unwrap();
         let mut mouse = Mouse {
             ui: Interface::with_resolution(InterfaceArt::load(&root, &g).unwrap(), size),
@@ -315,4 +282,141 @@ fn trade_routes_by_mouse_on_three_desktops() {
         };
         mouse.workflow();
     }
+}
+
+#[test]
+#[ignore = "requires German Gold and a private developed v12 Roman IV save"]
+fn developed_archipelago_keeps_v12_voyages_and_resumes_a_third_service() {
+    let Some(file) = std::env::var_os("S2_ARCHIPELAGO_SAVE") else {
+        eprintln!("Set S2_ARCHIPELAGO_SAVE for a developed Roman IV continuation");
+        return;
+    };
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let bytes = std::fs::read(file).unwrap();
+    assert_eq!(&bytes[8..10], &12u16.to_le_bytes());
+    let save = Save::decode(&bytes).unwrap();
+    assert_eq!(save.map(), "DATA/MAPS/MISS203.WLD");
+    assert_eq!(bytes, save.encode().unwrap());
+    let mut map = Map::load(&root.join(save.map())).unwrap();
+    let g = Graphics::load(&root, map.set).unwrap();
+    let flags = FlagSprites::load(&root, map.set).unwrap();
+    let workers = Workers::load(&root, &g, &flags).unwrap();
+    let base = Replay::mission(
+        &mut map.world,
+        g.rules(),
+        save.mission_base(&root).unwrap().unwrap(),
+        GoldStart::load(&root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut run = save.resume(&base).unwrap();
+    let ports: Vec<_> = harbors(&run).collect();
+    let c = run.campaign().unwrap();
+    eprintln!(
+        "Roman IV tick={} ports={ports:?} ships={} routes={}",
+        run.simulation().ticks(),
+        c.ships().len(),
+        c.trade_routes().len()
+    );
+    assert!(ports.len() >= 4 && c.ships().len() >= 3 && c.trade_routes().len() >= 2);
+    assert!(c.trade_routes().values().all(|r| r.stops.len() == 2));
+    let mut orders = Vec::new();
+    let id = c.next_trade_id();
+    let mut r = TradeRoute::default();
+    for &p in &ports {
+        r.add(p);
+    }
+    r.stops[0].set(3, StockItem::Ware(Material::Board), Some(8));
+    r.stops[1].set(4, StockItem::Ware(Material::Fish), Some(5));
+    orders.push(MaritimeOrder::Apply {
+        id,
+        plan: r,
+        name: Some(b"Baustoffversorgung".to_vec()),
+    });
+    for (i, p) in ports.iter().take(5).enumerate() {
+        orders.push(MaritimeOrder::Rename(
+            NameTarget::Harbor(*p),
+            [
+                b"Ostia".as_slice(),
+                b"Alexandria",
+                b"Eiseninsel",
+                b"Kohleinsel",
+                b"Nordhafen",
+            ][i]
+                .to_vec(),
+        ));
+    }
+    let ship = (0..c.ships().len())
+        .find(|&i| c.assigned_route(i).is_none() && !c.ships()[i].expedition)
+        .or_else(|| {
+            (0..c.ships().len()).find(|&i| {
+                c.assigned_route(i).is_some_and(|id| {
+                    (0..c.ships().len())
+                        .filter(|&j| c.assigned_route(j) == Some(id))
+                        .count()
+                        > 1
+                })
+            })
+        })
+        .unwrap();
+    orders.push(MaritimeOrder::Rename(
+        NameTarget::Ship(ship),
+        b"Minerva".to_vec(),
+    ));
+    orders.push(MaritimeOrder::Assign {
+        ship,
+        expected: c.assigned_route(ship),
+        route: Some(id),
+    });
+    for (n, order) in orders.into_iter().enumerate() {
+        run.schedule(
+            Stamp {
+                tick: run.simulation().ticks() + 1,
+                sequence: n as u32,
+            },
+            Command::Maritime(Box::new(order)),
+        )
+        .unwrap();
+    }
+    let snapshot = |run: &Replay| {
+        Save::capture(run, "DATA/MAPS/MISS203.WLD", Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap()
+    };
+    let bytes = snapshot(&run);
+    assert_eq!(&bytes[8..10], &13u16.to_le_bytes());
+    let mut twin = Save::decode(&bytes).unwrap().resume(&base).unwrap();
+    let events = run.step();
+    assert_eq!(events, twin.step());
+    for ev in events {
+        assert_eq!(ev.outcome, Outcome::Campaign(Ok(())));
+    }
+    let size = Resolution::ALL[3];
+    let mut m = Mouse {
+        ui: Interface::with_resolution(InterfaceArt::load(&root, &g).unwrap(), size),
+        camera: Camera::at_site(run.world(), run.network(), ports[0]).with_resolution(size),
+        renderer: Renderer::with_resolution(run.world(), &g, size),
+        run,
+        flags: &flags,
+        workers: &workers,
+    };
+    m.ui.open_trade(&m.run, None, Some(ship));
+    assert_eq!(m.editor().id, Some(id));
+    m.frame("archipelago");
+    m.go(Edit);
+    m.go(Drop);
+    m.go(Back);
+    m.frame("cancelled");
+    assert_eq!(twin.checkpoint(), m.run.checkpoint());
+    for t in 0..1024 {
+        if t == 315 {
+            twin = Save::decode(&snapshot(&m.run))
+                .unwrap()
+                .resume(&base)
+                .unwrap();
+        }
+        assert_eq!(m.run.step(), twin.step());
+    }
+    assert_eq!(twin.checkpoint(), m.run.checkpoint());
 }

@@ -31,7 +31,7 @@ pub fn mode(s: &str) -> std::result::Result<usize, &'static str> {
             let (w, h) = m.size();
             s == format!("{w}x{h}")
         })
-        .ok_or("expected 640x480, 800x600, 1024x768, 854x480, 960x540 or 1280x720")
+        .ok_or("expected 640x480, 800x600, 1024x768, 854x480, 960x540, 1280x720 or 1920x1080")
 }
 fn read_mode<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<usize, D::Error> {
     #[derive(Deserialize)]

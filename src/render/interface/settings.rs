@@ -456,9 +456,9 @@ impl Pane {
             Self::Context(m) => matches!(m.page, Page::Destroy(_)),
             Self::Settings(w) => {
                 w.view == Quit
-                    || w.trade
-                        .as_ref()
-                        .is_some_and(|editor| editor.page == super::trade::Page::Delete)
+                    || w.trade.as_ref().is_some_and(|editor| {
+                        editor.page == super::trade::Page::Delete || editor.naming.is_some()
+                    })
             }
         }
     }
@@ -631,7 +631,7 @@ impl Desktop {
             Military => (168, 298),
             Transport => (166, 333),
             Fleet => (252, 285),
-            Trade => (324, 296),
+            Trade => (self.size.w - 8, self.size.h - 8),
             Post => (252, 284),
             Mission => (500, 300),
             Goods => (226, 256),

@@ -181,7 +181,7 @@ fn store_evacuation_includes_actual_stock_and_every_resident() {
         StockItem::Ware(Board),
         Policy::Export,
     ));
-    assert_eq!(send(&mut run, change), Outcome::Campaign(Ok(())));
+    assert_eq!(send(&mut run, change.clone()), Outcome::Campaign(Ok(())));
     until(&mut run, |l| l.depot_at(SITE).unwrap().stock.boards() > 0);
     let store = run.logistics().unwrap().depot_at(SITE).unwrap();
     let count = u64::from(store.stock.boards());
@@ -309,7 +309,7 @@ fn worker_waits_for_a_permitted_depot_then_walks_back() {
         StockItem::Worker(Job::Helper),
         Policy::Stop,
     ));
-    assert_eq!(send(&mut run, policy), Outcome::Campaign(Ok(())));
+    assert_eq!(send(&mut run, policy.clone()), Outcome::Campaign(Ok(())));
     edit(&mut run, Edit::RemoveRoad(road));
     continue_identically(&mut run, 275);
     let l = run.logistics().unwrap();
@@ -449,7 +449,7 @@ fn completed_sites_burn_then_hold_ashes_until_the_ninth_row_visit() {
                     at: SITE,
                     kind,
                 };
-                let result = send(&mut run, cmd);
+                let result = send(&mut run, cmd.clone());
                 assert!(matches!(result, Outcome::Found(Err(_))));
                 assert_eq!(send(&mut twin, cmd), result);
             } else {

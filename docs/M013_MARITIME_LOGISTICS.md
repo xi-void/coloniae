@@ -6,7 +6,8 @@ tests. The [milestone report](M013_SEAFARING.md) and
 and the scope of actual campaign play.
 
 The 26 December [route amendment](M013_TRADE_ROUTES.md) adds explicit
-two-port service. This report describes the original automatic mode,
+two-port service. [M014](M014_MARITIME_VERIFICATION.md) extends it to
+ordered cycles. This report describes the original automatic mode,
 which continues on seas without a route. Both use the same
 [shared hold and timing](M013_TRADE_EVIDENCE.md).
 

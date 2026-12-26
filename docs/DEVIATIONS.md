@@ -339,3 +339,21 @@ rejects a fixed goal with no possible last step before allocating or
 clearing its search queue. This happens after selection, preserving
 the draw, failed attempt, blocker and retry schedule. No new rule
 excludes water or other closed destinations.
+
+## M014 · Ordered maritime routes
+
+**Authorized gameplay extension.** Gold selects freight automatically.
+The [manager](M013_TRADE_ROUTES.md) offers one chart with named harbors,
+routes and ships, numbered calls, editable cargo by receiver, explicit
+assignment and departure policy. The first committed route on a sea
+takes over automatic ordering. Drafts have no effect. Other seas and
+expeditions keep their schedulers. Through loads occupy the same 40
+places and keep their original receipts. Inland orders protect finite
+shipments from unrestricted dock supply. A site may occur once in each
+cycle. Stop numbers on screen are positions. Stable IDs preserve intent.
+
+**Intentional engineering deviation.** The host can replace a live world
+from a native slot after full candidate validation, including a different
+terrain set or session. The strategic chart can fit the fleet and place
+its seam away from the busiest ports. The resolution selector includes
+1920×1080. See [verification](M014_MARITIME_VERIFICATION.md).

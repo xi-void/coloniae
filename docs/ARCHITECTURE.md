@@ -1054,9 +1054,12 @@ and [save compatibility](NATIVE_SAVES.md#maritime-extension-v11).
   waiting for any usable friendly dock. Revalidate claims if territorial
   changes cut roads after the harbor phase. No transient receipts, yard
   events, chart or pathfinding scratch data belong in a checkpoint.
-* For [player routes](M013_TRADE_ROUTES.md), commands are appended to
-  the campaign order enum. A stable route identifies two departure sites
-  with independent leg rules. A ship has at most one assignment. Committed
+* For [player routes](M013_TRADE_ROUTES.md), the original two-port commands
+  remain readable. A boxed replay command carries an entire revisioned
+  draft, a rename or a checked assignment. Each cyclic plan has distinct
+  sites and monotonic stop IDs. A transfer names a destination stop.
+  Reordering remaps the service cursor by ID. The common sea must admit
+  every call, including the return. A ship has at most one assignment. Committed
   deliveries own their original destination independently of that
   assignment. Landward bookings refer to existing road actors. Port
   stock, held loads and imports are credited once per scheduling pass.
@@ -1065,7 +1068,28 @@ and [save compatibility](NATIVE_SAVES.md#maritime-extension-v11).
   Rebuild once after load. Between port phases only moving ships and
   changed observers need movement work. Arrival indices wake the
   corresponding freight calls. The set, chart, views and editor selection
-  are excluded from equality and [v12 saves](NATIVE_SAVES.md#trade-routes-v12).
+  are excluded from equality and [v13 saves](NATIVE_SAVES.md#maritime-itineraries-v13).
+
+A delivery discharges its due freight before collecting more. Through
+loads remain in the same manifest. Its destination flags survive edits,
+reassignment and deletion. The dock allocator credits finite requirements
+separately before unrestricted cargo and protects space for intermediate
+pickups whose receivers admit them. The berth itself is shared. Losing a stop releases obsolete
+bookings even for a transfer between two surviving docks.
+
+The manager reuses Landkarte sampling and the sea component index.
+The fitted viewport puts the seam in the largest gap between owned
+markers along each axis. Cached paths change with the selected geometry.
+Only the desktop holds provisional edits. Press and release use the
+same control layout as painting. The window painter copies contiguous
+texture spans and reuses completed rows one tile height above, keeping
+the original pattern aligned with the frame at every resolution.
+
+For an in-game load the host builds an owning candidate from the target
+map, installation assets and startup mission. Resume checks the replay
+against that exact base. Prepared state reattaches immutable world and
+rule references once, with fresh renderer, camera, desktop, input and
+timing state. Failed preparation cannot mutate the live replay.
 
 ### Landkarte and harbor lights
 

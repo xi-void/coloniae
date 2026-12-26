@@ -315,11 +315,25 @@ impl Desk<'_> {
     fn tile_from(&mut self, name: &str, Rect(x, y, w, h): Rect, (ox, oy): (usize, usize)) {
         let tile = &self.ui.art.tiles[name];
         let rows = tile.pixels.len() / tile.w;
+        // A chart-sized backdrop repeats the same source rows many
+        // times. Copy contiguous runs with the original outer-frame phase.
+        let stride = self.dst.stride();
+        let col = ox % tile.w;
+        let width = w as usize;
+        let first = width.min(tile.w - col);
         for dy in 0..h as usize {
-            let start = (y as usize + dy) * self.dst.stride() + x as usize;
+            let start = (y as usize + dy) * stride + x as usize;
+            if dy >= rows {
+                let previous = start - rows * stride;
+                self.dst.copy_within(previous..previous + width, start);
+                continue;
+            }
             let source = ((dy + oy) % rows) * tile.w;
-            for (dx, pixel) in self.dst[start..start + w as usize].iter_mut().enumerate() {
-                *pixel = tile.pixels[source + (dx + ox) % tile.w];
+            let pattern = &tile.pixels[source..source + tile.w];
+            let line = &mut self.dst[start..start + width];
+            line[..first].copy_from_slice(&pattern[col..col + first]);
+            for span in line[first..].chunks_mut(tile.w) {
+                span.copy_from_slice(&pattern[..span.len()]);
             }
         }
     }

@@ -96,7 +96,8 @@ fn point(x: i32, y: i32) -> Node {
 
 fn order(run: &mut Replay, command: Command) {
     let tick = run.simulation().ticks() + 1;
-    run.schedule(Stamp { tick, sequence: 0 }, command).unwrap();
+    run.schedule(Stamp { tick, sequence: 0 }, command.clone())
+        .unwrap();
     let result = run.step()[0].outcome;
     assert!(
         matches!(

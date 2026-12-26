@@ -159,7 +159,15 @@ impl<'a> Desk<'a> {
         } else if !active && !m.folded {
             self.tile("titlepas", title);
         }
-        self.label(&art.labels[&m.title], title, false);
+        if let Some(name) = run
+            .campaign()
+            .filter(|_| matches!(m.page, Page::Stock(_)))
+            .and_then(|c| c.maritime_name(crate::logistics::campaign::NameTarget::Harbor(m.node)))
+        {
+            self.maritime_text(name, title, 1);
+        } else {
+            self.label(&art.labels[&m.title], title, false);
+        }
         for (action, dx, names) in [
             (Action::Close, 1, ["closicup", "closicsl", "closicdn"]),
             (Action::Roll, w - 17, ["iconicup", "iconicsl", "iconicdn"]),
@@ -339,7 +347,7 @@ impl<'a> Desk<'a> {
             let over = cursor.is_some_and(|p| r.contains(p)) && m.hover;
             let disabled = b.action == Action::Disabled;
             let selected = matches!(b.action, Action::Strong(strong) if m.strong == strong);
-            let down = over && !disabled && m.pressed == Some(b.action);
+            let down = over && !disabled && m.pressed.as_ref() == Some(&b.action);
             let hover = over && !disabled && m.pressed.is_none() && !self.ui.left;
             match b.icon {
                 Icon::Tab(id, active) => {

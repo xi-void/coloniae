@@ -22,7 +22,10 @@ pub(crate) use army::{Alarms, Fighter, Pose, Posts};
 use field::Party;
 pub use field::{FieldView, FieldWork};
 use serde::{Deserialize, Serialize};
-pub use ships::{TradeLeg, TradeOrder, TradeRoute, TradeStatus, Vessel, SHIP_CAPACITY};
+pub use ships::{
+    MaritimeOrder, NameTarget, TradeLeg, TradeOrder, TradeRoute, TradeStatus, TradeStop, Transfer,
+    Vessel, SHIP_CAPACITY,
+};
 use std::sync::Arc;
 use territory::Domain;
 
@@ -649,3 +652,5 @@ impl Campaign {
 }
 #[cfg(test)]
 mod tests;
+
+pub(crate) use ships::LegacyTrade;

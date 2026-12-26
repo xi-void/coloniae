@@ -3,7 +3,10 @@
 //! needed to avoid re-export cycles belong to this extension.
 use super::*;
 
+mod plan;
 mod supply;
+pub(crate) use plan::LegacyTrade;
+pub use plan::{MaritimeOrder, NameTarget, TradeRoute, TradeStop, Transfer};
 use supply::Supply;
 
 pub const SHIP_CAPACITY: usize = 40;
@@ -86,52 +89,6 @@ impl TradeLeg {
             total
         }
     }
-
-    fn items(&self, l: &Logistics) -> Vec<(StockItem, usize)> {
-        let mut items: Vec<_> = Material::ALL
-            .into_iter()
-            .map(StockItem::Ware)
-            .chain(Job::ALL.into_iter().map(StockItem::Worker))
-            .filter_map(|item| Some((item, usize::from(self.limit(item)?))))
-            .collect();
-        // Allocate explicit quantities first. Preserve Gold's transport
-        // ordering within each class, then the stable catalogue order.
-        items.sort_by_key(|&(item, n)| {
-            (
-                n == 0,
-                match item {
-                    StockItem::Ware(m) => l.transport_rank(m),
-                    StockItem::Worker(_) => 0,
-                },
-            )
-        });
-        for (_, n) in &mut items {
-            if *n == 0 {
-                *n = CAPACITY;
-            }
-        }
-        items
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TradeRoute {
-    pub ports: [Node; 2],
-    pub legs: [TradeLeg; 2],
-    pub paused: bool,
-}
-
-impl TradeRoute {
-    fn lane(&self, l: &Logistics, side: usize) -> Option<Lane> {
-        let port = |p| {
-            let d = l.depot_at(p)?;
-            (d.owner == l.depot.owner && harbor(l, d.flag) == Some(p)).then_some(d.flag)
-        };
-        Some(Lane {
-            from: port(self.ports[side])?,
-            to: port(self.ports[1 - side])?,
-        })
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,8 +97,11 @@ pub(super) struct Assignment {
     side: usize,
 }
 
+type Imports = BTreeMap<(FlagId, u8), BTreeMap<BTreeSet<Node>, u16>>;
+
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(crate) struct Trade {
+    names: BTreeMap<NameTarget, Vec<u8>>,
     last: u32,
     routes: BTreeMap<u32, TradeRoute>,
     pub(super) assigned: BTreeMap<usize, Assignment>,
@@ -152,13 +112,14 @@ pub(crate) struct Trade {
     review: bool,
     // At a port identical items are counts. Preserve groups with the same
     // visited ports until local consumption, or a further sea crossing.
-    imports: BTreeMap<(FlagId, u8), BTreeMap<BTreeSet<Node>, u16>>,
+    imports: Imports,
     aboard: BTreeMap<Receipt, BTreeSet<Node>>,
 }
 
 struct SupplyRequest {
-    lane: Lane,
-    items: Vec<(StockItem, usize)>,
+    finite: usize,
+    from: FlagId,
+    items: Vec<(StockItem, usize, FlagId)>,
     space: usize,
 }
 
@@ -211,24 +172,20 @@ impl Campaign {
         ports[0] != ports[1] && self.maritime.same_sea(net, ports[0], ports[1])
     }
 
-    pub fn can_edit_trade(&self, net: &Network, id: u32, ports: [Node; 2]) -> bool {
-        self.trade_routes().contains_key(&id)
-            && self.can_trade(net, ports)
-            && self.maritime.assignments_reach(net, id, ports)
-    }
-
     pub fn can_assign(&self, net: &Network, ship: usize, id: u32) -> bool {
         self.maritime.assignable(net, ship, id)
     }
 }
 
 impl Fleet {
-    fn assignments_reach(&self, net: &Network, id: u32, ports: [Node; 2]) -> bool {
+    fn assignments_reach(&self, net: &Network, id: u32, plan: &TradeRoute) -> bool {
         self.trade.assigned.iter().all(|(&i, a)| {
             a.route != id
-                || ports
-                    .iter()
-                    .all(|&p| self.can_dock(net, self.vessels[i].position(), p))
+                || self.vessels.get(i).is_some_and(|v| {
+                    !v.expedition
+                        && !v.loading()
+                        && plan.ports().all(|p| self.can_dock(net, v.position(), p))
+                })
         })
     }
 
@@ -239,10 +196,7 @@ impl Fleet {
         self.vessels.get(i).is_some_and(|v| {
             !v.expedition
                 && !v.loading()
-                && route
-                    .ports
-                    .iter()
-                    .all(|&p| self.can_dock(net, v.position(), p))
+                && route.ports().all(|p| self.can_dock(net, v.position(), p))
         })
     }
 
@@ -252,28 +206,97 @@ impl Fleet {
         if route.paused || self.trade.interrupted.contains(&assignment.route) {
             return None;
         }
-        let lane = route.lane(l, side)?;
-        let leg = &route.legs[side];
-        let mut space = leg.capacity();
-        let mut items = leg.items(l);
-        if self.trade.loading.contains(&i) && assignment.side == side {
-            for item in self.freight_manifest(i) {
-                space = space.saturating_sub(1);
-                if let Some((_, n)) = items.iter_mut().find(|(kind, _)| *kind == item) {
-                    *n = n.saturating_sub(1);
-                }
+        let stop = &route.stops[side];
+        if stop.loads.is_empty() {
+            return None;
+        }
+        let from = stop.dock(l)?;
+        let mut items = Vec::new();
+        let mut finite = 0;
+        let held = match self.freight.trips.get(&i) {
+            Some(Voyage::Delivery { loads, .. }) if assignment.side == side => loads.as_slice(),
+            _ => &[],
+        };
+        let space = CAPACITY - held.iter().filter(|s| s.lane.to != from).count();
+        for r in &stop.loads {
+            let to = route.stops[route.index(r.to)?].dock(l)?;
+            if !l.accepts(to, r.item) {
+                continue;
+            }
+            let on_deck = held
+                .iter()
+                .filter(|s| s.lane == Lane { from, to } && s.cargo.item() == r.item)
+                .count();
+            let limit = if r.limit == 0 {
+                CAPACITY
+            } else {
+                usize::from(r.limit).saturating_sub(on_deck)
+            };
+            // The same space test must govern empty positioning, road
+            // demand and boarding. A through instruction with no usable
+            // slots must not pin the ship ahead of a full finite pickup.
+            let limit = limit.min(route.room(l, side, to, &[]));
+            if limit != 0 {
+                finite += usize::from(r.limit != 0);
+                items.push((r.item, limit, to));
             }
         }
-        items.retain(|&(item, n)| n > 0 && l.accepts(lane.to, item));
-        (!items.is_empty() && space > 0).then_some(SupplyRequest { lane, items, space })
+        // Per-type priorities apply across destinations, not per receiver.
+        items.sort_by_key(|&(item, _, to)| {
+            let id = route
+                .stops
+                .iter()
+                .find(|s| s.port == l.store(to).position)
+                .unwrap()
+                .id;
+            (
+                stop.limit(id, item) == Some(0),
+                match item {
+                    StockItem::Ware(m) => l.transport_rank(m),
+                    StockItem::Worker(_) => 0,
+                },
+                kind(item),
+                id,
+            )
+        });
+        (space > 0 && !items.is_empty()).then_some(SupplyRequest {
+            finite,
+            from,
+            items,
+            space,
+        })
     }
 
     fn supply_requests(&self, _net: &Network, l: &Logistics) -> Vec<SupplyRequest> {
-        self.trade
-            .assigned
-            .keys()
-            .flat_map(|&i| (0..2).filter_map(move |side| self.request(l, i, side)))
-            .collect()
+        let mut requests = Vec::new();
+        for (&i, a) in &self.trade.assigned {
+            for side in 0..self.trade.routes[&a.route].stops.len() {
+                let Some(mut req) = self.request(l, i, side) else {
+                    continue;
+                };
+                // Reserve a share of the inland budget for finite shipments.
+                // Abundant unrestricted dock stock cannot consume that credit.
+                if req.finite != 0 && req.finite < req.items.len() {
+                    let items = req.items.split_off(req.finite);
+                    let total = req.items.iter().map(|(_, limit, _)| limit).sum::<usize>();
+                    let space = req.space.saturating_sub(total);
+                    req.space -= space;
+                    let from = req.from;
+                    requests.push(req);
+                    if space > 0 {
+                        requests.push(SupplyRequest {
+                            finite: 0,
+                            from,
+                            items,
+                            space,
+                        });
+                    }
+                } else {
+                    requests.push(req);
+                }
+            }
+        }
+        requests
     }
 }
 
@@ -314,9 +337,9 @@ impl Trade {
         });
     }
 
-    fn collect(&mut self, l: &Logistics, lane: Lane, cargo: Cargo) {
+    fn collect(imports: &mut Imports, l: &Logistics, lane: Lane, cargo: Cargo) -> BTreeSet<Node> {
         let mut path = BTreeSet::new();
-        if let Some(groups) = self.imports.get_mut(&(lane.from, kind(cargo.item()))) {
+        if let Some(groups) = imports.get_mut(&(lane.from, kind(cargo.item()))) {
             let dest = l.store(lane.to).position;
             if let Some((visited, count)) = groups
                 .iter_mut()
@@ -327,7 +350,7 @@ impl Trade {
             }
         }
         path.insert(l.store(lane.from).position);
-        self.aboard.insert(cargo.id(), path);
+        path
     }
 
     pub(super) fn delivered(&mut self, l: &Logistics, f: FlagId, cargo: Cargo) {
@@ -394,9 +417,24 @@ impl Fleet {
         if let Some(Voyage::Delivery { port: Some(f), .. }) = self.freight.trips.get(&i) {
             let f = *f;
             if let Some(Voyage::Delivery { loads, .. }) = self.freight.trips.remove(&i) {
+                let mut through = Vec::new();
                 for s in loads {
-                    self.trade.delivered(l, f, s.cargo);
-                    s.cargo.store(l, f);
+                    if s.lane.from == f {
+                        self.trade.delivered(l, f, s.cargo);
+                        s.cargo.store(l, f);
+                    } else {
+                        through.push(s);
+                    }
+                }
+                if !through.is_empty() {
+                    self.freight.trips.insert(
+                        i,
+                        Voyage::Delivery {
+                            port: Some(f),
+                            loads: through,
+                        },
+                    );
+                    self.motion.awake.insert(i);
                 }
             }
         }
@@ -426,71 +464,35 @@ impl Fleet {
         const MISSING: &str = "Unbekannte Handelsroute";
         match action {
             Create(ports) | Ports(_, ports) => {
-                let route = TradeRoute {
-                    ports,
-                    legs: Default::default(),
-                    paused: false,
-                };
-                if ports[0] == ports[1]
-                    || route.lane(l, 0).is_none()
-                    || !self.same_sea(net, ports[0], ports[1])
-                {
-                    return Err("Kein erreichbarer Zielhafen");
-                }
-                if let Ports(id, _) = action {
-                    if !self.trade.routes.contains_key(&id) {
-                        return Err(MISSING);
-                    }
-                    if !self.assignments_reach(net, id, ports) {
-                        return Err("Schiff kann den Hafen nicht erreichen");
-                    }
-                    self.release_service(l, id, None);
-                    self.trade.routes.get_mut(&id).unwrap().ports = ports;
-                    self.trade.interrupted.remove(&id);
-                } else {
-                    self.trade.last = self
+                let (id, mut route) = if let Ports(id, _) = action {
+                    let r = self
                         .trade
-                        .last
-                        .checked_add(1)
-                        .ok_or("Keine Routennummer frei")?;
-                    self.trade.routes.insert(self.trade.last, route);
-                }
-            }
-            Assign(index, next) => {
-                let i = usize::from(index);
-                if self
-                    .vessels
-                    .get(i)
-                    .is_none_or(|v| v.loading() || v.expedition)
-                    || next.is_some_and(|id| !self.assignable(net, i, id))
-                {
-                    return Err("Schiff nicht verfügbar");
-                }
-                if self.trade.assigned.get(&i).map(|a| a.route) == next {
-                    return Ok(());
-                }
-                self.cancel_pickup(i);
-                self.release_loading(l, i);
-                self.trade.assigned.remove(&i);
-                if let Some(route) = next {
-                    // A loaded automatic voyage may finish, an empty call
-                    // must not take more stock after explicit assignment.
-                    if matches!(self.freight.trips.get(&i), Some(Voyage::Pickup(_))) {
-                        self.freight.trips.remove(&i);
-                        self.vessels[i].trip.route.clear();
+                        .routes
+                        .get(&id)
+                        .filter(|r| r.stops.len() == 2)
+                        .ok_or(MISSING)?;
+                    (id, r.clone())
+                } else {
+                    let mut r = TradeRoute::default();
+                    for p in ports {
+                        r.add(p);
                     }
-                    self.trade.assigned.insert(i, Assignment { route, side: 0 });
+                    (self.trade.last.checked_add(1).ok_or(MISSING)?, r)
+                };
+                for (s, p) in route.stops.iter_mut().zip(ports) {
+                    s.port = p;
                 }
+                self.apply_plan(net, l, id, route)?;
             }
+            Assign(index, next) => self.assign(net, l, usize::from(index), next)?,
             Set(id, side, ..) | AllGoods(id, side, _) | Wait(id, side, _) => {
                 let side = usize::from(side);
                 let mut leg = self
                     .trade
                     .routes
                     .get(&id)
-                    .and_then(|r| r.legs.get(side))
-                    .ok_or(MISSING)?
-                    .clone();
+                    .and_then(|r| r.legacy_leg(side))
+                    .ok_or(MISSING)?;
                 match action {
                     Set(_, _, item, limit) => leg.set(item, limit),
                     AllGoods(_, _, all) => leg.goods.fill(all.then_some(0)),
@@ -503,29 +505,72 @@ impl Fleet {
                 if !matches!(action, Wait(..)) {
                     self.release_service(l, id, Some(side));
                 }
-                self.trade.routes.get_mut(&id).unwrap().legs[side] = leg;
+                let r = self.trade.routes.get_mut(&id).unwrap();
+                r.replace_leg(side, &leg);
+                r.revision = r.revision.saturating_add(1);
             }
             Pause(id, paused) => {
-                self.trade.routes.get_mut(&id).ok_or(MISSING)?.paused = paused;
+                let r = self.trade.routes.get_mut(&id).ok_or(MISSING)?;
+                r.paused = paused;
+                r.revision = r.revision.saturating_add(1);
                 if paused {
                     self.release_service(l, id, None);
                 }
             }
             Delete(id) => {
                 self.trade.routes.remove(&id).ok_or(MISSING)?;
+                self.trade.names.remove(&NameTarget::Route(id));
                 self.release_service(l, id, None);
                 self.trade.assigned.retain(|_, a| a.route != id);
                 self.trade.interrupted.remove(&id);
             }
         }
+        self.review_orders(net, l);
+        Ok(())
+    }
+
+    fn review_orders(&mut self, net: &Network, l: &mut Logistics) {
         self.trade.reconcile(l);
         self.trade.review = true;
         self.attract(net, l);
+    }
+
+    fn assign(
+        &mut self,
+        net: &Network,
+        l: &mut Logistics,
+        i: usize,
+        next: Option<u32>,
+    ) -> Result<(), &'static str> {
+        if self
+            .vessels
+            .get(i)
+            .is_none_or(|v| v.loading() || v.expedition)
+            || next.is_some_and(|id| !self.assignable(net, i, id))
+        {
+            return Err("Schiff nicht verfügbar");
+        }
+        if self.trade.assigned.get(&i).map(|a| a.route) == next {
+            return Ok(());
+        }
+        self.cancel_pickup(i);
+        self.release_loading(l, i);
+        self.trade.assigned.remove(&i);
+        if let Some(route) = next {
+            // A loaded automatic voyage may finish, an empty call
+            // must not take more stock after explicit assignment.
+            if matches!(self.freight.trips.get(&i), Some(Voyage::Pickup(_))) {
+                self.freight.trips.remove(&i);
+                self.vessels[i].trip.route.clear();
+            }
+            self.trade.assigned.insert(i, Assignment { route, side: 0 });
+        }
         Ok(())
     }
 
     pub(in crate::logistics::campaign) fn interrupt_trade(
         &mut self,
+        net: &Network,
         l: &mut Logistics,
         n: Node,
         f: FlagId,
@@ -535,15 +580,21 @@ impl Fleet {
             .trade
             .routes
             .iter()
-            .filter(|(_, r)| r.ports.contains(&n))
+            .filter(|(_, r)| r.ports().any(|p| p == n))
             .map(|(&id, _)| id)
             .collect();
+        let lost_route = !dead.is_empty();
         for id in dead {
             self.trade.interrupted.insert(id);
             self.release_service(l, id, None);
             self.trade.review = true;
         }
         self.cancel_supply(l);
+        // Losing B also invalidates A -> C bookings of an A-B-C service.
+        // Reconcile before this tick can be saved, preserving shared orders.
+        if lost_route {
+            self.attract(net, l);
+        }
     }
 }
 
@@ -555,7 +606,7 @@ impl Fleet {
         self.trade
             .routes
             .values()
-            .any(|r| r.ports.iter().any(|&p| self.same_sea(net, port, p)))
+            .any(|r| r.ports().any(|p| self.same_sea(net, port, p)))
     }
 
     pub(in crate::logistics::campaign) fn trade_policy_changed(&mut self, l: &mut Logistics) {
@@ -581,7 +632,7 @@ impl Fleet {
         self.trade.reconcile(l);
         self.trade
             .interrupted
-            .retain(|id| self.trade.routes[id].lane(l, 0).is_none());
+            .retain(|id| !self.trade.routes[id].open(l));
         if review {
             // Recover automatic stock still waiting for a carrier. Loaded
             // trips, including ones assigned by a previous route, finish.
@@ -637,68 +688,73 @@ impl Fleet {
         {
             return;
         }
-        self.trade.pickups.remove(&i);
         let at = self.vessels[i].position();
-        let w = net.base.world;
-        // A refusal while loading puts the incomplete load back at the
-        // same quay. After departure the normal diversion rules take over.
-        if loading
-            && self
-                .freight_manifest(i)
-                .iter()
-                .any(|&item| r.lane(l, a.side).is_none_or(|p| !l.accepts(p.to, item)))
-        {
-            self.release_loading(l, i);
-            return;
-        }
+        self.trade.pickups.remove(&i);
         let mut side = a.side;
         let has_stock = |s| {
             self.request(l, i, s).is_some_and(|req| {
                 req.items
                     .iter()
-                    .any(|&(item, _)| self.trade_available(l, req.lane.from, req.lane.to, item) > 0)
+                    .any(|&(item, _, to)| self.trade_available(l, req.from, to, item) > 0)
             })
         };
         if !loading && !has_stock(side) {
-            if !has_stock(1 - side) {
+            if !(1..r.stops.len()).any(|k| has_stock((side + k) % r.stops.len())) {
                 return;
             }
-            side = 1 - side;
+            // Follow the cycle even on empty positioning legs.
+            if territory::distance(net.base.world, at, r.stops[side].port) <= 2
+                || r.stops.len() == 2
+            {
+                side = r.successor(side);
+            }
         }
-        let Some(lane) = r.lane(l, side) else {
+        let stop = &r.stops[side];
+        let Some(from) = stop.dock(l) else {
             return;
         };
-        let [from, to] = [r.ports[side], r.ports[1 - side]];
         self.trade.assigned.get_mut(&i).unwrap().side = side;
-        if territory::distance(w, at, from) > 2 {
-            if let Some(path) = self.sea_route(net, at, from) {
-                self.trade.pickups.insert(i, lane.from);
+        if territory::distance(net.base.world, at, stop.port) > 2 {
+            if let Some(path) = self.sea_route(net, at, stop.port) {
+                self.trade.pickups.insert(i, from);
                 self.sail(i, path);
             }
             return;
         }
-        let leg = &r.legs[side];
-        let goal = leg.capacity();
-        let wait = leg.wait;
         let request = self.request(l, i, side);
         let mut loads = match self.freight.trips.remove(&i) {
             Some(Voyage::Delivery { loads, .. }) => loads,
             _ => Vec::new(),
         };
+        if loads
+            .iter()
+            .any(|s| s.lane.from == from && !l.accepts(s.lane.to, s.cargo.item()))
+        {
+            self.freight.trips.insert(
+                i,
+                Voyage::Delivery {
+                    port: Some(from),
+                    loads,
+                },
+            );
+            self.release_loading(l, i);
+            return;
+        }
         if let Some(req) = request {
-            for (item, limit) in req.items {
-                if loads.len() >= goal {
+            for (item, limit, to) in req.items {
+                if loads.len() == CAPACITY {
                     break;
                 }
-                let count = limit
-                    .min(goal - loads.len())
-                    .min(self.trade_available(l, lane.from, lane.to, item));
+                let lane = Lane { from, to };
+                let room = r.room(l, side, to, &loads);
+                let count = limit.min(room).min(self.trade_available(l, from, to, item));
                 for _ in 0..count {
-                    let cargo = Freight::withdraw(l, lane.from, item);
-                    self.trade.collect(l, lane, cargo);
+                    let cargo = Freight::withdraw(l, from, item);
+                    let path = Trade::collect(&mut self.trade.imports, l, lane, cargo);
+                    self.trade.aboard.insert(cargo.id(), path);
                     loads.push(Shipment {
                         lane,
-                        target: lane.to,
+                        target: to,
                         cargo,
                         since: l.tick,
                         export: false,
@@ -709,46 +765,66 @@ impl Fleet {
         if loads.is_empty() {
             return;
         }
-        let path = (!wait || loads.len() >= goal)
-            .then(|| self.sea_route(net, at, to))
-            .flatten();
-        let port = if let Some(path) = path {
-            self.trade.loading.remove(&i);
-            self.trade.assigned.get_mut(&i).unwrap().side = 1 - side;
-            self.sail(i, path);
-            lane.to
-        } else {
+        let next = r.successor(side);
+        let missing = stop.loads.iter().any(|rule| {
+            let Some(lane) = r.lane(l, side, rule.to) else {
+                return false;
+            };
+            l.accepts(lane.to, rule.item)
+                && (rule.limit == 0
+                    || loads
+                        .iter()
+                        .filter(|s| s.lane == lane && s.cargo.item() == rule.item)
+                        .count()
+                        < usize::from(rule.limit))
+                && r.room(l, side, lane.to, &loads) > 0
+        });
+        let port = if stop.wait && missing {
             self.trade.loading.insert(i);
-            lane.from
+            Some(from)
+        } else {
+            self.trade.loading.remove(&i);
+            let stop = &r.stops[next];
+            let port = stop.dock(l);
+            if let Some(path) = self.sea_route(net, at, stop.port) {
+                self.trade.assigned.get_mut(&i).unwrap().side = next;
+                self.sail(i, path);
+                port
+            } else {
+                None
+            }
         };
-        self.freight.trips.insert(
-            i,
-            Voyage::Delivery {
-                port: Some(port),
-                loads,
-            },
-        );
+        self.freight
+            .trips
+            .insert(i, Voyage::Delivery { port, loads });
     }
 
     pub(in crate::logistics::campaign) fn valid_trade(&self, net: &Network, l: &Logistics) -> bool {
         let t = &self.trade;
         let w = net.base.world;
         let marker = |&p: &Node| w.wrap(p) == p && w.harbor(p);
-        if t.routes.iter().any(|(&id, r)| {
+        if t.names.iter().any(|(key, n)| {
+            !plan::valid_name(n)
+                || match key {
+                    NameTarget::Route(id) => !t.routes.contains_key(id),
+                    NameTarget::Ship(i) => *i >= self.vessels.len(),
+                    NameTarget::Harbor(p) => !marker(p),
+                }
+        }) || t.routes.iter().any(|(&id, r)| {
             id == 0
                 || id > t.last
-                || !r.ports.iter().all(marker)
-                || r.ports[0] == r.ports[1]
-                || !r.legs.iter().all(TradeLeg::valid)
-                || !self.same_sea(net, r.ports[0], r.ports[1])
-                || (r.lane(l, 0).is_none() && !t.interrupted.contains(&id))
+                || r.revision == 0
+                || !r.valid_plan()
+                || !r.ports().all(|p| marker(&p))
+                || self.common_dock(net, r.ports()).is_none()
+                || (!r.open(l) && !t.interrupted.contains(&id))
         }) {
             return false;
         }
         if t.interrupted.iter().any(|id| !t.routes.contains_key(id))
             || t.assigned.iter().any(|(&i, a)| {
-                a.side > 1
-                    || !self.assignable(net, i, a.route)
+                !self.assignable(net, i, a.route)
+                    || a.side >= t.routes[&a.route].stops.len()
                     || matches!(self.freight.trips.get(&i), Some(Voyage::Pickup(_)))
             })
         {
@@ -762,9 +838,7 @@ impl Fleet {
             let v = &self.vessels[i];
             let end = v.trip.route.back().copied().unwrap_or(v.position());
             if self.freight.trips.contains_key(&i)
-                || t.routes[&a.route]
-                    .lane(l, a.side)
-                    .is_none_or(|p| p.from != f)
+                || t.routes[&a.route].stops[a.side].dock(l) != Some(f)
                 || territory::distance(w, end, l.store(f).position) > 2
             {
                 return false;
@@ -782,29 +856,46 @@ impl Fleet {
                 return false;
             };
             let route = &t.routes[&a.route];
-            let Some(lane) = route.lane(l, a.side) else {
-                return false;
-            };
-            let leg = &route.legs[a.side];
+            let stop = &route.stops[a.side];
             if self.vessels[*i].sailing()
-                || lane.from != *f
+                || stop.dock(l) != Some(*f)
                 || route.paused
-                || !leg.wait
-                || loads.len() >= leg.capacity()
+                || !stop.wait
+                || loads.len() >= CAPACITY
                 || loads.iter().any(|s| {
-                    s.lane != lane
-                        || !t.aboard.contains_key(&s.cargo.id())
-                        || leg.limit(s.cargo.item()).is_none_or(|max| {
+                    if !t.aboard.contains_key(&s.cargo.id()) {
+                        return true;
+                    }
+                    let Some(dest) = route.stops.iter().find(|d| d.dock(l) == Some(s.lane.to))
+                    else {
+                        return true;
+                    };
+                    s.lane.from == *f
+                        && stop.limit(dest.id, s.cargo.item()).is_none_or(|max| {
                             max > 0
                                 && loads
                                     .iter()
-                                    .filter(|other| other.cargo.item() == s.cargo.item())
+                                    .filter(|other| {
+                                        other.lane == s.lane && other.cargo.item() == s.cargo.item()
+                                    })
                                     .count()
                                     > usize::from(max)
                         })
                 })
             {
                 return false;
+            }
+        }
+        for trip in self.freight.trips.values() {
+            if let Voyage::Delivery { loads, .. } = trip {
+                let commercial = |s: &Shipment| t.aboard.contains_key(&s.cargo.id());
+                if loads.iter().any(commercial)
+                    && loads
+                        .iter()
+                        .any(|s| !commercial(s) || s.target != s.lane.to || s.export)
+                {
+                    return false;
+                }
             }
         }
         let onboard: BTreeSet<_> = self
@@ -828,5 +919,81 @@ impl Fleet {
             .iter()
             .all(|(id, path)| !path.is_empty() && path.iter().all(marker) && onboard.contains(id))
             && self.valid_supply(l)
+    }
+}
+
+impl Fleet {
+    /// Commercial cargo keeps its original source and destination flags
+    /// through every intervening call. A changed assignment cannot rewrite
+    /// them. Once no viable plan remains, finish outstanding deliveries
+    /// directly before falling back to ordinary lost-port recovery.
+    pub(super) fn trade_arrival(
+        &mut self,
+        net: &Network,
+        l: &mut Logistics,
+        i: usize,
+        port: Option<FlagId>,
+        loads: &mut Vec<Shipment>,
+    ) -> bool {
+        if !loads
+            .first()
+            .is_some_and(|s| self.trade.aboard.contains_key(&s.cargo.id()))
+        {
+            return false;
+        }
+        if let Some(f) = port {
+            loads.retain(|s| {
+                if s.lane.to != f || !l.accepts(f, s.cargo.item()) {
+                    return true;
+                }
+                self.trade.delivered(l, f, s.cargo);
+                s.cargo.store(l, f);
+                false
+            });
+        }
+        if loads.is_empty() {
+            return true;
+        }
+        if let Some(a) = self.trade.assigned.get(&i) {
+            let r = &self.trade.routes[&a.route];
+            if !r.paused
+                && !self.trade.interrupted.contains(&a.route)
+                && port.is_some()
+                && port == r.stops[a.side].dock(l)
+                && loads.iter().all(|s| {
+                    Some(s.lane.to) != port
+                        && r.stops.iter().any(|d| d.dock(l) == Some(s.lane.to))
+                        && l.accepts(s.lane.to, s.cargo.item())
+                })
+            {
+                self.trade.loading.insert(i);
+                self.freight.trips.insert(
+                    i,
+                    Voyage::Delivery {
+                        port,
+                        loads: std::mem::take(loads),
+                    },
+                );
+                return true;
+            }
+        }
+        let pos = self.vessels[i].position();
+        for s in loads.iter() {
+            let f = s.lane.to;
+            if let Some(p) = harbor(l, f).filter(|_| l.accepts(f, s.cargo.item())) {
+                if let Some(path) = self.sea_route(net, pos, p) {
+                    self.sail(i, path);
+                    self.freight.trips.insert(
+                        i,
+                        Voyage::Delivery {
+                            port: Some(f),
+                            loads: std::mem::take(loads),
+                        },
+                    );
+                    return true;
+                }
+            }
+        }
+        false
     }
 }

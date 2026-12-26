@@ -549,13 +549,13 @@ fn loaded_coin_cut_keeps_custody_through_rebuild_detour_loss_and_isolation() {
                     );
                 }
                 Isolated => {
-                    assert_eq!(send(sim, stop), Outcome::Campaign(Ok(())));
+                    assert_eq!(send(sim, stop.clone()), Outcome::Campaign(Ok(())));
                     advance(sim, 500);
                     let l = sim.logistics().unwrap();
                     assert_eq!(l.workers[&by].node, stranded);
                     assert_eq!(l.wares[&id].location, Location::Carried(by));
                     assert_eq!(l.workers[&by].waiting, Some(Wait::Disconnected));
-                    assert_eq!(send(sim, stop), Outcome::Campaign(Ok(())));
+                    assert_eq!(send(sim, stop.clone()), Outcome::Campaign(Ok(())));
                 }
                 NoRoad => {}
             }

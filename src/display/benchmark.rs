@@ -116,6 +116,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                 }
             }
             "aid" => ui.toggle_aid(),
+            "trade-pan" => ui.open_trade(&run, None, None),
             "minimap-pan" => {
                 ui.map_key(Key::L, false, &run, &mut camera);
             }
@@ -169,7 +170,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                 });
                 debt = debt.max(pacer.due());
             }
-            if matches!(case, "pan" | "campaign-pan" | "minimap-pan") {
+            if matches!(case, "pan" | "campaign-pan" | "minimap-pan" | "trade-pan") {
                 camera.pan(run.world(), 7, 0);
             }
             let view = viewport::Viewport::new(size, window.get_size(), Scaling::Sharp);
@@ -356,6 +357,7 @@ fn frame_matrix() {
         ("combat", "S2_DISPATCH_SAVE"),
         ("campaign-pan", "S2_PAN_SAVE"),
         ("minimap-pan", "S2_PAN_SAVE"),
+        ("trade-pan", "S2_PAN_SAVE"),
     ] {
         if !wanted(case) {
             continue;
@@ -375,7 +377,7 @@ fn frame_matrix() {
         )
         .unwrap();
         let mut run = save.resume(&base).unwrap();
-        if matches!(case, "campaign-pan" | "minimap-pan") {
+        if matches!(case, "campaign-pan" | "minimap-pan" | "trade-pan") {
             let at = run.logistics().unwrap().depot().position;
             bench(root, case, &run, m.set, at, &mut window);
             continue;

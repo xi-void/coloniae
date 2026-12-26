@@ -136,9 +136,10 @@ there prevents construction. The same plot can also take ordinary houses.
   selected item. Leave a store accepting local output.
 
 * For [player-defined shipping](M013_TRADE_ROUTES.md), select
-  **Handelsrouten** in a harbor or the register. Creating the first route
-  takes control of freight on that sea. Pick both ports. Click cargo icons
-  under **Hinreise** and **Rückreise**, then **Schiff zuweisen**. A star
+  **Handelsrouten** in a harbor or the register. Committing the first route
+  takes control of freight on that sea. Pick the ports in order on the
+  chart. At each stop use **Ladung** to choose a partner and goods.
+  Click **Zur Karte**, **Übernehmen** and **Schiff hinzufügen**. A star
   means unrestricted, a number is a maximum per voyage and a dash excludes
   the item. **Alle Waren** selects goods only. Use **Berufe** for people.
   Leave the return empty for a one-way supply line.
@@ -146,7 +147,7 @@ there prevents construction. The same plot can also take ordinary houses.
   warten** waits for the selected quantities or 40 with unrestricted
   items. On a busy road, high-priority water can continually overtake
   grain. For a brewery, try three of each with full loading to let grain
-  clear the queue. The ship name opens the register with actual contents.
+  clear the queue. Select a ship to inspect the hold and open its register.
   Free a ship before using it for an expedition. Deleting the last route
   on a sea restores automatic dispatch.
 

@@ -1685,3 +1685,21 @@ machine or match every pickup, doorway and recovery pose. No new matched
 DOS observation was made. [Native deviations](DEVIATIONS.md#m014--display-sampling-and-recovery)
 cover sampling and recovery. The [Widelands comparison](M014_WIDELANDS_COMPARISON.md)
 records secondary engineering evidence separately.
+
+## M014 · Maritime management and loading
+
+**Verified original behavior, reconstructed source.** The transfer budget
+is shared by goods and jobs in `game/harbors.cpp:554–600`. The arrival
+handler in `game/ships.cpp:578–610` unloads before asking the harbor for
+another transfer. The register entry in `game/gamemenu.cpp:977` and
+the [Gold map trace](M013_GOLD_MINIMAP.md) anchor the entry and map.
+See [freight evidence](M013_MARITIME_LOGISTICS.md) and the
+[save interface](GOLD_SAVE_INTERFACE.md) for the original handlers.
+
+**Intentional engineering deviation.** Names, an integrated route chart,
+drafts, dedicated ships, player-directed calls, through cargo and per-call
+rules extend automatic service. The supplied comparison image informed
+the placement of chart and lists. No interface data came from it.
+The new controls have no DOS counterpart. Their checks are native.
+**Unresolved uncertainty.** Original simultaneous berth tie ordering
+and exact DOS behavior under failed loads remain outside this comparison.

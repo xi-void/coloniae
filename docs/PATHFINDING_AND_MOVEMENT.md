@@ -9,6 +9,9 @@ Later comparisons use successive working M014 builds for
 [combat and interpolation](M014_FRAME_COSTS.md) and
 [Full HD and Roman IV pacing](M014_PACING.md).
 
+See [maritime verification](M014_MARITIME_VERIFICATION.md) for the
+subsequent player-authorized multi-stop extension and cross-map loads.
+
 ## Scope and dependencies
 
 The baseline already has donkey service, congestion exchange, scheduled gate

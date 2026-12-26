@@ -16,7 +16,7 @@ pub struct Stamp {
     pub sequence: u32,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Eq, Debug)]
 pub enum Command {
     ResetPriorities {
         player: u8,
@@ -70,13 +70,15 @@ pub enum Command {
         entrance: FlagId,
         remove_flag: bool,
     },
+    Maritime(Box<crate::logistics::campaign::MaritimeOrder>),
 }
 
 impl Command {
-    pub(super) fn interaction(self) -> bool {
+    pub(super) fn interaction(&self) -> bool {
         matches!(
             self,
-            Self::Manage(_)
+            Self::Maritime(_)
+                | Self::Manage(_)
                 | Self::Demolish { .. }
                 | Self::Campaign(
                     Order::Scout(_)
@@ -110,7 +112,7 @@ pub struct Hop {
     pub cost: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Applied {
     pub stamp: Stamp,
     pub command: Command,
@@ -387,6 +389,14 @@ impl<'a> Replay<'a> {
                     entrance,
                     remove_flag,
                 } => Outcome::Campaign(self.demolish(at, entrance, remove_flag)),
+                Command::Maritime(ref order) => {
+                    Outcome::Campaign(match (&mut self.campaign, &mut self.logistics) {
+                        (Some(session), Some(l)) => {
+                            session.maritime_command(&self.network, l, order)
+                        }
+                        _ => Err("No campaign"),
+                    })
+                }
                 Command::Campaign(order) => {
                     Outcome::Campaign(match (&mut self.campaign, &mut self.logistics) {
                         (Some(session), Some(l)) => session.command(order, &mut self.network, l),
@@ -461,7 +471,7 @@ impl<'a> Replay<'a> {
             queries: self.network.base,
             topology: self.network.state.clone(),
             sim: self.sim,
-            pending: self.pending.iter().map(|(&s, &c)| (s, c)).collect(),
+            pending: self.pending.iter().map(|(&s, c)| (s, c.clone())).collect(),
         }
     }
 }
@@ -555,13 +565,13 @@ mod tests {
         let stamp = key(1, 1);
         let site = Command::Site(Node::default());
         assert_eq!(
-            run.schedule(key(0, 0), site),
+            run.schedule(key(0, 0), site.clone()),
             Err(ScheduleError::NotFuture(key(0, 0)))
         );
         run.schedule(stamp, Command::DrawForTest).unwrap();
         let before = run.checkpoint();
         assert_eq!(
-            run.schedule(stamp, site),
+            run.schedule(stamp, site.clone()),
             Err(ScheduleError::Duplicate(stamp))
         );
         assert_eq!(run.checkpoint(), before);
@@ -586,9 +596,9 @@ mod tests {
             player: 0,
         };
         let commands = [
-            (key(1, 0), probe),
+            (key(1, 0), probe.clone()),
             (key(1, 3), Command::DrawForTest),
-            (key(1, 9), road),
+            (key(1, 9), road.clone()),
             (key(8, 1), Command::DrawForTest),
             (key(11519, 2), Command::DrawForTest),
             (key(11520, 1), probe),
@@ -597,10 +607,10 @@ mod tests {
         ];
         let mut a = Replay::new(q, 1234);
         let mut b = Replay::new(q, 1234);
-        for (s, c) in commands {
+        for (s, c) in commands.clone() {
             a.schedule(s, c).unwrap();
         }
-        for &(s, c) in commands[..4].iter().rev() {
+        for (s, c) in commands[..4].iter().rev().cloned() {
             b.schedule(s, c).unwrap();
         }
         let mut trace = Vec::new();
@@ -610,7 +620,7 @@ mod tests {
             while steps > 0 {
                 for _ in 0..steps {
                     if b.simulation().ticks() == 8 {
-                        for &(s, c) in commands[4..].iter().rev() {
+                        for (s, c) in commands[4..].iter().rev().cloned() {
                             b.schedule(s, c).unwrap();
                         }
                     }
@@ -632,7 +642,7 @@ mod tests {
         assert_eq!(
             trace
                 .iter()
-                .map(|a| (a.stamp, a.command))
+                .map(|a| (a.stamp, a.command.clone()))
                 .collect::<Vec<_>>(),
             commands
         );

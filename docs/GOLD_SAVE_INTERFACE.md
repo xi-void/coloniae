@@ -122,8 +122,9 @@ the tenth-row save and the autosave.
   long descriptions, keyboard focus and native error messages have no
   full DOS pixel comparison. The X11 backend samples left-button state
   each redraw, so a press and release entirely between frames can be
-  missed. In-session loading still requires the same world. Use `--load`
-  for another map. DOS saves and split-screen sessions are outside v1.
+  missed. [M014](M014_MARITIME_VERIFICATION.md) now prepares another
+  validated world in play. A rejected transfer leaves the dialog on
+  the original session. DOS saves and split-screen sessions are outside v1.
 
 ## Repeating verification
 

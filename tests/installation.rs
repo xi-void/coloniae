@@ -90,7 +90,7 @@ fn redo_and_wrap_reproduce_scene_without_advancing_gameplay() {
     for tick in 1..=8 {
         for (sequence, cmd) in [(1, Command::DrawForTest), (0, Command::Site(home))] {
             for run in [&mut sim, &mut twin] {
-                run.schedule(Stamp { tick, sequence }, cmd).unwrap();
+                run.schedule(Stamp { tick, sequence }, cmd.clone()).unwrap();
             }
         }
     }
@@ -1451,7 +1451,7 @@ fn construction_orders_match_dos_through_supply_building_and_hover() {
             player: 0,
             at: home.adjacent(Direction::SouthEast),
         })
-        .chain([build(Edit::Step(Direction::East)); 6])
+        .chain(std::iter::repeat_n(build(Edit::Step(Direction::East)), 6))
         .chain([
             build(Edit::Finish),
             Command::Found {

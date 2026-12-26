@@ -13,6 +13,9 @@ save checksums. The [X270 frame runs](#physical-x11-results) show
 with extra draw cost and occasional slower frames. The
 [acceptance limits](#acceptance-limits-and-m015-handoff) remain explicit.
 
+The [maritime follow-up](M014_MARITIME_VERIFICATION.md) records the
+subsequent candidate separately. Figures below describe the earlier build.
+
 ## Builds and controls
 
 The control is main at `89d730f06a55119b7f31518e893357f37feb35f9`,

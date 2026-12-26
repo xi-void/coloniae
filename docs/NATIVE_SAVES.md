@@ -31,10 +31,10 @@ current jobs from building totals.
 settlement. It clones detached state and computes the animal delta.
 `Save::resume` borrows the prepared map and rules of a compatible replay,
 rebinds constants and constructs a separate candidate. No live state is
-modified by a failed validation. Loading in a running session reuses the
-prepared map and assets. Use **Spiel laden** at startup or `--load FILE` for another map. The registered
-scenario selects settlement or economy presentation. It never schedules a
-second copy of the economic plan.
+modified by a failed validation. Loading in a running session prepares
+the target map and assets independently, even across campaigns. The
+registered scenario selects settlement or economy presentation. It never
+schedules a second copy of the economic plan.
 
 ## File format v1
 
@@ -60,7 +60,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 and the six extensions below.
+Otherwise reject the older version. The reader accepts v1 through v13.
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -311,8 +311,8 @@ authentication. The fingerprints cover replay inputs. They exclude
 unrelated artwork and offer no protection against deliberately forged files. Structural
 checks do not prove that every possible state is reachable. The limit applies
 to encoded bytes. Cloning and decoding take additional memory. Slots are
-synchronous and assume one writer. No network storage, cloud sync,
-cross-version migration or hostile-file sandbox is claimed.
+synchronous and assume one writer. Migration covers the documented
+formats. There is no network storage, cloud sync or hostile-file sandbox.
 
 ## Slot identity and autosaving
 
@@ -452,3 +452,37 @@ legitimately interrupt a saved assignment. An old load can still be
 sailing after the player changes or deletes a route. Restore the editor
 from live orders on reopening. Its page, hover and camera are host state.
 See [trade checks](M013_TRADE_EVIDENCE.md#repeating-the-synthetic-checks).
+
+## Maritime itineraries v13
+
+The outer tag is 13 for a new maritime command, names or a plan that
+cannot round-trip exactly through v12. The bounded extension contains
+the v11 records and the new trade state. The inner payload, length checks,
+installation validation, checksum and canonical re-encoding still apply.
+Older readers cannot load v13. Keep the original slots when testing.
+
+The adapter expands each v12 pair in place into stops 1 and 2, revision
+1. Each selected item becomes a transfer to the opposite stop. The old
+next-side index still points into this order. A legacy pair can still
+write v12 if the stop IDs, order, revision, names, item ordering and
+pending commands permit exact conversion. This preserves existing slot
+metadata. A name alone can require v13.
+
+A plan records its last issued stop ID, revision, pause bit and ordered
+stops. Each stop owns its site, departure policy and transfers keyed by
+receiver ID and ware or profession. Zero is unrestricted. Unloading is
+the inverse view. Each shipment keeps its original source, final flag,
+identity and history. The delivery voyage names its next physical call
+separately. The extension also retains waiting holds, empty calls,
+assignments, interrupted routes, inland bookings, visited-port counts and
+bitmap names by harbor site, stable vessel index or route ID. Host draft,
+text cursor, chart caches and selection disappear on load.
+
+The in-game loader resolves the target against the installation using
+startup rules. An explicitly supplied external map can be reused for
+its matching identity. The candidate runs the ordinary map, mission,
+asset and save checks before replacing any active state. A bad CRC,
+incompatible world or unavailable asset leaves the old game playable.
+The slot interval comes from the target metadata. Session replacement
+keeps host speed, pause, sound settings and logical resolution.
+See [verification](M014_MARITIME_VERIFICATION.md).

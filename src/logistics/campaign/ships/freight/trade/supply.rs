@@ -175,7 +175,14 @@ impl Fleet {
 
     pub(super) fn valid_supply(&self, l: &Logistics) -> bool {
         let mut seen = BTreeSet::new();
-        self.trade.supply.pending.len() <= self.trade.assigned.len() * 2 * CAPACITY
+        self.trade.supply.pending.len()
+            <= self
+                .trade
+                .assigned
+                .values()
+                .map(|a| self.trade.routes[&a.route].stops.len())
+                .sum::<usize>()
+                * CAPACITY
             && self.trade.supply.pending.iter().all(|p| {
                 let id = p.cargo.id();
                 p.live(l)
@@ -186,9 +193,11 @@ impl Fleet {
                         self.trade.routes.get(&a.route).is_some_and(|r| {
                             !r.paused
                                 && !self.trade.interrupted.contains(&a.route)
-                                && r.legs.iter().enumerate().any(|(side, leg)| {
-                                    r.lane(l, side) == Some(p.lane)
-                                        && leg.limit(p.cargo.item()).is_some()
+                                && r.stops.iter().enumerate().any(|(side, stop)| {
+                                    stop.loads.iter().any(|rule| {
+                                        rule.item == p.cargo.item()
+                                            && r.lane(l, side, rule.to) == Some(p.lane)
+                                    })
                                 })
                         })
                     })
@@ -205,8 +214,9 @@ impl Fleet {
     fn credit_docks(&self, l: &Logistics, requests: &mut [SupplyRequest]) -> Counts {
         let mut docks = BTreeMap::new();
         for r in requests {
-            let Lane { from, to } = r.lane;
-            for (item, limit) in &mut r.items {
+            let from = r.from;
+            for (item, limit, dest) in &mut r.items {
+                let to = *dest;
                 if r.space == 0 {
                     break;
                 }
@@ -245,9 +255,9 @@ impl Fleet {
         let mut people = false;
         let mut goods = false;
         for r in requests.iter().filter(|r| r.space != 0) {
-            for &(item, max) in &r.items {
+            for &(item, max, _) in &r.items {
                 if max != 0 {
-                    incoming.insert((r.lane.from, kind(item)), 0);
+                    incoming.insert((r.from, kind(item)), 0);
                     match item {
                         StockItem::Ware(_) => goods = true,
                         StockItem::Worker(_) => people = true,
@@ -291,8 +301,8 @@ impl Fleet {
             }
         }
         for r in requests {
-            for (item, limit) in &mut r.items {
-                if let Some(n) = incoming.get_mut(&(r.lane.from, kind(*item))) {
+            for (item, limit, _) in &mut r.items {
+                if let Some(n) = incoming.get_mut(&(r.from, kind(*item))) {
                     let credit = r.space.min(*limit).min(*n);
                     *n -= credit;
                     *limit -= credit;
@@ -315,8 +325,8 @@ impl Fleet {
             .iter()
             .filter(|r| r.space > 0)
             .flat_map(|r| &r.items)
-            .filter(|(_, n)| *n > 0)
-            .map(|&(item, _)| (kind(item), item))
+            .filter(|(_, n, _)| *n > 0)
+            .map(|&(item, _, _)| (kind(item), item))
             .collect();
         // Reconsider existing reservations without canceling them first.
         // A live reservation keeps both its ID and its position in the FIFO.
@@ -435,11 +445,18 @@ impl Fleet {
                 });
             if usable {
                 if let Some((lane, space, limit)) = requests.iter_mut().find_map(|r| {
-                    if r.space == 0 || r.lane.from != p.lane.from {
+                    if r.space == 0 || r.from != p.lane.from {
                         return None;
                     }
-                    let (_, n) = r.items.iter_mut().find(|(i, n)| *i == item && *n > 0)?;
-                    Some((r.lane, &mut r.space, n))
+                    let (_, n, to) = r.items.iter_mut().find(|(i, n, _)| *i == item && *n > 0)?;
+                    Some((
+                        Lane {
+                            from: r.from,
+                            to: *to,
+                        },
+                        &mut r.space,
+                        n,
+                    ))
                 }) {
                     *space -= 1;
                     *limit -= 1;
@@ -468,9 +485,9 @@ impl Fleet {
         requests: Vec<SupplyRequest>,
     ) {
         for r in requests {
-            let dock = r.lane.from;
+            let dock = r.from;
             let mut space = r.space;
-            for (item, limit) in r.items {
+            for (item, limit, to) in r.items {
                 if space == 0 {
                     break;
                 }
@@ -511,7 +528,7 @@ impl Fleet {
                             }
                         };
                         self.trade.supply.pending.push(Booking {
-                            lane: r.lane,
+                            lane: Lane { from: dock, to },
                             cargo,
                         });
                         needed -= 1;

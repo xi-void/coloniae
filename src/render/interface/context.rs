@@ -24,7 +24,7 @@ pub(super) enum Page {
     Watch(u8, u8),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) enum Action {
     Disabled,
     Page(Page),
@@ -57,7 +57,7 @@ pub(super) enum Icon {
     Tab(u8, bool),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Button {
     pub rect: Rect,
     pub icon: Icon,
@@ -845,12 +845,12 @@ impl Menu {
         self.buttons
             .iter()
             .find(|b| self.absolute(b.rect).contains(p))
-            .map(|b| b.action)
+            .map(|b| b.action.clone())
     }
     pub fn sample(&mut self, mouse: Option<Point>, click: bool, release: bool) -> Option<Action> {
         let hit = mouse.and_then(|p| self.hit(p));
         if click {
-            self.pressed = hit;
+            self.pressed = hit.clone();
             if let Some((x, y)) = mouse {
                 self.grip = (x - self.area.0, y - self.area.1);
             }
@@ -874,7 +874,7 @@ impl Menu {
             if matches!(pressed, Action::Stay(Command::Manage(Manage::Storage(..)))) {
                 return None;
             }
-            if hit == Some(pressed) {
+            if hit.as_ref() == Some(&pressed) {
                 // CONTROL::Event clears the tip on a captured release, even
                 // when a disabled control suppresses its command.
                 self.hover = false;
@@ -1412,13 +1412,13 @@ mod installed_buildings {
                 at: site,
                 kind: Woodcutter,
             };
-            order!(act!(Action::Issue(found)), found);
+            order!(act!(Action::Issue(found)), found.clone());
             let f = run.network().flag_at(gate).unwrap();
             if !cancel {
                 let h = run.logistics().unwrap().depot().flag;
                 open!(hq.adjacent(Direction::SouthEast));
                 let start = build(Edit::Begin(h, Kind::Land));
-                order!(act!(Action::Issue(start)), start);
+                order!(act!(Action::Issue(start)), start.clone());
                 order!(
                     left!(c.screen(run.world(), run.network(), gate)),
                     Command::RoadTo {
@@ -1431,7 +1431,7 @@ mod installed_buildings {
                 for order in [Order::Survey(gate), Order::Scout(gate)] {
                     open!(gate);
                     let command = Command::Campaign(order);
-                    order!(act!(Action::Issue(command)), command);
+                    order!(act!(Action::Issue(command)), command.clone());
                     wait!(32);
                 }
                 let bytes = snapshot(&run);
@@ -1442,7 +1442,7 @@ mod installed_buildings {
                 ui.after_load();
                 open!(site);
                 let stop = Command::Manage(Manage::Production(f, false));
-                order!(act!(Action::Stay(stop)), stop);
+                order!(act!(Action::Stay(stop)), stop.clone());
                 assert!(!run.logistics().unwrap().management().producing(f));
                 close!(ui.menu().unwrap().area.center());
             }
@@ -1458,7 +1458,7 @@ mod installed_buildings {
                 entrance: f,
                 remove_flag: false,
             };
-            order!(act!(Action::Issue(remove)), remove);
+            order!(act!(Action::Issue(remove)), remove.clone());
             assert!(run.logistics().unwrap().building(f).is_none());
             assert_eq!(run.network().flag_at(gate), Some(f));
         }
@@ -1489,7 +1489,7 @@ mod installed_buildings {
             StockItem::Ware(Material::Log),
             Policy::Stop,
         ));
-        order!(act!(Action::Stay(settings)), settings);
+        order!(act!(Action::Stay(settings)), settings.clone());
         assert_eq!(act!(Action::Page(Page::Stock(true))), None);
         assert_eq!(act!(Action::Page(Page::Reserve)), None);
         let reserve = ui.menu().unwrap();
@@ -1503,7 +1503,7 @@ mod installed_buildings {
         assert!(ui.menu().unwrap().page == Page::Reserve);
         assert!(!ui.menu().unwrap().hover);
         let more = Command::Manage(Manage::Reserve(0, true));
-        order!(act!(Action::Stay(more)), more);
+        order!(act!(Action::Stay(more)), more.clone());
         close!(ui.menu().unwrap().area.center());
         assert_eq!(left!(panel(Resolution::default(), 1).center()), None);
         for (main, ctrl, expected) in [
@@ -1586,8 +1586,8 @@ mod installed_buildings {
                 at,
                 kind,
             };
-            let pos = button(&ui, Action::Issue(cmd));
-            assert_eq!(click(&mut ui, &run, &mut c, &flags, pos), Some(cmd));
+            let pos = button(&ui, Action::Issue(cmd.clone()));
+            assert_eq!(click(&mut ui, &run, &mut c, &flags, pos), Some(cmd.clone()));
             apply(&mut run, cmd);
             let entrance = at.adjacent(Direction::SouthEast);
             let has_specialists = |run: &Replay, art: &InterfaceArt| {

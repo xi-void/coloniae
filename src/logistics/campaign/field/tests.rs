@@ -95,8 +95,8 @@ fn helper_and_tool_leave_once_and_surveys_resume_in_every_phase() {
     stock.wares[Material::Hammer as usize] = 1;
     let mut run = setup(&mut world, &r, stock);
     let order = Command::Campaign(Order::Survey(END));
-    assert_eq!(send(&mut run, order), Outcome::Campaign(Ok(())));
-    assert_eq!(send(&mut run, order), Outcome::Campaign(Ok(())));
+    assert_eq!(send(&mut run, order.clone()), Outcome::Campaign(Ok(())));
+    assert_eq!(send(&mut run, order.clone()), Outcome::Campaign(Ok(())));
     assert_eq!(
         run.logistics().unwrap().depot.stock.wares[Material::Hammer as usize],
         1
@@ -247,7 +247,7 @@ fn scouts_share_no_targets_and_never_see_a_goal_before_walking() {
     stock.wares[Material::Bow as usize] = 1;
     let mut run = setup(&mut world, &r, stock);
     let scout = Command::Campaign(Order::Scout(END));
-    assert_eq!(send(&mut run, scout), Outcome::Campaign(Ok(())));
+    assert_eq!(send(&mut run, scout.clone()), Outcome::Campaign(Ok(())));
     assert_eq!(send(&mut run, scout), Outcome::Campaign(Ok(())));
     until_active(&mut run, 2);
     assert_eq!(run.logistics().unwrap().field.active.len(), 2);
@@ -404,7 +404,7 @@ fn simultaneous_geologists_do_not_replace_existing_signs_or_duplicate_workers() 
     stock.workers[Job::Geologist as usize] = 2;
     let mut run = setup(&mut world, &r, stock);
     let command = Command::Campaign(Order::Survey(END));
-    assert_eq!(send(&mut run, command), Outcome::Campaign(Ok(())));
+    assert_eq!(send(&mut run, command.clone()), Outcome::Campaign(Ok(())));
     for _ in 0..24 {
         run.step();
     }

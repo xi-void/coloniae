@@ -5,7 +5,10 @@ mod freight;
 mod navigation;
 use expeditions::Voyages;
 use freight::trade::Trade;
-pub use freight::trade::{TradeLeg, TradeOrder, TradeRoute, TradeStatus, SHIP_CAPACITY};
+pub use freight::trade::{
+    MaritimeOrder, NameTarget, TradeLeg, TradeOrder, TradeRoute, TradeStatus, TradeStop, Transfer,
+    SHIP_CAPACITY,
+};
 pub(crate) type MaritimeRecords = (Voyages, freight::Freight);
 
 use shipyard::Yard;
@@ -138,7 +141,7 @@ impl Campaign {
         l.shipyards.remove(&n);
         self.maritime.colonies.remove(&n);
         self.maritime.release_freight(l, n, f);
-        self.maritime.interrupt_trade(l, n, f);
+        self.maritime.interrupt_trade(net, l, n, f);
         self.maritime.release_expedition(l, n, f);
         if let Some(t) = self.maritime.builders.remove(&f) {
             l.recover_field(net, t.at, Job::Builder, t.facing);
@@ -338,3 +341,5 @@ fn land(net: &mut Network, l: &mut Logistics, n: Node) -> bool {
     l.works.index(f);
     true
 }
+
+pub(crate) use freight::trade::LegacyTrade;

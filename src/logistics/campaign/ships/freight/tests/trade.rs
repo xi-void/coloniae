@@ -46,7 +46,12 @@ fn issue(run: &mut Replay, command: Command) {
     )
     .unwrap();
     let events = run.step();
-    assert_eq!(events[0].outcome, Outcome::Campaign(Ok(())), "{command:?}");
+    assert_eq!(
+        events[0].outcome,
+        Outcome::Campaign(Ok(())),
+        "{:?}",
+        events[0].command
+    );
 }
 
 fn reject(run: &mut Replay, order: TradeOrder) {
@@ -194,7 +199,7 @@ fn route_validation_and_ids_survive_deletion_and_pending_commands() {
         queue(&mut run, &[Create(BC), Assign(0, Some(3)), Pause(3, true)]);
         compare_continuation(&mut run, 120);
         let c = run.campaign().unwrap();
-        assert_eq!(c.trade_routes()[&3].ports, BC);
+        assert_eq!(c.trade_routes()[&3].ports().collect::<Vec<_>>(), BC);
         assert_eq!(c.trade_status(0), TradeStatus::Paused);
         assert_eq!(c.assigned_route(0), Some(3));
         assert_eq!(c.next_trade_id(), 4);
@@ -214,7 +219,11 @@ fn directions_distinguish_excluded_unlimited_and_finite_cargo() {
                 AllGoods(1, 0, true),
             ],
         );
-        let [out, back] = &run.campaign().unwrap().trade_routes()[&1].legs;
+        let [out, back] = [0, 1].map(|i| {
+            run.campaign().unwrap().trade_routes()[&1]
+                .legacy_leg(i)
+                .unwrap()
+        });
         assert!(!out.wait && !back.wait);
         assert_eq!(out.capacity(), 40);
         assert_eq!(back.capacity(), 0);
@@ -233,7 +242,11 @@ fn directions_distinguish_excluded_unlimited_and_finite_cargo() {
                 Wait(1, 1, true),
             ],
         );
-        let [out, back] = &run.campaign().unwrap().trade_routes()[&1].legs;
+        let [out, back] = [0, 1].map(|i| {
+            run.campaign().unwrap().trade_routes()[&1]
+                .legacy_leg(i)
+                .unwrap()
+        });
         assert_eq!(out.limit(builder), Some(2));
         assert_eq!(out.limit(Goods(Coal)), None);
         assert!(!out.wait && back.wait);
@@ -244,7 +257,10 @@ fn directions_distinguish_excluded_unlimited_and_finite_cargo() {
         reject(&mut run, Set(1, 0, ORE, Some(39)));
         accept(&mut run, &[Set(1, 0, ORE, None)]);
         assert_eq!(
-            run.campaign().unwrap().trade_routes()[&1].legs[0].capacity(),
+            run.campaign().unwrap().trade_routes()[&1]
+                .legacy_leg(0)
+                .unwrap()
+                .capacity(),
             2
         );
     });
@@ -774,7 +790,7 @@ fn editing_and_pausing_at_sea_preserve_the_old_destination_until_unloaded() {
             ],
         );
         let c = run.campaign().unwrap();
-        assert_eq!(c.trade_routes()[&1].ports, AC);
+        assert_eq!(c.trade_routes()[&1].ports().collect::<Vec<_>>(), AC);
         assert_eq!(c.manifest(0), manifest);
         assert_eq!(c.ship_port(0), Some(b));
         assert!(territory::distance(run.world(), before, c.ships()[0].position()) <= 1);
@@ -1231,9 +1247,322 @@ fn queued_route_creation_uses_the_trade_extension_even_before_the_first_launch()
         let mut loaded = Save::decode(&bytes).unwrap().resume(&run).unwrap();
         assert_eq!(loaded.step(), run.step());
         assert_eq!(
-            loaded.campaign().unwrap().trade_routes()[&1].legs[0].limit(ORE),
+            loaded.campaign().unwrap().trade_routes()[&1]
+                .legacy_leg(0)
+                .unwrap()
+                .limit(ORE),
             Some(0)
         );
         assert!(loaded.checkpoint() == run.checkpoint());
     });
+}
+
+mod cycles {
+    use super::*;
+    use crate::logistics::campaign::{MaritimeOrder, NameTarget, TradeRoute};
+
+    fn plan(ports: &[Node]) -> TradeRoute {
+        let mut r = TradeRoute::default();
+        for &p in ports {
+            r.add(p);
+        }
+        r
+    }
+    fn apply(id: u32, plan: TradeRoute) -> Command {
+        Command::Maritime(Box::new(MaritimeOrder::Apply {
+            id,
+            plan,
+            name: None,
+        }))
+    }
+
+    #[test]
+    fn four_stops_split_through_cargo_names_and_atomic_edit() {
+        islands(|mut n, mut l, mut c, [a, b, d, _]| {
+            let fourth = Node { x: 79, y: 9 };
+            c.maritime.colonies.insert(fourth);
+            c.borders(&mut n, &mut l);
+            let e = depot(&mut n, &mut l, fourth);
+            l.store_mut(a).stock.wares[Ore as usize] = 35;
+            l.store_mut(a).stock.workers[Job::Miner as usize] = 5;
+            l.store_mut(b).stock.wares[Coal as usize] = 20;
+            let mut run = replay(n, l, c);
+            let initial = run.overview();
+            let mut r = plan(&[PORTS[0], PORTS[1], PORTS[2], fourth]);
+            r.stops[0].set(2, ORE, Some(20));
+            r.stops[0].set(3, ORE, Some(15));
+            r.stops[0].set(4, Person(Job::Miner), Some(5));
+            r.stops[1].set(4, Goods(Coal), Some(20));
+            r.stops[1].wait = true;
+            issue(&mut run, apply(1, r));
+            accept(&mut run, &[Assign(0, Some(1))]);
+            until(&mut run, 1100, |r| stock(r, b, ORE) == 20);
+            let c = run.campaign().unwrap();
+            assert_eq!(aboard(c, 0, ORE), 15);
+            assert_eq!(c.manifest(0).len(), 40);
+            assert_eq!(aboard(c, 0, Goods(Coal)), 20);
+            let mut original = resume(&run);
+            let names = [
+                (NameTarget::Harbor(PORTS[0]), b"Ostia".as_slice()),
+                (NameTarget::Route(1), b"Erz"),
+                (NameTarget::Ship(0), b"Fortuna"),
+            ];
+            for (key, name) in names {
+                issue(
+                    &mut run,
+                    Command::Maritime(Box::new(MaritimeOrder::Rename(key, name.to_vec()))),
+                );
+                original.step();
+            }
+            for _ in 0..50 {
+                run.step();
+                original.step();
+            }
+            assert_eq!(run.simulation(), original.simulation());
+            assert_eq!(run.logistics(), original.logistics());
+            let mut changed = run.campaign().unwrap().trade_routes()[&1].clone();
+            changed.stops.swap(0, 1);
+            changed.remove(3);
+            issue(&mut run, apply(1, changed));
+            compare_continuation(&mut run, 2200);
+            let c = run.campaign().unwrap();
+            for (key, name) in names {
+                assert_eq!(c.maritime_name(key), Some(name));
+            }
+            assert_eq!(stock(&run, d, ORE), 15);
+            assert_eq!(stock(&run, e, Person(Job::Miner)), 5);
+            assert_eq!(stock(&run, e, Goods(Coal)), 20);
+            check_inventory(&run, &initial);
+        });
+    }
+
+    #[test]
+    fn three_services_cycle_over_one_hundred_twenty_places() {
+        islands(|n, mut l, mut c, [a, b, d, _]| {
+            for x in 14..=16 {
+                c.maritime.launch(Node { x, y: 6 });
+            }
+            let mut r = plan(&PORTS[..3]);
+            for (side, (f, m)) in [(a, Board), (b, Ore), (d, Fish)].into_iter().enumerate() {
+                l.store_mut(f).stock.wares[m as usize] = 16000;
+                r.stops[side].set([2, 3, 1][side], Goods(m), Some(40));
+                r.stops[side].wait = true;
+            }
+            l.store_mut(a).stock.wares[Coal as usize] = 4000;
+            l.store_mut(b).stock.wares[Stone as usize] = 4000;
+            let mut run = replay(n, l, c);
+            let initial = run.overview();
+            issue(&mut run, apply(1, r));
+            accept(
+                &mut run,
+                &[
+                    Assign(0, Some(1)),
+                    Assign(1, Some(1)),
+                    Create(AC),
+                    Set(2, 0, Goods(Coal), Some(7)),
+                    Assign(2, Some(2)),
+                    Create(AB),
+                    Set(3, 1, Goods(Stone), Some(6)),
+                    Assign(3, Some(3)),
+                ],
+            );
+            let ticks = if std::env::var_os("S2_MARITIME_SOAK").is_some() {
+                100_000
+            } else {
+                4500
+            };
+            let mut twin = resume(&run);
+            let mut serviced = [false; 4];
+            for t in 3..=ticks {
+                assert_eq!(run.step(), twin.step());
+                if t % 43 == 0 {
+                    check_inventory(&run, &initial);
+                    let c = run.campaign().unwrap();
+                    for (i, s) in serviced.iter_mut().enumerate() {
+                        let n = c.manifest(i).len();
+                        assert!(n <= 40);
+                        if n != 0 {
+                            assert_eq!(n, [40, 40, 7, 6][i]);
+                            *s = true;
+                        }
+                    }
+                }
+                if t % 5000 == 325 {
+                    assert_eq!(run.checkpoint(), twin.checkpoint());
+                    twin = resume(&run);
+                }
+            }
+            assert_eq!(run.checkpoint(), twin.checkpoint());
+            assert_eq!(serviced, [true; 4]);
+            let delivered = [
+                stock(&run, b, Goods(Board)),
+                stock(&run, d, ORE),
+                stock(&run, a, Goods(Fish)),
+                stock(&run, d, Goods(Coal)),
+                stock(&run, a, Goods(Stone)),
+            ];
+            assert!(delivered.iter().all(|&n| n > 0));
+            assert!(delivered[..3].iter().all(|&n| n >= 80));
+            eprintln!("cyclic trade ticks={ticks} delivered={delivered:?}");
+            check_inventory(&run, &initial);
+        });
+    }
+
+    #[test]
+    fn unrestricted_through_load_reserves_space_for_a_later_finite_pickup() {
+        islands(|n, mut l, c, [a, b, d, _]| {
+            l.store_mut(a).stock.wares[Ore as usize] = 60;
+            l.store_mut(b).stock.wares[Board as usize] = 10;
+            let mut run = replay(n, l, c);
+            let mut r = plan(&PORTS[..3]);
+            r.stops[0].wait = true;
+            r.stops[0].set(3, ORE, Some(0));
+            r.stops[1].set(3, Goods(Board), Some(10));
+            issue(&mut run, apply(1, r));
+            accept(&mut run, &[Assign(0, Some(1))]);
+            until(&mut run, 1200, |r| stock(r, d, ORE) > 0);
+            assert_eq!(stock(&run, d, ORE), 30);
+            assert_eq!(stock(&run, d, Goods(Board)), 10);
+        });
+    }
+
+    #[test]
+    fn intermediate_loss_cancels_remote_bookings_and_rebuilding_restores_service() {
+        islands(|mut n, mut l, mut c, [a, b, d, _]| {
+            road(&mut n, &mut l, a, 5);
+            l.depot.stock.wares[Ore as usize] = 15;
+            l.store_mut(a).stock.wares[Board as usize] = 50;
+            let mut r = plan(&PORTS[..3]);
+            r.stops[0].set(3, Goods(Board), Some(0));
+            r.stops[0].set(3, ORE, Some(15));
+            c.maritime_command(
+                &n,
+                &mut l,
+                &MaritimeOrder::Apply {
+                    id: 1,
+                    plan: r,
+                    name: None,
+                },
+            )
+            .unwrap();
+            c.maritime
+                .trade_order(&n, &mut l, Assign(0, Some(1)))
+                .unwrap();
+            assert_eq!(
+                l.requests.len(),
+                15,
+                "finite ore must compete with unlimited dock stock"
+            );
+            assert!(l.demolish(&mut n, 0, PORTS[1]));
+            c.removed(&mut n, &mut l, PORTS[1], b);
+            assert!(l.requests.is_empty());
+            assert!(c.route_interrupted(1));
+            assert!(c.maritime.valid(&n, &l));
+            // Model a completed replacement at the original surveyed site.
+            n.set_object(PORTS[1], 0);
+            c.maritime.colonies.insert(PORTS[1]);
+            c.borders(&mut n, &mut l);
+            let restored = depot(&mut n, &mut l, PORTS[1]);
+            l.store_mut(restored).stock.wares[Ore as usize] = 0;
+            let mut run = replay(n, l, c);
+            let initial = run.overview();
+            compare_continuation(&mut run, 2000);
+            assert!(!run.campaign().unwrap().route_interrupted(1));
+            assert_eq!(run.campaign().unwrap().assigned_route(0), Some(1));
+            assert!(stock(&run, d, Goods(Board)) > 0);
+            check_inventory(&run, &initial);
+        });
+    }
+
+    #[test]
+    fn edited_pair_round_trips_player_order_and_no_op_preserves_a_waiting_hold() {
+        islands(|n, mut l, c, [a, _, _, _]| {
+            l.store_mut(a).stock.wares[Ore as usize] = 3;
+            let mut run = replay(n, l, c);
+            let mut r = plan(&AB);
+            r.stops[0].set(2, ORE, Some(10));
+            r.stops[0].set(2, Goods(Board), Some(8));
+            r.stops[0].wait = true;
+            issue(&mut run, apply(1, r));
+            accept(&mut run, &[Assign(0, Some(1))]);
+            until(&mut run, 600, |r| {
+                r.campaign().unwrap().trade_status(0) == TradeStatus::Loading
+            });
+            let mut twin = resume(&run);
+            let plan = run.campaign().unwrap().trade_routes()[&1].clone();
+            issue(&mut run, apply(1, plan));
+            twin.step();
+            assert_eq!(run.checkpoint(), twin.checkpoint());
+        });
+    }
+
+    #[test]
+    fn refused_pickup_does_not_block_through_freight() {
+        islands(|n, mut l, c, [a, b, d, _]| {
+            l.store_mut(a).stock.wares[Ore as usize] = 40;
+            l.store_mut(b).stock.wares[Board as usize] = 40;
+            policy(&mut l, d, Goods(Board), Policy::Stop);
+            let mut r = plan(&PORTS[..3]);
+            r.stops[0].set(3, ORE, Some(0));
+            r.stops[1].set(3, Goods(Board), Some(40));
+            r.stops[1].wait = true;
+            let mut run = replay(n, l, c);
+            let initial = run.overview();
+            issue(&mut run, apply(1, r));
+            accept(&mut run, &[Assign(0, Some(1))]);
+            until(&mut run, 1600, |r| stock(r, d, ORE) == 40);
+            assert_eq!(stock(&run, b, Goods(Board)), 40);
+            issue(
+                &mut run,
+                Command::Manage(Manage::Storage(d, Goods(Board), Policy::Stop)),
+            );
+            compare_continuation(&mut run, 1800);
+            assert_eq!(stock(&run, d, Goods(Board)), 40);
+            check_inventory(&run, &initial);
+        });
+    }
+
+    #[test]
+    fn unavailable_through_space_does_not_prevent_the_next_full_pickup() {
+        islands(|n, mut l, c, [a, b, d, _]| {
+            l.store_mut(a).stock.wares[Ore as usize] = 100;
+            l.store_mut(b).stock.wares[Board as usize] = 40;
+            let mut r = plan(&PORTS[..3]);
+            r.stops[0].set(3, ORE, Some(0));
+            r.stops[1].set(3, Goods(Board), Some(40));
+            let mut run = replay(n, l, c);
+            issue(&mut run, apply(1, r));
+            accept(&mut run, &[Assign(0, Some(1))]);
+            until(&mut run, 1600, |r| stock(r, d, Goods(Board)) == 40);
+            assert_eq!(stock(&run, a, ORE), 100);
+            compare_continuation(&mut run, 500);
+        });
+    }
+
+    #[test]
+    fn invalid_or_stale_plan_does_not_change_reservations_or_rng() {
+        islands(|n, l, c, _| {
+            let mut run = replay(n, l, c);
+            issue(&mut run, apply(1, plan(&PORTS[..3])));
+            let live = run.campaign().unwrap().trade_routes()[&1].clone();
+            let mut invalid = live.clone();
+            invalid.stops[2].port = PORTS[3];
+            let mut dangling = live.clone();
+            dangling.stops[1].set(19, ORE, Some(5));
+            for r in [invalid, dangling, plan(&PORTS[..3])] {
+                let mut control = resume(&run);
+                run.schedule(
+                    Stamp {
+                        tick: run.simulation().ticks() + 1,
+                        sequence: 0,
+                    },
+                    apply(1, r),
+                )
+                .unwrap();
+                assert!(matches!(run.step()[0].outcome, Outcome::Campaign(Err(_))));
+                control.step();
+                assert_eq!(run.checkpoint(), control.checkpoint());
+            }
+        });
+    }
 }

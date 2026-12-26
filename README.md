@@ -14,10 +14,11 @@ timing errors or performance bottlenecks get in the way. We document those decis
 in the Roman campaign. Build a harbor, switch the Werft to ships and
 send an expedition from the **Schiffsregister**. Shipping starts
 automatically. To take control on a sea, open **Handelsrouten** in a
-harbor or the register. Choose two ports, click the **Eisenerz** icon
-and assign a ship. No quantity or destination demand is required.
-See [trade controls and examples](docs/M013_TRADE_ROUTES.md) for the
-two loading policies, return cargo and effect on automatic service.
+harbor or the register. Click the harbors in sailing order. Choose a stop,
+open **Ladung** and select the receiving harbor and goods. Click **Zur Karte**,
+then **Übernehmen** and **Schiff hinzufügen**. The last stop leads back to
+the first. See [trade controls and examples](docs/M013_TRADE_ROUTES.md)
+for naming, return cargo, full loads and the effect on automatic service.
 
 **M013 is in progress.** [The vanilla review](docs/M013_VERIFICATION.md)
 covers automatic road upgrades, pack donkeys, animal movement, mill sails,
@@ -261,7 +262,7 @@ GL driver. These process-only diagnostics leave display settings intact.
 Choose **640x480**, **800x600** or **1024x768** for the classic 4:3 view.
 **854x480** keeps the VGA vertical view with 214 more columns.
 **960x540** gives exact 2× pixels on a 1920 × 1080 desktop.
-**1280x720** shows the largest horizontal area. Title, setup, chapter and
+**1280x720** and **1920x1080** offer wider views. Title, setup, chapter and
 loading artwork retain their original 640 × 480 canvas.
 
 In `~/.config/settlers2-rs/config.toml` (or under `XDG_CONFIG_HOME`),
@@ -410,7 +411,7 @@ unless you pause with **P**. Let any pending construction input execute
 before saving. Viewers and diagnostic demos have no file dialog.
 
 Automatic maritime work uses [v11](docs/NATIVE_SAVES.md#maritime-extension-v11).
-Player routes use [v12](docs/NATIVE_SAVES.md#trade-routes-v12).
+Player routes support [v12](docs/NATIVE_SAVES.md#trade-routes-v12) and [v13](docs/NATIVE_SAVES.md#maritime-itineraries-v13).
 Settlement settings, signs and land expeditions use the [v4 save extension](docs/NATIVE_SAVES.md#player-interaction-extension-v4).
 Waiting scout and geologist orders use [v5](docs/NATIVE_SAVES.md#pending-specialist-requests-v5).
 Traffic or wildlife uses [v6](docs/NATIVE_SAVES.md#traffic-and-wildlife-v6).
@@ -456,7 +457,9 @@ game data and a compatible engine version.
 ./target/release/settlers2-rs --load /path/to/backup.s2rs --map /path/to/map.WLD
 ```
 
-In-game loading requires the same starting map. Return to **Spiel laden** or use `--load` to change maps.
+**F1** or **Ctrl+O** can load another installed map, campaign chapter or
+free game in place. The target map and save must pass startup validation.
+If loading fails, dismiss the file window to continue the original game.
 A successful load replaces the current settlement, so save unsaved progress first.
 A rejected load leaves play intact. Check the terminal for details, verify the
 installation and try an intact backup. See [native save formats](docs/NATIVE_SAVES.md).
@@ -768,10 +771,14 @@ export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 # S2_STRANDED_SAVE optionally points to a private Roman III copy at tick 63124, CRC32 3eec356a.
 # S2_SEAFARING_SAVE optionally points to a private Roman IV copy at tick 6733, CRC32 b4776bde.
 # Optional S2_TRADE_SAVE takes a developed private four-port Roman IV continuation.
+# S2_ARCHIPELAGO_SAVE takes the v12 five-port continuation at tick 316004.
 # S2_EXPEDITION_SAVE and S2_SERVICE_SAVE exercise the Roman IV map at ticks 21629 and 36363.
 cargo test --release --locked -- --include-ignored --nocapture
 S2_MARITIME_SOAK=1 cargo test --release --locked --lib sustained_iron_ore_route -- --nocapture
 S2_MARITIME_SOAK=1 cargo test --release --locked --lib inland_orders_cross -- --nocapture
+# For a private copy with operating services, set S2_MARITIME_SAVE.
+# S2_MARITIME_TICKS=100000 cargo run --release --locked --example maritime
+S2_MARITIME_SOAK=1 cargo test --release --locked --lib trade::cycles -- --nocapture
 cargo run --release --locked --example replay
 cargo run --release --locked --example viewport
 cargo run --release --locked --example delivery
@@ -854,7 +861,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [Display · verified](docs/DISPLAY_VERIFICATION.md) | Six logical game resolutions, resizable windows and fullscreen with shared pointer mapping |
 | [M013 · in progress](docs/M013_VERIFICATION.md) | Automatic road upgrades, donkey service, wildlife, reports, mail and configurable single-player games. Campaign acceptance remains open |
 | [Seafaring · in progress](docs/M013_SEAFARING.md) | Physical shipyards, expeditions, automatic freight, [player-defined routes](docs/M013_TRADE_ROUTES.md), [Landkarte and harbor lights](docs/M013_SEAFARING_PRESENTATION.md) |
-| [M014 · under review](docs/M014_VERIFICATION.md) | Pathfinding, movement and logistics optimization |
+| [M014 · under review](docs/M014_VERIFICATION.md) | Pathfinding, movement, [maritime management and cross-map loading](docs/M014_MARITIME_VERIFICATION.md) |
 | [M015 · planned](docs/MILESTONES.md#upcoming-vanilla-work) | Catapults, siege warfare and territorial consequences |
 | [M016 · planned](docs/MILESTONES.md#upcoming-vanilla-work) | AI development, economic planning and expansion |
 | [M017 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |

@@ -150,13 +150,15 @@ impl Desk<'_> {
             View::Fleet => {
                 if let (Some(v), Some(c)) = (vessel, run.campaign()) {
                     use crate::logistics::StockItem;
-                    let name = trade::ship_name(art, win.page);
+                    let name = super::super::trade::label(
+                        art,
+                        c,
+                        crate::logistics::campaign::NameTarget::Ship(win.page),
+                    );
                     let panel = rect(11, 21, 230, 162);
                     let count = format!("{}/{}", win.page + 1, c.ships().len());
-                    for (left, label) in [(30, name.as_slice()), (180, count.as_bytes())] {
-                        let right = panel.0 + left + text_width(&art.font, label);
-                        self.caption(label, panel, false, Some((right, panel.1 + 21, 26)));
-                    }
+                    self.maritime_text(&name, panel.offset(19, 18, 151, 20), 26);
+                    self.maritime_text(count.as_bytes(), panel.offset(170, 18, 42, 20), 26);
                     if let Some(shape) = &self.gfx.boats[12] {
                         self.sprite(shape, (panel.0 + 126, panel.1 + 97));
                     }

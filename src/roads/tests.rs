@@ -376,10 +376,10 @@ fn replay_orders_placement_build_and_route_and_captures_drafts() {
             mode: Mode::Walk,
         },
     ));
-    for &(k, c) in &input {
+    for (k, c) in input.iter().cloned() {
         a.schedule(k, c).unwrap();
     }
-    for &(k, c) in input.iter().rev() {
+    for (k, c) in input.iter().rev().cloned() {
         b.schedule(k, c).unwrap();
     }
     assert_eq!(a.step(), b.step());

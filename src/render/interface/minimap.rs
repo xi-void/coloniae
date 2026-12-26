@@ -24,6 +24,7 @@ pub(super) enum Action {
 #[derive(Default)]
 pub(super) struct Minimap {
     normal: Point,
+    pub region: Option<Rect>,
     zoomed: bool,
     resized: bool,
     hide_owners: bool,
@@ -164,7 +165,14 @@ impl Minimap {
                 .collect();
             for sy in rows {
                 for sx in 0..w {
-                    let n = Self::node(world, area, (x + sx, y + sy));
+                    let n = if let Some(Rect(x0, y0, cols, rows)) = self.region {
+                        world.wrap(Node {
+                            x: x0 + sx * cols / w,
+                            y: y0 + sy * rows / h,
+                        })
+                    } else {
+                        Self::node(world, area, (x + sx, y + sy))
+                    };
                     let pixel = &mut picture.pixels[(sy * w + sx) as usize];
                     // No display switch bypasses exploration. Gold keeps
                     // discovered nodes visible after the observer moves on.

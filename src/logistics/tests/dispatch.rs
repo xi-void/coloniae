@@ -150,14 +150,14 @@ fn flag_order_rechecks_connectivity_and_expires_without_a_source() {
     let road = run.network().flag(far).unwrap().exits[West as usize].unwrap();
     edit(&mut run, Edit::RemoveRoad(road));
     let order = Command::Campaign(Order::Survey(DEST));
-    assert_eq!(send(&mut run, order), Outcome::Campaign(Ok(())));
+    assert_eq!(send(&mut run, order.clone()), Outcome::Campaign(Ok(())));
     while run.simulation().ticks() < 16 {
         run.step();
     }
     let l = run.logistics().unwrap();
     assert!(l.field_orders.is_empty());
     assert_eq!(l.depot.stock.workers[Job::Geologist as usize], 2);
-    assert_eq!(send(&mut run, order), Outcome::Campaign(Ok(())));
+    assert_eq!(send(&mut run, order.clone()), Outcome::Campaign(Ok(())));
     east(&mut run);
     while run.simulation().ticks() < 80 {
         run.step();

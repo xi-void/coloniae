@@ -45,6 +45,7 @@ use std::time::{Duration, Instant};
 // event order before the library reduces it to the final set of held keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Press {
+    Text(char),
     Game(Key),
     Diagnostic(Key),
     Campaign(Key),
@@ -72,7 +73,11 @@ struct KeyEvents {
 }
 
 impl InputCallback for KeyEvents {
-    fn add_char(&mut self, _: u32) {}
+    fn add_char(&mut self, value: u32) {
+        if let Some(c) = char::from_u32(value).filter(|c| !c.is_control()) {
+            self.presses.borrow_mut().push(Press::Text(c));
+        }
+    }
 
     fn set_key_state(&mut self, key: Key, down: bool) {
         if !down {
@@ -113,7 +118,7 @@ fn short_taps_keep_their_order_across_a_slow_redraw() {
 
 // A paused desktop cannot issue fresh orders. Keep the existing
 // draft-cancel exception, which only takes effect on the next live tick.
-fn accept_mouse_command(cmd: Command, paused: bool) -> bool {
+fn accept_mouse_command(cmd: &Command, paused: bool) -> bool {
     !paused
         || matches!(
             cmd,
@@ -132,13 +137,13 @@ fn paused_specialist_clicks_cannot_recruit_or_accumulate_on_resume() {
         assert_eq!(
             [true, true, true, false]
                 .into_iter()
-                .filter(|&pause| accept_mouse_command(cmd, pause))
+                .filter(|&pause| accept_mouse_command(&cmd, pause))
                 .count(),
             1
         );
     }
     assert!(accept_mouse_command(
-        Command::Build {
+        &Command::Build {
             player: 0,
             edit: Edit::Cancel
         },
@@ -392,7 +397,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 println!("settlers2-rs [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
                 With no mode, open the Gold menu. --viewer or a map alone opens the terrain viewer.\n\
                 --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
-                --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720 sets the game framebuffer.\n\
+                --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720|1920x1080 sets the game framebuffer.\n\
                 DIR defaults to S2_DATA or ~/Games/siedler2. FILE is absolute or relative to DIR.\n\
                 --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
                 Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for Shift+F8 ships, harbor for Shift+F9 expedition, destination for Shift+F10 sail, Shift+F11 found after landfall.\n\
@@ -482,6 +487,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn home_camera(replay: &Replay, size: Resolution, start: Node) -> Camera {
+    let at = replay.logistics().map_or(start, |l| {
+        l.depots()
+            .next()
+            .and_then(|d| replay.network().flag(d.flag))
+            .map_or(l.depot().position, |j| j.position)
+    });
+    Camera::at(replay.world(), at).with_resolution(size)
+}
+
 fn session(
     root: &std::path::Path,
     options: Session,
@@ -555,7 +570,7 @@ fn session(
     if roads {
         map.world = map.world.with_fixture_owner(0).unwrap();
     }
-    let sprites = if roads || hq {
+    let mut sprites = if roads || hq {
         Some(FlagSprites::load(root, map.set)?)
     } else {
         None
@@ -566,7 +581,7 @@ fn session(
         inspect_node(&path, world, &rules, node);
         return Ok(Exit::Quit);
     }
-    let gfx = Graphics::load(root, map.set)?;
+    let mut gfx = Graphics::load(root, map.set)?;
     let start = map.start.unwrap_or(Node {
         x: world.width() / 2,
         y: world.height() / 2,
@@ -577,25 +592,13 @@ fn session(
         Replay::new(Queries::new(&map.world, gfx.rules()), 1234)
     };
     replay.initialize_reserve();
-    let world = replay.world();
-    let workers = if hq {
+    let mut world = replay.world();
+    let mut workers = if hq {
         Some(Workers::load(root, &gfx, sprites.as_ref().unwrap())?)
     } else {
         None
     };
     let size = Resolution::ALL[video.mode];
-    let home = Camera::at(
-        world,
-        if let Some(l) = replay.logistics() {
-            l.depots()
-                .next()
-                .and_then(|d| replay.network().flag(d.flag))
-                .map_or(l.depot().position, |j| j.position)
-        } else {
-            start
-        },
-    )
-    .with_resolution(size);
     let mut desktop = if interactive {
         Some(Interface::with_resolution(
             InterfaceArt::load(root, &gfx)?,
@@ -632,10 +635,16 @@ fn session(
             }
         }
     }
+    let mut home = home_camera(&replay, size, start);
     let mut camera = home;
     let mut scene = Renderer::with_resolution(world, &gfx, size);
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let title = format!(
+    let mut name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let mut replacement;
+    let mut title = format!(
         "Settlers2-RS  |  Native  |  {name}  |  {} x {}",
         world.width(),
         world.height()
@@ -668,7 +677,7 @@ fn session(
         ui.set_audio(audio.controls());
     }
     audio.reset(&replay, load_path.is_some());
-    let started = Instant::now();
+    let mut started = Instant::now();
     let mut last = started;
     let mut fps_start = started;
     let (mut frames, mut fps) = (0u32, 0u32);
@@ -685,6 +694,20 @@ fn session(
         }
         let mut file_action = None;
         for press in screen.take_presses() {
+            if let Some(ui) = desktop
+                .as_mut()
+                .filter(|ui| ui.naming() && ui.files.is_none() && !diary)
+            {
+                let (key, ch) = match press {
+                    Press::Text(c) => (None, Some(c)),
+                    Press::Game(k) => (Some(k), None),
+                    _ => continue,
+                };
+                if let Some(cmd) = ui.name_input(key, ch).filter(|_| !paused && !lost) {
+                    controls.mouse(cmd, &replay);
+                }
+                continue;
+            }
             let campaign_key = matches!(press, Press::Campaign(_));
             let press = press.resolve(paused);
             // File and campaign dialogs own input. A confirmation may be
@@ -722,6 +745,7 @@ fn session(
                 }
             }
             let key = match press {
+                Press::Text(_) => continue,
                 Press::Files(mode) => {
                     if let Some(ui) = &mut desktop {
                         if ui.files.as_ref().is_none_or(|dialog| dialog.mode != mode) {
@@ -1009,24 +1033,78 @@ fn session(
                         eprintln!("Save/load: {e}");
                         d.message = files::message(&e);
                     }
+                    Ok(ResultAction::Load(source, save)) => {
+                        let external = files.external_map(&save);
+                        match startup::Candidate::load(root, &source, *save, external, size) {
+                            Err(err) => {
+                                audio.cue(59);
+                                eprintln!("Save/load: {err}");
+                                d.message = "Spielstand oder Karte ungueltig".into();
+                            }
+                            Ok(candidate) => {
+                                // No further I/O or fallible validation after this
+                                // point. The renderer only borrows validated inputs.
+                                replacement = candidate.prepared;
+                                replay = replacement.take().expect("new candidate");
+                                world = replay.world();
+                                gfx = candidate.graphics;
+                                scene = Renderer::with_resolution(world, &gfx, size);
+                                files = candidate.files;
+                                sprites = Some(candidate.sprites);
+                                workers = Some(candidate.workers);
+                                desktop = Some(candidate.desktop);
+                                desktop.as_mut().unwrap().set_audio(audio.controls());
+                                economy = candidate.economy;
+                                home = home_camera(
+                                    &replay,
+                                    size,
+                                    replay.logistics().unwrap().depot().position,
+                                );
+                                camera = home;
+                                name = candidate
+                                    .path
+                                    .file_name()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()
+                                    .into_owned();
+                                title = format!(
+                                    "Settlers2-RS  |  Native  |  {name}  |  {} x {}",
+                                    world.width(),
+                                    world.height()
+                                );
+                                println!(
+                                    "Loaded {} tick={}",
+                                    candidate.path.display(),
+                                    replay.simulation().ticks()
+                                );
+                                dismiss_pending = false;
+                                recorded = false;
+                                block_pointer = true;
+                                controls = construction::Controls::default();
+                                pacer = Pacer::default();
+                                throughput = Throughput::default();
+                                audio.reset(&replay, true);
+                                // Discard keystrokes queued while the old desktop
+                                // was showing the synchronous loading cursor.
+                                screen.drain_input();
+                                screen.take_presses();
+                                last_status.clear();
+                                last_mouse = None;
+                                pan_fraction = 0;
+                                started = Instant::now();
+                                last = started;
+                                fps_start = started;
+                                frames = 0;
+                                fps = 0;
+                                notice = Some((started, "GELADEN"));
+                                continue 'display;
+                            }
+                        }
+                    }
                     Ok(outcome) => {
                         ui.files = None;
                         block_pointer = true;
-                        if let ResultAction::Loaded(scenario) = outcome {
-                            dismiss_pending = false;
-                            recorded = false;
-                            economy = scenario == Scenario::Economy;
-                            controls = construction::Controls::default();
-                            pacer = Pacer::default();
-                            throughput = Throughput::default();
-                            last = Instant::now();
-                            camera = home;
-                            ui.after_load();
-                            audio.reset(&replay, true);
-                            scene = Renderer::with_resolution(world, &gfx, size);
-                            last_status.clear();
-                            notice = Some((now, "GELADEN"));
-                        } else if matches!(outcome, ResultAction::Saved) {
+                        if matches!(outcome, ResultAction::Saved) {
                             notice = Some((now, "GESPEICHERT"));
                         }
                     }
@@ -1070,7 +1148,7 @@ fn session(
             });
             if !grabbed {
                 if let Some(cmd) = ui.input(&replay, &mut camera, flags, mouse, left, right) {
-                    if accept_mouse_command(cmd, paused) {
+                    if accept_mouse_command(&cmd, paused) {
                         controls.mouse(cmd, &replay);
                     }
                 }

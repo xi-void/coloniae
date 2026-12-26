@@ -494,8 +494,8 @@ HQ on the Gold entrance node. [Map-first startup](ARCHAEOLOGY.md#roman-campaign-
 now places the tent at (33,38) and its flag at (33,39). IV, VI and IX
 also have conflicting map and script records. Compare those chapters
 against DOS in play. VII retains a script-only start. Old campaigns
-keep the HQs they started with. Open an older layout from the launcher
-or with `--load` when the current session has a different landscape.
+keep the HQs they started with. Use **Ctrl+O** to open an older layout
+in play, including from a different landscape.
 
 ## Collecting a reproducible report
 
@@ -511,7 +511,7 @@ or with `--load` when the current session has a different landscape.
   payload CRC32, and a whole-file checksum from `sha256sum`. The CRC includes
   the map identifier and scenario. Use matching inputs when comparing.
 - Resume the original session. Record each command and the first divergent
-  tick. Then use **Ctrl+O** on the same map or `--load FILE` from startup.
+  tick. Then use **Ctrl+O** in play or `--load FILE` from startup.
   Repeat with the same commands at the same ticks. For exact comparisons,
   schedule the inputs in a replay test and compare each step's outcomes
   and typed checkpoints. The host does not record an input movie.
@@ -606,7 +606,11 @@ reconnecting or restocking. See the [UI audit](M012_UI_AUDIT.md),
   were checked against installed graphics. Two Roman phases have exact
   DOS color checks and a third has a placement check. The absolute
   animation phase of separately founded ports remains unverified.
-- **[Player routes](M013_TRADE_ROUTES.md).** One route connects two ports.
+- **[Player routes](M013_TRADE_ROUTES.md).** Each site occurs once per cycle.
+  The chart shows explored segments of navigable connections. Actual
+  berths can differ. The fitted view may clip a detour. **Ganze Karte**
+  restores the complete sheet. Markers in dense groups can overlap.
+  The assignment list remains available for individually selecting ships.
   The first route replaces automatic freight on its sea, even if paused.
   Other islands there need their own service. Unrestricted full loads
   can wait indefinitely with insufficient supply. Partial service can

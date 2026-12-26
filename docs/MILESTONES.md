@@ -267,6 +267,11 @@ Keep staged tests and complete campaign acceptance distinct.
 
 ## M014 · Pathfinding, movement and logistics optimization
 
+The [maritime follow-up](M014_MARITIME_VERIFICATION.md) extends the M013
+two-port service to named cyclic routes with through cargo, a strategic
+chart, draft editing and v13 continuation. It also covers validated
+in-game replacement across maps and campaigns.
+
 **Native release under review.** The control is the M013 toolbar revision, including maritime
 trade. See the [design](PATHFINDING_AND_MOVEMENT.md), [Widelands comparison](M014_WIDELANDS_COMPARISON.md)
 and [verification record](M014_VERIFICATION.md).

@@ -101,6 +101,17 @@ impl Fleet {
         self.chart.0.get_or_init(|| Arc::new(Seas::new(net)))
     }
 
+    /// A pair of adjacent calls may share different basins. One physical
+    /// hull must be able to make the entire cycle, including the return.
+    pub(super) fn common_dock(
+        &self,
+        net: &Network,
+        mut ports: impl Iterator<Item = Node> + Clone,
+    ) -> Option<Node> {
+        self.seas(net)
+            .docks(ports.next()?)
+            .find(|&p| ports.clone().all(|to| self.can_dock(net, p, to)))
+    }
     pub(super) fn same_sea(&self, net: &Network, a: Node, b: Node) -> bool {
         self.seas(net).docks(a).any(|p| self.can_dock(net, p, b))
     }

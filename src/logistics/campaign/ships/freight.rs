@@ -404,6 +404,9 @@ impl Fleet {
         port: Option<FlagId>,
         mut loads: Vec<Shipment>,
     ) {
+        if self.trade_arrival(net, l, i, port, &mut loads) {
+            return;
+        }
         if let Some(f) = port.filter(|&f| harbor(l, f).is_some()) {
             loads.retain(|s| {
                 if !l.accepts(f, s.cargo.item()) {
