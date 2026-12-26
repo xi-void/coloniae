@@ -1,6 +1,10 @@
 # Settlers2-RS
 
 A native Rust reimplementation of **The Settlers II Gold Edition** for Linux.
+
+You can build the [GPLv3 engine](LICENSE) and run its default tests without game files.
+To play, supply your own [German Gold Edition V1.51 installation](#run-with-an-original-installation).
+
 The goal is to preserve the experience of building a settlement, from the shape of the land
 to the time a carrier spends walking a road. The engine can change where DOS limits,
 timing errors or performance bottlenecks get in the way. We document those decisions in
@@ -876,8 +880,14 @@ engineering references for routing, scheduling, determinism and file formats.
 The [comparison](docs/RTTR_COMPARISON.md) records the revisions, license notices
 and differences from Gold. Gameplay changes need separate evidence and review.
 
-This private repository contains no Blue Byte or RttR source trees, game assets
-or executables. No project license has been selected. Cargo publishing is disabled.
-Before public distribution, review provenance, rights in the original material,
-and dependency licenses and attribution requirements. No GPL grant for the
-proprietary material is assumed.
+The Settlers2-RS engine, including the OpenGL presentation crate, is licensed
+under the [GNU General Public License, version 3 only](LICENSE)
+(`GPL-3.0-only`). Third-party dependencies retain their own licenses.
+
+This repository includes no Blue Byte or RttR source trees. The engine license
+does not cover the original game executable, graphics, maps, music or other
+game data. These files come from your own installation.
+
+Cargo publishing remains disabled. Before public distribution, review source
+provenance, rights in the original material and dependency attribution
+requirements.
