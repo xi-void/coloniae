@@ -132,10 +132,12 @@ impl Logistics {
             Duty::Recruit(r) => {
                 self.release(w);
                 let road = net.road(r).unwrap();
+                let destination = w.goal.unwrap_or(road.from);
                 // CS_H_STOCKMAN checks Dest, the requested end. Only a
                 // completed approach on a road can settle at the other end.
                 if let Some(f) = net.flag_at(w.node).filter(|&f| {
-                    f == road.from || (f == road.to && w.walk.is_some_and(|(_, end)| end == f))
+                    f == destination
+                        || (road.other(f).is_some() && w.walk.is_some_and(|(_, end)| end == f))
                 }) {
                     w.duty = Duty::Serve(r);
                     w.walk = None;
@@ -145,9 +147,12 @@ impl Logistics {
                         self.load.busy(r, 0);
                         self.works.wake.cheaper_route();
                     }
+                    if road.kind == Kind::Water {
+                        net.service_changed();
+                    }
                     debug_assert_eq!(net.flag(f).unwrap().position, w.node);
                 } else {
-                    self.travel_to(net, w, road.from);
+                    self.travel_to(net, w, destination);
                 }
             }
             Duty::Serve(r) => self.service(net, w, r),
@@ -170,7 +175,9 @@ impl Logistics {
                     w.walk = None;
                     w.goal = None;
                 } else if let Some(r) = net.road_at(w.node).filter(|r| match w.job {
-                    Job::Helper => self.needed.contains(r),
+                    Job::Helper => {
+                        self.needed.contains(r) && net.road(*r).unwrap().kind == Kind::Land
+                    }
                     Job::Donkey => net.upgraded(*r) && !self.donkeys.contains_key(r),
                     _ => false,
                 }) {
@@ -204,6 +211,15 @@ impl Logistics {
                 }
             }
             Duty::Returning | Duty::EvacuatingPorter => return self.walk_home(net, w),
+            Duty::RecoverBoat { rowing: true } => {
+                if let Some(dir) = w.path.pop_front() {
+                    self.walk(net, w, dir, false);
+                } else {
+                    w.duty = Duty::RecoverBoat { rowing: false };
+                    return self.walk_home(net, w);
+                }
+            }
+            Duty::RecoverBoat { rowing: false } => return self.walk_home(net, w),
             Duty::Homeless(timer) => return self.seek_shelter(net, w, timer, rng),
         }
         true

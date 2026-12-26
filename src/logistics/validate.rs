@@ -14,6 +14,21 @@ fn animals(w: &World) -> BTreeMap<Node, Vec<u8>> {
 }
 
 impl Logistics {
+    pub(crate) fn water_service(&self, topology: &crate::roads::Topology) -> bool {
+        topology.waterways().any(|id| self.staff.contains_key(&id))
+            || self
+                .workers()
+                .any(|w| matches!(w.duty, Duty::RecoverBoat { .. }))
+            || self.recruitment_wait == Some(Wait::NoBoat)
+    }
+
+    pub(crate) fn restore_water_orders(&mut self, topology: &crate::roads::Topology) {
+        for road in topology.waterways() {
+            self.staff.insert(road, None);
+            self.needed.insert(road);
+        }
+    }
+
     pub(crate) fn constants(&self) -> impl serde::Serialize + '_ {
         (
             &self.speeds,
@@ -120,7 +135,19 @@ impl Logistics {
         {
             return Err("invalid road use or pack assignment");
         }
+        let boats = self.workers().filter(|w| w.boatman(net)).count();
+        if self.works.production.equipped[Material::Boat as usize] != boats as u64 {
+            return Err("unaccounted boat equipment");
+        }
         for (&r, assigned) in &self.staff {
+            if net.road(r).unwrap().kind == Kind::Water
+                && self.load.staffed(r)
+                    != assigned
+                        .and_then(|id| self.workers.get(&id))
+                        .is_some_and(|w| w.duty == Duty::Serve(r))
+            {
+                return Err("waterway readiness mismatch");
+            }
             if let Some(id) = assigned {
                 if !matches!(self.workers.get(id).filter(|w| w.job == Job::Helper).map(|w| w.duty), Some(Duty::Recruit(i) | Duty::Serve(i)) if i == r)
                 {
@@ -286,7 +313,29 @@ impl Logistics {
                 {
                     return Err("invalid wandering figure");
                 }
+                Duty::RecoverBoat { rowing } => {
+                    if a.job != Job::Helper
+                        || a.pickup.is_some()
+                        || a.goal.is_some()
+                        || (rowing
+                            && (a.walk.is_some() || a.path.len() > crate::world::Road::WATER_LIMIT))
+                    {
+                        return Err("invalid boat recovery");
+                    }
+                }
                 Duty::Recruit(r) | Duty::Serve(r) => {
+                    let road = net.road(r).ok_or("missing assigned road")?;
+                    if a.duty == Duty::Recruit(r)
+                        && (a.cargo.is_some()
+                            || a.pickup.is_some()
+                            || if road.kind == Kind::Water {
+                                a.goal.and_then(|f| road.other(f)).is_none()
+                            } else {
+                                a.goal.is_some()
+                            })
+                    {
+                        return Err("invalid recruitment destination");
+                    }
                     if !(match a.job {
                         Job::Donkey => self.donkeys.get(&r) == Some(&id),
                         Job::Helper => self.staff.get(&r) == Some(&Some(id)),
@@ -440,7 +489,10 @@ impl Logistics {
                 || v.last_progress > self.tick
                 || (v.target != FlagId::UNASSIGNED && net.flag(v.target).is_none())
                 || !net.allocated_flag(v.source)
-                || v.next.is_some_and(|r| net.road(r).is_none())
+                || v.next.is_some_and(|r| {
+                    net.road(r)
+                        .is_none_or(|s| s.kind == Kind::Water && !self.load.staffed(r))
+                })
                 || v.claimed_by
                     .is_some_and(|a| self.workers.get(&a).is_none_or(|w| w.pickup != Some(id)))
             {
@@ -461,6 +513,7 @@ impl Logistics {
                         self.workers.get(&by).map(|w| w.duty),
                         Some(
                             Duty::Serve(_)
+                                | Duty::RecoverBoat { .. }
                                 | Duty::Displaced
                                 | Duty::Returning
                                 | Duty::EvacuatingPorter

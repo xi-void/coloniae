@@ -449,11 +449,38 @@ impl Painter<'_> {
             }
             6
         };
+        let cargo = w.cargo.and_then(|id| l.ware(id)).map(|ware| ware.material);
+        let equipped = w.boatman(net);
+        if equipped && matches!(w.duty, Duty::Serve(_) | Duty::RecoverBoat { rowing: true }) {
+            if w.motion.is_none() && net.queries().object(w.node) & 0xc000 == 0x4000 {
+                return;
+            }
+            let stroke = if w.motion.is_some() { frame } else { 0 };
+            super::blit_color(
+                self.dst,
+                &art.rowing[dir * 8 + stroke],
+                x,
+                y,
+                &self.gfx.shadow,
+                self.color,
+            );
+            if stroke == 1 && self.dst.size.contains((x, y)) {
+                self.cues.push((self.node, 34, 1));
+            }
+            if let Some(ware) = cargo {
+                let (dx, dy) = art.boat_offsets[dir];
+                let lift = i32::from((1..=3).contains(&stroke));
+                if let Some(load) = self.gfx.shape(2350 + self.gfx.carry[ware as usize]) {
+                    blit(self.dst, load, x + dx, y + dy - lift, &self.gfx.shadow);
+                }
+            }
+            return;
+        }
         self.figure(
             art,
             w.job,
-            w.cargo.and_then(|id| l.ware(id)).map(|ware| ware.material),
-            w.fat(),
+            cargo.or(equipped.then_some(Material::Boat)),
+            !equipped && w.fat(),
             (dir, frame),
             (x, y),
         );
@@ -504,6 +531,14 @@ fn national_production_phases_shadows_and_transport_art() {
         let roman = FlagSprites::load(&root, set).unwrap();
         let art = Workers::load(&root, &gfx, &roman).unwrap();
         assert!((30..36).all(|s| gfx.boats[s].is_some()));
+        assert_eq!(art.rowing.len(), 48);
+        for sequence in art.rowing.as_chunks::<8>().0 {
+            assert!(sequence.iter().all(|s| !s.spans.is_empty()));
+        }
+        assert!(gfx
+            .carry
+            .iter()
+            .all(|&index| gfx.shape(2350 + index).is_some()));
         assert!((2000..2051).all(|s| gfx.shape(s).is_some()));
         assert!((700..732).all(|s| gfx
             .shape(s)

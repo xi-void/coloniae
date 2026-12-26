@@ -5,6 +5,17 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M014 · Waterways without carriers
+
+**Corrected on Roman IV save 33.** Both constructed crossings lacked a
+staffing order despite free helpers and boats. Older saves now acquire
+the missing requests on resume. See the [tick trace](M014_VERIFICATION.md#waterway-regression).
+A landing with no customer may remain quiet after staffing. A store on
+the far shore needs local staff or a separate means of bringing workers.
+If neither shore offers a physical way home after demolition, an equipped
+worker can still wait for access. The exact DOS recovery and doorway
+poses remain open.
+
 ## M014 · Movement and returning loads
 
 **Corrected in native tests.** A returning worker carrying a ware could

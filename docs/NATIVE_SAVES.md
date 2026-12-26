@@ -77,7 +77,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 through v14.
+Otherwise reject the older version. The reader accepts v1 through [v15](#waterway-service-v15).
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -535,3 +535,23 @@ installation, water path and arrival berth. A manual hold must fit the
 shared capacity, have unique unused identities with matching history and
 be disjoint from service, expedition and ordinary freight custody.
 See [continuation tests](M014_MANUAL_VERIFICATION.md).
+
+## Waterway service v15
+
+When an economy tracks water staff or an equipped helper returning after
+removal, a v15 envelope prefixes the existing payload with one byte for
+its inner version (1–14). The outer length and CRC cover both. Land-only
+sessions retain their prior codec. Two enum cases are appended for a
+recovering boatman and an equipment shortage. Existing worker fields
+carry the recruitment endpoint, motion, return directions and cargo ID.
+The regular order queue owns reserved boat wares. The equipped inventory
+counter must equal the number of equipped workers, including returns.
+
+For an older file first check its original canonical bytes. Then add one
+empty staff slot and pending order per water segment in each economy.
+No stock changes during migration. Reject inconsistent new records,
+including active load entries without a serving worker, invalid recruitment
+ends, excessive water lengths and unmatched equipment. Operational routing
+labels are derived again. Keep live pickup claims and next hops across
+restore. An old binary cannot continue v15. Retain the original save
+when testing a newer writer.

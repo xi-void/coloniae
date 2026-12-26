@@ -20,6 +20,9 @@ subsequent candidate separately. See also the
 The [final supply measurements](M014_CONTINUOUS_SUPPLY.md) compare that
 warehouse build against independent gates. Figures below describe the earlier build.
 
+The [waterway regression](#waterway-regression) covers automatic boat
+service and the subsequent release checks on independent Roman IV saves.
+
 ## Builds and controls
 
 The control is main at `89d730f06a55119b7f31518e893357f37feb35f9`,
@@ -597,3 +600,283 @@ displaced workers, reservations and loads at each impact. Reuse the
 three-conquest frame trace to isolate ownership work from redraw. Keep
 catapults out of these M014 results. AI planning remains M016. No new
 civilian or inventory capture policy follows from this work.
+
+## Waterway regression
+
+26 December 2026 · [Gold handlers](ARCHAEOLOGY.md#m014--boatmen-on-short-waterways) ·
+[Recovery decisions](DEVIATIONS.md#m014--waterway-service) ·
+[Native save v15](NATIVE_SAVES.md#waterway-service-v15)
+
+**Both existing waterways staffed themselves after loading.** The player
+issued no building, recruitment, production, dispatch or shipping orders.
+The longer crossing carried fish to a gold mine and returned gold in the
+opposite direction. The shorter one ended at an isolated landing and had
+no through demand. Its idle boat is expected.
+
+### Baseline before the fix
+
+The primary fixture was an untouched copy of Roman IV, MISS203.WLD,
+slot 6, sequence 33, native v14, tick 83,561, phase 2,922, payload CRC32
+`a9933438`. Work used private copies and isolated XDG directories. The
+originals, executable, maps, graphics and screenshots stay outside Git.
+
+| Road | Origin flag and node | Interior nodes in order | Destination flag and node |
+|---|---|---|---|
+| 229 | 28 at (8,37) | (9,38) | 164 at (9,39) |
+| 295 | 120 at (40,36) | (40,37), (41,38), (41,39) | 207 at (42,40) |
+
+Both were complete southeast segments. Flag 164 had only its water exit.
+The land network from 207 reached harbor 82. The four endpoint queues
+were empty. All seven gates were free. The last four columns give walking
+cost from the depot flag, excluding the door step. A dash means no land
+route. Coordinates in the second column are the buildings.
+
+| Depot flag | Building | Helpers | Free boats | 28 | 164 | 120 | 207 |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 0 | Headquarters (17,28) | 100 | 3 | 14 | — | 30 | — |
+| 28 | Harbor (8,36) | 100 | 15 | 0 | — | 37 | — |
+| 49 | Storehouse (23,28) | 101 | 9 | 20 | — | 24 | — |
+| 73 | Harbor (14,101) | 100 | 0 | — | — | — | — |
+| 82 | Harbor (40,46) | 100 | 0 | — | — | — | 32 |
+| 120 | Harbor (39,35) | 100 | 0 | 37 | — | 0 | — |
+| 193 | Storehouse (51,29) | 23 | 0 | 52 | — | 15 | — |
+
+**Root cause verified in the pre-fix Rust build.** The road editor stored
+both connections. Logistics and its save validator registered only land
+segments. The 200 staff entries excluded both water roads. Neither had
+a pending request, assigned worker, failure reason or operational load
+entry. The orders pass had nothing to dispatch. It could only send
+an unequipped helper to a road origin. Freight searches, input grouping
+and interrupted orders also required land, even though topology inspection
+could find a water edge. The economy had produced 25 boats over its
+history and held 27 free. None was reserved, moving or equipped. There
+is no separate permanent boatman inventory. Sampling every 500 ticks
+through 85,561 showed both roads still unassigned and all 27 boats free.
+
+### Dispatch and physical delivery after loading the same bytes
+
+A v14 file round trips before play with its original checksum. Resuming
+adds the two missing orders without touching stock. Each road tests the
+origin, then the opposite end if needed. A single reachable store must
+supply both items. A normal gate departure withdraws a helper and one
+unreserved boat together. The land search cannot use a crossing. Only
+arrival opens it for economic traffic. No maritime vessel is involved.
+
+| Tick | Event | Custody or inventory |
+|---:|---|---|
+| 83,561 | Resume with two requests | 27 free boats, zero equipped |
+| 83,567 | Helper 2285 leaves harbor 28 for road 229 | Helpers 100 → 99, boats 15 → 14 |
+| 83,567 | Helper 2286 leaves storehouse 49 for road 295 | Helpers 101 → 100, boats 9 → 8. Total free 25, equipped 2. HQ retains 3 boats |
+| 83,586 | 2285 completes the door step to flag 28 | Road 229 opens. At 83,587 the boat heads to its midpoint (9,38) |
+| 84,010 | 2286 begins the final step to flag 120 | 24 land steps after the store exit |
+| 84,026 | 2286 arrives at flag 120 | Road 295 opens. Empty rowing starts at 84,027 |
+| 84,177 | Fish 6887 reaches flag 120 by land from 121 | Same ware, destination 155 |
+| 84,213 | 2286 collects the fish | Four rowing steps start at 84,214, 84,234, 84,254 and 84,273 |
+| 84,292 | Unload at 207 | Fish in flag slot 0. Carrier 2133 takes it at 84,314 |
+| 84,686 | Gold mine at 155 receives fish 6887 | Fish stock 0 → 1, inbound 2 → 1, ware retired |
+| 85,348–85,423 | Gold 6928 travels from 207 back to 120 | Origin 82, destination 38 |
+| 88,561 | Both crews still active | 25 boats free, 2 equipped |
+
+The walking flags for 2286 were 49 → 134 → 133 → 132 → 127 → 124 →
+123 → 103 → 105 → 122 → 121 → 120. The fish continued via 208, 209,
+210 and 211 to the mine. A walking search between its source and target
+failed throughout its time on the boat. The trace checks the same ware ID
+on the worker and at the recipient. In 5,000 ticks the boat carried 28
+distinct loads. Of those, 22 had left the live ware registry by the end.
+The mine stock check provides direct evidence of receipt.
+
+The restored twin matched command outcomes each step and state at nine
+checkpoints covering departure, both activations, first pickup and every
+1,000 ticks. Only campaign diary acknowledgements were allowed. The test
+also resumes the initial pending orders. Nine synthetic regressions cover
+a single boat with either reachable shore, reserved equipment and absent
+helpers, actual shipyard output, competition and eight rebuilds, a land
+detour, an interrupted approach, an island mill, interrupted gold and
+five demolition phases. The mill receives construction goods and grain,
+then sends flour back over its only connection. Local workers still walk.
+The cuts include approach, endpoint, empty and loaded motion and a full
+eight-place destination. Returns keep the equipment and original ware
+until physical handoff. Save round trips include recovery and stranding.
+
+### Native graphical play
+
+Used the installed German data and the native Linux release at 1024×768
+with isolated configuration and save directories on a private X11 display
+(Xvfb, xfwm4). Captured both shore views on the unmodified build first.
+In the review build, **Letztes Spiel fortsetzen** loaded the copy at
+83,561. At 83,572 the helper was emerging with the boat. The harbor
+inventory and people pages showed 14 boats and 99 helpers. The deployed
+boat waited at (9,38) at 83,638.
+
+For the longer approach a separate launch loaded the same copy directly.
+At 83,597 the equipped worker was walking from the storehouse. With the
+camera centered near (41,38), samples showed empty rowing at 84,040,
+midpoint rest at 84,120 and fish aboard at 84,235. Used the normal save
+window to write disposable slot 8 at 84,235 (CRC32 `fbddc003`), continued
+to 84,298, then reloaded 84,235 from the load window. The fish was aboard
+again and the boat was empty at 84,293. The return load of gold was
+visible at 85,372. The simulation trace above identifies the cargo, the
+handoff tick and the mine receipt independently of display sampling.
+
+The samples show the boat at the shore and between flags, cargo following
+the hull, opposite directions and idle positioning. The renderer uses
+the existing sampled step and depth order. The asset check loads all 48
+directional frames and checks the small cargo shapes in each graphics
+set. The display is virtual. These observations cannot establish physical
+refresh smoothness or pixel equality with DOS. No DOSBox executable was
+available for a matched runtime comparison. Doorway overlap, exact stroke
+timing and behavior on a stranded shore remain comparison points.
+
+**Final release retest.** The **Spiel laden** list identified the original
+as **#33, IV – Auf hoher See**. The first review build migrated too early,
+changing the number inferred from the metadata fingerprint. Applying
+migration at resume now preserves the original listing. On the final
+build, samples showed the worker carrying a boat at 83,601, the boat
+waiting at 84,100 and the fish aboard at 84,245. A fresh private directory
+with only slot 6 left slot 8 empty. Saving there gave sequence 34,
+v15, CRC32 `77f390f5`. At 84,292 the fish was on the flag and the boat
+was empty. Reloading 84,245 restored it aboard. Two continuations reached
+the **Goldbergwerk** at (49,46). The open inventory showed an empty fish
+slot at 84,637 and a filled one at 84,688. In the other run it was filled
+at 84,693 and empty at 84,723. A headless continuation of that same v15
+file reported receipt at 84,686 and consumption at 84,717.
+
+### Removing the occupied crossing
+
+For a separate release probe, start with a copy of the slot 8 file at
+84,245 and submit `Edit::RemoveRoad` for 295 at 84,246, sequence 0.
+Worker 2286 retained fish 6887, finished the current leg, rowed back to
+120 and placed the same fish in slot 0 at 84,291. The disconnected mine
+order cleared. At 84,316 the ware acquired harbor 28 as its destination.
+Worker 2286 walked home. At 84,787 storehouse 49 went from 100 helpers
+and 8 boats to 101 helpers and 9 boats. The equipment count fell from
+two to one, leaving road 229 in service. No early refund occurred.
+At 86,341 harbor 28 received the fish, stock 109 → 110. Repeating with
+in-memory capture, encode, decode and resume at 84,246, 84,258, 84,305,
+84,700 and 84,787 preserved each checkpoint and the eventual receipt.
+This additional observation used a local probe. The permanent synthetic
+demolition and gold tests exercise the same return path without a save.
+
+### Independent production control
+
+Slot 4, sequence 31, is a different Roman IV v14 save at 69,972, payload
+CRC32 `ab58276d`. It already contains road 229, with zero equipped boats
+on load. One boat becomes equipped at 70,015. It therefore also exercises
+the new gate behavior. Keep the [earlier measurements](M014_CONTINUOUS_SUPPLY.md#measurement-method)
+as the record of the supply-only build. The new runs use neither the
+later slot 6 economy nor its second crossing.
+
+| Cumulative from #31 | 10,000 ticks | 100,000 ticks |
+|---|---:|---:|
+| Smelter 52 cycles / settlement iron | 14 / 29 | 28 / 57 |
+| Ore receipts / coal receipts at 52 | 19 / 15 | 27 / 29 |
+| Goods produced / deliveries | 892 / 1,306 | 6,850 / 9,292 |
+| Departures / blocked events | 414 / 38 | 2,403 / 38 |
+| Full flag-ticks / peak combined inbound | 337 / 8 | 351 / 8 |
+| Primary thread CPU, µs/tick | 455.4 | 439.0 |
+
+The 100,000-tick continuation agreed at all 21 save checks. Each of the
+27 ore and 29 coal orders reached the plant, with zero cancellations.
+Harbor 28 supplied all ore, HQ supplied 28 coal and storehouse 49 supplied
+one. The long tail still shows ore exhaustion. Of 81,126 ticks blocked
+on ore, 334 had free supply at the tracked source. The earlier supply-only
+run recorded 211 such ticks. The long run retained 28 cycles and 57 iron,
+with 49 fewer deliveries and 46 fewer goods produced than the published
+supply-only run. These figures describe a changed dispatch sequence.
+They do not isolate the cost of the new route or establish a speedup.
+
+### Timing and stress checks
+
+The isolated slot 6 release replay averaged **394.7 µs per step** over
+5,000 ticks on the primary timeline, timing only the call to advance the
+simulation with a monotonic wall clock. Twin work, checkpoint encoding,
+diagnostics and rendering are outside this number. The same test under
+concurrent installation checks averaged 1,190.1 µs. Slot 4 uses thread
+CPU time instead. No timing value selects work in the simulation.
+
+The display run panned from headquarters on a fresh resume at 83,561 with
+356 workers and two rivals (66 and 74). Each rate used 120 measured frames
+at 854×480 on Xvfb with MIT-SHM. This short run covers initial recruitment.
+The longer player run above covers the second deployment and actual cargo.
+The earlier physical X11 series used a different renderer and workload.
+
+| Rate | FPS | p95 frame, ms | Worst frame, ms | Ticks | Peak / final tick debt |
+|---:|---:|---:|---:|---:|---:|
+| 1× | 42.72 | 34.73 | 44.56 | 22 | 0 / 0 |
+| 2× | 43.22 | 36.30 | 57.89 | 44 | 0 / 0 |
+| 4× | 52.74 | 26.03 | 30.73 | 72 | 0 / 0 |
+| 8× | 47.76 | 32.30 | 64.05 | 160 | 0 / 0 |
+| 16× | 46.29 | 27.78 | 39.77 | 328 | 3 / 0 |
+
+All 15 extended cases passed. The 100,000-tick mill grid built 100 mills
+and staffed all 1,104 roads with 1,299 deliveries, 429 flour stored, 8
+exchanges, 20 save checks and no remaining 2,400-tick stalls. The 15-cut
+run had 11 unassigned loads at peak. After 44,010 ticks it had 23 recovery
+deliveries and zero pending or long-stalled loads. Congestion, clustered
+timber and free settlements also passed. The separate 100,000-tick ship
+tests included three simultaneous services with 9,600 ore, 4,080 coal and
+480 boards, plus inland orders and cyclic trade.
+
+### Release verification and reproduction
+
+On the Core i5-6300U with rustc 1.100.1 the tested
+`target/release/settlers2-rs` had SHA-256
+`fe594e0a7c7699d0f0df4e4710ecb4ab82f9b8cebe04953654f04dbb5045408a`.
+Formatting, strict Clippy and the release build passed. Debug reported
+349 library, 30 application and one routing test passing, 132 ignored.
+Release including ignored reported 432 library, 51 application, 28
+installation and one routing test passing with zero failures. Counts
+include optional early returns. Only slots 4 and 6 were provided as
+private inputs for this run. Other private campaign fixtures were
+unset. The German installation and external SoundFont checks ran.
+
+The clock, routing, replay, viewport, delivery, timber, economy, campaign
+and motion examples all completed. All 19 short campaign sessions opened.
+Roman II ran 100,000 ticks with 28 ready sites and zero rejected sites.
+The installed 100,000-tick economy retained CRC32 `1acdc9b8`, 12 completed
+buildings, 1,557 receipts, 26 tools returned and zero loads stalled for
+2,400 ticks. Three frame-cost trials retained pixel/cue CRC `ff78222b`
+and save CRC `29de9c02`. Synthetic motion schedules retained tick hash
+`f440e6dc`. These examples ran alongside other tests. Use the deterministic
+totals for comparison. The X11 GL readback matched CPU scaling at 533×333,
+971×797 and 1920×1080 with Mesa llvmpipe forced for the check.
+
+To repeat, use the [installation variables](../README.md#verify).
+Set `S2_WATER_SAVE` and `S2_INPUT_SAVE` to isolated copies of slot 6
+and slot 4 respectively. Keep the optional display variables unset
+for the headless checks. The commands below use the same release tests
+and examples as the direct harness runs.
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo build --release --locked
+cargo test --release --locked -- --include-ignored --nocapture
+S2_INPUT_TICKS=100000 cargo test --release --locked --lib roman_iv_input_trace -- --ignored --nocapture
+cargo test --release --locked --lib roman_iv_waterway_trace -- --ignored --nocapture
+S2_LARGE_SOAK=1 S2_MARITIME_SOAK=1 S2_FREE_TICKS=100000 \
+  cargo test --release --locked --lib -- --include-ignored --test-threads=1 --nocapture \
+  clustered_cancellation_and_demand congestion_soak repeated_freight_cuts linked_mills \
+  sustained_iron_ore_route inland_orders_cross trade::cycles free_settlements_resume_and_develop
+for name in baseline routing replay viewport delivery timber economy campaign motion
+do
+    cargo run --release --locked --example "$name"
+done
+S2_LARGE_SOAK=1 cargo run --release --locked --example economy
+S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
+S2_TRIALS=3 cargo run --release --locked --example frame_cost
+```
+
+On an isolated 1920×1080 X11 display with an active window manager, point
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME` to scratch directories. Place the
+slot 6 copy and its matching metadata in the private save directory.
+
+```sh
+target/release/settlers2-rs --silent --windowed --resolution 1024x768
+S2_GL_VERIFY=1 S2_PRESENT=gl S2_TIMING=1 LIBGL_ALWAYS_SOFTWARE=true LP_NUM_THREADS=1 \
+  cargo test --release --locked --lib gl_pixels -- --ignored --nocapture
+S2_PAN_SAVE="$S2_WATER_SAVE" S2_BENCH_SIZE=854x480 S2_CASES=campaign-pan \
+  S2_RATES=1,2,4,8,16 S2_FRAMES=120 S2_TIMING=1 S2_TRACE_CPU=1 \
+  cargo test --release --locked --lib frame_matrix -- --ignored --nocapture
+```

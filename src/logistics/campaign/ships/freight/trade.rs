@@ -464,11 +464,11 @@ impl Fleet {
         // procurement. Recheck free stock after each actual withdrawal.
         // Price the shortfall once across connected stores, even when
         // several scheduled ships are competing at different harbors.
-        let district = net.land_component(f);
+        let district = net.freight_component(f, &l.load);
         let meals = economy::FOOD.contains(&m);
         let mut needed = 0;
         for &gate in &l.works.consumers[m as usize] {
-            if net.land_component(gate) == district && l.management().ordering(gate) {
+            if net.freight_component(gate, &l.load) == district && l.management().ordering(gate) {
                 let b = &l.works.buildings[&gate];
                 if b.stage == Stage::Ready && !matches!(m, Material::Stone | Material::Coin) {
                     needed += usize::from(b.deficit(m));
@@ -481,7 +481,7 @@ impl Fleet {
         let mut supply = 0;
         for d in l
             .depots()
-            .filter(|d| net.land_component(d.flag) == district)
+            .filter(|d| net.freight_component(d.flag, &l.load) == district)
         {
             supply += if meals {
                 economy::FOOD

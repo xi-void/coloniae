@@ -1073,3 +1073,4 @@ fn a_moving_animal_keeps_its_identity_through_rest_and_resume() {
     }
     assert!(positions.len() > 6 && rested);
 }
+mod waterways;

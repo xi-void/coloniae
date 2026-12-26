@@ -11,6 +11,8 @@ pub struct Workers {
     pub(crate) stable: [(i32, i32); 3],
     pub(crate) harbor: [(i32, i32); 12],
     pub(crate) stable_frames: [u8; 40],
+    pub(crate) rowing: Vec<Shape>,
+    pub(crate) boat_offsets: [(i32, i32); 6],
     pub(crate) pack_offsets: [(i32, i32); 48],
     pub(crate) animals: Vec<AnimalArt>,
     professions: [[(usize, bool); 30]; 4],
@@ -180,6 +182,24 @@ impl Workers {
                 shadows,
             });
         }
+        // BOAT.LST is the six directional rowing sequences, separate
+        // from the maritime ship sprites in BOOT_Z.LST.
+        let rowing = super::shapes::ships(&read(&folder.join("BOAT.LST"))?)?
+            .into_iter()
+            .take(48)
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| invalid("missing boatman frame"))?;
+        let mut anchors = Reader(
+            exe.get(0x1c8634..0x1c864c)
+                .ok_or_else(|| invalid("missing boat cargo anchors"))?,
+        );
+        let mut boat_offsets = [(0, 0); 6];
+        for point in &mut boat_offsets {
+            point.0 = i32::from(anchors.word()? as i16);
+        }
+        for point in &mut boat_offsets {
+            point.1 = i32::from(anchors.word()? as i16);
+        }
         let mut offsets = Reader(
             exe.get(0x1c8658..0x1c8718)
                 .ok_or_else(|| invalid("missing pack cargo anchors"))?,
@@ -214,6 +234,8 @@ impl Workers {
             cast,
             nations,
             pack_offsets,
+            rowing,
+            boat_offsets,
             animals,
             stable,
             stable_frames,

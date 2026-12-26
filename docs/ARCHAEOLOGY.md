@@ -304,7 +304,7 @@ These findings describe the supplied Blue Byte reconstruction. The [native check
 
 `TRANS::Tick` in `game/trans.cpp:1095–1119,1164–1169` advances the frame first. Figures precede the 240-frame goods request, 16-frame order and offset 48-frame building checks. `ORDERS::RequestWares` in `game/orders.cpp:603–651` considers existing stock and pending requests. `game/road_carrier.cpp:346–369`, `game/houseaimer.cpp:145–182,240–284` and `game/transport.cpp:175–215` distinguish an intermediate flag deposit from walking into the destination building. A final flag arrival alone cannot credit stock.
 
-`BUILDINGS::PutAtFlag`, `GiveToSite` and `BUILDING::Prio` in `game/buildings.cpp:1027–1083,1116–1153,1370–1422`, `game/priority.cpp:49–56,110–118`, `game/range.cpp:25,394–474` and `include/range.hpp:15–16` give two distinct searches. Find a recipient within weighted cost 245, then route actual freight. The default score is 5 for ordinary storage and 100 for a staffed site still needing the material. A mill below capacity uses the integer average of one part missing percentage and three parts setting 70. Compute filled percentage from stock **plus inbound** before subtraction. Subtract integer distance divided by ten from a positive score, floor at one, retain the first equal result and stop after ten positive hits. The native search excludes water pending physical water carriers.
+`BUILDINGS::PutAtFlag`, `GiveToSite` and `BUILDING::Prio` in `game/buildings.cpp:1027–1083,1116–1153,1370–1422`, `game/priority.cpp:49–56,110–118`, `game/range.cpp:25,394–474` and `include/range.hpp:15–16` give two distinct searches. Find a recipient within weighted cost 245, then route actual freight. The default score is 5 for ordinary storage and 100 for a staffed site still needing the material. A mill below capacity uses the integer average of one part missing percentage and three parts setting 70. Compute filled percentage from stock **plus inbound** before subtraction. Subtract integer distance divided by ten from a positive score, floor at one, retain the first equal result and stop after ten positive hits. The initial native search excluded water. [M014](#m014--boatmen-on-short-waterways) admits staffed crossings.
 
 `game/gametabs.cpp:189–206` and `game/buildings.cpp:792–844,884–933,1167–1297,2388–2424` separate work, output and animation. A sawmill accepts six logs. Start with one log, advance five production pulses, produce one board, then send it out on the next opportunity. The saw sprite does not trigger output. For the woodcutter, the 14-pulse work period waits for the worker to return. The log comes from field work. Finishing the building timer creates no second log.
 
@@ -1754,3 +1754,44 @@ same pass. No single economy-wide freight token is evident here.
 The native single successful FIFO removal was a Rust restriction.
 These are source findings. The private Roman IV replay measures the
 native simulation, with no new DOS runtime comparison.
+
+## M014 · Boatmen on short waterways
+
+**Verified original behavior in the reconstructed sources.** A completed
+water road issues a normal road order for job 70 at the origin
+(`game/trans.cpp:338–395`). The four-step limit is in
+`include/g_way.hpp:14` and `game/sites.cpp:540–584`. An unfinished draft
+has no such order. `game/orders.cpp:472–580` calls the figure search and
+can switch a failed boatman request to the other end of that same road.
+`game/range.cpp:340–388` tests ready stores, including harbors.
+`game/inventory.cpp:330–413`, `include/game.hpp:130–132` and
+`game/gametabs.cpp:361,437,512,587` identify a helper and one boat.
+This is a temporary equipped role outside the thirty inventory jobs.
+The inventory return mapping separates the base worker and carried good.
+Job 68 is the shipwright's output pose. The two roles are distinct.
+
+The exit and walk pass through `game/buildings.cpp:656–714`,
+`game/houseaimer.cpp:298–330,414–441` and `game/aimer.cpp:114–159,495–524`.
+The figure settles at an incident flag, clears the order and becomes the
+water carrier there. `game/road_carrier.cpp:109–426` uses the ordinary
+two-ended pick, approach, carry, full-flag probe, exchange and final door
+delivery. Empty carriers examine work every third phase and return to
+half the step count, rounded down. The extra helper idle gestures do
+not apply to boats. The movement rate still comes from slope speed.
+
+**Verified file and source evidence.** `game/gamectl.cpp:258` and
+`game/mapdraw.cpp:92–93,998–1042,1114–1134` distinguish carrying the boat
+on foot from rowing it. The installed German executable maps the
+walking load to carrier body 15. Read the six signed horizontal and
+vertical cargo anchors at file offset `0x1c8634`. `DATA/BOBS/BOAT.LST`
+has 50 slots. The first 48 address direction times eight plus animation
+phase, with frame zero at rest. Draw the carrier picture's small cargo
+sprite at the anchor, raised one pixel on frames 1–3. Frame 1 cues rowing
+(sound 34). There is no separate pedestrian shadow in this branch.
+
+**Unresolved uncertainty.** `game/trans.cpp:414–454` interrupts a removed
+road and cancels its request. `game/chaot.cpp:69–124` can reduce an
+interrupted carrier to a helper or lose the equipped ware. This does
+not establish reliable recovery of a boat and its freight. No matched
+DOS runtime trace establishes the precise failure timing, source ties
+or doorway overlap. See [the deliberate recovery rules](DEVIATIONS.md#m014--waterway-service).

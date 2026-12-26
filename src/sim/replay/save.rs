@@ -25,6 +25,7 @@ const MARITIME: u16 = 11;
 const TRADE: u16 = 12;
 const ITINERARIES: u16 = 13;
 const DIRECT: u16 = 14;
+const WATERWAYS: u16 = 15;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -259,6 +260,12 @@ impl Save {
         self.encode_version(true)
     }
 
+    fn water_service(&self) -> bool {
+        std::iter::once((&self.topology, &self.logistics))
+            .chain(self.campaign.iter().flat_map(|c| c.rival_states()))
+            .any(|(t, l)| l.water_service(t))
+    }
+
     fn encode_version(&self, maritime: bool) -> io::Result<Vec<u8>> {
         let extension = Interaction {
             management: self.logistics.management().clone(),
@@ -470,6 +477,17 @@ impl Save {
         } else {
             (version, payload)
         };
+        // The worker and order fields retain their existing layouts.
+        // Mark water assignments and the appended recovery duty so older
+        // readers cannot silently drop equipment or treat a boat as land staff.
+        let (version, payload) = if self.water_service() {
+            let mut extended = Vec::with_capacity(payload.len() + 1);
+            extended.push(version as u8);
+            extended.extend(payload);
+            (WATERWAYS, extended)
+        } else {
+            (version, payload)
+        };
         if payload.len() > LIMIT {
             return Err(invalid("save exceeds size limit"));
         }
@@ -503,9 +521,10 @@ impl Save {
                 | TRADE
                 | ITINERARIES
                 | DIRECT
+                | WATERWAYS
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 14"
+                "unsupported native save version {version}, expected 1 through 15"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -516,6 +535,18 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
+        let legacy_water = version != WATERWAYS;
+        let (version, payload) = if legacy_water {
+            (version, payload)
+        } else {
+            let Some((&inner, body)) = payload.split_first() else {
+                return Err(invalid("missing waterway payload"));
+            };
+            if !(VERSION..=DIRECT).contains(&u16::from(inner)) {
+                return Err(invalid("invalid waterway inner version"));
+            }
+            (u16::from(inner), body)
+        };
         let (version, payload, maritime) =
             if matches!(version, MARITIME | TRADE | ITINERARIES | DIRECT) {
                 let [inner, a, b, c, d, rest @ ..] = payload else {
@@ -776,6 +807,16 @@ impl Save {
             || self.pending.keys().any(|stamp| stamp.tick <= tick)
         {
             return Err(invalid("invalid simulation phase or command time"));
+        }
+        if !self.water_service() {
+            // Leave the decoded file byte-stable for slot metadata validation.
+            // Only a live continuation should acquire new staffing orders.
+            self.logistics.restore_water_orders(&self.topology);
+            if let Some(session) = &mut self.campaign {
+                for (t, l) in session.rival_states_mut() {
+                    l.restore_water_orders(t);
+                }
+            }
         }
         let mut network = Network {
             base: base.network.base,

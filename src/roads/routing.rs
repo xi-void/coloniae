@@ -7,6 +7,30 @@ use std::{
     collections::{BTreeMap, BinaryHeap},
 };
 
+// The construction planner can inspect an unstaffed crossing. Economy
+// searches require a deployed boat. Pedestrians never use either.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Water {
+    Exclude,
+    Planned,
+    Staffed,
+}
+impl Water {
+    fn for_service(mode: Mode) -> Self {
+        match mode {
+            Mode::Walk => Self::Exclude,
+            Mode::Ware => Self::Staffed,
+        }
+    }
+    pub(super) fn permits(self, road: RoadId, load: &Load) -> bool {
+        match self {
+            Self::Exclude => false,
+            Self::Planned => true,
+            Self::Staffed => load.staffed(road),
+        }
+    }
+}
+
 pub const FIND_LIMIT: u32 = 250;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,12 +153,29 @@ impl Network<'_> {
         limit: u32,
         load: &Load,
     ) -> Result<Search, Error> {
-        self.traverse(from, to, mode, limit, load, mode == Mode::Ware)
+        self.traverse(
+            from,
+            to,
+            mode,
+            limit,
+            load,
+            if mode == Mode::Ware {
+                Water::Planned
+            } else {
+                Water::Exclude
+            },
+        )
     }
 
-    /// There is no boat service yet. Keep ware weights on land.
+    /// Test a reservation without congestion costs. The walking cost
+    /// metric counts steps, while Water::Staffed admits active crossings.
+    pub(crate) fn freight_connected(&self, from: FlagId, to: FlagId, load: &Load) -> bool {
+        self.traverse(from, to, Mode::Walk, FIND_LIMIT, load, Water::Staffed)
+            .is_ok_and(|s| s.route.is_some())
+    }
+
     pub(crate) fn freight(&self, from: FlagId, to: FlagId, load: &Load) -> Option<Route> {
-        self.traverse(from, to, Mode::Ware, FIND_LIMIT, load, false)
+        self.traverse(from, to, Mode::Ware, FIND_LIMIT, load, Water::Staffed)
             .ok()?
             .route
     }
@@ -146,12 +187,12 @@ impl Network<'_> {
         mode: Mode,
         limit: u32,
         load: &Load,
-        water: bool,
+        water: Water,
     ) -> Result<Search, Error> {
         let owner = self.flag(from).ok_or(Error::MissingFlag)?.flag.owner;
         self.owned(owner, to)?;
         let g = self.state.graph();
-        if g.component(from, water) != g.component(to, water) {
+        if g.component(from, water, load) != g.component(to, water, load) {
             return Ok(Search {
                 revision: self.revision(),
                 route: None,
@@ -179,7 +220,7 @@ impl Network<'_> {
             Mode::Walk,
             FIND_LIMIT,
             &Load::default(),
-            false,
+            Water::Exclude,
             |f, _| {
                 if accept(f) {
                     Decision::Route
@@ -192,8 +233,14 @@ impl Network<'_> {
     }
 
     /// For known settlement flags only. Compare within one graph revision.
-    pub(crate) fn land_component(&self, flag: FlagId) -> usize {
-        self.state.graph().component(flag, false)
+    pub(crate) fn freight_component(&self, flag: FlagId, load: &Load) -> usize {
+        self.state.graph().component(flag, Water::Staffed, load)
+    }
+
+    pub(crate) fn service_changed(&mut self) {
+        if let Some(graph) = self.state.index.active() {
+            graph.service_changed();
+        }
     }
 
     /// The scoring rule for stores is (cost, persistent flag ID). Scan
@@ -208,14 +255,16 @@ impl Network<'_> {
     ) -> Option<FlagId> {
         let owner = self.flag(to)?.flag.owner;
         let g = self.state.graph();
+        let water = Water::for_service(mode);
         let mut sources = candidates.filter(|&f| {
-            self.owned(owner, f).is_ok() && g.component(f, false) == g.component(to, false)
+            self.owned(owner, f).is_ok()
+                && g.component(f, water, load) == g.component(to, water, load)
         });
         let first = sources.next()?;
         let mut others: Vec<_> = sources.collect();
         others.sort_unstable();
         let mut best: Option<(u32, FlagId)> = None;
-        self.scan(to, mode, FIND_LIMIT, load, false, |f, cost| {
+        self.scan(to, mode, FIND_LIMIT, load, water, |f, cost| {
             if best.is_some_and(|(c, _)| cost > c) {
                 return Decision::Finish;
             }
@@ -241,7 +290,7 @@ impl Network<'_> {
         let mut best = None;
         let mut score = 0;
         let mut tries = 0;
-        self.scan(source, Mode::Ware, 245, load, false, |f, cost| {
+        self.scan(source, Mode::Ware, 245, load, Water::Staffed, |f, cost| {
             let raw = priority(f);
             if raw != 0 {
                 let adjusted = raw.saturating_sub(cost / 10).max(1);
@@ -266,7 +315,7 @@ impl Network<'_> {
         mode: Mode,
         limit: u32,
         load: &Load,
-        water: bool,
+        water: Water,
         mut stop: impl FnMut(FlagId, u32) -> Decision,
     ) -> Search {
         #[cfg(test)]
@@ -328,7 +377,7 @@ impl Network<'_> {
             result.stats.expanded += 1;
             pending -= 1;
             for edge in node.exits.iter().flatten() {
-                if !water && edge.kind == Kind::Water {
+                if edge.kind == Kind::Water && !water.permits(edge.road, load) {
                     continue;
                 }
                 let visit = &mut visits[edge.next];

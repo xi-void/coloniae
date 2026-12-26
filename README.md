@@ -433,7 +433,8 @@ the historical charts, Post and configured free games.
 [Version 9](docs/NATIVE_SAVES.md#combat-extension-v9) preserves timed
 encounters, rival losses and the original architecture of captured posts.
 [Version 10](docs/NATIVE_SAVES.md#evacuation-extension-v10) preserves HQ
-loss, wandering survivors and fading skeletons. This build reads v1–v14. Keep an older backup to play again on an earlier build.
+loss, wandering survivors and fading skeletons. [Version 15](docs/NATIVE_SAVES.md#waterway-service-v15)
+preserves boatman assignments and returns. This build reads v1–v15. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -650,6 +651,14 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
   a splittable road to finish at a new junction. Gold searches up to
   **19 steps per click**. Use waypoints for a longer detour. A waterway
   allows four steps in total. A failed search leaves the draft intact.
+- At a coastal flag, choose the waterway action and connect the other
+  shore. An available helper carries one **Boot** from an accessible
+  **Hauptquartier**, **Lagerhaus** or **Hafen**. If either is missing,
+  the order waits. Set a **Werft** to boats if more are needed.
+  Older saves pick up these orders automatically. Once the boatman
+  arrives, goods can cross in either direction. Workers still need a
+  walking route or separate ship transport. An idle boat waits near
+  the middle. An isolated end flag generates no demand by itself.
 - **Click the starting flag again to cancel the whole draft**, even before
   the first step. This also works after a waypoint. The flag stays in place.
   See the [German Gold comparison](docs/M009_VERIFICATION.md#starting-flag-cancellation)
@@ -663,7 +672,7 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
   use the removal icon in the road actions. The release submits the removal
   directly. Occupied flags, cargo destinations and entrances remain protected.
 - With **F3** on, **Shift+B** requests a board from HQ at the crosshair. This requires
-  stock and a connected land route. **F6** is the diagnostic waterway shortcut.
+  stock and a connected freight route. **F6** is the diagnostic waterway shortcut.
 
 On the default MISS200 view, start at the HQ flag (33, 39). Build two steps
 southwest and finish at (32, 41). Place **Holzfäller** one step northwest of
@@ -784,6 +793,8 @@ export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 # Optional S2_TRADE_SAVE takes a developed private four-port Roman IV continuation.
 # S2_ARCHIPELAGO_SAVE takes the v12 five-port continuation at tick 316004.
 # S2_DIRECT_SAVE takes the private three-service Roman IV v13 copy at tick 316234.
+# S2_WATER_SAVE takes an independent Roman IV v14 copy at tick 83561, CRC32 a9933438.
+# cargo test --release --locked --lib roman_iv_waterway_trace -- --ignored --nocapture
 # S2_INPUT_SAVE takes an isolated Roman IV v14 copy at tick 69972, CRC32 ab58276d.
 # S2_INPUT_TICKS=100000 S2_INPUT_TRACE=1 cargo test --release --locked --lib roman_iv_input_trace -- --ignored --nocapture
 # S2_EXPEDITION_SAVE and S2_SERVICE_SAVE exercise the Roman IV map at ticks 21629 and 36363.

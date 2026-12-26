@@ -434,3 +434,19 @@ worker rules and priority constants would change other parts of this
 economy. The RttR source above rotates a single input on its own event
 and can consume the most abundant alternative. Neither policy defines
 native mine food selection.
+
+## Short water crossings
+
+**Secondary-reference behavior.** Rechecked the revisions and licenses
+in [Scope and provenance](#scope-and-provenance). Widelands
+`economy/waterway.cc:80–92,208–210` handles ferry availability and
+refreshes flag work after changes. `logic/map_objects/tribes/ferry.cc:72–101`
+assigns ferries through fleets. Invalidating affected work is useful here.
+Fleet allocation would change the Gold warehouse and walking rules.
+RttR `GamePlayer.cpp:662–694` compares both shores and excludes the
+new segment. `figures/nofCarrier.cpp:258–291,618–650,914ff` separates
+walking and rowing and seeks a coast after removal. Rust keeps Gold's
+origin preference and uses the removed crossing's known leg for recovery.
+The `libsiedler2/src/LoadLST.cpp` archive reader provided a format cross-check.
+The Rust reader already supported the needed list and player colors.
+No source, sprite data or timing constants were imported.

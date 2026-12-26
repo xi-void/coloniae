@@ -281,7 +281,7 @@ impl Logistics {
                 } else {
                     set.insert(f);
                     // A porter that has left already owns a physical load.
-                    self.cancel_requests(|v| {
+                    self.cancel_requests(|v, _| {
                         v.to_building
                             && v.target == f
                             && match v.material {

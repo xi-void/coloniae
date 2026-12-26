@@ -417,3 +417,28 @@ for the existing sixteen-place rows, from the bottom up at 12 pixels
 apart. In the individual vessel view, center the ship between the
 activity and port labels. The installed sprite, size, inventory counts,
 world position and map projection stay unchanged.
+
+## M014 · Waterway service
+
+**Intentional engineering deviations.** [Gold evidence](ARCHAEOLOGY.md#m014--boatmen-on-short-waterways)
+shows an origin order and a change of shore after an unsuccessful search.
+Check the opposite shore in the same recruitment pass when the first
+has no reachable equipped supplier. Preserve the selected store's gate
+and ordinary stable source ties. Reserve by withdrawing the worker and
+boat together only at departure. A boat waiting on a different freight
+order cannot also leave with a worker.
+
+Gold's ware search allows water and charges an idle penalty. The requested
+native behavior admits only staffed crossings to economic routes. This can
+send a load on a land detour before deployment. An arrival reconsiders
+waiting loads and production demand. Workers, soldiers and animals still
+require land. No ship or shipping order is allocated.
+
+A demolished crossing retains its last physical leg for the boatman only.
+Finish the current step and row to the nearest end with a return route,
+breaking equal distances in construction order. Prefer a surviving flag
+when no store is reachable. Keep the same cargo, honor flag capacity and
+restore equipment only after actual warehouse entry. A stranded equipped
+helper keeps custody and retries instead of expiring in open water.
+The [M014 checks](M014_VERIFICATION.md#waterway-regression) cover
+interrupted approaches, service, returns and restored cargo.

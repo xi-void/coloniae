@@ -85,6 +85,30 @@ impl Logistics {
                 && job.tool().is_none_or(|m| self.stock_left(d, m) > 0))
     }
 
+    // Gold starts the order at the first flag and switches ends on a
+    // failed search. Check the fallback in the same orders pass. The gate
+    // will debit both units together, never reserving a boat in isolation.
+    pub(super) fn boat_supplier(
+        &self,
+        net: &Network,
+        road: &crate::roads::Segment,
+    ) -> Result<(FlagId, Option<FlagId>), HireError> {
+        let eligible = |d: &Depot| d.stock.helpers() > 0 && self.stock_left(d, Material::Boat) > 0;
+        for end in [road.from, road.to] {
+            if let Some(source) = self.nearest(net, end, eligible) {
+                if self.exit_busy(source) {
+                    return Err(HireError::DoorBusy);
+                }
+                return Ok((source, Some(end)));
+            }
+        }
+        Err(if self.depots().any(eligible) {
+            HireError::NoPath
+        } else {
+            HireError::Unavailable
+        })
+    }
+
     // An occupied exit can delay a real recruit even while another
     // depot is open. Only report a broken route if no candidate can walk.
     pub(super) fn hiring(&self, net: &Network, to: FlagId, job: Job) -> Result<FlagId, HireError> {

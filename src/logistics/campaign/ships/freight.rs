@@ -108,7 +108,8 @@ impl Campaign {
             };
             if b.stage == Stage::Ready
                 && b.deficit(m) > 0
-                && net.land_component(s.target) == net.land_component(s.lane.to)
+                && net.freight_component(s.target, &l.load)
+                    == net.freight_component(s.lane.to, &l.load)
             {
                 let n = incoming.entry((s.target, m.input_group())).or_default();
                 *n = n.saturating_add(1);

@@ -123,6 +123,10 @@ pub enum Duty {
     EvacuatingPorter,
     /// Gold's off-road search. Zero means the initial lifetime has yet to be drawn.
     Homeless(u8),
+    /// The equipped helper retains the boat until physically back indoors.
+    RecoverBoat {
+        rowing: bool,
+    },
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +136,7 @@ pub enum Wait {
     RemovedRoad,
     NoHelper,
     DoorBusy,
+    NoBoat,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -156,6 +161,14 @@ pub struct Worker {
     walk: Option<(RoadId, FlagId)>,
 }
 impl Worker {
+    pub(crate) fn boatman(&self, net: &Network) -> bool {
+        match self.duty {
+            Duty::Recruit(r) | Duty::Serve(r) => net.road(r).is_some_and(|s| s.kind == Kind::Water),
+            Duty::RecoverBoat { .. } => true,
+            _ => false,
+        }
+    }
+
     pub fn fat(&self) -> bool {
         self.id.0 & 3 == 3
     }
@@ -475,6 +488,11 @@ impl Logistics {
                 _ => None,
             };
         }
+        // Preserve only the short return legs that can disappear in this edit.
+        let waterways = affected.map(|id| {
+            let road = net.road(id?)?;
+            (road.kind == Kind::Water).then(|| road.clone())
+        });
         let rev = net.revision();
         let change = net.apply(player, edit)?;
         if net.revision() == rev {
@@ -482,17 +500,18 @@ impl Logistics {
         }
         // Any shortcut can change an outstanding next hop. Never invalidate
         // physical cargo. Drop obsolete reservations and wake waiting jobs.
-        for r in affected.into_iter().flatten() {
+        for (r, water) in affected.into_iter().zip(waterways) {
+            let Some(r) = r else { continue };
             if net.road(r).is_some() {
                 continue;
             }
             if let Some(id) = self.donkeys.remove(&r) {
-                self.retire_carrier(net, id);
+                self.retire_carrier(net, id, None);
             }
             self.needed.remove(&r);
             self.load.retire(r);
             if let Some(Some(id)) = self.staff.remove(&r) {
-                self.retire_carrier(net, id);
+                self.retire_carrier(net, id, water.as_ref());
             }
         }
         if matches!(edit, Edit::RemoveFlag(_) | Edit::RemoveRoad(_)) {
@@ -503,8 +522,8 @@ impl Logistics {
         }
         if let Change::Placed(id) | Change::Built { to: id, .. } = change {
             for road in net.flag(id).unwrap().exits.into_iter().flatten() {
-                if net.road(road).unwrap().kind == Kind::Land && !self.staff.contains_key(&road) {
-                    self.staff.insert(road, None);
+                if let std::collections::btree_map::Entry::Vacant(slot) = self.staff.entry(road) {
+                    slot.insert(None);
                     self.needed.insert(road);
                 }
             }
@@ -559,11 +578,15 @@ impl Logistics {
         #[cfg(test)]
         let worker_time = crate::profile::time("workers");
         let mut active = std::mem::take(&mut self.workers);
+        let mut deployed = false;
         active.retain(|_, w| {
             // Land assignments wake on topology edits. A displaced worker
             // also rechecks when a new depot opens or an obstruction clears.
             let retry_overland = frame.is_multiple_of(240)
-                && matches!(w.duty, Duty::Returning | Duty::EvacuatingPorter);
+                && matches!(
+                    w.duty,
+                    Duty::Returning | Duty::EvacuatingPorter | Duty::RecoverBoat { .. }
+                );
             if w.retry_revision == Some(net.revision())
                 && !retry_overland
                 && (w.waiting != Some(Wait::FullFlag) || self.full(w.home))
@@ -571,7 +594,9 @@ impl Logistics {
                 return true;
             }
             w.retry_revision = None;
+            let was_recruit = matches!(w.duty, Duty::Recruit(_));
             let keep = self.advance_worker(net, w, rng);
+            deployed |= was_recruit && matches!(w.duty, Duty::Serve(_)) && w.boatman(net);
             if !keep && w.duty == Duty::Homeless(1) {
                 deaths.push(w.node);
             }
@@ -591,6 +616,7 @@ impl Logistics {
                     w.duty,
                     Duty::Returning
                         | Duty::EvacuatingPorter
+                        | Duty::RecoverBoat { .. }
                         | Duty::Recruit(_)
                         | Duty::Workplace(_, Task::Approach)
                 )
@@ -600,6 +626,12 @@ impl Logistics {
             keep
         });
         self.workers = active;
+        if deployed {
+            // Rerouting can release a pickup held by another worker. Wait
+            // until the complete actor map is back, before issuing orders.
+            self.works.wake.network_changed();
+            self.reroute(net, false);
+        }
         #[cfg(test)]
         drop(worker_time);
         self.roam(net, rng);
@@ -751,12 +783,29 @@ impl Logistics {
         let mut staffed = Vec::new();
         let needed = std::mem::take(&mut self.needed);
         for &road in &needed {
-            if returning.contains(&road) {
+            if returning.contains(&road) && net.road(road).unwrap().kind == Kind::Land {
                 continue;
             }
-            let origin = net.road(road).unwrap().from;
-            let source = match self.hiring(net, origin, Job::Helper) {
-                Ok(f) => f,
+            let segment = net.road(road).unwrap();
+            let boat = segment.kind == Kind::Water;
+            let order = if boat {
+                self.boat_supplier(net, segment)
+            } else {
+                self.hiring(net, segment.from, Job::Helper)
+                    .map(|f| (f, None))
+            };
+            let (source, shore) = match order {
+                Ok(pair) => pair,
+                Err(HireError::Unavailable) if boat => {
+                    self.recruitment_wait.get_or_insert(
+                        if self.depots().any(|d| d.stock.helpers() > 0) {
+                            Wait::NoBoat
+                        } else {
+                            Wait::NoHelper
+                        },
+                    );
+                    continue;
+                }
                 Err(HireError::Unavailable) => {
                     self.recruitment_wait = Some(Wait::NoHelper);
                     break;
@@ -772,7 +821,12 @@ impl Logistics {
                 }
             };
             self.store_mut(source).stock.workers[HELPER] -= 1;
+            if boat {
+                self.store_mut(source).stock.wares[Material::Boat as usize] -= 1;
+                self.works.production.equipped[Material::Boat as usize] += 1;
+            }
             let id = self.send_from(net, source, Duty::Recruit(road), None);
+            self.workers.get_mut(&id).unwrap().goal = shore;
             self.staff.insert(road, Some(id));
             self.counts.recruited += 1;
             staffed.push(road);

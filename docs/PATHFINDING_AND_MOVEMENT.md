@@ -20,8 +20,10 @@ independent porter departures.
 
 ### Matching and movement
 
-A warehouse offer is specific to a material and a connected land
-component. The graph supplies component labels lazily. Use those labels
+A warehouse offer is specific to a material and a connected freight
+component. [Ordinary water roads](ARCHITECTURE.md#waterway-service)
+join these components only after a boatman arrives. A walking search
+must still reach a shore without using a water road. The graph supplies component labels lazily. Use those labels
 only to exclude disconnected sources within the current revision.
 A reverse freight search still chooses the supplier by current cost,
 including road usage and waiting goods. A failed search within one

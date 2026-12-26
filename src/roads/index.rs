@@ -1,6 +1,6 @@
 //! Compact, derived adjacency for routing. Never index by a persistent ID:
 //! IDs grow after every rebuild and can be sparse in a restored game.
-use super::{FlagId, Kind, RoadId, Segment, Topology};
+use super::{routing::Water, FlagId, Kind, Load, RoadId, Segment, Topology};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -39,7 +39,7 @@ pub(super) struct Graph {
     pub slots: BTreeMap<FlagId, usize>,
     pub nodes: Vec<Vertex>,
     vacant: Vec<usize>,
-    components: [OnceLock<Vec<usize>>; 2],
+    components: [OnceLock<Vec<usize>>; 3],
 }
 
 impl Topology {
@@ -116,15 +116,20 @@ impl Graph {
 
     fn invalidate(&mut self, kind: Kind) {
         if kind == Kind::Land {
-            self.components[0].take();
+            self.components[Water::Exclude as usize].take();
         }
-        self.components[1].take();
+        self.components[Water::Planned as usize].take();
+        self.service_changed();
+    }
+
+    pub(super) fn service_changed(&mut self) {
+        self.components[Water::Staffed as usize].take();
     }
 
     // A cut can separate far-away endpoints. Rebuild only the affected
-    // mode on demand. Costs, staffing and queues cannot change connectivity.
-    pub(super) fn component(&self, flag: FlagId, water: bool) -> usize {
-        let labels = self.components[usize::from(water)].get_or_init(|| {
+    // mode on demand. Only the economy view changes on boat deployment.
+    pub(super) fn component(&self, flag: FlagId, water: Water, load: &Load) -> usize {
+        let labels = self.components[water as usize].get_or_init(|| {
             let mut labels = vec![usize::MAX; self.nodes.len()];
             let mut stack = Vec::new();
             for root in 0..self.nodes.len() {
@@ -135,7 +140,9 @@ impl Graph {
                 stack.push(root);
                 while let Some(i) = stack.pop() {
                     for edge in self.nodes[i].exits.iter().flatten() {
-                        if (water || edge.kind == Kind::Land) && labels[edge.next] == usize::MAX {
+                        if (edge.kind == Kind::Land || water.permits(edge.road, load))
+                            && labels[edge.next] == usize::MAX
+                        {
                             labels[edge.next] = root;
                             stack.push(edge.next);
                         }

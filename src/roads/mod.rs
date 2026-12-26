@@ -178,6 +178,11 @@ pub(crate) struct OccupancyIndex {
 }
 
 impl Topology {
+    pub(crate) fn waterways(&self) -> impl Iterator<Item = RoadId> + '_ {
+        self.roads
+            .iter()
+            .filter_map(|(&id, s)| (s.kind == Kind::Water).then_some(id))
+    }
     pub(crate) fn generation(&self) -> u64 {
         self.revision
     }

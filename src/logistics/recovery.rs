@@ -230,10 +230,10 @@ impl Logistics {
 
     // Reserved units still belong to inventory. Only retire the order,
     // preserving the FIFO of unrelated shipments.
-    pub(super) fn cancel_requests(&mut self, cancel: impl Fn(&Ware) -> bool) {
+    pub(super) fn cancel_requests(&mut self, cancel: impl Fn(&Ware, &Load) -> bool) {
         let mut requests = std::mem::take(&mut self.requests);
         requests.retain(|id| {
-            if !cancel(&self.wares[id]) {
+            if !cancel(&self.wares[id], &self.load) {
                 return true;
             }
             let ware = self.wares.remove(id).unwrap();
@@ -248,8 +248,8 @@ impl Logistics {
         self.requests = requests;
     }
 
-    fn cancel_deliveries(&mut self, net: &Network, removed: FlagId) {
-        self.cancel_requests(|v| v.source == removed || (v.to_building && v.target == removed));
+    fn cancel_deliveries(&mut self, net: &mut Network, removed: FlagId) {
+        self.cancel_requests(|v, _| v.source == removed || (v.to_building && v.target == removed));
         let interrupted: Vec<_> = self
             .wares()
             .filter_map(|(id, v)| (v.to_building && v.target == removed).then_some(id))
@@ -264,8 +264,18 @@ impl Logistics {
             .values()
             .filter_map(|w| (w.entering == Some(removed)).then_some(w.id))
             .collect();
+        let close_water = inside.iter().any(|id| {
+            matches!(self.workers[id].duty, Duty::Serve(_)) && self.workers[id].boatman(net)
+        });
         for id in inside {
             self.dismiss(net, id);
+        }
+        // A demolished recipient can dismiss a boatman on the door step
+        // without removing the flag or changing any road IDs.
+        if close_water {
+            net.service_changed();
+            self.works.wake.network_changed();
+            self.reroute(net, true);
         }
     }
 
@@ -347,11 +357,8 @@ impl Logistics {
     fn cancel_disconnected(&mut self, net: &Network) {
         // Ignore load here. A busy road can temporarily push a valid
         // order beyond the weighted freight search budget.
-        let disconnected = |v: &Ware| {
-            v.to_building
-                && !net
-                    .route(v.source, v.target, Mode::Walk)
-                    .is_ok_and(|search| search.route.is_some())
+        let disconnected = |v: &Ware, load: &Load| {
+            v.to_building && !net.freight_connected(v.source, v.target, load)
         };
         self.cancel_requests(disconnected);
         // Outbound porters still have a known origin. Release the order
@@ -365,7 +372,8 @@ impl Logistics {
                     return None;
                 };
                 let w = &self.workers[&by];
-                (w.duty == Duty::Porter && v.target != w.home && disconnected(v)).then_some(id)
+                (w.duty == Duty::Porter && v.target != w.home && disconnected(v, &self.load))
+                    .then_some(id)
             })
             .collect();
         for id in outbound {
@@ -475,7 +483,40 @@ impl Logistics {
         }
     }
 
-    pub(super) fn retire_carrier(&mut self, net: &Network, id: WorkerId) {
+    pub(super) fn retire_carrier(
+        &mut self,
+        net: &Network,
+        id: WorkerId,
+        water: Option<&crate::roads::Segment>,
+    ) {
+        // A removed water edge cannot be retraced by a walking search.
+        // Finish the current step, then row along its former geometry to
+        // a shore with a return route, preferring the shorter crossing.
+        let beach = water.and_then(|s| {
+            let w = &self.workers[&id];
+            if !matches!(w.duty, Duty::Serve(_)) {
+                return None;
+            }
+            let pos = s.nodes.iter().position(|&n| n == w.node)?;
+            let end = [s.from, s.to].into_iter().min_by_key(|&f| {
+                let distance = if f == s.from {
+                    pos
+                } else {
+                    s.steps.len() - pos
+                };
+                (
+                    net.flag(f).is_none() || self.return_depot(net, f, Job::Helper).is_none(),
+                    net.flag(f).is_none(),
+                    distance,
+                )
+            })?;
+            let path: VecDeque<_> = if end == s.from {
+                s.steps[..pos].iter().rev().map(|d| d.opposite()).collect()
+            } else {
+                s.steps[pos..].iter().copied().collect()
+            };
+            Some(path)
+        });
         let w = self.workers.get_mut(&id).unwrap();
         w.retry_revision = None;
         w.walk = None;
@@ -483,7 +524,12 @@ impl Logistics {
             self.wares.get_mut(&load).unwrap().claimed_by = None;
             self.works.stats.lost_claims += 1;
         }
-        w.duty = if matches!(w.duty, Duty::Recruit(_)) && net.road_at(w.node).is_some() {
+        w.duty = if water.is_some() {
+            w.goal = None;
+            let rowing = beach.is_some();
+            w.path = beach.unwrap_or_default();
+            Duty::RecoverBoat { rowing }
+        } else if matches!(w.duty, Duty::Recruit(_)) && net.road_at(w.node).is_some() {
             w.goal = None;
             Duty::Returning
         } else {
@@ -501,7 +547,7 @@ impl Logistics {
             .filter_map(|w| {
                 let target = match w.duty {
                     Duty::Workplace(f, Task::Approach) => f,
-                    Duty::Recruit(r) => net.road(r)?.from,
+                    Duty::Recruit(r) => w.goal.unwrap_or(net.road(r)?.from),
                     _ => return None,
                 };
                 let can_reach = |f| {
@@ -558,7 +604,9 @@ impl Logistics {
             self.wares.get_mut(&load).unwrap().claimed_by = None;
             self.works.stats.lost_claims += 1;
         }
-        w.duty = if w.porter() {
+        w.duty = if w.boatman(net) {
+            Duty::RecoverBoat { rowing: false }
+        } else if w.porter() {
             Duty::EvacuatingPorter
         } else {
             Duty::Returning
@@ -703,6 +751,11 @@ impl Logistics {
             }
             if !w.porter() {
                 depot.stock.workers[w.job as usize] += 1;
+                if matches!(w.duty, Duty::RecoverBoat { .. }) {
+                    depot.stock.wares[Material::Boat as usize] += 1;
+                    self.works.production.equipped[Material::Boat as usize] -= 1;
+                    self.works.wake.material(Material::Boat);
+                }
                 self.note_receipt(w.home, Receipt::Person(w.id));
                 if w.job == Job::Helper {
                     self.counts.returned += 1;
@@ -726,7 +779,7 @@ impl Logistics {
                 if self.put(net, f, id) {
                     w.cargo = None;
                 } else if f == w.home {
-                    if w.duty == Duty::Returning && self.admits(f, w.job) {
+                    if !w.porter() && self.admits(f, w.job) {
                         if let Some(path) = self.overflow_path(net, w, id) {
                             w.walk = None;
                             w.path = path;

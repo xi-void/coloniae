@@ -277,7 +277,11 @@ The [warehouse follow-up](M014_REPLENISHMENT.md) lets production
 inputs replenish independently over long roads and restores a compact
 harbor window. [Review checks](M014_REPLENISHMENT.md#final-review)
 cover competing arrivals and expedition pickups.
-The final [M014 supply comparison](M014_CONTINUOUS_SUPPLY.md) checks
+[Automatic waterway service](M014_VERIFICATION.md#waterway-regression)
+is required for M014. Verify automatic staffing from existing saves,
+mixed freight in both directions, physical recovery and v15 continuation
+independently of maritime routes.
+The [M014 supply comparison](M014_CONTINUOUS_SUPPLY.md) checks
 independent warehouse launches, event-driven matching, shared mine meals,
 competing routes and v14 continuation before the M015 siege work.
 

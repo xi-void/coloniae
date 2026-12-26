@@ -51,6 +51,7 @@ impl Network<'_> {
         for (&id, r) in &t.roads {
             if id.0 >= t.next_road
                 || r.steps.is_empty()
+                || (r.kind == Kind::Water && r.steps.len() > Road::WATER_LIMIT)
                 || r.from == r.to
                 || !chain(&r.nodes, &r.steps)
                 || self.flag_at(r.nodes[0]) != Some(r.from)
@@ -96,13 +97,7 @@ impl Network<'_> {
     ) -> bool {
         self.state.home == home
             && self.state.entrances.iter().copied().eq(gates)
-            && self
-                .state
-                .roads
-                .iter()
-                .filter(|(_, r)| r.kind == Kind::Land)
-                .map(|(&id, _)| id)
-                .eq(roads.iter().copied())
+            && self.state.roads.keys().copied().eq(roads.iter().copied())
     }
 
     // Retired walk hints survive until the next movement decision after an edit.

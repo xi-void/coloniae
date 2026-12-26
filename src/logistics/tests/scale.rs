@@ -341,7 +341,7 @@ fn scarce_grain_covers_sixteen_mills_before_any_second_unit() {
         let blocked = l.requests[5];
         for economy in [&mut l, &mut cold] {
             let source = economy.wares[&blocked].source;
-            economy.cancel_requests(|v| v.source == source);
+            economy.cancel_requests(|v, _| v.source == source);
             economy.balance_inputs(net);
             assert!(!economy.wares.contains_key(&blocked));
             assert_eq!(economy.requests.len(), 16);

@@ -141,7 +141,7 @@ The derived wake mask coalesces changes and can skip an idle opportunity.
 
 When a material has demand, project store stock less unsent commitments,
 excluding full departure flags and stores with a production porter queued.
-Group offers by land component and material. Protect unpaid boards for
+Group offers by operating freight component and material. Protect unpaid boards for
 reachable construction. Rank wholly uncovered inputs first, then staffed
 workplaces, weighted fill and distribution score, and finally a recorded
 shortage. Rotate ties in flag and material order using the saved dispatch
@@ -1172,3 +1172,27 @@ The map list supplies type 4 spans. The building record supplies
 the signed placement and enable flag. The visibility margin includes
 the tip 141 pixels above a Roman harbor. No window, cache or animation
 clock enters the simulation, gameplay RNG or save format.
+
+## Waterway service
+
+A completed segment owns one primary staff slot. A vacant slot is pending,
+an assigned recruit is walking and a serving carrier has a load entry.
+A helper on a water segment owns one equipped boat. The recruitment goal
+records the selected flag, independently of the current walking leg.
+Both shores use the ordinary land supplier search. Stock and the door
+token change in one operation. Water segments cannot age into donkey roads.
+
+The graph distinguishes walking, construction inspection and operating
+freight. Only freight depends on boat deployment. Link edits invalidate
+the affected component labels. Arrival invalidates freight labels even
+without a topology edit. After the worker pass, reconsider waiting loads
+with all workers available for claim cancellation, and wake input demand.
+Local supply, warehouse transfers, producer searches, congestion costs,
+port commitments and interrupted reservations use the same service graph.
+A connectivity check ignores congestion while retaining the step budget.
+
+On removal the worker retains the remaining directions of a physical
+shore approach. This short path survives the removal of its road ID.
+On land the normal return and cargo routines take over. Equipment is
+separate from cargo, so the same worker can return both. See
+[native persistence](NATIVE_SAVES.md#waterway-service-v15).

@@ -981,7 +981,7 @@ impl Logistics {
                 }
                 b.mark_exhausted();
                 self.works.index(f);
-                self.cancel_requests(|v| v.to_building && v.target == f);
+                self.cancel_requests(|v, _| v.to_building && v.target == f);
                 return;
             }
             if kind != BuildingKind::Well {

@@ -63,6 +63,10 @@ impl InputWake {
         b.deficit(m).saturating_sub(arriving)
     }
 
+    pub(in crate::logistics) fn network_changed(&mut self) {
+        self.revision = None;
+    }
+
     pub(in crate::logistics) fn cheaper_route(&mut self) {
         self.changed |= self.over_budget;
     }
@@ -158,7 +162,7 @@ impl Logistics {
                 let n = stock[m as usize];
                 if n != 0 {
                     offers
-                        .entry((net.land_component(f), m))
+                        .entry((net.freight_component(f, &self.load), m))
                         .or_default()
                         .insert(f, n);
                 }
@@ -204,7 +208,7 @@ impl Logistics {
         let mut orders = Vec::new();
         for &m in wanted {
             for &f in &self.works.consumers[m as usize] {
-                if !offers.contains_key(&(net.land_component(f), m)) {
+                if !offers.contains_key(&(net.freight_component(f, &self.load), m)) {
                     continue;
                 }
                 let b = &self.works.buildings[&f];
@@ -233,7 +237,7 @@ impl Logistics {
                 if b.stage != Stage::Construction {
                     continue;
                 }
-                let Some(stock) = offers.get_mut(&(net.land_component(f), m)) else {
+                let Some(stock) = offers.get_mut(&(net.freight_component(f, &self.load), m)) else {
                     continue;
                 };
                 let mut left = u16::from(b.deficit(m));
@@ -253,7 +257,8 @@ impl Logistics {
             // An unmatchable board order must not affect rotation of
             // other goods when rebuilding the index from a cold save.
             orders.retain(|&(_, f, m)| {
-                m != Material::Board || !offers[&(net.land_component(f), m)].is_empty()
+                m != Material::Board
+                    || !offers[&(net.freight_component(f, &self.load), m)].is_empty()
             });
         }
 
@@ -262,7 +267,7 @@ impl Logistics {
             let first = self.counts.dispatched as usize % equal.len();
             equal.rotate_left(first);
             for &(_, f, m) in equal.iter() {
-                let component = net.land_component(f);
+                let component = net.freight_component(f, &self.load);
                 let stock = &offers[&(component, m)];
                 // An earlier grant may have taken the last shared meal.
                 if stock.is_empty() || self.works.wake.room(&self.works.buildings[&f], m) == 0 {
