@@ -1705,25 +1705,25 @@ mod installed_buildings {
         assert_eq!(
             frames,
             [
-                0x70e1089c2db23f89,
-                0x0cf4079f9bfc37c5,
-                0xba2b73c8e78de174,
-                0xb708f11ade19f24d,
-                0x7bd36c1a93ca449b,
-                0xe1ad3573da9330f2,
-                0x4dbe10661994ac19,
-                0x3cad1cadc43c9bad,
+                0x340fbf8121ee75a3,
+                0x7c81d17a4f75a9f7,
+                0xd7a5909761bffcc2,
+                0xc986bc4920ed88df,
+                0x8ac074197bc9ea65,
+                0xfe99a966b97c0460,
+                0x9e499acf2941a373,
+                0x2291de9f97a71b7f,
                 // Storehouse and harbor keep the raised, highlighted
                 // export mode (DOS button crops in installation.rs).
-                0xf15a283d109e5ebd,
+                0xcb416a20d8c690cf,
                 // The completed Roman harbor also shows its shared beacon.
-                0xa355795e7790d5ca,
-                0x0346472cf95e3dca,
-                0xc5df162a972d1374,
-                0x55bc14b84faf7562,
-                0xda62624852ca3bb1,
-                0x843850702c8eb764,
-                0xc78004a0132d3eaf
+                0x309b02d7e95e6118,
+                0x631bee46f38de918,
+                0x51af6f1d56db16c2,
+                0x30d2f9f63f4f3350,
+                0x987377148a9d0e6b,
+                0x4758be1981269bb2,
+                0xa153d71782035af1
             ]
         );
     }

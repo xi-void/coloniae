@@ -211,6 +211,7 @@ Keep this milestone focused on the original game.
 
 | Priority | Evidence required |
 |---|---|
+| [Bottom toolbar](M013_VERIFICATION.md#bottom-toolbar) | Compare all four flat controls with German Gold, including hover, press, Post and Bauhilfe. Check that the Festung buttons stay raised. |
 | [Stranded freight](M013_FREIGHT.md) | Verify both Roman III coins through receipt, restore after cuts, distinguish full-flag waits from broken orders and reconcile stock across repeated network edits. The matching DOS freight trace remains open. |
 | [Donkey loads](M013_DONKEYS.md) and [border stones](M013_BORDERS.md) | Check all poses and all four owners with the installed art. Extend the DOS comparisons to obscured stones, fog and missing traffic directions. |
 | [Frame pacing and pointer input](M013_PERFORMANCE.md) | Compare CPU and accelerated presentation at 854 × 480 sharp fullscreen across simulation speeds. Keep original hand placement and verify redraws and deterministic continuation. Physical input-to-light timing remains open. |

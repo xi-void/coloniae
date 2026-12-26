@@ -282,3 +282,11 @@ entrance ID and saved tick phase. DOS uses a building ID and its own
 animation counter. Neither the low-memory reduction of animation frames
 nor the low-memory exclusion of the magnifier applies to native play.
 See [wrapped navigation, visibility and continuation tests](M013_SEAFARING_PRESENTATION.md).
+
+### Bottom toolbar input timing
+
+The [presentation correction](M013_VERIFICATION.md#bottom-toolbar) retains
+the existing native Bauhilfe toggle on mouse-down. Gold sends the command
+on release inside the button (`game/controls.cpp:216–237`). Dragging out
+before release can therefore leave different map markers. The temporary
+highlight follows the Gold press and release sequence in both cases.

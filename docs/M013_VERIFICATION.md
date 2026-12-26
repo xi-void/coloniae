@@ -1341,3 +1341,62 @@ The [Roman III investigation](M013_FREIGHT.md) records the two stalled
 coin orders, the old and corrected continuations, source evidence,
 ordinary load and save checks and repeated road-cut measurements.
 M013 remains open.
+
+## Bottom toolbar
+
+**26 December 2026.** The [Gold control trace](ARCHAEOLOGY.md#bottom-toolbar)
+explains the flat green strip and the stone lip. The native baseline at
+`cbb935b` used raised buttons here. Only the four toolbar cells changed.
+The [Bauhilfe command timing](DEVIATIONS.md#bottom-toolbar-input-timing)
+and the shared button renderers remain unchanged.
+
+**Visual comparison.** Compared the German Gold, native and Festung
+screenshots with X11 release captures. For lossless measurements, ran
+German 1.51 from a disposable copy under DOSBox 0.74-3, 50,000 cycles,
+640 × 480, no scaler. Compared the 148 × 34 region at (246, 444) with
+an empty Post in `--play --resolution 854x480 --scaling sharp`. For
+fullscreen, sampled the DOS crop at the corresponding logical pixel
+centers using the native sharp scaling rule. The JPEG references were
+used only for visual checks.
+
+| Native output | Crop origin and size | Different RGB pixels at rest before | After |
+|---|---|---:|---:|
+| 854 × 480 window | (353, 444), 148 × 34 | 1,754 | 0 |
+| 1920 × 1080 fullscreen | (794, 999), 332 × 76 | 8,505 | 0 |
+
+Hover, hold and release also matched for **each** control, including
+the hand. To repeat, move to 33 logical pixels above the bottom and
+use offsets −42, −4, +32 and +69 from center. Drag from Hauptauswahl
+to +33 and back while held. Release, move away and check that Bauhilfe
+still toggles the markers. In the launcher, use **Spiel laden** with
+the private Roman IV tick 36,363 copy. Open Landkarte, Hauptauswahl,
+Bauhilfe, Post and the fortress east of the HQ. The Festung window
+was pixel-identical before and after at both sizes. At tick 21,629
+in the other Roman IV copy, opening Post cleared the unread envelope
+and left the count at three, including after closing the window.
+
+**Headless regression.** With `S2_DATA` set, run
+`cargo test --release --locked --test installation all_game_desktops -- --ignored`.
+This compares the four cells to German DOS RGB fingerprints on all six
+logical desktops. A separate fixed MISS200 check at tick zero, camera
+(33, 39), palette step 3 found no changes outside the toolbar at
+640 × 480, 854 × 480 or 1024 × 768. Checked the rest of 28 installation
+frames independently and recovered all 16 previous building inspection
+hashes by substituting the old strip alone. All captures stayed outside
+the repository.
+
+**Checks.** `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`,
+`cargo test --locked` (332 passed, 123 ignored) and `cargo build --release`
+passed. With the German installation, `cargo test --release --locked -- --include-ignored --nocapture`
+reported 455 passes. Two of these returned early because the optional
+Roman II tick 24,570 save (`S2_SOLDIER_SAVE`) was unavailable.
+The native smoke tests used `target/release/settlers2-rs`, SHA-256
+`5d68de986712eda2cdde98cbcce6cef9d54ea9047adf7528453673a2c204118a`.
+
+All eight [README examples and the extended checks](../README.md#verify)
+passed, including maritime and freight stress tests, 100,000 ticks each
+of linked mills, free settlement and Roman II, and continuous construction.
+The release `viewport` example measured desktop CPU medians of 1.28 ms
+at rest and 1.70 ms panning seven pixels per frame. On Xvfb at 1920 × 1080,
+`frame_matrix` passed all 15 fresh, medium and pan samples at 120 frames
+each. The `gl_pixels` readback matched the CPU output with Mesa llvmpipe.

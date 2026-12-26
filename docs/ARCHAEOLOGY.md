@@ -683,6 +683,24 @@ are selectable before a win. Only II's victory opens III in these data.
   supports three wider views and repeats the interior of the VGA frame.
   The original 4:3 modes retain their individual masks.
 
+### Bottom toolbar
+
+**Verified original behavior.** `game/desktop.cpp:343–350` creates four
+`LOOK_BACKONLY` controls at half the width minus 74 and height minus 36.
+Each occupies 37 × 34 pixels. `game/controls.cpp:157–171,577–633,1450,2486–2504`
+tiles the whole cell with `back_05` or the hovered `back_04`, then draws
+the icon at (18, 17) within it. A press applies shade 2 twice to the
+normal tile and icon together. `game/postwin.cpp:628–634` adds the count
+afterward. `game/desk.cpp:268–275,322–352,447–457` draws the stone strip
+over the controls. Its lower edge covers two rows of the hitboxes.
+
+**Observed original behavior.** In German Gold 1.51, dragging off a held
+button leaves its background highlighted. Returning restores the bright
+press. Releasing clears the highlight until the next entry, as in
+`game/controls.cpp:203–262`. Bauhilfe leaves markers on the map with
+the button at rest (`game/desktop.cpp:2125–2131`). See the
+[DOSBox and native comparisons](M013_VERIFICATION.md#bottom-toolbar).
+
 ## M011 · Options, sequencing and sound
 
 See [audio evidence](M011_AUDIO.md) and [verification](M011_VERIFICATION.md).

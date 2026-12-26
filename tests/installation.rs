@@ -935,7 +935,7 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
             .input(&run, &mut c, &flags, Some(p), false, false)
             .is_none());
     }
-    assert_eq!(draw(&mut scene, c, &ui), 0x8d384d996f9c2fef);
+    assert_eq!(draw(&mut scene, c, &ui), 0xf06307faad65b9f1);
     assert_ne!(hashes[2], hashes[3]);
     assert!(ui.dismiss());
     for (p, left, right) in [
@@ -959,12 +959,12 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
     assert_eq!(
         hashes,
         [
-            0x76352c0574d44407,
-            0xa6f03f4ae6dbf79d,
+            0x0d06f5645def4239,
+            0x1c3315db9fd42197,
             // Both stock pages default to Gold’s illuminated Auslagern control.
-            0xba69ead3ccfebfae,
-            0xf9fffd84b9368f20,
-            0x5f9c7a6f94fdd080
+            0x6c8cd15578200d14,
+            0xe48cd0a838c67ffe,
+            0x5bc9d4deb4eba5f6
         ]
     );
 }
@@ -1035,10 +1035,10 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             if t >= 15000 {
                 assert!(a.logistics().unwrap().mailbox().fresh());
                 let expected = if t == 15000 {
-                    0x8bc0ded8cafa0f82
+                    0xd49d9f9cc6e5f384
                 } else {
                     // The westbound donkey carries ware 812 here.
-                    0xb5e6a07518f2f03d
+                    0xf25f06436db375f7
                 };
                 assert_eq!(pixel_hash(frame), expected);
             }
@@ -1056,12 +1056,12 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
     assert_eq!(
         hashes,
         [
-            0x34e81c310f3bd1f2,
+            0xc5e6f3d9f1abea88,
             // These native frames include the active production doors in
             // addition to mill, chimney and traffic effects.
-            0xcff05775c23b803f,
-            0x08a8313368bf999f,
-            0xff60ce949e3843d1
+            0xa28c5bd92f788879,
+            0xd937366542746599,
+            0x40cdc8e9490e1e6b
         ]
     );
     let l = a.logistics().unwrap();
@@ -1309,20 +1309,20 @@ fn gold_distribution_tabs_buttons_and_non_interactive_bars() {
     assert_eq!(
         hashes,
         [
-            0x410600e05bcd1868,
-            0xbb43aadb9da6fca5,
-            0x98e075928221dcfe,
-            0x029c1ca6455e5b43,
-            0xe38c0a9f09f9ab3c,
-            0x2058c4a1e7f70d05,
-            0x8554942c45ed88f4,
-            0xab075105cd51dba4,
-            0x97c1dc4ecad83cf5,
-            0xd88a776c2691ccc3,
+            0x84847263b1f842b6,
+            0x0dc64f938f2657f7,
+            0xa61e2c91f654924c,
+            0x7125fbb4bd26470d,
+            0xe8c35de5b094a512,
+            0x255eb265bf2e2197,
+            0xa35485b934f877ca,
+            0x0abb69edb85f7dba,
+            0x94eebbf0533a95c7,
+            0xe6147e3b2923868d,
             // Hauptauswahl with five live reports and the pointer on
             // Werkzeuge. The following tools panel is unchanged.
-            0xb29d550efff65b35,
-            0x7cfab71dedc58a54
+            0x1df0e8b23cf2ca07,
+            0x18369c9210ef4bea
         ]
     );
 }
@@ -1772,7 +1772,7 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
         run.logistics().unwrap().depot().position,
         Node { x: 33, y: 38 }
     );
-    assert_eq!(hashes, [7988931101587546988, 2309370520911860257]);
+    assert_eq!(hashes, [33810725768393394, 6966681780922669035]);
 }
 
 #[test]
@@ -2322,18 +2322,33 @@ fn all_game_desktops_keep_ui_controls_centered_and_accessible() {
             draw(c, &ui, 250, if file == FileMode::Save { 340 } else { 320 });
             ui.files = None;
         }
-        for down in [true, false] {
-            assert!(ui
-                .input(
-                    &run,
-                    &mut c,
-                    &flags,
-                    Some((x + 15, 2 * y - 18)),
-                    down,
-                    false
-                )
-                .is_none());
+        // German Gold 1.51, 640×480, crop (246,444) 148×34 including
+        // the stone lip and hand. Drag off Hauptauswahl and back, release,
+        // then toggle Bauhilfe. The pointer is relative to bottom center.
+        for (dx, down, expected) in [
+            (-140, false, 0xf9f5229277e04ca9),
+            (-4, false, 0x0caa485088e0d55f),
+            (-4, true, 0x917e322e67c3a34c),
+            (33, true, 0x2f2b5daf312eb191),
+            (-4, true, 0x917e322e67c3a34c),
+            (-4, false, 0xef1e69ff0fffb743),
+            (32, false, 0xf39c1eaf3c45ef1f),
+            (32, true, 0x59b51f21bd459293),
+            (32, false, 0xd08f2caa867f85d8),
+            (-140, false, 0xf9f5229277e04ca9),
+        ] {
+            let p = (x + dx, h as i32 - 33);
+            assert_eq!(ui.input(&run, &mut c, &flags, Some(p), down, false), None);
+            let frame = renderer.draw_play(c, 2, &run, &flags, &workers, &ui);
+            let strip: Vec<_> = (h - 36..h - 2)
+                .flat_map(|row| {
+                    let start = row * w + w / 2 - 74;
+                    frame[start..start + 148].iter().copied()
+                })
+                .collect();
+            assert_eq!(pixel_hash(&strip), expected, "{mode:?} {p:?} down={down}");
         }
+        assert!(ui.dismiss());
         assert!(ui.aid_visible());
         for down in [true, false] {
             assert!(ui

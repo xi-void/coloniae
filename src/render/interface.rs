@@ -177,6 +177,8 @@ pub struct Interface {
     mouse: Option<Point>,
     left: bool,
     right: bool,
+    // Visual capture only. A released toolbar control stays passive until exit.
+    panel_press: Option<i32>,
     scroll: Option<Scroll>,
     warp: Option<Point>,
     origin_click: OriginClick,
@@ -209,6 +211,7 @@ impl Interface {
             mouse: None,
             left: false,
             right: false,
+            panel_press: None,
             scroll: None,
             warp: None,
             origin_click: OriginClick::default(),
@@ -279,6 +282,7 @@ impl Interface {
         over: Option<bool>,
     ) -> Option<bool> {
         self.desktop.cancel_press();
+        self.panel_press = None;
         self.mouse = point;
         self.scroll = None;
         self.warp = None;
@@ -331,10 +335,12 @@ impl Interface {
         self.scroll = None;
         self.left = false;
         self.right = false;
+        self.panel_press = None;
     }
 
     pub fn open_files(&mut self, dialog: FileDialog) {
         self.desktop.cancel_press();
+        self.panel_press = None;
         self.scroll = None;
         self.warp = None;
         self.files = Some(dialog.on_screen(self.size));
@@ -581,6 +587,13 @@ impl Interface {
         None
     }
 
+    fn panel_at_mouse(&self) -> Option<i32> {
+        let p = self.mouse?;
+        (0..4)
+            .find(|&i| panel(self.size, i).contains(p))
+            .filter(|_| !self.desktop.covers(p))
+    }
+
     /// Sample both buttons independently. A drag into a button cannot arm it.
     pub fn input(
         &mut self,
@@ -610,12 +623,14 @@ impl Interface {
         let was_modal = self.desktop.modal();
         if self.refresh_target(run, old_target) || (was_modal && !self.desktop.modal()) {
             self.desktop.cancel_press();
+            self.panel_press = None;
             self.mouse = mouse;
             return None;
         }
         let hit = mouse.and_then(|p| self.desktop.hit(p));
         if right_edge {
             self.mouse = mouse;
+            self.panel_press = None;
             self.desktop.cancel_press();
             if let Some(i) = hit {
                 self.warp = self.desktop.remove(i);
@@ -641,6 +656,11 @@ impl Interface {
             return None;
         }
         self.mouse = mouse;
+        if click {
+            self.panel_press = self.panel_at_mouse();
+        } else if !left && self.panel_press.is_some() && self.panel_press != self.panel_at_mouse() {
+            self.panel_press = None;
+        }
         // A left press owns its release, including drags across another
         // panel. Never retarget a settings control to the context below it.
         let captured = self

@@ -5,6 +5,13 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M013 · Bottom toolbar
+
+**Corrected.** The four toolbar icons had raised edges that obscured
+the green background and lower stone lip. The [comparison](M013_VERIFICATION.md#bottom-toolbar)
+covers hover, press, release and the unchanged Festung controls.
+[Bauhilfe click timing](DEVIATIONS.md#bottom-toolbar-input-timing) is unchanged.
+
 ## M013 · Stranded freight
 
 **Corrected in native play.** A disconnected recipient could keep an

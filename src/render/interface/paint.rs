@@ -40,7 +40,6 @@ impl Interface {
             ("dskbobor", self.size.w - 48, 0),
             ("dskbobul", 0, self.size.h - 112),
             ("dskbobur", self.size.w - 96, self.size.h - 112),
-            ("dskbobic", self.size.w / 2 - 118, self.size.h - 40),
         ] {
             desk.sprite(&self.art.sprites[name], (x, y));
         }
@@ -50,15 +49,34 @@ impl Interface {
                 pane.settings()
                     .is_some_and(|w| w.view == View::Post && !w.folded)
             });
+        let over = self.panel_at_mouse().filter(|_| {
+            !self.right
+                && self.files.is_none()
+                && !self.show_winner(run)
+                && !run.campaign().is_some_and(|c| c.diary().is_some())
+        });
         for (i, id) in [32, 174, 65, if unread { 41 } else { 44 }]
             .into_iter()
             .enumerate()
         {
-            let r = panel(self.size, i as i32);
-            let pressed = (i == 2 && self.aid)
-                || (desk.mouse_down_on(r) && !self.mouse.is_some_and(|p| self.desktop.covers(p)));
-            desk.button(r, 2, pressed, true);
-            desk.sprite(&self.art.icons[&id], r.center());
+            let i = i as i32;
+            let r = panel(self.size, i);
+            let inside = over == Some(i);
+            let captured = self.panel_press == Some(i);
+            let hover = if self.left {
+                captured && !inside
+            } else {
+                inside && !captured
+            };
+            // Gold LOOK_BACKONLY tiles the full cell. Only a physical press
+            // brightens both the background and icon, before Post adds text.
+            desk.tile(if hover { "back_04" } else { "back_05" }, r);
+            desk.clipped_sprite(&self.art.icons[&id], r, r.center(), 128);
+            if self.left && captured && inside {
+                for _ in 0..2 {
+                    desk.tint(r, &gfx.highlight);
+                }
+            }
             if i == 3 {
                 if let Some(mail) = mail.filter(|m| !m.letters.is_empty()) {
                     desk.draw_caption(
@@ -72,6 +90,11 @@ impl Interface {
                 }
             }
         }
+        // DESK::Draw lays the stone lip over the bottom two rows of the cells.
+        desk.sprite(
+            &self.art.sprites["dskbobic"],
+            (self.size.w / 2 - 118, self.size.h - 40),
+        );
         if self.accelerated {
             desk.sprite(&self.art.icons[&146], (self.size.w - 56, 32));
         }
