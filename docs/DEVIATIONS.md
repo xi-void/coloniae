@@ -244,7 +244,7 @@ selections. Neither changes the road builder or the military state machine.
 **Explicitly authorized gameplay and presentation deviation, 26 December
 2026.** The [Gold scheduler](M013_TRADE_EVIDENCE.md) chooses freight
 destinations. Players may now create [two-port routes](M013_TRADE_ROUTES.md)
-through **Handelsrouten** in the harbor and ship register, choose goods
+through **Handelsrouten** on ships and in the ship register, choose goods
 or workers independently per direction, set optional ceilings and
 departure conditions and dedicate ships. The German editor, actual
 cargo totals, assignment and status fields are native additions.
@@ -357,3 +357,55 @@ from a native slot after full candidate validation, including a different
 terrain set or session. The strategic chart can fit the fleet and place
 its seam away from the busiest ports. The resolution selector includes
 1920×1080. See [verification](M014_MARITIME_VERIFICATION.md).
+
+## M014 · Manual vessels
+
+**Authorized gameplay extension.** Gold makes the freight decisions.
+The [individual ship window](M013_TRADE_ROUTES.md#one-off-transport)
+adds explicit loading, a single destination, optional discharge, partial
+unloading and dedicated idle ships. It shares the verified 40 places,
+inventory and navigable sea with ordinary shipping. Existing expedition
+actions remain in the register. A direct order can leave the other
+vessels on automatic freight. There is no implicit return trip. A busy
+ship must finish its commitments, and manual cargo must be discharged
+before assignment. A refused load stays aboard for a player decision.
+
+**Presentation extension.** Ship clicks open the compact ship window.
+The register links back through its cargo button. Both shipping workflows
+start from the ship window. The register also opens the route manager
+directly. The harbor keeps Gold's stock tip at y=305 and both rows of
+controls. An extra 26 pixels below them hold the name editor button. Names
+can be reset and are keyed by site, ship index or route ID. The route
+action row uses the regular installed font at every supported size.
+See [original capacity evidence](M013_TRADE_EVIDENCE.md) and
+[verification](M014_MANUAL_VERIFICATION.md).
+
+## M014 · Independent production inputs
+
+**Intentional engineering deviation from Gold and revision of D28.**
+Gold selects a single least-filled input on its 240-frame order scan.
+For top-ups, an outstanding order can block the whole workplace.
+On the [Roman IV road to the smelter](M014_REPLENISHMENT.md) a single
+ore journey spans several such scans. The native freight turn now
+considers each unsatisfied production input every 16 frames. An unsent
+production order occupies its source until departure. Several physical
+deliveries may be on the way to different slots of the same input.
+
+An uncovered input gets first consideration before a top-up. Within
+a class the distribution and fill score applies, with rotating ties.
+Protect unpaid boards for reachable construction. These choices can
+change delivery order, productivity and the rate at which stores run
+down. They leave recipes, capacities, consumption timing, exit and
+carrier mechanics, coin orders and defensive stone orders intact.
+See the [Gold evidence](ARCHAEOLOGY.md#m014--warehouse-pull-and-harbor-controls)
+and [other engines](M014_WIDELANDS_COMPARISON.md#production-input-queues).
+
+## M014 · Ship portraits
+
+**Requested presentation change.** Center the visible ship on the
+register parchment. The original [fixed hotspot](M013_TRADE_EVIDENCE.md#ship-portrait-alignment)
+left the hull high and to the right in native play. Reserve space below
+for the existing sixteen-place rows, from the bottom up at 12 pixels
+apart. In the individual vessel view, center the ship between the
+activity and port labels. The installed sprite, size, inventory counts,
+world position and map projection stay unchanged.

@@ -11,6 +11,8 @@ use crate::logistics::{
     Job, Material, StockItem,
 };
 use minifb::Key;
+mod captain;
+pub(super) use captain::{Captain, ShipPage};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Page {
@@ -70,6 +72,14 @@ pub(super) enum Control {
     Done,
     SaveName,
     CancelName,
+    ResetName,
+    Services,
+    Direct(ShipPage),
+    Summon,
+    CancelOrder,
+    FreeShip,
+    Auto(bool),
+    Clear,
 }
 use Control::*;
 
@@ -93,6 +103,8 @@ pub(super) struct Naming {
 #[derive(Default)]
 pub(super) struct Editor {
     pub page: Page,
+    pub captain: Option<Box<Captain>>,
+    pub port_name: bool,
     pub id: Option<u32>,
     pub draft: Option<TradeRoute>,
     pub name: Option<Vec<u8>>,
@@ -156,6 +168,9 @@ impl Editor {
         if self.naming.is_some() {
             return b"Name \x84ndern";
         }
+        if let Some(v) = &self.captain {
+            return v.title();
+        }
         match self.page {
             Page::Cargo => b"Ladung",
             Page::Ships => b"Schiff hinzuf\x81gen",
@@ -170,17 +185,26 @@ impl Editor {
             .or_else(|| c.trade_routes().get(&self.id?))
     }
     pub fn chart(&self) -> Rect {
+        if self.captain.is_some() {
+            return Rect(16, 54, 328, 236);
+        }
+        if self.port_name {
+            return Rect(0, 0, self.width, self.height);
+        }
         Rect(15, 27, self.sidebar().0 - 23, self.height - 145)
     }
     pub fn sidebar(&self) -> Rect {
         let w = if self.width < 700 {
-            302
+            310
         } else {
             (self.width * 2 / 5).clamp(340, 460)
         };
         Rect(self.width - w - 15, 26, w, self.height - 42)
     }
     pub fn rows(&self, list: List) -> usize {
+        if self.captain.is_some() {
+            return if list == List::Choices { 7 } else { 9 };
+        }
         let extra = (self.height - 472).max(0) as usize;
         match list {
             List::Routes => 3 + extra / 100,
@@ -289,6 +313,13 @@ impl Editor {
         let Some(c) = run.campaign() else {
             return;
         };
+        if self.port_name {
+            return;
+        }
+        if self.captain.is_some() {
+            self.refresh_vessel(run, c);
+            return;
+        }
         if self.pending.is_some_and(|t| t < run.simulation().ticks()) {
             self.pending = None;
             if let Some(d) = &self.draft {
@@ -350,39 +381,7 @@ impl Editor {
             if self.id.is_some() && self.id == c.assigned_route(i) {
                 self.ships.push(i);
             }
-            let n = v.position();
-            let (x, y) = self.project(n);
-            let area = self.chart();
-            let mut center = (x, y);
-            // A moored vessel must not swallow a harbor's mouse target.
-            for (dx, dy) in [
-                (0, 0),
-                (0, -21),
-                (21, 0),
-                (-21, 0),
-                (21, -21),
-                (-21, -21),
-                (0, 36),
-                (21, 36),
-                (-21, 36),
-            ] {
-                let p = (
-                    (x + dx).clamp(area.0 + 9, area.0 + area.2 - 10),
-                    (y + dy).clamp(area.1 + 9, area.1 + area.3 - 10),
-                );
-                if !self.ports.iter().any(|&(n, _)| {
-                    let h = self.project(n);
-                    (p.0 - h.0).abs() < 22 && (p.1 - h.1).abs() < 21
-                }) && !self
-                    .markers
-                    .iter()
-                    .any(|(_, q)| (q.0 - p.0).abs() < 18 && (q.1 - p.1).abs() < 18)
-                {
-                    center = p;
-                    break;
-                }
-            }
-            self.markers.push((i, center));
+            self.mark_ship(i, v.position());
         }
         for list in [List::Routes, List::Stops, List::Fleet, List::Choices] {
             self.offset[list as usize] = self
@@ -406,6 +405,40 @@ impl Editor {
                 })
                 .collect();
         }
+    }
+    fn mark_ship(&mut self, i: usize, n: Node) {
+        let (x, y) = self.project(n);
+        let area = self.chart();
+        let mut center = (x, y);
+        // A moored vessel must not swallow a harbor's mouse target.
+        for (dx, dy) in [
+            (0, 0),
+            (0, -21),
+            (21, 0),
+            (-21, 0),
+            (21, -21),
+            (-21, -21),
+            (0, 36),
+            (21, 36),
+            (-21, 36),
+        ] {
+            let p = (
+                (x + dx).clamp(area.0 + 9, area.0 + area.2 - 10),
+                (y + dy).clamp(area.1 + 9, area.1 + area.3 - 10),
+            );
+            if !self.ports.iter().any(|&(n, _)| {
+                let h = self.project(n);
+                (p.0 - h.0).abs() < 22 && (p.1 - h.1).abs() < 21
+            }) && !self
+                .markers
+                .iter()
+                .any(|(_, q)| (q.0 - p.0).abs() < 18 && (q.1 - p.1).abs() < 18)
+            {
+                center = p;
+                break;
+            }
+        }
+        self.markers.push((i, center));
     }
     fn begin(&mut self, run: &Replay, new: bool) {
         let c = run.campaign().unwrap();
@@ -480,8 +513,10 @@ impl Editor {
     }
     pub fn enabled(&self, run: &Replay, ctl: Control) -> bool {
         if self.paused
-            && (matches!(ctl, Apply | Pause | Confirm | Release | AcceptShip | Rename)
-                || (self.draft.is_none() && matches!(ctl, NameRoute | SaveName)))
+            && (matches!(
+                ctl,
+                Apply | Pause | Confirm | Release | AcceptShip | Rename | ResetName
+            ) || (self.draft.is_none() && matches!(ctl, NameRoute | SaveName)))
         {
             return false;
         }
@@ -512,11 +547,14 @@ impl Editor {
             return false;
         }
         if self.naming.is_some() {
-            return matches!(ctl, SaveName | CancelName);
+            return matches!(ctl, SaveName | CancelName | ResetName);
         }
         let Some(c) = run.campaign() else {
             return false;
         };
+        if let Some(v) = &self.captain {
+            return self.vessel_enabled(run, c, v, ctl);
+        }
         let r = self.route(c);
         let draft = self.draft.is_some();
         let ship = self.selected_ship();
@@ -555,7 +593,10 @@ impl Editor {
                 c.assigned_route(i) != Some(id) && c.can_assign(run.network(), i, id)
             }),
             Locate => self.focus.is_some(),
-            Rename => self.focus.is_some() && !draft,
+            Rename => {
+                self.focus.is_some()
+                    && (!draft || matches!(self.focus, Some(NameTarget::Harbor(_))))
+            }
             Register => ship.is_some() && !draft,
             Select(_) | Maximum(_) | Adjust(_) => self.proposed(ctl).is_some(),
             Partner(_) => self.total > 2,
@@ -581,15 +622,16 @@ impl Editor {
         });
     }
     fn finish_name(&mut self) -> Option<Command> {
-        if self.paused && self.draft.is_none() {
+        let n = self.naming.as_ref()?;
+        let draft = self.draft.is_some() && matches!(n.target, NameTarget::Route(_));
+        if self.paused && !draft {
             return None;
         }
-        let n = self.naming.as_ref()?;
         if n.text.iter().all(|&b| b == b' ') {
             return None;
         }
         let n = self.naming.take()?;
-        if self.draft.is_some() {
+        if draft {
             self.name = Some(n.text);
             None
         } else {
@@ -614,6 +656,14 @@ impl Editor {
     }
     fn activate(&mut self, art: &InterfaceArt, run: &Replay, ctl: Control) -> Option<Command> {
         let c = run.campaign()?;
+        if self.captain.is_some()
+            && !matches!(
+                ctl,
+                Rename | SaveName | CancelName | ResetName | Zoom | Workers | Scroll(..)
+            )
+        {
+            return self.vessel_action(run, c, ctl);
+        }
         let order = |o| Some(Command::Campaign(Order::Trade(o)));
         match ctl {
             Scroll(l, next) => {
@@ -643,6 +693,13 @@ impl Editor {
             }
             Rename => self.naming(art, c, self.focus?),
             NameRoute => self.naming(art, c, NameTarget::Route(self.id?)),
+            ResetName => {
+                let key = self.naming.take()?.target;
+                return Some(Command::Maritime(Box::new(MaritimeOrder::Rename(
+                    key,
+                    Vec::new(),
+                ))));
+            }
             SaveName => return self.finish_name(),
             Stop(i) => self.select_stop(c, i),
             Harbor(p) => {
@@ -761,7 +818,8 @@ impl Editor {
                     route,
                 })));
             }
-            Locate | Register => {}
+            Locate | Register | Services | Direct(_) | FreeShip | CancelOrder | Summon
+            | Auto(_) | Clear => {}
         }
         None
     }
@@ -865,6 +923,15 @@ impl Interface {
             return None;
         }
         match ctl {
+            Services => {
+                let v = e.captain.as_ref()?;
+                let origin = v
+                    .dock
+                    .and_then(|f| run.logistics()?.building(f))
+                    .map(|b| b.position);
+                let ship = v.ship;
+                self.open_trade(run, origin, Some(ship));
+            }
             Register => {
                 let i = e.selected_ship()?;
                 self.open_register(run, i);
@@ -967,6 +1034,9 @@ impl Interface {
         };
         if e.naming.take().is_some() {
             return true;
+        }
+        if e.captain.is_some() {
+            return e.back_vessel();
         }
         if e.page != Page::Overview {
             e.page = Page::Overview;

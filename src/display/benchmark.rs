@@ -116,6 +116,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                 }
             }
             "aid" => ui.toggle_aid(),
+            "ship-pan" | "load-pan" | "course-pan" => ui.benchmark_vessel(&run, &mut camera, case),
             "trade-pan" => ui.open_trade(&run, None, None),
             "minimap-pan" => {
                 ui.map_key(Key::L, false, &run, &mut camera);
@@ -170,7 +171,16 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                 });
                 debt = debt.max(pacer.due());
             }
-            if matches!(case, "pan" | "campaign-pan" | "minimap-pan" | "trade-pan") {
+            if matches!(
+                case,
+                "pan"
+                    | "campaign-pan"
+                    | "minimap-pan"
+                    | "trade-pan"
+                    | "ship-pan"
+                    | "load-pan"
+                    | "course-pan"
+            ) {
                 camera.pan(run.world(), 7, 0);
             }
             let view = viewport::Viewport::new(size, window.get_size(), Scaling::Sharp);
@@ -357,6 +367,9 @@ fn frame_matrix() {
         ("combat", "S2_DISPATCH_SAVE"),
         ("campaign-pan", "S2_PAN_SAVE"),
         ("minimap-pan", "S2_PAN_SAVE"),
+        ("ship-pan", "S2_PAN_SAVE"),
+        ("load-pan", "S2_DOCK_SAVE"),
+        ("course-pan", "S2_DOCK_SAVE"),
         ("trade-pan", "S2_PAN_SAVE"),
     ] {
         if !wanted(case) {
@@ -377,7 +390,10 @@ fn frame_matrix() {
         )
         .unwrap();
         let mut run = save.resume(&base).unwrap();
-        if matches!(case, "campaign-pan" | "minimap-pan" | "trade-pan") {
+        if matches!(
+            case,
+            "campaign-pan" | "minimap-pan" | "trade-pan" | "ship-pan" | "load-pan" | "course-pan"
+        ) {
             let at = run.logistics().unwrap().depot().position;
             bench(root, case, &run, m.set, at, &mut window);
             continue;
@@ -594,12 +610,12 @@ fn service_ticks() {
         } else {
             other.push(elapsed);
         }
-        // Native continuation captured before the approach check. Include
-        // both the original debt boundary and a further 542 ticks.
+        // Replenishment changes economic state at these sampling points.
+        // Lock the new continuation and check each serialized round trip.
         let expected = match tick {
-            36_477 => 0x5291_cb08,
-            36_621 => 0xf8cb_7505,
-            37_163 => 0xf335_3697,
+            36_477 => 0xfb69_9ef4,
+            36_621 => 0x38e1_a43c,
+            37_163 => 0x89d5_702f,
             _ => continue,
         };
         let bytes = Save::capture(&run, &file, scenario)
@@ -607,6 +623,8 @@ fn service_ticks() {
             .encode()
             .unwrap();
         assert_eq!(crc32fast::hash(&bytes), expected, "tick {tick}");
+        let restored = Save::decode(&bytes).unwrap().resume(&base).unwrap();
+        assert!(run.checkpoint() == restored.checkpoint());
     }
     eprintln!(
         "PRODUCTION {production:?} other_ns={}",

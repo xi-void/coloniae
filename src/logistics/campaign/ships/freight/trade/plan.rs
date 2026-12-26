@@ -179,6 +179,7 @@ pub enum MaritimeOrder {
         expected: Option<u32>,
         route: Option<u32>,
     },
+    Transport(usize, ShipOrder),
 }
 
 // Original v12 field order, including the usize next-side cursor. The
@@ -236,6 +237,7 @@ impl From<LegacyTrade> for Trade {
             imports: old.imports,
             aboard: old.aboard,
             names: Default::default(),
+            manual: Default::default(),
         }
     }
 }
@@ -293,6 +295,7 @@ impl Campaign {
         }
         let fleet = &mut self.maritime;
         match order {
+            MaritimeOrder::Transport(ship, order) => return self.ship_order(net, l, *ship, order),
             MaritimeOrder::Rename(key, name) => {
                 let exists = match key {
                     NameTarget::Harbor(p) => l
@@ -301,10 +304,14 @@ impl Campaign {
                     NameTarget::Ship(i) => *i < fleet.vessels.len(),
                     NameTarget::Route(id) => fleet.trade.routes.contains_key(id),
                 };
-                if !exists || !valid_name(name) {
+                if !exists || (!name.is_empty() && !valid_name(name)) {
                     return Err("Ungültiger Name");
                 }
-                fleet.trade.names.insert(*key, name.clone());
+                if name.is_empty() {
+                    fleet.trade.names.remove(key);
+                } else {
+                    fleet.trade.names.insert(*key, name.clone());
+                }
                 // Cosmetic input must never wake ships or re-run procurement.
                 return Ok(());
             }
@@ -432,7 +439,8 @@ impl Trade {
     /// Preserve byte-for-byte slot metadata and legacy continuation checks
     /// until a plan actually needs the new wire format.
     pub(crate) fn pairs(&self) -> Option<LegacyTrade> {
-        if !self.names.is_empty()
+        if !self.manual.is_empty()
+            || !self.names.is_empty()
             || self.routes.values().any(|r| {
                 r.revision != 1
                     || r.last_stop != 2

@@ -60,7 +60,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 through v13.
+Otherwise reject the older version. The reader accepts v1 through v14.
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -455,7 +455,7 @@ See [trade checks](M013_TRADE_EVIDENCE.md#repeating-the-synthetic-checks).
 
 ## Maritime itineraries v13
 
-The outer tag is 13 for a new maritime command, names or a plan that
+The outer tag is 13 for a route command, names or a plan that
 cannot round-trip exactly through v12. The bounded extension contains
 the v11 records and the new trade state. The inner payload, length checks,
 installation validation, checksum and canonical re-encoding still apply.
@@ -486,3 +486,35 @@ incompatible world or unavailable asset leaves the old game playable.
 The slot interval comes from the target metadata. Session replacement
 keeps host speed, pause, sound settings and logical resolution.
 See [verification](M014_MARITIME_VERIFICATION.md).
+
+## Manual vessels v14
+
+A dedicated vessel or a queued `MaritimeOrder::Transport` requires
+the v14 envelope. The extra block contains the existing freight records,
+the v13 trade state and an ordered table keyed by vessel index. Keeping
+that table outside the v13 layout allows unmodified v13 payloads to
+round-trip. An empty hold under player control still requires v14.
+Releasing or assigning the last manual ship permits an earlier version
+when the remaining records and commands fit. Preserve older slots if
+returning to an older executable.
+
+Each row contains real cargo identities and types, log origins, the
+destination flag, berth, departure flag when known, interruption bit
+and automatic unloading choice. Movement progress stays in the vessel's
+existing journey. Import histories use the same receipt table as service
+freight. A diversion retains the departure while that harbor survives.
+Losing the source at sea clears that reference. Losing the destination
+ends the order and retains the load. A site name survives reconstruction
+independently of these flag identities. Empty rename input in a reset
+command removes the custom label.
+
+Queued transfers record exact item counts and the source or receiving
+dock for validation at execution. Loading and discharge each complete
+within one simulation step. There is no intermediate inventory claim.
+Unconfirmed desktop quantities and course previews have no save record.
+
+The reader checks the outer length and checksum, inner version, map,
+installation, water path and arrival berth. A manual hold must fit the
+shared capacity, have unique unused identities with matching history and
+be disjoint from service, expedition and ordinary freight custody.
+See [continuation tests](M014_MANUAL_VERIFICATION.md).

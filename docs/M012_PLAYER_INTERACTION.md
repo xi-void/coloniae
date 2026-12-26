@@ -118,7 +118,10 @@ there prevents construction. The same plot can also take ordinary houses.
 * At the completed **Hafengebäude**, click the ship next to the stock
   controls. The button goes grey while one builder, four boards, six
   stones and a ship are being assembled. The order can precede launch.
-* Click the vessel or use the **Schiffsregister** under **M**. Browse
+* Click the vessel and choose **Schiffsregister**, or open the register
+  under **M**. The **Ladung** button returns to the individual ship.
+  For [one-off freight](M013_TRADE_ROUTES.md#one-off-transport) use **Waren
+  verschiffen** on the ship and choose a loading port. For expeditions, browse the register
   with the arrows and center the view with the yellow pointer. Select a
   compass arrow to sail to an available coast. At landfall choose the
   anchor to found a harbor, explore onward or cancel to return the load.
@@ -136,7 +139,7 @@ there prevents construction. The same plot can also take ordinary houses.
   selected item. Leave a store accepting local output.
 
 * For [player-defined shipping](M013_TRADE_ROUTES.md), select
-  **Handelsrouten** in a harbor or the register. Committing the first route
+  **Handelsrouten** on a ship or in the register. Committing the first route
   takes control of freight on that sea. Pick the ports in order on the
   chart. At each stop use **Ladung** to choose a partner and goods.
   Click **Zur Karte**, **Übernehmen** and **Schiff hinzufügen**. A star

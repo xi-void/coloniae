@@ -379,14 +379,17 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                     },
                 );
             }
-            if size == 1 && dt == 605 {
+            // Replenishment changes the shared RNG history before the
+            // fights. Check the occupied flag immediately before capture.
+            let capture = if size == 1 { 638 } else { 558 };
+            if size == 1 && dt == capture - 1 {
                 let b = e
                     .buildings()
                     .find(|b| b.position == Node { x: 42, y: 18 })
                     .unwrap();
                 assert!(e.slots[&b.flag].iter().flatten().next().is_some());
             }
-            if dt == if size == 1 { 606 } else { 574 } {
+            if dt == capture {
                 assert!(e.has_headquarters());
                 assert!(!e.buildings().any(|b| b.kind == BuildingKind::Catapult));
                 assert!(run
@@ -420,37 +423,41 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                         .is_some());
                 }
             }
-            if size == 6 && dt == 1677 {
+            if size == 6 && dt == 1725 {
                 assert!(run
                     .logistics()
                     .unwrap()
                     .buildings()
                     .any(|b| b.position == second));
             }
-            if matches!(
-                dt,
-                0 | 1
-                    | 300
-                    | 518
-                    | 574
-                    | 580
-                    | 600
-                    | 605
-                    | 606
-                    | 607
-                    | 722
-                    | 882
-                    | 883
-                    | 884
-                    | 943
-                    | 1200
-                    | 1676
-                    | 1677
-                    | 1900
-                    | 2600
-                    | 3400
-                    | 3600
-            ) {
+            if (capture - 1..=capture + 1).contains(&dt)
+                || matches!(
+                    dt,
+                    0 | 1
+                        | 300
+                        | 518
+                        | 574
+                        | 580
+                        | 600
+                        | 605
+                        | 606
+                        | 607
+                        | 722
+                        | 882
+                        | 883
+                        | 884
+                        | 943
+                        | 1200
+                        | 1676
+                        | 1677
+                        | 1724
+                        | 1725
+                        | 1900
+                        | 2600
+                        | 3400
+                        | 3600
+                )
+            {
                 let data = Save::capture(&replay, name, save.scenario())
                     .unwrap()
                     .encode()

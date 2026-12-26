@@ -11,6 +11,11 @@ Later comparisons use successive working M014 builds for
 
 See [maritime verification](M014_MARITIME_VERIFICATION.md) for the
 subsequent player-authorized multi-stop extension and cross-map loads.
+The [Roman IV warehouse trace](M014_REPLENISHMENT.md) follows the
+later manual ship build. It separates time waiting for a warehouse
+request, an open gate and physical travel from the effects of running
+out of ore. The scheduler reuses the weighted supplier search and
+consumer sets for each material on the freight turn.
 
 ## Scope and dependencies
 

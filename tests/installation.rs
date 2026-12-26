@@ -589,7 +589,7 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     let camera = Camera::at(world, Node { x: 33, y: 39 });
     let mut scene = Renderer::new(world, &gfx);
     let mut stationary = Renderer::new(world, &gfx);
-    let tree = Node { x: 28, y: 41 };
+    let tree = Node { x: 29, y: 41 };
     let mut steps = Vec::new();
     let mut progress = Vec::new();
     let mut chain = Vec::new();
@@ -611,15 +611,18 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
         (2204, 0x1ae54da217cddb4au64),
         (2637, 0x80db94e310ffabcfu64),
         (2685, 0x0b5408f02d26221cu64),
-        (2900, 0xe7b205da6fe7a88au64),
-        (3117, 0x2eb3cf5c10d64c8fu64),
-        (3213, 0xba8e0c163b7a7b16u64),
-        (3261, 0xba8e0c163b7a7b16u64),
-        (3357, 0xc138b39d22c35742u64),
-        (3360, 0x110f799c30ba21bfu64),
-        (3499, 0x92282897ef922ee2u64),
+        (2900, 0x04f0b371054da741u64),
+        (3117, 0x87f668eaea510c64u64),
+        (3165, 0xc9136db1da184f0cu64),
+        (3213, 0x40944d24372c7c1bu64),
+        (3261, 0xcd9dfadd2b24154du64),
+        (3357, 0x07ce4818c84e4710u64),
+        (3360, 0x5eb335006b1c7801u64),
+        (3499, 0xc2c28bbe82bcbb9bu64),
+        (3501, 0xac212acc85637616u64),
+        (3513, 0xf7748755a5acb960u64),
     ];
-    for t in 1..=3499 {
+    for t in 1..=3513 {
         let applied = run.step();
         assert_eq!(applied, twin.step());
         for c in applied {
@@ -692,7 +695,7 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     assert_eq!(steps, [0, 1, 2, 3]);
     assert_eq!(
         progress.iter().map(|(t, _)| *t).collect::<Vec<_>>(),
-        [1, 691, 1053, 1338, 2685, 3261, 3499]
+        [1, 691, 1053, 1338, 2685, 3165, 3501, 3513]
     );
     assert_eq!(
         chain,
@@ -705,12 +708,12 @@ fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
     );
     let l = run.logistics().unwrap();
     let e = l.economy();
-    assert_eq!(e.first_return, Some((3499, tree, board.unwrap())));
+    assert_eq!(e.first_return, Some((3513, tree, board.unwrap())));
     assert_eq!(
         (e.boards_used, e.stones_used, e.felled, e.logs_used),
         (4, 2, 3, 2)
     );
-    assert_eq!(&l.depot().stock.wares()[..3], &[24, 41, 66]);
+    assert_eq!(&l.depot().stock.wares()[..3], &[19, 41, 66]);
     assert_eq!(l.depot().stock.workers()[19..21], [10, 6]);
     assert!(l.buildings().all(|b| b.staffed()));
 }
@@ -1035,10 +1038,9 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             if t >= 15000 {
                 assert!(a.logistics().unwrap().mailbox().fresh());
                 let expected = if t == 15000 {
-                    0xd49d9f9cc6e5f384
+                    0x4ac0649894e45540
                 } else {
-                    // The westbound donkey carries ware 812 here.
-                    0xf25f06436db375f7
+                    0x8538b216b3094861
                 };
                 assert_eq!(pixel_hash(frame), expected);
             }
@@ -1059,9 +1061,9 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             0xc5e6f3d9f1abea88,
             // These native frames include the active production doors in
             // addition to mill, chimney and traffic effects.
-            0xa28c5bd92f788879,
-            0xd937366542746599,
-            0x40cdc8e9490e1e6b
+            0x4ad063ff906d5fa3,
+            0x51452b9b89d5517d,
+            0x80d1252a1045e55d
         ]
     );
     let l = a.logistics().unwrap();
@@ -2125,10 +2127,11 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
     };
     let mut twin = None::<Replay>;
     let mut entries = vec![];
-    for tick in 1..=49_633 {
+    // Independent input deliveries bring victory 80 ticks earlier.
+    for tick in 1..=49_553 {
         let chapter = run.campaign().unwrap();
         assert_eq!(chapter.result(), ResultState::Playing);
-        if matches!(tick, 22001 | 49601) {
+        if matches!(tick, 22001 | 49521) {
             let bytes = Save::capture(&run, &name, Scenario::Settlement)
                 .unwrap()
                 .encode()
@@ -2152,7 +2155,7 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
         if let Some(other) = &mut twin {
             assert_eq!(advance(other, tick), diary);
             assert_eq!(other.step(), actions);
-            if tick % 1000 == 0 || tick == 49600 {
+            if tick % 1000 == 0 || tick == 49520 {
                 assert!(run.checkpoint() == other.checkpoint(), "tick {tick}");
             }
         }
@@ -2532,13 +2535,13 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
         for dt in 1..=1200 {
             let events = run.step();
             let tick = run.simulation().ticks();
-            // Encoded saves from the original M013 frontier implementation.
+            // Same frontier commands, including M014 warehouse orders in each save.
             let expected = match (strong, tick) {
-                (false, 49938) => Some(0x4420_c839),
-                (false, 50002) => Some(0x2e14_f2ec),
-                (true, 49938) => Some(0xab23_0e27),
-                (true, 49970) => Some(0x9610_2e73),
-                (true, 50003) => Some(0x125f_40a8),
+                (false, 49938) => Some(0xed7e_8dbb),
+                (false, 50002) => Some(0x5b68_2a9e),
+                (true, 49938) => Some(0x3916_b1ed),
+                (true, 49970) => Some(0xdb0b_efe9),
+                (true, 50003) => Some(0x5117_b8f4),
                 _ => None,
             };
             if let Some(crc) = expected {

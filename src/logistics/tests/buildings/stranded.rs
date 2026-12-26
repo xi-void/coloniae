@@ -171,7 +171,7 @@ fn coin_stop_or_cut_cancels_only_unsent_stock() {
         let mut net = Network::from_queries(run.network().queries());
         let target = l.building_at(SITE).unwrap().flag;
         l.depot.stock.wares[COIN] = 1;
-        l.request_inputs(&net);
+        l.request_nonindustrial(&net);
         assert_eq!(l.available(Coin), 0);
         assert_eq!(l.building(target).unwrap().inbound[COIN], 1);
         if stop {
@@ -351,7 +351,9 @@ fn miss202_both_stranded_coins_reach_the_promotion_fortress() {
     }
     assert!(run.checkpoint() == twin.checkpoint());
     println!("MISS202 {ids:?} pickups {legs:?}, received {arrived:?}");
-    assert_eq!(arrived, [Some(63567), Some(65442)]);
+    // Same two chains with the independent warehouse refills sharing
+    // the roads. Receipt still requires the final carrier and stock credit.
+    assert_eq!(arrived, [Some(63551), Some(65399)]);
     assert_eq!(legs, [5, 30]);
 }
 

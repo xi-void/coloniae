@@ -134,3 +134,34 @@ ticks in both directions, checks inventory throughout and compares the
 final checkpoint with a copy restored 1,500 ticks before the end.
 These figures describe the test map and its stockpiles. They do not
 measure Chapter IV mining output, DOS throughput or mouse interaction.
+
+## M014 · Scope of direct control
+
+**Verified original behavior.** The reconstructed `game/ships.cpp`
+arrival sequence around lines 587–599 unloads before asking the harbor
+for a new transfer. `game/harbors.cpp` lines 554–600 establish the
+shared space. The selection and register references in
+`game/gamemenu.cpp` around line 977 and `game/shipwin.cpp` around lines
+140 and 197–241 inform vessel selection and expedition access.
+
+**Authorized extension.** The [one-off controls](M013_TRADE_ROUTES.md#one-off-transport)
+stop after the chosen call, allow retention, and give the player direct
+control over the manifest. The ship portrait, warehouse cells, fonts and
+chart come from the existing native presentation. The additional controls
+have no matched DOS screen. The original installation and reconstructed
+sources remain private, read-only references.
+
+## Ship portrait alignment
+
+**Verified original behavior.** In `game/shipwin.cpp:374–432`,
+`SHIPPIC::Draw` centers the scroll background, draws the east-facing
+sailboat from its hotspot at panel offset (126,97), then places up to
+16 goods or people in each cargo row. This is a fixed anchor. The
+visible artwork extends unevenly around it.
+
+**Observed native behavior.** With no cargo at 854×480, the register
+placed the visible ship about 19 pixels right of the parchment center
+and 20 above. The mast could reach the name. The individual ship view
+used a different horizontal offset. The [updated placement](M014_REPLENISHMENT.md#harbor-and-vessel-controls)
+uses the actual extent of the visible runs in the installed sprite
+in both windows. The world anchor and movement are unchanged.

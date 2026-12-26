@@ -159,12 +159,17 @@ impl<'a> Desk<'a> {
         } else if !active && !m.folded {
             self.tile("titlepas", title);
         }
-        if let Some(name) = run
-            .campaign()
-            .filter(|_| matches!(m.page, Page::Stock(_)))
-            .and_then(|c| c.maritime_name(crate::logistics::campaign::NameTarget::Harbor(m.node)))
-        {
-            self.maritime_text(name, title, 1);
+        if let Some(c) = run.campaign().filter(|_| {
+            matches!(m.page, Page::Stock(_))
+                && l.building_at(m.node)
+                    .is_some_and(|b| b.kind == BuildingKind::Harbor)
+        }) {
+            let name = super::super::trade::label(
+                art,
+                c,
+                crate::logistics::campaign::NameTarget::Harbor(m.node),
+            );
+            self.maritime_text(&name, title, 1);
         } else {
             self.label(&art.labels[&m.title], title, false);
         }
@@ -356,9 +361,9 @@ impl<'a> Desk<'a> {
                     self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
                 }
                 Icon::Cell => {}
-                Icon::Trade => {
+                Icon::Label(text) => {
                     self.gold_button(r, down, hover);
-                    self.button_label(b"Handelsrouten", r, down);
+                    self.button_label(text, r, down);
                 }
                 Icon::Sign(up) => {
                     self.bevel(r, 0, down, hover);

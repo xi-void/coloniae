@@ -13,12 +13,65 @@ continue normal service. Delete the last route there to restore automatic
 shipping. A paused or unstaffed route can therefore interrupt supply to a
 previously automatic settlement. Plan connections for the other islands.
 
+## One-off transport
+
+Click an owned ship or select **Ladung** in the **Schiffsregister**.
+Choose **Waren verschiffen**, then click the loading port on the chart.
+The list favors an eligible ship already there and keeps your selected
+ship when equally suitable. Full ships and ships with a current destination
+remain unavailable for a call. If the ship is elsewhere, **Schiff
+anfordern** brings it to this harbor with its hold intact. Wait for it to
+dock. The call claims no stock. A shaded ship may have an expedition,
+a service or an outstanding freight commitment.
+
+1. Choose **Schiff beladen**. The pictures show the available stock.
+   Click a picture to add one. Click the number beneath it to select the
+   item without adding anything. Use **+**, **−**, 5, 10, 20, 40 or
+   **Alle dieser Art**. **Berufe** switches to people without losing the
+   goods selection. Positive quantities mark the proposed load. The right
+   panel shows the selected type aboard, available and requested, along
+   with the projected total and free places.
+2. **Alles laden** fills available space in inventory order beginning with
+   goods and continuing with people. **Auswahl löschen** clears both pages.
+   For ten boards, select the board and click **10**.
+3. Choose **Zielhafen wählen**. Click a plus on the chart. An X marks
+   the current port or a port outside the available sea. Choose
+   **Automatisch entladen** (default) or **Ladung behalten**. Click
+   **Hafen anlaufen** to submit the load and voyage together. Until then
+   **Abbrechen** or right-click backs up without touching the inventory.
+   The simulation checks stock, vessel, both docks and navigation again.
+4. Click the vessel on the water, or its **Ladung** button in the
+   **Schiffsregister**. The arrows switch ships. Click its name to edit
+   it, **Karte zentrieren** to locate it, or **Ladung anzeigen** to
+   inspect quantities. Here **Schiff beladen** and **Übernehmen** load
+   immediately at the dock. **Hafen anlaufen** moves even an empty ship.
+   **Zielhafen wählen** can redirect a voyage without resetting its unloading policy. **Auftrag abbrechen**
+   ends the course after the committed movement step. Cargo stays aboard.
+5. For a split delivery, keep the load at the first destination. Choose
+   **Schiff entladen**, select quantities marked with a minus and click
+   **Übernehmen**. **Alles entladen** selects everything admitted here.
+   Send the rest to the next harbor with automatic unloading. Refused
+   cargo remains aboard. Resolve the storage policy and unload again or
+   choose another harbor.
+6. The ship stays under manual control until **Schiff freigeben** or
+   **Route zuweisen**. Both require an empty, stationary ship.
+   **Route verlassen** preserves committed deliveries. Wait for
+   those to finish before giving manual orders. The register keeps the
+   existing expedition commands.
+
+Click **Umbenennen** in any completed harbor or click the selected harbor
+name under the route chart. **Standard** removes the custom name. The
+default is **Hafen x,y**. A name belongs to the chart site and reappears
+on reconstruction. Orders refer to the current dock and do not resume
+automatically at its replacement. Renaming a harbor is independent of
+the route draft.
+
 ## Managing an archipelago in M014
 
-1. Open **Handelsrouten** in a completed **Hafengebäude** or in the
-   **Schiffsregister** under **Hauptauswahl**. A harbor selects a service
-   that calls there. A ship selects its assignment. The first visit with
-   no routes opens a draft.
+1. Open **Handelsrouten** on a ship or in the **Schiffsregister** under
+   **Hauptauswahl**. A ship selects its assignment. When it has none,
+   opening from the ship favors a service at its current dock. The first
+   visit with no routes opens a draft.
 2. Choose **Neue Handelsroute**. The selected harbor can be the first call.
    Click the other harbors in sailing order. A plus marks an available
    harbor and X marks one outside the common sea. The number is the call

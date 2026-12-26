@@ -604,7 +604,7 @@ impl Logistics {
         drop(worker_time);
         self.roam(net, rng);
         if frame.is_multiple_of(240) {
-            self.request_inputs(net);
+            self.request_nonindustrial(net);
         }
         let transfers = (frame + 2).is_multiple_of(4);
         if transfers || frame.is_multiple_of(16) {
@@ -828,6 +828,7 @@ impl Logistics {
         #[cfg(test)]
         let _timing = crate::profile::time("send_freight");
         self.order_materials(net);
+        self.request_inputs(net);
         if self.requests.is_empty() {
             return;
         }

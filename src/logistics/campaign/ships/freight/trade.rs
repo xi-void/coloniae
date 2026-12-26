@@ -3,6 +3,8 @@
 //! needed to avoid re-export cycles belong to this extension.
 use super::*;
 
+mod direct;
+pub use direct::{ShipOrder, TransferList};
 mod plan;
 mod supply;
 pub(crate) use plan::LegacyTrade;
@@ -33,6 +35,7 @@ pub enum TradeStatus {
     Sailing,
     Paused,
     Interrupted,
+    Manual,
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +104,8 @@ type Imports = BTreeMap<(FlagId, u8), BTreeMap<BTreeSet<Node>, u16>>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(crate) struct Trade {
+    #[serde(skip)]
+    pub(crate) manual: BTreeMap<usize, direct::Manual>,
     names: BTreeMap<NameTarget, Vec<u8>>,
     last: u32,
     routes: BTreeMap<u32, TradeRoute>,
@@ -144,6 +149,15 @@ impl Campaign {
         };
         if v.expedition || v.loading() {
             return Expedition;
+        }
+        if let Some(m) = f.trade.manual.get(&ship) {
+            return if m.interrupted {
+                Interrupted
+            } else if v.sailing() {
+                Sailing
+            } else {
+                Manual
+            };
         }
         let Some(id) = self.assigned_route(ship) else {
             return if f.busy(ship) { Freight } else { Free };
@@ -194,7 +208,11 @@ impl Fleet {
             return false;
         };
         self.vessels.get(i).is_some_and(|v| {
-            !v.expedition
+            self.trade
+                .manual
+                .get(&i)
+                .is_none_or(|m| m.available() && !v.sailing())
+                && !v.expedition
                 && !v.loading()
                 && route.ports().all(|p| self.can_dock(net, v.position(), p))
         })
@@ -338,27 +356,45 @@ impl Trade {
     }
 
     fn collect(imports: &mut Imports, l: &Logistics, lane: Lane, cargo: Cargo) -> BTreeSet<Node> {
+        Self::take_history(imports, l, lane.from, Some(lane.to), cargo)
+    }
+
+    fn take_history(
+        imports: &mut Imports,
+        l: &Logistics,
+        from: FlagId,
+        to: Option<FlagId>,
+        cargo: Cargo,
+    ) -> BTreeSet<Node> {
         let mut path = BTreeSet::new();
-        if let Some(groups) = imports.get_mut(&(lane.from, kind(cargo.item()))) {
-            let dest = l.store(lane.to).position;
+        if let Some(groups) = imports.get_mut(&(from, kind(cargo.item()))) {
             if let Some((visited, count)) = groups
                 .iter_mut()
-                .find(|(v, n)| **n > 0 && !v.contains(&dest))
+                .find(|(v, n)| **n > 0 && to.is_none_or(|f| !v.contains(&l.store(f).position)))
             {
                 path.clone_from(visited);
                 *count -= 1;
             }
         }
-        path.insert(l.store(lane.from).position);
+        path.insert(l.store(from).position);
         path
     }
 
     pub(super) fn delivered(&mut self, l: &Logistics, f: FlagId, cargo: Cargo) {
-        if let Some(mut path) = self.aboard.remove(&cargo.id()) {
+        Self::deposit(&mut self.aboard, &mut self.imports, l, f, cargo);
+    }
+
+    fn deposit(
+        aboard: &mut BTreeMap<Receipt, BTreeSet<Node>>,
+        imports: &mut Imports,
+        l: &Logistics,
+        f: FlagId,
+        cargo: Cargo,
+    ) {
+        if let Some(mut path) = aboard.remove(&cargo.id()) {
             path.remove(&l.store(f).position);
             if !path.is_empty() {
-                *self
-                    .imports
+                *imports
                     .entry((f, kind(cargo.item())))
                     .or_default()
                     .entry(path)
@@ -419,7 +455,7 @@ impl Fleet {
             if let Some(Voyage::Delivery { loads, .. }) = self.freight.trips.remove(&i) {
                 let mut through = Vec::new();
                 for s in loads {
-                    if s.lane.from == f {
+                    if s.lane.from == f && self.freight.room(l, f, s.cargo.item()) > 0 {
                         self.trade.delivered(l, f, s.cargo);
                         s.cargo.store(l, f);
                     } else {
@@ -557,6 +593,7 @@ impl Fleet {
         self.release_loading(l, i);
         self.trade.assigned.remove(&i);
         if let Some(route) = next {
+            self.trade.manual.remove(&i);
             // A loaded automatic voyage may finish, an empty call
             // must not take more stock after explicit assignment.
             if matches!(self.freight.trips.get(&i), Some(Voyage::Pickup(_))) {
@@ -575,6 +612,7 @@ impl Fleet {
         n: Node,
         f: FlagId,
     ) {
+        self.lost_dock(f);
         self.trade.imports.retain(|&(at, _), _| at != f);
         let dead: Vec<_> = self
             .trade
@@ -803,22 +841,25 @@ impl Fleet {
         let t = &self.trade;
         let w = net.base.world;
         let marker = |&p: &Node| w.wrap(p) == p && w.harbor(p);
-        if t.names.iter().any(|(key, n)| {
-            !plan::valid_name(n)
-                || match key {
-                    NameTarget::Route(id) => !t.routes.contains_key(id),
-                    NameTarget::Ship(i) => *i >= self.vessels.len(),
-                    NameTarget::Harbor(p) => !marker(p),
-                }
-        }) || t.routes.iter().any(|(&id, r)| {
-            id == 0
-                || id > t.last
-                || r.revision == 0
-                || !r.valid_plan()
-                || !r.ports().all(|p| marker(&p))
-                || self.common_dock(net, r.ports()).is_none()
-                || (!r.open(l) && !t.interrupted.contains(&id))
-        }) {
+        if !self.valid_manual(w, l)
+            || t.names.iter().any(|(key, n)| {
+                !plan::valid_name(n)
+                    || match key {
+                        NameTarget::Route(id) => !t.routes.contains_key(id),
+                        NameTarget::Ship(i) => *i >= self.vessels.len(),
+                        NameTarget::Harbor(p) => !marker(p),
+                    }
+            })
+            || t.routes.iter().any(|(&id, r)| {
+                id == 0
+                    || id > t.last
+                    || r.revision == 0
+                    || !r.valid_plan()
+                    || !r.ports().all(|p| marker(&p))
+                    || self.common_dock(net, r.ports()).is_none()
+                    || (!r.open(l) && !t.interrupted.contains(&id))
+            })
+        {
             return false;
         }
         if t.interrupted.iter().any(|id| !t.routes.contains_key(id))
@@ -907,6 +948,11 @@ impl Fleet {
                 Voyage::Pickup(_) => &[],
             })
             .map(|s| s.cargo.id())
+            .chain(
+                t.manual
+                    .values()
+                    .flat_map(|m| m.cargo.iter().map(|c| c.id())),
+            )
             .collect();
         t.imports.iter().all(|(&(f, k), groups)| {
             harbor(l, f).is_some()
@@ -942,14 +988,9 @@ impl Fleet {
             return false;
         }
         if let Some(f) = port {
-            loads.retain(|s| {
-                if s.lane.to != f || !l.accepts(f, s.cargo.item()) {
-                    return true;
-                }
-                self.trade.delivered(l, f, s.cargo);
-                s.cargo.store(l, f);
-                false
-            });
+            if self.discharge(net, l, i, f, loads, true) {
+                return true;
+            }
         }
         if loads.is_empty() {
             return true;

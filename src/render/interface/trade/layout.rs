@@ -3,6 +3,33 @@ use super::*;
 
 impl Editor {
     pub fn buttons(&self, art: &InterfaceArt, mut add: impl FnMut(Control, Rect)) {
+        if let Some(v) = &self.captain {
+            self.vessel_buttons(v, art, &mut add);
+        } else if !self.port_name {
+            self.route_buttons(art, &mut add);
+        }
+        if let Some(n) = &self.naming {
+            let (mid, y) = self.name_center();
+            let reset = !(self.draft.is_some() && matches!(n.target, NameTarget::Route(_)));
+            add(
+                SaveName,
+                Rect(mid - 127, y + 80, if reset { 88 } else { 125 }, 24),
+            );
+            if reset {
+                add(ResetName, Rect(mid - 37, y + 80, 81, 24));
+            }
+            add(
+                CancelName,
+                Rect(
+                    mid + if reset { 46 } else { 2 },
+                    y + 80,
+                    if reset { 81 } else { 125 },
+                    24,
+                ),
+            );
+        }
+    }
+    fn route_buttons(&self, art: &InterfaceArt, mut add: impl FnMut(Control, Rect)) {
         let Rect(x, _, w, _) = self.sidebar();
         let Rect(mx, my, mw, mh) = self.chart();
         let mut b = |a, x, y, w, h| add(a, Rect(x, y, w, h));
@@ -14,8 +41,8 @@ impl Editor {
         let edit = self.draft.is_some();
         let normal = self.page == Page::Overview;
         if edit {
-            b(NameRoute, x, y, w - 166, 23);
-            b(Apply, x + w - 164, y, 82, 23);
+            b(NameRoute, x, y, w - 171, 23);
+            b(Apply, x + w - 169, y, 87, 23);
             b(Back, x + w - 80, y, 80, 23);
         } else {
             b(New, x, y, w - 51, 23);
@@ -40,9 +67,13 @@ impl Editor {
                 b(a, x + i as i32 * w / 4, y, w / 4 - 1, 22);
             }
         } else {
-            for (i, a) in [Edit, NameRoute, Pause, Remove].into_iter().enumerate() {
-                b(a, x + i as i32 * w / 4, y, w / 4 - 1, 22);
+            let extra = (w - 306) / 4;
+            let mut left = x;
+            for (a, size) in [(Edit, 78), (NameRoute, 87), (Pause, 78)] {
+                b(a, left, y, size + extra, 22);
+                left += size + extra + 1;
             }
+            b(Remove, left, y, x + w - left, 22);
         }
         y += 25;
         b(Add, x, y, w - 136, 22);
@@ -150,10 +181,13 @@ impl Editor {
             }
             _ => {}
         }
-        if self.naming.is_some() {
-            b(SaveName, mid - 126, 244, 124, 24);
-            b(CancelName, mid + 2, 244, 124, 24);
-        }
+    }
+
+    pub fn name_center(&self) -> Point {
+        (
+            self.chart().center().0,
+            if self.port_name { 0 } else { 164 },
+        )
     }
 
     pub fn project(&self, n: Node) -> Point {

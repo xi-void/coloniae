@@ -121,6 +121,26 @@ pub(crate) struct Freight {
 }
 
 impl Freight {
+    /// Space usable by one ship. Staged exports still occupy the quay
+    /// and must fit back in stock when their pickup is cancelled.
+    fn room(&self, l: &Logistics, port: FlagId, item: StockItem) -> usize {
+        let stock = &l.store(port).stock;
+        let held = match item {
+            StockItem::Ware(m) => stock.wares[m as usize],
+            StockItem::Worker(j) => stock.workers[j as usize],
+        };
+        let free = usize::from(u16::MAX - held);
+        if free >= CAPACITY + self.waiting.len() {
+            return CAPACITY;
+        }
+        let staged = self
+            .waiting
+            .iter()
+            .filter(|s| s.lane.from == port && s.cargo.item() == item)
+            .count();
+        free.saturating_sub(staged).min(CAPACITY)
+    }
+
     /// An inland order can be canceled before it leaves its warehouse.
     /// Release only its own reservation. Goods already out and people
     /// walking to a dock stay with the ordinary road recovery system.
@@ -197,6 +217,9 @@ impl Fleet {
     }
 
     pub(in crate::logistics::campaign) fn freight_port(&self, index: usize) -> Option<FlagId> {
+        if let Some(m) = self.trade.manual.get(&index) {
+            return m.target;
+        }
         if let Some(&port) = self.trade.pickups.get(&index) {
             return Some(port);
         }
@@ -207,6 +230,9 @@ impl Fleet {
     }
 
     pub(in crate::logistics::campaign) fn freight_manifest(&self, index: usize) -> Vec<StockItem> {
+        if let Some(m) = self.trade.manual.get(&index) {
+            return m.cargo.iter().map(|cargo| cargo.item()).collect();
+        }
         match self.freight.trips.get(&index) {
             Some(Voyage::Delivery { loads, .. }) => loads.iter().map(|s| s.cargo.item()).collect(),
             _ => Vec::new(),
@@ -214,22 +240,32 @@ impl Fleet {
     }
 
     pub(super) fn busy(&self, index: usize) -> bool {
-        self.freight.trips.contains_key(&index) || self.trade.assigned.contains_key(&index)
+        self.trade.manual.contains_key(&index)
+            || self.freight.trips.contains_key(&index)
+            || self.trade.assigned.contains_key(&index)
     }
 
     pub(super) fn count_freight(&self, totals: &mut Overview) {
-        for load in self.freight.physical() {
-            match load.cargo {
+        for cargo in self.physical_cargo() {
+            match cargo {
                 Cargo::Ware(_, m, _) => totals.wares[m as usize] += 1,
                 Cargo::Worker(_, j) => totals.workers[j as usize] += 1,
             }
         }
     }
 
+    fn physical_cargo(&self) -> impl Iterator<Item = Cargo> + '_ {
+        self.freight.physical().map(|s| s.cargo).chain(
+            self.trade
+                .manual
+                .values()
+                .flat_map(|m| m.cargo.iter().copied()),
+        )
+    }
+
     pub(in crate::logistics::campaign) fn freight_wares(&self, material: usize) -> u32 {
-        self.freight
-            .physical()
-            .filter(|s| matches!(s.cargo, Cargo::Ware(_, m, _) if m as usize == material))
+        self.physical_cargo()
+            .filter(|&cargo| matches!(cargo, Cargo::Ware(_, m, _) if m as usize == material))
             .count() as u32
     }
 
@@ -344,6 +380,7 @@ impl Fleet {
     ) {
         #[cfg(test)]
         let _timing = crate::profile::time("maritime_freight");
+        self.manual_arrivals(l, docked);
         let received = !l.harbor_receipts.is_empty();
         self.freight.receipts(l);
         self.prune_inland(l);
@@ -396,6 +433,44 @@ impl Fleet {
         }
     }
 
+    // Recheck each slot after earlier ships and items have unloaded.
+    // If a counter is full, keep custody and the destination. Re-arm the
+    // arrival callback just as on restore, without a new route search.
+    fn discharge(
+        &mut self,
+        net: &Network,
+        l: &mut Logistics,
+        i: usize,
+        port: FlagId,
+        loads: &mut Vec<Shipment>,
+        commercial: bool,
+    ) -> bool {
+        let mut blocked = false;
+        loads.retain(|s| {
+            if (commercial && s.lane.to != port) || !l.accepts(port, s.cargo.item()) {
+                return true;
+            }
+            if self.freight.room(l, port, s.cargo.item()) == 0 {
+                blocked = true;
+                return true;
+            }
+            self.trade.delivered(l, port, s.cargo);
+            s.unload(net, l, port);
+            false
+        });
+        if blocked {
+            self.freight.trips.insert(
+                i,
+                Voyage::Delivery {
+                    port: Some(port),
+                    loads: std::mem::take(loads),
+                },
+            );
+            self.motion.awake.insert(i);
+        }
+        blocked
+    }
+
     fn arrived(
         &mut self,
         net: &Network,
@@ -408,14 +483,9 @@ impl Fleet {
             return;
         }
         if let Some(f) = port.filter(|&f| harbor(l, f).is_some()) {
-            loads.retain(|s| {
-                if !l.accepts(f, s.cargo.item()) {
-                    return true;
-                }
-                self.trade.delivered(l, f, s.cargo);
-                s.unload(net, l, f);
-                false
-            });
+            if self.discharge(net, l, i, f, &mut loads, false) {
+                return;
+            }
         }
         let pos = self.vessels[i].position();
         while !loads.is_empty() {
@@ -428,7 +498,10 @@ impl Fleet {
                     let at = harbor(l, f)?;
                     let n = loads
                         .iter()
-                        .filter(|s| l.accepts(f, s.cargo.item()))
+                        .filter(|s| {
+                            l.accepts(f, s.cargo.item())
+                                && self.freight.room(l, f, s.cargo.item()) > 0
+                        })
                         .count();
                     (n > 0 && self.can_dock(net, pos, at)).then_some((
                         std::cmp::Reverse(n),
@@ -444,14 +517,9 @@ impl Fleet {
                 .find_map(|(_, _, f, at)| self.sea_route(net, pos, at).map(|p| (f, p)));
             let port = if let Some((f, path)) = next {
                 if path.is_empty() {
-                    loads.retain(|s| {
-                        if !l.accepts(f, s.cargo.item()) {
-                            return true;
-                        }
-                        self.trade.delivered(l, f, s.cargo);
-                        s.unload(net, l, f);
-                        false
-                    });
+                    if self.discharge(net, l, i, f, &mut loads, false) {
+                        return;
+                    }
                     continue;
                 }
                 self.sail(i, path);

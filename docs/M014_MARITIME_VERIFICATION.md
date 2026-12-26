@@ -5,6 +5,11 @@
 [Original evidence](ARCHAEOLOGY.md#m014--maritime-management-and-loading) ·
 [Earlier M014 measurements](M014_VERIFICATION.md)
 
+The [one-off transport report](M014_MANUAL_VERIFICATION.md) covers the
+following revision, including individual ship control, direct harbor naming,
+the button width correction and [v14 continuation](NATIVE_SAVES.md#manual-vessels-v14).
+The results below describe the route manager before that addition.
+
 ## Scope and evidence
 
 The control was main at `d0e7fe199db59b050225a28ae9bc2524833a0b5b`.

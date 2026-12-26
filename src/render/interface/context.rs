@@ -35,7 +35,7 @@ pub(super) enum Action {
     HouseLabels,
     Observe,
     Follow,
-    Trade,
+    RenameHarbor,
     Count(u8),
     Strong(bool),
     Confirm(Node, bool),
@@ -51,7 +51,7 @@ pub(super) enum Icon {
     Io(u8),
     Coin(bool),
     Cell,
-    Trade,
+    Label(&'static [u8]),
     Sign(bool),
     House(usize),
     Tab(u8, bool),
@@ -538,7 +538,12 @@ impl Menu {
                 );
             }
             if harbor && run.campaign().is_some() {
-                self.button(Rect(16, 404, 135, 24), Icon::Trade, 0, Action::Trade);
+                self.button(
+                    Rect(16, h - 12, 135, 24),
+                    Icon::Label(b"Umbenennen"),
+                    0,
+                    Action::RenameHarbor,
+                );
                 let action = if run.campaign().is_some_and(|c| c.preparing(flag)) {
                     Action::Disabled
                 } else {
@@ -619,7 +624,8 @@ impl Menu {
             }
         }
         if harbor && run.campaign().is_some() {
-            444
+            // Keep the Gold hover line and both inventory control rows intact.
+            h + 26
         } else {
             h
         }
@@ -1623,6 +1629,16 @@ mod installed_buildings {
                 b.blocked
             );
             assert_eq!(l.economy().built, 1);
+            if kind == Shipyard {
+                // Refilling the board buffer sooner advances the shipwright's
+                // pose at this fixed tick. Check what the window represents.
+                let j = Material::Board as usize;
+                assert_eq!(
+                    (b.stock[j], b.inbound[j]),
+                    (kind.capacity(Material::Board), 0)
+                );
+                assert_eq!(l.production_stats().produced[Material::Boat as usize], 14);
+            }
             assert_eq!(
                 has_specialists(&run, &ui.art),
                 if kind.store() { 0 } else { 2 }
@@ -1711,7 +1727,7 @@ mod installed_buildings {
                 0xc986bc4920ed88df,
                 0x8ac074197bc9ea65,
                 0xfe99a966b97c0460,
-                0x9e499acf2941a373,
+                0x6708d1c36c4e593e,
                 0x2291de9f97a71b7f,
                 // Storehouse and harbor keep the raised, highlighted
                 // export mode (DOS button crops in installation.rs).

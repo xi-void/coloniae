@@ -5,9 +5,10 @@ mod freight;
 mod navigation;
 use expeditions::Voyages;
 use freight::trade::Trade;
+pub(crate) use freight::trade::Trade as TradeState;
 pub use freight::trade::{
-    MaritimeOrder, NameTarget, TradeLeg, TradeOrder, TradeRoute, TradeStatus, TradeStop, Transfer,
-    SHIP_CAPACITY,
+    MaritimeOrder, NameTarget, ShipOrder, TradeLeg, TradeOrder, TradeRoute, TradeStatus, TradeStop,
+    Transfer, TransferList, SHIP_CAPACITY,
 };
 pub(crate) type MaritimeRecords = (Voyages, freight::Freight);
 

@@ -3,6 +3,7 @@ use super::*;
 use BuildingKind::*;
 use Material::*;
 
+mod inputs;
 mod management;
 
 const SITE: Node = Node { x: 22, y: 16 };

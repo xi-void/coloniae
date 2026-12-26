@@ -606,6 +606,21 @@ reconnecting or restocking. See the [UI audit](M012_UI_AUDIT.md),
   were checked against installed graphics. Two Roman phases have exact
   DOS color checks and a third has a placement check. The absolute
   animation phase of separately founded ports remains unverified.
+- **[Warehouse replenishment](M014_REPLENISHMENT.md).** A reserved input
+  can still be several road segments away. A full source flag, a busy
+  gate or an interrupted road can delay refills. A one-off shipment
+  feeds both connected smelters until its stock runs out. Continuing
+  supply then needs a new shipment or an operating route.
+- **[Individual ships](M013_TRADE_ROUTES.md#one-off-transport).** A manual
+  ship stays dedicated even after an empty arrival. Release it explicitly
+  to restore automatic availability. A refused discharge needs another
+  order. At the stock counter limit, space for staged exports stays
+  reserved until pickup or cancellation. A scheduled ship can wait here
+  until another consumer or transfer frees space.
+  Inventory in an open dialog can change as the economy runs.
+  A stale request can fail at the command tick. The chart previews a
+  course from the selected position and drops the preview when the ship
+  moves on. The authoritative course starts at confirmation.
 - **[Player routes](M013_TRADE_ROUTES.md).** Each site occurs once per cycle.
   The chart shows explored segments of navigable connections. Actual
   berths can differ. The fitted view may clip a detour. **Ganze Karte**

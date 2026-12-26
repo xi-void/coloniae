@@ -1703,3 +1703,31 @@ the placement of chart and lists. No interface data came from it.
 The new controls have no DOS counterpart. Their checks are native.
 **Unresolved uncertainty.** Original simultaneous berth tie ordering
 and exact DOS behavior under failed loads remain outside this comparison.
+
+## M014 · Warehouse pull and harbor controls
+
+**Verified original behavior, reconstructed German sources.** In
+`game/trans.cpp:1110–1122` the order scan runs every 240 frames and
+dispatch every 16. Production has a separate 48-frame phase. In
+`game/orders.cpp:603–651` the ready, enabled workplace selects one
+least-filled input below its limit, using stored plus ordered. An
+uncovered empty input can initiate an order even when another request is
+open. For other refills the building-wide request count must be zero.
+`game/buildings.cpp:1299–1320` updates ordered quantities by slot and
+the aggregate count together. Fresh output can independently fill these
+slots. Its score at `buildings.cpp:1386–1417` gives the distribution
+setting three times the influence of the missing percentage.
+
+`game/orders.cpp:309–329,407–457` separates ranking and store search
+from the actual transfer. `game/buildings.cpp:690–716` checks flag space,
+stock and the entrance before withdrawing inventory for a porter. This
+distinction matters on long roads. An empty buffer, an acknowledged order,
+a departing porter and a delivery are four different observations.
+
+**Verified original geometry.** `game/bldwin.cpp:332–401,663ff` gives
+the 416-high store its own stock hover line at y=305, height 24, and a
+fourth storage control for an expedition at a harbor. Neither the manual
+shipping controls nor harbor naming comes from this handler. The updated
+native harbor reserves this line exclusively for item and control names.
+See the [Roman IV measurements](M014_REPLENISHMENT.md). No new DOS timing
+or framebuffer comparison was performed.

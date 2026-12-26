@@ -509,7 +509,7 @@ fn all_garrisons_suspend_new_coin_requests_and_restore_the_switch() {
             let mut l = copy.logistics().unwrap().clone();
             assert_eq!(l.management().coins(f), enabled);
             l.depot.stock.wares[Coin as usize] = 2;
-            l.request_inputs(copy.network());
+            l.request_nonindustrial(copy.network());
             assert_eq!(
                 l.requests
                     .iter()

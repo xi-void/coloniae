@@ -111,8 +111,8 @@ The settlement retains its 8 Hz step. After stamped commands, run workers in ID 
 
 | When | Action |
 |---|---|
-| Frame divisible by 240 | Consider one available input per eligible workplace. For sawmills this is a log. |
-| Frame divisible by 16 | Share the HQ exit between unstaffed roads, vacant workplaces and the porter. Dispatch at most one departure. |
+| Frame divisible by 240 | Check coin and defensive stone demand. |
+| Frame divisible by 16 | Rotate first access to warehouse exits. On the freight turn, check construction and indexed production demand, then launch at most one freight porter from an eligible gate. |
 | Frame plus two divisible by 48 | Advance construction and production in gate ID order. A builder also attempts work on arrival. |
 | Every tick after building work | Process due field growth and decay buckets. Run the existing HQ replenishment when frame plus one is divisible by 240. |
 
@@ -121,6 +121,26 @@ A leveler, builder and permanent worker take successive assignments. A flat site
 A reservation reduces availability without removing stock. The porter withdraws on departure. Carriers use physical slots and the last carrier enters the building before inventory credit. At receipt, retire the transport ID, decrement the incoming count and increment stored units. At work start, debit one input. A mill owns at most one current batch or pending board, then the carpenter takes the board to the gate. If there is no route or slot, the worker retains the actual ware. The original `DispatchBoard` fixture still ends in a destination slot.
 
 A producer searches **forward** for a customer using live freight costs. Admission uses an ordered index per material keyed by gate ID. Update it when staffing, demand, stock or reservations change. Cap construction by required quantities and mill inputs by six including inbound. A test rebuilds these sets from all buildings. Route selection still traverses the freight graph. The index avoids a separate all-building search per output. Every 48 frames the production pass visits existing buildings. The worker pass remains linear in active figures. Measure both before introducing additional scheduling machinery.
+
+**M014 warehouse replenishment.** The same index serves the reverse
+search for warehouse stock. For each recipe input, a filled slot or a
+delivery already counted in `inbound` covers one place. Consumption
+reopens that place. A fresh delivery from a producer also counts,
+regardless of its route. On the next freight turn, take a local snapshot
+of warehouse inventories, deduct unsent commitments and exclude full
+departure flags and stores with a production porter still queued.
+Protect outstanding construction boards at reachable stores. Nothing
+in the snapshot changes inventory.
+
+Rank uncovered inputs first, then use the shared fill and distribution
+score. Rotate equal ranks in flag and material order using the saved
+dispatch count. Find the cheapest eligible store over the existing
+weighted freight network. Each grant removes that source from this
+turn's search and becomes an ordinary reserved ware. The next order
+can follow a porter while its predecessor is still on the road.
+[The Roman IV trace](M014_REPLENISHMENT.md) covers attribution, competing
+consumers and save continuation. No additional saved scheduler or RNG
+state is needed.
 
 The loader compiles bounded Roman work programs into immutable steps. Felling and leveling advance in simulation with the window closed. In the timber chain only tree selection draws from the gameplay generator. Builder gestures, saw poses and rendering consume no gameplay draws. Checkpoints include the work state, claims, paths, cargo provenance, site edits, scheduled decay and all outstanding demand. The tree coordinate can cross storage and milling for validation. It has no effect on travel, recipes or priorities. See [the trace](M005_VERIFICATION.md), [Gold evidence](ARCHAEOLOGY.md#m005-construction-and-timber) and [D20–D24](DEVIATIONS.md).
 
@@ -1064,6 +1084,24 @@ and [save compatibility](NATIVE_SAVES.md#maritime-extension-v11).
   assignment. Landward bookings refer to existing road actors. Port
   stock, held loads and imports are credited once per scheduling pass.
   Visited ports travel with a load and are grouped by count on admission.
+* [Manual transport](M013_TRADE_ROUTES.md#one-off-transport) uses
+  `MaritimeOrder::Transport`. Each occupied ship index owns one hold,
+  current berth or voyage and unloading policy. Automatic dispatch and
+  expeditions consult the same busy check. The desktop holds the proposed
+  quantities. On acceptance the simulation validates the whole list and
+  builds any required course before moving inventory. It reuses withdrawal,
+  import history, admission, worker identity and log provenance. A manual
+  course creates no service, warehouse demand or inland bookings.
+  The arrival event attempts automatic discharge once. A failed delivery
+  stays aboard for an explicit new order. [Save v14](NATIVE_SAVES.md#manual-vessels-v14)
+  carries both stationary and sailing custody.
+* A ship on its way to load an expedition is already committed. Exclude
+  it from the test for available automatic freight lanes. At discharge,
+  leave room in each stock counter for exports still waiting on the quay.
+  Recheck after each ware or worker. An automatic or scheduled ship
+  unable to fit the rest at an admitting dock keeps its voyage and
+  retries the arrival without another sea search. A manual ship awaits
+  the player's decision. These cases use existing voyage records.
 * A derived active set tracks course changes, new hulls and sight updates.
   Rebuild once after load. Between port phases only moving ships and
   changed observers need movement work. Arrival indices wake the

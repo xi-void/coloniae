@@ -14,7 +14,10 @@ with extra draw cost and occasional slower frames. The
 [acceptance limits](#acceptance-limits-and-m015-handoff) remain explicit.
 
 The [maritime follow-up](M014_MARITIME_VERIFICATION.md) records the
-subsequent candidate separately. Figures below describe the earlier build.
+subsequent candidate separately. See also the
+[manual transport checks](M014_MANUAL_VERIFICATION.md) and
+[Roman IV warehouse and harbor verification](M014_REPLENISHMENT.md).
+Figures below describe the earlier build.
 
 ## Builds and controls
 

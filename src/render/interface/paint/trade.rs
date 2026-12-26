@@ -1,7 +1,7 @@
 //! Navigation, manifests and the fleet share the same indexed Gold desktop.
 use super::super::{
     settings::Window,
-    trade::{label, Control, Editor, Page},
+    trade::{label, Captain, Control, Editor, Page, ShipPage},
 };
 use super::*;
 use crate::logistics::{
@@ -11,6 +11,7 @@ use crate::logistics::{
 
 fn status(c: &Campaign, i: usize) -> &'static [u8] {
     match c.trade_status(i) {
+        TradeStatus::Manual => b"Handbetrieb",
         TradeStatus::Free => b"Nicht zugewiesen",
         TradeStatus::Expedition => b"Expedition",
         TradeStatus::Freight => b"Warentransport",
@@ -25,10 +26,7 @@ fn status(c: &Campaign, i: usize) -> &'static [u8] {
 
 fn destination(run: &Replay, i: usize) -> Option<Node> {
     let f = run.campaign()?.ship_port(i)?;
-    run.logistics()?
-        .depots()
-        .find(|d| d.flag == f)
-        .map(|d| d.position)
+    run.logistics()?.building(f).map(|d| d.position)
 }
 
 fn route_status(c: &Campaign, id: u32) -> (&'static [u8], usize, u8) {
@@ -93,7 +91,7 @@ impl Desk<'_> {
             )),
         );
     }
-    pub(super) fn register_status(&mut self, win: &Window, c: &Campaign, count: usize) {
+    pub(super) fn register_status(&mut self, win: &Window, c: &Campaign) {
         let mut text = Vec::new();
         if let Some(id) = c.assigned_route(win.page) {
             text = label(&self.ui.art, c, NameTarget::Route(id));
@@ -101,11 +99,6 @@ impl Desk<'_> {
         }
         text.extend(status(c, win.page));
         self.maritime_text(&text, win.rect(16, 223, 220, 20), 1);
-        self.label(
-            format!("Ladung {count}/{SHIP_CAPACITY}").as_bytes(),
-            win.rect(146, 246, 94, 26),
-            false,
-        );
     }
     fn cargo_icon(&mut self, item: StockItem, at: Point) {
         let art = &self.ui.art;
@@ -149,7 +142,12 @@ impl Desk<'_> {
             }
         }
         let mut activity = status(c, i).to_vec();
-        if let Some(p) = destination(run, i) {
+        let berth = || {
+            let l = run.logistics()?;
+            l.building(c.moored(run.network(), l, i)?)
+                .map(|b| b.position)
+        };
+        if let Some(p) = destination(run, i).or_else(berth) {
             activity.extend(if c.ships()[i].sailing() {
                 b" > "
             } else {
@@ -191,12 +189,20 @@ impl Desk<'_> {
             return;
         };
         let art = &self.ui.art;
+        if e.port_name {
+            self.name_panel(win, e);
+            return;
+        }
+        if let Some(v) = &e.captain {
+            self.vessel(win, e, v, run, c);
+            return;
+        }
         let route = e.route(c);
         let Rect(x, y, w, h) = e.chart();
         let map = win.rect(x, y, w, h);
         let mid = map.center().0;
         let mut tip = Vec::new();
-        let mut name_buttons = Vec::new();
+
         if e.page == Page::Overview {
             self.sea_chart(win, e, run, map);
             let cols = e.columns();
@@ -303,8 +309,7 @@ impl Desk<'_> {
             let enabled = e.enabled(run, ctl);
             let (down, over) = self.ui.desktop.state(View::Trade, part);
             let down = down && enabled;
-            if matches!(ctl, SaveName | CancelName) {
-                name_buttons.push((ctl, r, down, over));
+            if matches!(ctl, SaveName | CancelName | ResetName) {
                 return;
             }
             if over {
@@ -514,34 +519,16 @@ impl Desk<'_> {
                 }
                 _ => return,
             };
-            self.maritime_text(text, r, if down { 3 } else { 1 });
+            if matches!(ctl, Edit | Pause | Remove) || ctl == NameRoute && e.draft.is_none() {
+                self.button_label(text, r, down);
+            } else {
+                self.maritime_text(text, r, if down { 3 } else { 1 });
+            }
             if !enabled {
                 self.tint(r, &self.gfx.panel_shade);
             }
         });
-        if let Some(n) = &e.naming {
-            let panel = Rect(mid - 141, win.area.1 + 164, 282, 123);
-            self.frame(panel, "patter01");
-            self.label(b"Name \x84ndern", panel.offset(36, 1, 210, 20), false);
-            let field = panel.offset(14, 32, 254, 36);
-            self.bevel(field, 2, true, n.selected);
-            self.maritime_text(&n.text, field, 1);
-            let cursor =
-                mid - width(&art.font, &n.text) / 2 + width(&art.font, &n.text[..n.cursor]);
-            self.label(b"|", Rect(cursor - 3, field.1, 7, 36), false);
-            for (ctl, r, down, over) in name_buttons {
-                self.bevel(r, 0, down, over);
-                self.label(
-                    if ctl == SaveName {
-                        b"\x9abernehmen"
-                    } else {
-                        b"Abbrechen"
-                    },
-                    r,
-                    false,
-                );
-            }
-        }
+        self.name_panel(win, e);
         if e.paused {
             tip = b"Pause - P zum Fortsetzen".to_vec();
         }
@@ -567,5 +554,43 @@ impl Desk<'_> {
             );
         }
     }
+    fn name_panel(&mut self, win: &Window, e: &Editor) {
+        use Control::*;
+        if let Some(n) = &e.naming {
+            let art = &self.ui.art;
+            let (x, y) = e.name_center();
+            let panel = win.rect(x - 141, y, 282, 123);
+            let mid = panel.center().0;
+            if !e.port_name {
+                self.frame(panel, "patter01");
+                self.label(b"Name \x84ndern", panel.offset(36, 1, 210, 20), false);
+            }
+            let field = panel.offset(14, 32, 254, 36);
+            self.bevel(field, 2, true, n.selected);
+            self.maritime_text(&n.text, field, 1);
+            let cursor =
+                mid - width(&art.font, &n.text) / 2 + width(&art.font, &n.text[..n.cursor]);
+            self.label(b"|", Rect(cursor - 3, field.1, 7, 36), false);
+            win.buttons(art, |part, r, _, _| {
+                let Part::Route(ctl @ (SaveName | CancelName | ResetName)) = part else {
+                    return;
+                };
+                let (down, over) = self.ui.desktop.state(win.view, part);
+                self.bevel(r, 0, down, over);
+                self.label(
+                    if ctl == SaveName {
+                        b"\x9abernehmen"
+                    } else if ctl == ResetName {
+                        b"Standard"
+                    } else {
+                        b"Abbrechen"
+                    },
+                    r,
+                    false,
+                );
+            });
+        }
+    }
 }
 mod chart;
+mod vessel;

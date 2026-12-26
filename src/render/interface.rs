@@ -520,8 +520,10 @@ impl Interface {
                     if let Some(e) = win.trade.as_mut() {
                         e.paused = self.paused;
                         e.refresh(run);
+                        win.view != View::PortName || e.naming.is_some()
+                    } else {
+                        true
                     }
-                    true
                 }
             };
             removed_target |= !valid && Some(index) == target;
@@ -562,6 +564,11 @@ impl Interface {
                 _ => None,
             })?
             .page;
+        if button == 15 && ships.get(*page).is_some() {
+            let ship = *page;
+            self.open_vessel(run, ship);
+            return None;
+        }
         if button == 14 {
             let ship = *page;
             self.open_trade(run, None, Some(ship));
@@ -732,9 +739,9 @@ impl Interface {
                     }
                 }
                 Action::Follow => m.follow_next(run),
-                Action::Trade => {
+                Action::RenameHarbor => {
                     let port = m.node;
-                    self.open_trade(run, Some(port), None);
+                    self.rename_harbor(run, port);
                 }
                 Action::HouseLabels => {
                     let show = !(self.house_names || self.house_status);
@@ -942,7 +949,7 @@ impl Interface {
                     .chain(ring.map(|d| world.neighbour(n, d)))
                     .find_map(|at| c.ships().iter().position(|v| v.position() == at))
                 {
-                    self.open_register(run, i);
+                    self.open_vessel(run, i);
                     return None;
                 }
             }

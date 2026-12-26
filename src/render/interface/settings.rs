@@ -18,6 +18,8 @@ pub(super) enum View {
     Transport,
     Fleet,
     Trade,
+    Vessel,
+    PortName,
     Post,
     Mission,
     Goods,
@@ -95,7 +97,7 @@ impl Window {
             Productivity => 147,
             Military => 176,
             Transport => 189,
-            Fleet | Trade => 187,
+            Fleet | Trade | Vessel | PortName => 187,
             Post => 179,
             Mission => 180,
             Goods => 174,
@@ -200,6 +202,7 @@ impl Window {
             return;
         }
         if self.view == Fleet {
+            add(Ship(15), self.rect(146, 246, 94, 26), 0, 0);
             add(Ship(14), self.rect(16, 246, 128, 26), 0, 0);
             add(Info, self.rect(18, 190, 30, 32), 3, 504);
             for (i, id) in [84, 85, 86, 87, 89].into_iter().enumerate() {
@@ -491,7 +494,7 @@ pub(super) struct Desktop {
     passive: bool,
     pub tip: Option<usize>,
     drag: Point,
-    positions: [Option<Point>; 22],
+    positions: [Option<Point>; 24],
     pub minimap: Minimap,
     pub ship: Option<u8>,
     pub route: Option<super::trade::Control>,
@@ -533,6 +536,8 @@ impl Desktop {
             Mission => 19,
             Trade => 20,
             Map => 21,
+            Vessel => 22,
+            PortName => 23,
         }
     }
     pub fn front(&self) -> Option<&Window> {
@@ -630,6 +635,8 @@ impl Desktop {
             Productivity => (246, 376),
             Military => (168, 298),
             Transport => (166, 333),
+            Vessel => (360, 424),
+            PortName => (282, 123),
             Fleet => (252, 285),
             Trade => (self.size.w - 8, self.size.h - 8),
             Post => (252, 284),
@@ -660,7 +667,7 @@ impl Desktop {
             ),
             height: h,
             ship_controls: 0,
-            trade: (view == Trade).then(Box::default),
+            trade: matches!(view, Trade | Vessel | PortName).then(Box::default),
             folded: false,
         }));
     }

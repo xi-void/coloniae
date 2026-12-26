@@ -7,7 +7,9 @@ and the scope of actual campaign play.
 
 The 26 December [route amendment](M013_TRADE_ROUTES.md) adds explicit
 two-port service. [M014](M014_MARITIME_VERIFICATION.md) extends it to
-ordered cycles. This report describes the original automatic mode,
+ordered cycles. A [manual order](M013_TRADE_ROUTES.md#one-off-transport)
+takes only the chosen ship out of dispatch. The other ships remain eligible.
+This report describes the original automatic mode,
 which continues on seas without a route. Both use the same
 [shared hold and timing](M013_TRADE_EVIDENCE.md).
 
@@ -67,6 +69,12 @@ incorporated from that project.
   This cross-check supplies no rule for deciding whether a ship may land.
 * The comparisons were static. No secondary program was benchmarked.
   All Rust changes are independent and publishing remains disabled.
+
+**Later M014 warehouse behavior.** Once ordinary cargo reaches storage,
+local factories can request it on the next freight turn. Queued and
+in-transit loads each count once against the receiver's slots.
+[Roman IV measurements](M014_REPLENISHMENT.md) cover a manual shipment
+of ore and an independent coal supply on the same roads.
 
 ## Existing implementation and new custody transitions
 

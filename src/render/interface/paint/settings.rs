@@ -4,6 +4,28 @@ use super::super::options::{Control, ROWS};
 use super::*;
 
 impl Desk<'_> {
+    // The map hotspot sits near the waterline. Align the visible sail and
+    // hull to the portrait area without changing the map's sprite origin.
+    pub(super) fn ship_portrait(&mut self, area: Rect) {
+        let Some(ship) = &self.gfx.boats[12] else {
+            return;
+        };
+        let Some(first) = ship.spans.first() else {
+            return;
+        };
+        let (mut left, mut right) = (first.x, first.x);
+        let (mut top, mut bottom) = (first.y, first.y);
+        for span in &ship.spans {
+            left = left.min(span.x);
+            right = right.max(span.x + span.len as i32);
+            top = top.min(span.y);
+            bottom = bottom.max(span.y + 1);
+        }
+        let dx = area.0 + (area.2 - (right - left)) / 2 - left;
+        let dy = area.1 + (area.3 - (bottom - top)) / 2 - top;
+        self.sprite(ship, (dx, dy));
+    }
+
     pub(super) fn settings(
         &mut self,
         win: &super::super::settings::Window,
@@ -37,6 +59,8 @@ impl Desk<'_> {
                     | View::Production
                     | View::Productivity
                     | View::Trade
+                    | View::Vessel
+                    | View::PortName
             ) {
                 "patter01"
             } else {
@@ -89,6 +113,19 @@ impl Desk<'_> {
                 let red = control != minimap::Control::Zoom;
                 self.bevel(r, usize::from(red), down, hover);
                 self.clipped_sprite(&art.icons[&icon], r, r.center(), 128);
+                return;
+            }
+            if part == Part::Ship(15) {
+                self.gold_button(r, down, hover);
+                if let Some(c) = run.campaign().filter(|_| vessel.is_some()) {
+                    self.maritime_text(
+                        format!("Ladung {}/40", c.manifest(win.page).len()).as_bytes(),
+                        r,
+                        if down { 3 } else { 1 },
+                    );
+                } else {
+                    self.tint(r, &self.gfx.panel_shade);
+                }
                 return;
             }
             if part == Part::Ship(14) {
@@ -157,13 +194,14 @@ impl Desk<'_> {
                     );
                     let panel = rect(11, 21, 230, 162);
                     let count = format!("{}/{}", win.page + 1, c.ships().len());
-                    self.maritime_text(&name, panel.offset(19, 18, 151, 20), 26);
-                    self.maritime_text(count.as_bytes(), panel.offset(170, 18, 42, 20), 26);
-                    if let Some(shape) = &self.gfx.boats[12] {
-                        self.sprite(shape, (panel.0 + 126, panel.1 + 97));
-                    }
+                    self.maritime_text(&name, panel.offset(19, 15, 151, 16), 26);
+                    self.maritime_text(count.as_bytes(), panel.offset(170, 15, 42, 16), 26);
                     let mut cargo = c.manifest(win.page);
-                    self.register_status(win, c, cargo.len());
+                    // Bottom-align the 16-place rows. One row fits below
+                    // the centered portrait, additional rows share its space.
+                    let last_row = cargo.len().saturating_sub(1) as i32 / 16;
+                    self.ship_portrait(panel.offset(0, 0, panel.2, panel.3 - 14 * last_row));
+                    self.register_status(win, c);
                     cargo.sort_by_key(|item| match item {
                         StockItem::Ware(m) => *m as usize,
                         StockItem::Worker(j) => {
@@ -176,7 +214,7 @@ impl Desk<'_> {
                     });
                     for (i, item) in cargo.into_iter().enumerate() {
                         let x = panel.0 + 40 + 10 * (i as i32 % 16);
-                        let y = panel.1 + 108 + 14 * (i as i32 / 16);
+                        let y = panel.1 + 136 - 12 * (last_row - i as i32 / 16);
                         match item {
                             StockItem::Ware(m) => {
                                 self.slot(2200 + self.gfx.carry[m as usize], (x, y))
@@ -300,7 +338,13 @@ impl Desk<'_> {
             | View::Buildings
             | View::Inventory
             | View::Productivity => unreachable!(),
-            View::Map | View::Main | View::Midi | View::Quit | View::Trade => {}
+            View::Map
+            | View::Main
+            | View::Midi
+            | View::Quit
+            | View::Trade
+            | View::Vessel
+            | View::PortName => {}
         }
         let tip = match win.view {
             View::Tools => Some(rect(11, 364, 144, 16)),

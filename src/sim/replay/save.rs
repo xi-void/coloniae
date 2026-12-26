@@ -24,6 +24,7 @@ const EVACUATION: u16 = 10;
 const MARITIME: u16 = 11;
 const TRADE: u16 = 12;
 const ITINERARIES: u16 = 13;
+const DIRECT: u16 = 14;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -439,7 +440,17 @@ impl Save {
                     .pending
                     .values()
                     .any(|cmd| matches!(cmd, Command::Maritime(_)));
-                if let Some(pair) = legacy.then(|| trade.pairs()).flatten() {
+                let direct = !trade.manual.is_empty() || self.pending.values().any(|cmd| {
+                    matches!(cmd, Command::Maritime(m) if matches!(m.as_ref(), crate::logistics::campaign::MaritimeOrder::Transport(..)))
+                });
+                if direct {
+                    (
+                        DIRECT,
+                        codec()
+                            .serialize(&(state, trade, &trade.manual))
+                            .map_err(invalid)?,
+                    )
+                } else if let Some(pair) = legacy.then(|| trade.pairs()).flatten() {
                     (TRADE, codec().serialize(&(state, pair)).map_err(invalid)?)
                 } else {
                     (
@@ -491,9 +502,10 @@ impl Save {
                 | MARITIME
                 | TRADE
                 | ITINERARIES
+                | DIRECT
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 13"
+                "unsupported native save version {version}, expected 1 through 14"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -504,34 +516,43 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
-        let (version, payload, maritime) = if matches!(version, MARITIME | TRADE | ITINERARIES) {
-            let [inner, a, b, c, d, rest @ ..] = payload else {
-                return Err(invalid("truncated maritime records"));
-            };
-            let inner = u16::from(*inner);
-            if !(CAMPAIGN..=EVACUATION).contains(&inner) {
-                return Err(invalid("invalid maritime inner version"));
-            }
-            let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
-            let (extra, body) = rest
-                .split_at_checked(len)
-                .ok_or_else(|| invalid("bad maritime length"))?;
-            let records = if version == TRADE {
-                let (freight, old): (_, crate::logistics::campaign::LegacyTrade) =
-                    codec().deserialize(extra).map_err(invalid)?;
-                (freight, old.into())
-            } else if version == ITINERARIES {
-                codec().deserialize(extra).map_err(invalid)?
+        let (version, payload, maritime) =
+            if matches!(version, MARITIME | TRADE | ITINERARIES | DIRECT) {
+                let [inner, a, b, c, d, rest @ ..] = payload else {
+                    return Err(invalid("truncated maritime records"));
+                };
+                let inner = u16::from(*inner);
+                if !(CAMPAIGN..=EVACUATION).contains(&inner) {
+                    return Err(invalid("invalid maritime inner version"));
+                }
+                let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+                let (extra, body) = rest
+                    .split_at_checked(len)
+                    .ok_or_else(|| invalid("bad maritime length"))?;
+                let records = if version == DIRECT {
+                    let (freight, mut trade, manual): (
+                        _,
+                        crate::logistics::campaign::TradeState,
+                        _,
+                    ) = codec().deserialize(extra).map_err(invalid)?;
+                    trade.manual = manual;
+                    (freight, trade)
+                } else if version == TRADE {
+                    let (freight, old): (_, crate::logistics::campaign::LegacyTrade) =
+                        codec().deserialize(extra).map_err(invalid)?;
+                    (freight, old.into())
+                } else if version == ITINERARIES {
+                    codec().deserialize(extra).map_err(invalid)?
+                } else {
+                    (
+                        codec().deserialize(extra).map_err(invalid)?,
+                        Default::default(),
+                    )
+                };
+                (inner, body, Some(records))
             } else {
-                (
-                    codec().deserialize(extra).map_err(invalid)?,
-                    Default::default(),
-                )
+                (version, payload, None)
             };
-            (inner, body, Some(records))
-        } else {
-            (version, payload, None)
-        };
         let (version, payload, destroyed, searched) = if version == EVACUATION {
             let [inner, destroyed, searched, rest @ ..] = payload else {
                 return Err(invalid("truncated evacuation records"));

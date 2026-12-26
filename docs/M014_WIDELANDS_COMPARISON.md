@@ -352,3 +352,30 @@ pooled combat low fell from 24 to 21 FPS, with spikes at ownership
 changes. These [physical results](M014_VERIFICATION.md#physical-x11-results)
 favor profiling the object pass and conquest frames independently before
 changing either movement timing or scheduler policy.
+
+## Production input queues
+
+**Secondary-reference behavior.** Same Widelands revision and licensing as
+above. `economy/input_queue.cc:49–64,123–130` maintains a request per
+input, subtracts filled stock from the target and accounts for transfers
+already underway. `economy/request.cc:274–324,380–421` separates timing
+and priority from the count of active transfers. The economy looks for
+available suppliers, groups equivalent flags and compares transport
+costs. It rechecks supply when accepting a match
+(`economy/economy.cc:739–849,899–980`). This allows replenishment while an
+earlier delivery is moving. Its districts, preference weights, timing
+and eligibility rules belong to Widelands.
+
+At the pinned RttR revision `libs/s25main/buildings/nobUsual.cpp:260–298,
+318–329,389–429` also tracks ordered shipments by ware, rotates the
+input considered for an order and requests supplies after consumption.
+See the [RttR license notes](RTTR_COMPARISON.md#scope-and-provenance).
+No external code, thresholds or timing constants were imported.
+
+**Native decision.** Use the existing per-material consumer index and
+warehouse exit phase. The missing quantity already excludes every live
+delivery. Limit queued orders at the supplying end and let different
+materials and previous departures proceed independently. This avoids
+serializing a long ore journey behind an unrelated coal delivery and
+avoids materializing every empty slot as a warehouse reservation. See
+[measurements and limitations](M014_REPLENISHMENT.md).

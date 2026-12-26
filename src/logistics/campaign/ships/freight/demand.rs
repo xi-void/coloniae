@@ -169,12 +169,46 @@ impl Fleet {
             return;
         }
 
+        // A dedicated hold cannot serve automatic orders, even at rest.
+        // If the last carrier was taken over, also release unclaimed stock
+        // on its lanes. Deliveries already aboard still run to completion.
+        let mut lanes = Vec::new();
+        let mut withdrawn = BTreeSet::new();
+        for &from in &ports {
+            let a = l.store(from).position;
+            if self.managed_sea(net, a) {
+                continue;
+            }
+            for &to in &ports {
+                let b = l.store(to).position;
+                if from == to || !self.same_sea(net, a, b) {
+                    continue;
+                }
+                let serves = |i: usize| {
+                    let v = &self.vessels[i];
+                    !v.expedition
+                        && !v.loading()
+                        && self.can_dock(net, v.position(), a)
+                        && self.can_dock(net, v.position(), b)
+                };
+                if (0..self.vessels.len()).any(|i| !self.trade.manual.contains_key(&i) && serves(i))
+                {
+                    lanes.push(Lane { from, to });
+                } else if self.trade.manual.keys().copied().any(serves) {
+                    withdrawn.insert(Lane { from, to });
+                }
+            }
+        }
+
         let needs = self.needs(l, net);
         let mut open: BTreeMap<_, _> = needs
             .iter()
             .map(|r| (key(r.gate, r.item), r.units))
             .collect();
         let mut claim = |s: &Shipment| {
+            if withdrawn.contains(&s.lane) {
+                return false;
+            }
             if s.export {
                 return true;
             }
@@ -204,24 +238,6 @@ impl Fleet {
             l.accepts(s.lane.to, s.cargo.item()) && s.still_wanted(net, l) && claim(s)
         });
 
-        let mut lanes = Vec::new();
-        for &from in &ports {
-            for &to in &ports {
-                let a = l.store(from).position;
-                let b = l.store(to).position;
-                if from != to
-                    && self.same_sea(net, a, b)
-                    && !self.managed_sea(net, a)
-                    && self.vessels.iter().any(|v| {
-                        !v.expedition
-                            && self.can_dock(net, v.position(), a)
-                            && self.can_dock(net, v.position(), b)
-                    })
-                {
-                    lanes.push(Lane { from, to });
-                }
-            }
-        }
         if lanes.is_empty() {
             return;
         }

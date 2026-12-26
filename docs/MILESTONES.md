@@ -271,6 +271,12 @@ The [maritime follow-up](M014_MARITIME_VERIFICATION.md) extends the M013
 two-port service to named cyclic routes with through cargo, a strategic
 chart, draft editing and v13 continuation. It also covers validated
 in-game replacement across maps and campaigns.
+The [manual transport follow-up](M014_MANUAL_VERIFICATION.md) adds
+independent holds and orders, ship controls and v14 saves.
+The [warehouse follow-up](M014_REPLENISHMENT.md) lets production
+inputs replenish independently over long roads and restores a compact
+harbor window. [Review checks](M014_REPLENISHMENT.md#final-review)
+cover competing arrivals and expedition pickups.
 
 **Native release under review.** The control is the M013 toolbar revision, including maritime
 trade. See the [design](PATHFINDING_AND_MOVEMENT.md), [Widelands comparison](M014_WIDELANDS_COMPARISON.md)

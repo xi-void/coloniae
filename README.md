@@ -13,8 +13,12 @@ timing errors or performance bottlenecks get in the way. We document those decis
 **[Ship construction and seafaring](docs/M013_SEAFARING.md)** are playable
 in the Roman campaign. Build a harbor, switch the Werft to ships and
 send an expedition from the **Schiffsregister**. Shipping starts
-automatically. To take control on a sea, open **Handelsrouten** in a
-harbor or the register. Click the harbors in sailing order. Choose a stop,
+automatically. Click a ship on the water or select **Ladung** in
+the register. For a single delivery, choose **Waren verschiffen**,
+a loading port, vessel, cargo, destination and unloading policy.
+[Manual orders](docs/M013_TRADE_ROUTES.md#one-off-transport)
+affect just that ship. To take control on a sea, open **Handelsrouten**
+from a ship or the register. Click the harbors in sailing order. Choose a stop,
 open **Ladung** and select the receiving harbor and goods. Click **Zur Karte**,
 then **Übernehmen** and **Schiff hinzufügen**. The last stop leads back to
 the first. See [trade controls and examples](docs/M013_TRADE_ROUTES.md)
@@ -412,6 +416,7 @@ before saving. Viewers and diagnostic demos have no file dialog.
 
 Automatic maritime work uses [v11](docs/NATIVE_SAVES.md#maritime-extension-v11).
 Player routes support [v12](docs/NATIVE_SAVES.md#trade-routes-v12) and [v13](docs/NATIVE_SAVES.md#maritime-itineraries-v13).
+Manual vessels and queued one-off orders use [v14](docs/NATIVE_SAVES.md#manual-vessels-v14).
 Settlement settings, signs and land expeditions use the [v4 save extension](docs/NATIVE_SAVES.md#player-interaction-extension-v4).
 Waiting scout and geologist orders use [v5](docs/NATIVE_SAVES.md#pending-specialist-requests-v5).
 Traffic or wildlife uses [v6](docs/NATIVE_SAVES.md#traffic-and-wildlife-v6).
@@ -422,7 +427,7 @@ the historical charts, Post and configured free games.
 [Version 9](docs/NATIVE_SAVES.md#combat-extension-v9) preserves timed
 encounters, rival losses and the original architecture of captured posts.
 [Version 10](docs/NATIVE_SAVES.md#evacuation-extension-v10) preserves HQ
-loss, wandering survivors and fading skeletons. This build reads v1–v10. Keep an older backup to play again on an earlier build.
+loss, wandering survivors and fading skeletons. This build reads v1–v14. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -772,6 +777,9 @@ export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 # S2_SEAFARING_SAVE optionally points to a private Roman IV copy at tick 6733, CRC32 b4776bde.
 # Optional S2_TRADE_SAVE takes a developed private four-port Roman IV continuation.
 # S2_ARCHIPELAGO_SAVE takes the v12 five-port continuation at tick 316004.
+# S2_DIRECT_SAVE takes the private three-service Roman IV v13 copy at tick 316234.
+# S2_INPUT_SAVE takes an isolated Roman IV v14 copy at tick 69972, CRC32 ab58276d.
+# S2_INPUT_TICKS=100000 S2_INPUT_TRACE=1 cargo test --release --locked --lib roman_iv_input_trace -- --ignored --nocapture
 # S2_EXPEDITION_SAVE and S2_SERVICE_SAVE exercise the Roman IV map at ticks 21629 and 36363.
 cargo test --release --locked -- --include-ignored --nocapture
 S2_MARITIME_SOAK=1 cargo test --release --locked --lib sustained_iron_ore_route -- --nocapture
@@ -803,7 +811,12 @@ with `S2_RATES=1,8` and set `S2_TRACE_FRAMES=1` to print per-frame
 timings and simulation ticks after each sample. Set `S2_PAN_SAVE` to a
 copy of a native campaign save for `campaign-pan` and `minimap-pan`.
 Both start at the home headquarters and pan seven pixels per frame.
-The second opens the Landkarte before measuring.
+The second opens the Landkarte before measuring. For the individual
+ship, set `S2_PAN_SAVE` and `S2_DOCK_SAVE` to the same copy with an idle
+manual ship in port. Use `S2_CASES=campaign-pan,ship-pan,load-pan,course-pan`
+to compare [manual freight windows](docs/M014_MANUAL_VERIFICATION.md).
+See the [Roman IV warehouse trace](docs/M014_REPLENISHMENT.md) for
+smelter utilization, supplier queues and pacing on the same save.
 
 ```sh
 S2_FRAMES=120 S2_CASES=fresh,medium,pan cargo test --release --locked --lib frame_matrix -- --ignored --nocapture

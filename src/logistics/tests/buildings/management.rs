@@ -236,10 +236,10 @@ fn one_coin_trains_one_per_rank_and_reopens_demand_on_new_arrivals() {
     assert_eq!(l.production_stats().used[Coin as usize], 1);
     assert_eq!(l.production_stats().promotions, 4);
     l.depot.stock.wares[Coin as usize] = 1;
-    l.request_inputs(run.network());
+    l.request_nonindustrial(run.network());
     assert!(l.requests.is_empty());
     assert!(l.manage(0, Manage::Coins(f, true)));
-    l.request_inputs(run.network());
+    l.request_nonindustrial(run.network());
     assert_eq!(l.requests.len(), 1);
     l.works.check_demand();
 }
