@@ -1795,3 +1795,118 @@ interrupted carrier to a helper or lose the equipped ware. This does
 not establish reliable recovery of a boat and its freight. No matched
 DOS runtime trace establishes the precise failure timing, source ties
 or doorway overlap. See [the deliberate recovery rules](DEVIATIONS.md#m014--waterway-service).
+
+## M015 · Catapults
+
+Reconstructed German Gold handlers below are relative to the local
+`sources/game` tree unless indicated. See the [native rules](M015_CATAPULTS.md)
+and [verification record](M015_VERIFICATION.md). File positions refer to
+the inspected edition. No executable data is included.
+
+### Verified original behavior
+
+* `gametabs.cpp:262–285`, `priority.cpp:81` and the installed German
+  building and weight records (file offsets `0x1cb60c + 27 × 31` and
+  `0x1cb329 + 31`) identify type 31, medium plot, work group, helper,
+  no tool, four boards, two construction stones, four stone input
+  spaces, two work steps and input weight 80. `buildings.cpp:720–778,
+  1385–1405, 1491–1520` separates receipt, ordered quantities and
+  staffing. See also `orders.cpp:603–651`.
+* `buildings.cpp:122–148, 1621–1727, 2008–2053` traces military search,
+  selection and start. Search up to radius 12 without the center or a
+  same-land restriction. Visit successive hex rings from their northwest
+  corner, clockwise starting east. The original collects up to five
+  ready, manned military buildings and randomly indexes that list.
+  A selected own building can veto the start. There is no threat score,
+  player ranking, visibility test or alliance check. Catapult work bypasses
+  the diplomatic path of a conventional attack. M015 deliberately changes
+  the candidate set as documented in [deviations](DEVIATIONS.md#m015--catapults).
+* `random.cpp:76–100` and `StartCatapult` establish a draw even for one
+  candidate, nominal 70% with an inclusive 0–100 comparison, and on
+  failure a random adjacent hex. Commit a stone only after a start is
+  possible. `helpers.cpp:91–115` selects direction using doubled odd-row
+  coordinates with horizontal ties.
+* `buildings.cpp:790–811, 1240–1280` and `trans.cpp:1100–1167`
+  distinguish the building work pulse from the shot update. Stop gates
+  new work. Two work pulses finish the cycle and the following pulse
+  can start the next. `shots.cpp:49–84` counts 22 aiming updates including
+  the start tick, 48 flight samples and four dust poses. Check the
+  actual landing tile once when flight ends and report a building hit
+  to its owner. Empty ground can receive
+  decoration. Misses remain physical shots.
+* `HitBuilding` (0x2eeb4, `buildings.cpp:1733–1754`) checks the current
+  building and handles ready, manned military posts.
+  `GARRISON::Weakest` (0x399c9) and `Leave` (0x391ad) remove one
+  lowest present rank. In `garrison.cpp:181–187,538–550`, the rank
+  bucket and total both fall. `playerst.cpp:125–141` then subtracts one
+  job and one figure from the player before the empty check removes the
+  building. `buildings.cpp:393–439,488–520` evacuates only the remaining
+  rank buckets. All are zero for the last defender. Incoming soldiers
+  have a separate count in `include/garrison.hpp`.
+  `ARMY::TakeSoldier` (0x3b0f3) has already taken
+  a gate defender outside. No field victory or treaty change follows
+  from the stone. No soldiers inside leads to `TRANS::RemoveAt`
+  (0x266ba), `BUILDINGS::Remove` (0x2cce7), `DetachSoldiers` (0x302de)
+  and `OWNER::ReleaseLand` (0x3eb28). This is a loss of influence.
+  No civilian conquest or inventory award is involved.
+* `buildings.cpp:101–111, 1710–1720`, `mapdraw.cpp:698–705, 769–781`
+  and `mapview.cpp:1652–1686` separate building poses and the final
+  projectile overlay. The installed signed launch offsets begin at
+  `0x1cb180`, with a further six-pixel vertical adjustment. Directional
+  building animation replaces the idle pose 1776. The installed
+  `ROM_ANIM.DAT` has 28 poses per direction starting at 3206 with
+  stride 30. The map set supplies 3100 (stone), 3101 (shadow) and
+  3102–3105 (dust). Integer projection uses a 50-pixel parabola and
+  dust retains the last flight position. `bldwin.cpp:418–433, 842–911`
+  distinguishes input slots from production controls and yield.
+  `mailbox.cpp:60` covers the hit notice.
+
+### Impact scenery and sound
+
+**Verified original behavior.** `SHOTS::Update` (`shots.cpp:65–78`)
+uses the live building first, then the empty map-object word. The latter
+branch writes `OBJ_DECOR | 3` directly. It does not roll another random
+number or test road, terrain, visibility or why the stone landed there.
+`owner.cpp:51–56` and the installed German executable's nine-byte record
+at `0x1cc4cc + 9 × 3` identify nonblocking small stones with the road
+removal flag clear. `objpics.cpp:63–70,124–131` resolves the picture
+and shadow against the map list at base 500. The installation tests
+resolve 503 and 603 for all three terrain sets. The quarryable class in
+`owner.cpp:188–232` is separate.
+
+`Grow` (`owner.cpp:363–452`) has no decoration countdown. Road creation
+calls `ClearDecor` (`trans.cpp:393`, `owner.cpp:130–136`). The flag
+and building writers replace the object outright (`trans.cpp:262,313,622`).
+Tree, field and sign writers do the same (`owner.cpp:116–118,242,293–301`).
+The eligibility checks in `sites.cpp:251–332,615–627,782–793` allow
+nonblocking decorations. `gamefile.cpp:389–392,427–428` and
+`world.cpp:145–149,190–242,249–280` retain the object planes in the
+saved world. This supports ordinary persistence until replacement.
+
+**Verified silence on the inspected paths.** `gamectl.cpp:244–254`
+binds the shared building animations. `anims.cpp:138–169` advances the
+counter before reading an instruction and handles sound opcode 4.
+Each of the six installed `ROM_ANIM.DAT` catapult counters contains
+28 literal pictures followed by END. None calls a subroutine or emits
+a sound. The start, shot update, hit, overlay and decoration handlers
+also have no direct firing or impact cue. This includes the transition
+from flight to dust. The affected player's `MSG_HIT` uses the ordinary
+message sound 64 (`mailbox.cpp:60,202–242`, `desktop.cpp:1037–1053`).
+Visible fire has its own phase-zero sound 46 (`objpics.cpp:79–91`,
+`mapview.cpp:1111–1145`). Neither is a projectile sound.
+
+### Observed original behavior
+
+In German Gold 1.51 under DOSBox, a controlled Roman II save on a
+disposable copy with three stones showed three lit spaces and a fourth
+dark one. The helper, information, demolition and jump buttons were
+present. There was no percentage or production toggle. This isolated
+window check does not establish combat timing or an audible launch.
+
+### Inference and remaining uncertainty
+
+Start-to-start timing of 144 native ticks and impact age 69 follow
+from the work and shot call order. The terrain cases above follow
+from the object-slot check. Timing, audible playback, seam trajectories,
+clipping, collateral drift and
+an interrupted duel still lack matched DOS frame or audio traces.

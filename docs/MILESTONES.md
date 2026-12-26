@@ -1,9 +1,10 @@
 # Milestone roadmap
 
-**[M014 movement and logistics](M014_VERIFICATION.md) is implemented and under review.**
+**[M015 siege warfare](M015_VERIFICATION.md#final-review) is implemented.**
+[M014 movement and logistics](M014_VERIFICATION.md) is complete.
 [M013](M013_VERIFICATION.md) campaign acceptance and outstanding presentation
 checks continue independently, including [shipping](M013_SEAFARING_VERIFICATION.md).
-[Siege warfare and AI](#upcoming-vanilla-work) precede [optional extensions](#future-extension-work).
+[AI development](#upcoming-vanilla-work) precedes [optional extensions](#future-extension-work).
 
 | Priority | What counts as complete |
 |---|---|
@@ -285,7 +286,7 @@ The [M014 supply comparison](M014_CONTINUOUS_SUPPLY.md) checks
 independent warehouse launches, event-driven matching, shared mine meals,
 competing routes and v14 continuation before the M015 siege work.
 
-**Native release under review.** The control is the M013 toolbar revision, including maritime
+**Native release complete.** The control is the M013 toolbar revision, including maritime
 trade. See the [design](PATHFINDING_AND_MOVEMENT.md), [Widelands comparison](M014_WIDELANDS_COMPARISON.md)
 and [verification record](M014_VERIFICATION.md).
 The release uses reusable search storage, mode-specific connectivity,
@@ -316,16 +317,20 @@ evidence, automated regressions, interactive verification and tested native
 release specified in the plan. Investigate unexplained route, timing or
 economic differences before sign-off. Keep extension development separate.
 
+## M015 · Catapults, siege warfare and territorial consequences
+
+[Automatic catapults](M015_CATAPULTS.md) use physical stone supply,
+random selection from all eligible foreign posts within twelve rings,
+independent airborne shots, weakest-rank casualties and normal destruction
+and territorial loss. Alliances neither protect posts nor break under
+bombardment. Empty landing nodes retain inert stones until replacement.
+[Verification](M015_VERIFICATION.md) tracks actual military population,
+the last defender and the scenery across saves. It uses Roman IV save 34
+as the primary continuation and a controlled Roman V *Im Ödland* frontier
+as an additional check. Manual acceptance and remaining DOS comparisons
+are open. Civilian capture and inventory transfers remain outside vanilla.
+
 ## Upcoming vanilla work
-
-### M015 · Catapults, siege warfare and territorial consequences
-
-Use the planned Roman V *Im Ödland* (MISS204.WLD) checkpoint to reproduce
-fire from an operational catapult against reachable enemy fortifications.
-Trace target selection, supplies, projectiles, impact and post destruction
-against Gold. Verify border and road changes, remaining garrisons and loads
-across a save in flight. Keep civilian capture and inventory transfer out
-of vanilla. The checkpoint and these changes are outside M014.
 
 ### M016 · AI development, economic planning and expansion
 

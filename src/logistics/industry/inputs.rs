@@ -144,7 +144,7 @@ impl Logistics {
         for id in &self.requests {
             let w = &self.wares[id];
             if w.to_building
-                && !matches!(w.material, Material::Coin | Material::Stone)
+                && w.material != Material::Coin
                 && self
                     .building(w.target)
                     .is_some_and(|b| b.stage == Stage::Ready && b.kind.capacity(w.material) > 0)
@@ -189,7 +189,7 @@ impl Logistics {
         let mut len = 0;
         for m in Material::ALL {
             if changed & (1 << m as usize) != 0
-                && !matches!(m, Material::Coin | Material::Stone)
+                && m != Material::Coin
                 && !self.works.consumers[m as usize].is_empty()
             {
                 wanted[len] = m;
@@ -230,8 +230,10 @@ impl Logistics {
 
         // Protect unpaid construction costs without putting a site's
         // entire bill into the departure FIFO.
-        if orders.iter().any(|o| o.2 == Material::Board) {
-            let m = Material::Board;
+        for m in [Material::Board, Material::Stone] {
+            if !orders.iter().any(|o| o.2 == m) {
+                continue;
+            }
             for &f in &self.works.consumers[m as usize] {
                 let b = &self.works.buildings[&f];
                 if b.stage != Stage::Construction {
@@ -254,11 +256,10 @@ impl Logistics {
                     }
                 }
             }
-            // An unmatchable board order must not affect rotation of
+            // An entirely protected supply must not affect rotation of
             // other goods when rebuilding the index from a cold save.
-            orders.retain(|&(_, f, m)| {
-                m != Material::Board
-                    || !offers[&(net.freight_component(f, &self.load), m)].is_empty()
+            orders.retain(|&(_, f, ware)| {
+                ware != m || !offers[&(net.freight_component(f, &self.load), m)].is_empty()
             });
         }
 

@@ -2160,6 +2160,43 @@ fn automatic_import_covers_its_place_until_released_or_unloaded() {
 }
 
 #[test]
+fn catapult_ammunition_counts_automatic_imports_and_protects_local_stones() {
+    islands(|mut n, mut l, mut c, [a, b, _, _]| {
+        let f = plant_at(&mut n, &mut l, a);
+        l.works.buildings.get_mut(&f).unwrap().kind = BuildingKind::Catapult;
+        l.works.consumers = Default::default();
+        l.works.index(f);
+        let item = Goods(Stone);
+        let lane = Lane { from: b, to: a };
+        l.store_mut(b).stock.wares[Stone as usize] = 4;
+        for _ in 0..4 {
+            c.maritime.freight.stage(&mut l, lane, f, item, false);
+        }
+        c.cover_imports(&n, &mut l);
+        l.store_mut(a).stock.wares[Stone as usize] = 6;
+        l.balance_inputs(&n);
+        assert!(l.requests.is_empty());
+
+        // Release the ship's bookings. One local porter can now reserve a
+        // unit and scheduled exports must leave the other three available.
+        for shipment in c.maritime.freight.waiting.drain(..) {
+            shipment.cargo.store(&mut l, b);
+        }
+        c.cover_imports(&n, &mut l);
+        l.balance_inputs(&n);
+        assert_eq!(l.building(f).unwrap().inbound[Stone as usize], 1);
+        let fleet = &mut c.maritime;
+        fleet.vessels[0].trip.at = Node { x: 12, y: 7 };
+        for order in [Create(AB), Set(1, 0, item, Some(0)), Assign(0, Some(1))] {
+            fleet.trade_order(&n, &mut l, order).unwrap();
+        }
+        fleet.advance_trade(&n, &mut l, true, true);
+        assert_eq!(c.manifest(0), [item; 2]);
+        assert_eq!(l.stock_left(l.store(a), Stone), 3);
+    });
+}
+
+#[test]
 fn automatic_ship_budgets_two_meals_across_three_foods() {
     islands(|mut n, mut l, mut c, [a, b, _, _]| {
         let f = plant_at(&mut n, &mut l, a);

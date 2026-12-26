@@ -365,6 +365,7 @@ fn frame_matrix() {
     }
     for (case, variable) in [
         ("combat", "S2_DISPATCH_SAVE"),
+        ("siege", "S2_SIEGE_SAVE"),
         ("campaign-pan", "S2_PAN_SAVE"),
         ("minimap-pan", "S2_PAN_SAVE"),
         ("ship-pan", "S2_PAN_SAVE"),
@@ -390,6 +391,37 @@ fn frame_matrix() {
         )
         .unwrap();
         let mut run = save.resume(&base).unwrap();
+        if case == "siege" {
+            // Warm up outside the measured interval. Start all rates at
+            // the first visible frame of the same airborne stone.
+            let mut shot = None;
+            for _ in 0..1000 {
+                let now = run.simulation().ticks();
+                let c = run.campaign().unwrap();
+                shot = c.projectiles(now).next();
+                if shot.is_some() {
+                    break;
+                }
+                if c.diary().is_some() {
+                    run.schedule(
+                        Stamp {
+                            tick: now + 1,
+                            sequence: 0,
+                        },
+                        Command::Campaign(Order::Continue),
+                    )
+                    .unwrap();
+                }
+                run.step();
+            }
+            let (from, to, _, _) = shot.expect("no siege flight in fixture");
+            let at = Node {
+                x: (from.x + to.x) / 2,
+                y: (from.y + to.y) / 2,
+            };
+            bench(root, case, &run, m.set, at, &mut window);
+            continue;
+        }
         if matches!(
             case,
             "campaign-pan" | "minimap-pan" | "trade-pan" | "ship-pan" | "load-pan" | "course-pan"

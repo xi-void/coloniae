@@ -3,7 +3,10 @@ use field::{path, road_path, Journey};
 use territory::distance;
 mod combat;
 mod free;
+mod impact;
+mod siege;
 pub(crate) use combat::{Combat, Fighter, Pose};
+pub(crate) use siege::Siege;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Battle {
@@ -35,6 +38,18 @@ struct Reinforcement {
     rank: u8,
     destination: Node,
     trip: Journey,
+}
+impl Reinforcement {
+    fn motion(&self, world: &World) -> Motion {
+        let direction = self.trip.facing;
+        let speed = (256 / u16::from(REINFORCEMENT_TICKS)) as u8;
+        Motion {
+            from: world.neighbour(self.trip.at, direction.opposite()),
+            direction,
+            remaining: self.trip.wait.saturating_mul(speed),
+            speed,
+        }
+    }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) struct Military {
@@ -108,16 +123,12 @@ impl Posts {
         world: &'a World,
     ) -> impl Iterator<Item = (Node, u8, Job, Motion)> + 'a {
         self.inbound.iter().map(move |r| {
-            let at = r.trip.at;
-            let direction = r.trip.facing;
-            let speed = (256 / u16::from(REINFORCEMENT_TICKS)) as u8;
-            let motion = Motion {
-                from: world.neighbour(at, direction.opposite()),
-                direction,
-                remaining: r.trip.wait.saturating_mul(speed),
-                speed,
-            };
-            (at, r.side, Job::RANKS[usize::from(r.rank)], motion)
+            (
+                r.trip.at,
+                r.side,
+                Job::RANKS[usize::from(r.rank)],
+                r.motion(world),
+            )
         })
     }
     fn march(&mut self, net: &mut Network, l: &mut Logistics) {
@@ -939,7 +950,7 @@ impl Campaign {
 
     fn recall(&mut self, net: &mut Network, home: &mut Logistics, b: &Battle) {
         let recover = |v: &Network, l: &mut Logistics| {
-            l.recover_field(v, b.position(), Job::RANKS[b.rank as usize], b.facing())
+            l.recover_field(v, b.position(), Job::RANKS[b.rank as usize], b.facing());
         };
         if b.attacker == 0 {
             recover(net, home)
@@ -1012,7 +1023,6 @@ impl Campaign {
         if review_due(frame) {
             self.reinforce(net, l)
         }
-        let w = net.base.world;
         let posts = &mut self.military.posts;
         posts.march(net, l);
         if !posts.inbound.is_empty() {
@@ -1026,53 +1036,7 @@ impl Campaign {
                 }
             }
         }
-        let m = &mut self.military;
-        let allies = self
-            .free
-            .map_or(0, |f| f.allies(0, self.spec.actors[0].allies));
-        if frame % 48 == 46 {
-            for &f in l.works.at.values() {
-                if !l.management().producing(f) {
-                    continue;
-                }
-                let b = l.works.buildings.get_mut(&f).unwrap();
-                if b.kind != BuildingKind::Catapult || !b.staffed() || b.stock[2] == 0 {
-                    continue;
-                }
-                if let Some((&at, &(owner, _))) =
-                    self.domain.origins.iter().find(|&(&at, &(o, _))| {
-                        o != 0
-                            && allies & (1 << o) == 0
-                            && distance(w, b.position, at) <= 12
-                            && self.rivals[o as usize - 1]
-                                .economy
-                                .building_at(at)
-                                .is_some_and(|s| s.kind.garrison() > 0)
-                    })
-                {
-                    b.stock[2] -= 1;
-                    l.works.production.used[2] += 1;
-                    if rng.draw() % 101 <= 70 {
-                        m.shots.push((l.tick + 16, at, owner))
-                    } else {
-                        rng.draw();
-                    }
-                    l.works.index(f);
-                    break;
-                }
-            }
-        }
-        while self.military.shots.first().is_some_and(|s| s.0 <= l.tick) {
-            let (_, n, p) = self.military.shots.remove(0);
-            if net.queries().owner(n) == Some(p) {
-                if p == 0 {
-                    self.post_building(l, n, crate::logistics::mail::Notice::Hit);
-                }
-                if let Some(rank) = self.defender(l, p, n) {
-                    self.casualty(l, p, n, rank)
-                }
-            }
-        }
+        self.bombard(net, l, frame, rng);
         for side in 1..self.spec.players() {
             if self.is_free() {
                 if l.tick % 40 == u64::from(self.color_slot(side as u8))

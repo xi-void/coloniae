@@ -96,7 +96,7 @@ impl Campaign {
             let Cargo::Ware(_, m, _) = s.cargo else {
                 continue;
             };
-            if matches!(m, Material::Stone | Material::Coin)
+            if m == Material::Coin
                 || !l.management().ordering(s.target)
                 || !l.accepts(s.lane.to, s.cargo.item())
                 || harbor(l, s.lane.to).is_none()

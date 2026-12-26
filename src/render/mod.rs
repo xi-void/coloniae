@@ -10,6 +10,7 @@ pub use interface::{
     Interval, StartAction, StartScreen, Startup, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
 };
 mod overlay;
+mod projectiles;
 mod raster;
 mod roads;
 mod settlement;
@@ -529,11 +530,24 @@ impl<'a> Renderer<'a> {
                         flags: sprites,
                         phase,
                     };
-                    let mut garrison =
+                    let mut defense =
                         |side: &crate::logistics::Logistics, b: &crate::logistics::Building| {
-                            (b.kind.garrison() != 0 && b.staffed()).then(|| settlement::Garrison {
-                                inside: side.garrison_inside(b, campaign),
-                                band: flag_bands.as_mut().map_or(0, |classify| classify(n)),
+                            if b.kind == crate::logistics::BuildingKind::Catapult {
+                                let (dir, pose) = campaign?.catapult_pose(
+                                    side.depot().owner,
+                                    b.flag,
+                                    l.tick(),
+                                )?;
+                                return workers.catapult[dir as usize]
+                                    .get(pose)
+                                    .copied()
+                                    .map(settlement::Defense::Catapult);
+                            }
+                            (b.kind.garrison() != 0 && b.staffed()).then(|| {
+                                settlement::Defense::Garrison {
+                                    inside: side.garrison_inside(b, campaign),
+                                    band: flag_bands.as_mut().map_or(0, |classify| classify(n)),
+                                }
                             })
                         };
                     if l.has_headquarters() && n == l.depot().position {
@@ -563,7 +577,7 @@ impl<'a> Renderer<'a> {
                             site,
                             workers,
                             (x, y),
-                            garrison(l, site),
+                            defense(l, site),
                             crossing.contains(&n),
                         );
                         if let Some((loads, builder)) =
@@ -618,7 +632,7 @@ impl<'a> Renderer<'a> {
                                 b,
                                 workers,
                                 (x, y),
-                                garrison(side, b),
+                                defense(side, b),
                                 crossing.contains(&n),
                             )
                         }
@@ -917,6 +931,13 @@ impl<'a> Renderer<'a> {
             }
             if !resample && occupied {
                 self.object_tiles.push(i);
+            }
+        }
+        // MAPVIEW::DrawOverlay draws stones after all map objects and
+        // before any cursor, selection or desktop layers.
+        if let (Some(c), Some((l, art)), Some((net, _))) = (campaign, economy, construction) {
+            for shot in c.projectiles(l.tick()) {
+                self.draw_projectile(camera, net, art, shot);
             }
         }
     }

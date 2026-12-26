@@ -5,6 +5,8 @@ use std::path::Path;
 
 pub struct Workers {
     fights: super::scripts::Fights,
+    pub(crate) catapult: [Vec<super::PoseStep>; 6],
+    pub(crate) launch_offsets: [(i32, i32); 6],
     pub(crate) sites: Vec<Vec<SiteArt>>,
     nations: Vec<FlagSprites>,
     cast: [u8; 12],
@@ -107,6 +109,7 @@ impl Workers {
     pub fn load(root: &Path, gfx: &Graphics, flags: &FlagSprites) -> Result<Self> {
         if [0, 250, 251, 254].iter().any(|&i| flags.shape(i).is_none())
             || (900..948)
+                .chain(3100..3106)
                 .chain(3150..3170)
                 .chain(2222..=2224)
                 .any(|i| gfx.shape(i).is_none())
@@ -229,8 +232,26 @@ impl Workers {
         {
             return Err(invalid("missing national headquarters"));
         }
+        // StartCatapult reads separate signed X and Y rows, then lifts
+        // the stone another six pixels above the directional anchor.
+        let mut launch = Reader(
+            exe.get(0x1cb180..0x1cb198)
+                .ok_or_else(|| invalid("missing catapult launch offsets"))?,
+        );
+        let mut launch_offsets = [(0, 0); 6];
+        for offset in &mut launch_offsets {
+            offset.0 = i32::from(launch.word()? as i16);
+        }
+        for offset in &mut launch_offsets {
+            offset.1 = i32::from(launch.word()? as i16) - 6;
+        }
+        let work = super::shapes::work_art(&read(&root.join("DATA/CBOB/ROM_BOBS.LST"))?)?;
+        let bytes = read(&root.join("DATA/ANIMDAT/ROM_ANIM.DAT"))?;
+        let data = super::scripts::animation_data(&bytes)?.0;
         Ok(Self {
-            fights: super::scripts::Fights::load(root, &exe)?,
+            fights: super::scripts::Fights::load(data, &exe)?,
+            catapult: super::scripts::catapult(data, &work)?,
+            launch_offsets,
             cast,
             nations,
             pack_offsets,
@@ -262,7 +283,7 @@ impl Workers {
                 .iter()
                 .map(|&j| decode(&loads, j))
                 .collect::<Result<_>>()?,
-            work: super::shapes::work_art(&read(&root.join("DATA/CBOB/ROM_BOBS.LST"))?)?,
+            work,
         })
     }
     pub(crate) fn pose(

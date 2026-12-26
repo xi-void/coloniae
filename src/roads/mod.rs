@@ -4,7 +4,9 @@ mod index;
 mod routing;
 mod usage;
 mod validate;
-use crate::world::{Direction, Flag, Ground, Layer, Node, Queries, Road, World, WorldRules};
+use crate::world::{
+    Direction, Flag, Ground, Layer, Node, Queries, Road, World, WorldRules, SMALL_STONES,
+};
 pub use routing::{Load, Mode, Route, Search, Stats, FIND_LIMIT};
 use std::collections::{BTreeMap, BTreeSet};
 pub(crate) use usage::RoadUse;
@@ -175,6 +177,8 @@ pub(crate) struct OccupancyIndex {
     pub(crate) flags: BTreeMap<Node, Flag>,
     pub(crate) roads: BTreeSet<Node>,
     pub(crate) military: BTreeSet<Node>,
+    // Transient edits drained when settlement views synchronize this tick.
+    pub(crate) displaced_stones: Vec<Node>,
 }
 
 impl Topology {
@@ -248,6 +252,11 @@ impl Topology {
     pub(crate) fn flag(&self, n: Node) -> Option<Flag> {
         Some(self.flags[self.positions.get(&n)?].flag)
     }
+    /// Flag IDs are monotonic. A removed flag has no remaining position
+    /// record, but a surviving one must still be at the original entrance.
+    pub(crate) fn historical_flag(&self, id: FlagId, position: Node) -> bool {
+        id.0 < self.next_flag && self.flags.get(&id).is_none_or(|j| j.position == position)
+    }
     pub(crate) fn cleared(&self, n: Node) -> bool {
         self.cleared.contains(&n)
     }
@@ -296,7 +305,17 @@ impl Topology {
         (road, age)
     }
 
-    pub(crate) fn clear_fading(&mut self, n: Node) {
+    pub(crate) fn clear_stones(&mut self, n: Node) {
+        if self.objects.get(&n) == Some(&SMALL_STONES) {
+            // Let the replacing settlement draw its new object. A zero
+            // override here would hide it when rival overlays are composed.
+            self.objects.remove(&n);
+            self.cleared.insert(n);
+        }
+    }
+
+    pub(crate) fn clear_replaced(&mut self, n: Node) {
+        self.clear_stones(n);
         if self.objects.get(&n).is_some_and(|v| v & 0xfc00 == 0xd400) {
             self.objects.insert(n, 0);
         }
@@ -318,7 +337,7 @@ impl Topology {
             g.add(id);
         }
         self.cleared.insert(n);
-        self.clear_fading(n);
+        self.clear_replaced(n);
         if let Some(&(road, i)) = self.interiors.get(&n) {
             let (mut first, age) = self.unlink(road);
             let second = Segment {
@@ -421,7 +440,13 @@ impl<'a> Network<'a> {
     }
 
     pub(crate) fn set_object(&mut self, n: Node, value: u16) {
-        self.state.objects.insert(n, value);
+        let old = self.state.objects.insert(n, value);
+        if old == Some(SMALL_STONES)
+            && value != SMALL_STONES
+            && !self.state.foreign.revisions.is_empty()
+        {
+            self.state.foreign.displaced_stones.push(n);
+        }
     }
 
     /// Validated during scenario creation, before the HQ occupies its footprint.

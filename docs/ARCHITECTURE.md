@@ -1196,3 +1196,47 @@ shore approach. This short path survives the removal of its road ID.
 On land the normal return and cargo routines take over. Equipment is
 separate from cargo, so the same worker can return both. See
 [native persistence](NATIVE_SAVES.md#waterway-service-v15).
+
+## M015 · Siege
+
+[Automatic catapults](M015_CATAPULTS.md) use the ordinary building,
+helper, demand, freight, stock and consumption records. Keep construction
+payments separate. Reindexing a committed shot wakes the same continuous
+input scheduler as any other ready production input. There is no separate
+ammunition warehouse, dispatcher or transfer queue.
+
+`Campaign::war` admits arriving reinforcements, runs bombardment and
+then advances conventional orders. The 48-tick work pulse filters loaded,
+operational launchers in settlement and building order. A ring iterator
+visits 468 positions per search, independent of world area. Query each
+foreign economy's live building index and draw once from all matching
+positions. Only active cycles need per-tick processing. A player and local
+entrance key scopes the timer, while the projectile owns its coordinates
+independently of either building's lifetime. [Version 16](NATIVE_SAVES.md#siege-v16)
+persists that distinction.
+
+Resolve landings against current ownership once, in stable order. Siege
+shares roster removal, front-line recovery, demolition, fire propagation
+and the end-of-tick influence comparison with the existing military
+engine. It bypasses attack orders, treaty mutation and melee victory
+credit. Rendering takes read-only poses and flight samples. Lighting,
+camera position, audio and fractional projection have no effect on work,
+gameplay RNG or the impact deadline.
+
+An impact reads the current landing object across settlement views,
+including flags and surveyed nodes maintained separately from scenery.
+An occupied object in any view takes precedence over an old clearing.
+An empty landing writes ordinary decoration 3 into the existing map
+overlays. A flag or building replaces it during occupancy synchronization.
+Growth and signs also report the specific nodes they displace, so the
+same pass retires stale copies without searching the world. The change
+list is transient. It carries no lifetime, stock or replay state.
+
+A garrison has one numbered resident and additional stationed ranks.
+A tied extra rank is removed first. If the resident dies, roster removal
+unlinks the worker before generic demolition can evacuate anyone.
+An admitted survivor can take the workplace under a fresh worker ID.
+Reinforcements still travelling are tracked separately. For a soldier
+entering the destroyed post a siege loss transfers the remaining doorway
+step from the journey to the returning worker. The map uses the same step
+calculation for both representations.

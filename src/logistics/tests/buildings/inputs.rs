@@ -75,6 +75,7 @@ fn each_industrial_input_respects_its_own_free_slots() {
         GraniteMine,
         CoalMine,
         Shipyard,
+        Catapult,
     ] {
         for &open in k.inputs() {
             let mut l = run.logistics().unwrap().clone();
@@ -138,60 +139,80 @@ fn competing_grain_consumers_share_stock_and_respect_weights() {
 
 #[test]
 fn construction_keeps_the_last_boards_ahead_of_shipyard_refills() {
+    competing_site(Shipyard, Board);
+}
+
+#[test]
+fn construction_keeps_the_last_stones_ahead_of_catapult_ammunition() {
+    competing_site(Catapult, Stone);
+}
+
+fn competing_site(kind: BuildingKind, m: Material) {
     let (mut w, r) = flat();
-    let mut s = supplied(Shipyard);
-    s.inventory.wares[Board as usize] = u16::from(Shipyard.cost(Board));
+    let mut s = supplied(kind);
+    s.inventory.wares[m as usize] = u16::from(kind.cost(m));
     let mut run = Replay::with_hq(&mut w, &r, START, s, 1234).unwrap();
     let near = Node { x: 19, y: 16 };
     link(&mut run, GATE, 3);
-    let yard = build(&mut run, near, Shipyard);
+    let consumer = build(&mut run, near, kind);
     advance(&mut run, 6000);
     link(&mut run, near.adjacent(SouthEast), 3);
     let mill = build(&mut run, SITE, Mill);
     advance(&mut run, 2000);
     let mut l = run.logistics().unwrap().clone();
-    let j = Board as usize;
-    assert!(l.works.consumers[j].contains(&yard));
+    let j = m as usize;
+    assert!(l.works.consumers[j].contains(&consumer));
     assert!(l.works.consumers[j].contains(&mill));
-    l.depot.stock.wares[j] = u16::from(Mill.cost(Board));
+    l.depot.stock.wares[j] = u16::from(Mill.cost(m));
     l.order_materials(run.network());
     l.balance_inputs(run.network());
     assert_eq!(l.building(mill).unwrap().inbound[j], 1);
-    assert_eq!(l.building(yard).unwrap().inbound[j], 0);
+    assert_eq!(l.building(consumer).unwrap().inbound[j], 0);
     l.depot.stock.wares[j] += 1;
-    l.works.wake.material(Board);
+    l.works.wake.material(m);
     l.balance_inputs(run.network());
-    assert_eq!(l.building(yard).unwrap().inbound[j], 1);
-    assert_eq!(l.available(Board), 1);
+    assert_eq!(l.building(consumer).unwrap().inbound[j], 1);
+    assert_eq!(l.available(m), 1);
 }
 
 #[test]
 fn stopping_releases_only_unsent_stock_and_resume_wakes_demand() {
+    stop_and_resume(Smelter, Ore);
+}
+
+#[test]
+fn stopping_a_catapult_only_releases_unlaunched_ammunition() {
+    stop_and_resume(Catapult, Stone);
+}
+
+fn stop_and_resume(kind: BuildingKind, m: Material) {
     let (mut w, r) = flat();
-    let mut run = single(&mut w, &r, supplied(Smelter), Smelter);
+    let mut s = supplied(kind);
+    s.inventory.wares[m as usize] = u16::from(kind.cost(m));
+    let mut run = single(&mut w, &r, s, kind);
     advance(&mut run, 6000);
     let mut l = run.logistics().unwrap().clone();
     let f = l.building_at(SITE).unwrap().flag;
     let net = run.network();
-    l.depot.stock.wares[Ore as usize] = 6;
+    l.depot.stock.wares[m as usize] = 6;
     l.send_freight(net);
     let first = l.wares().find(|(_, w)| w.target == f).unwrap().0;
     l.balance_inputs(net);
     let pending = l.requests[0];
-    assert_eq!(l.building(f).unwrap().inbound[Ore as usize], 2);
+    assert_eq!(l.building(f).unwrap().inbound[m as usize], 2);
     assert!(l.manage(0, Manage::Production(f, false)));
     l.balance_inputs(net);
     assert!(l.requests.is_empty());
-    assert_eq!(l.available(Ore), 5);
+    assert_eq!(l.available(m), 5);
     assert!(!l.wares.contains_key(&pending));
     assert!(matches!(l.wares[&first].location, Location::Carried(_)));
     assert!(l.manage(0, Manage::Production(f, true)));
     l.balance_inputs(net);
     assert_eq!(l.requests.len(), 1);
-    assert_eq!(l.available(Ore), 4);
-    assert_eq!(l.building(f).unwrap().deficit(Ore), 4);
+    assert_eq!(l.available(m), 4);
+    assert_eq!(l.building(f).unwrap().deficit(m), kind.capacity(m) - 2);
     l.validate(net, l.tick).unwrap();
-    conserved(&l, &[(Ore, 6)]);
+    conserved(&l, &[(m, 6 + u64::from(kind.cost(m)))]);
 }
 
 #[test]

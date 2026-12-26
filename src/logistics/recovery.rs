@@ -38,6 +38,7 @@ impl Logistics {
         let f = self.works.at.remove(&position).unwrap();
         let b = self.works.buildings.remove(&f).unwrap();
         self.works.wake.material(Material::Board);
+        self.works.wake.material(Material::Stone);
         self.works.vacant.remove(&f);
         self.works.garrisons.remove(&f);
         for consumers in &mut self.works.consumers {
@@ -626,12 +627,18 @@ impl Logistics {
         self.workers.insert(id, w);
     }
 
-    pub(crate) fn recover_field(&mut self, net: &Network, at: Node, job: Job, facing: Direction) {
+    pub(crate) fn recover_field(
+        &mut self,
+        net: &Network,
+        at: Node,
+        job: Job,
+        facing: Direction,
+    ) -> &mut Worker {
         let home = net
             .flag_at(at)
             .and_then(|f| self.return_depot(net, f, job))
             .unwrap_or(self.depot.flag);
-        self.new_worker(home, at, job, facing, Duty::Returning);
+        self.new_worker(home, at, job, facing, Duty::Returning)
     }
 
     fn admits(&self, f: FlagId, job: Job) -> bool {

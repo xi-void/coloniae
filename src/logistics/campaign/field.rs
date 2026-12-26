@@ -596,13 +596,21 @@ impl Logistics {
         Some(trace(&parents, candidates[pick]))
     }
 
-    fn survey_result(&mut self, net: &Network, n: Node, campaign: Option<&mut Campaign>) -> bool {
+    fn survey_result(
+        &mut self,
+        net: &mut Network,
+        n: Node,
+        campaign: Option<&mut Campaign>,
+    ) -> bool {
         if !sign_site(net, n) || self.field.signs.contains_key(&n) {
             return false;
         }
         let q = net.queries();
         let resource = q.resource(n);
         let (kind, size) = result(q.terrain(n), resource);
+        if q.object(n) == crate::world::SMALL_STONES {
+            net.set_object(n, 0);
+        }
         self.field.signs.insert(
             n,
             Sign {

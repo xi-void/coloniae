@@ -99,7 +99,7 @@ impl Logistics {
                         // eligibility during the return from a full flag.
                         let v = &self.wares[&id];
                         if v.to_building
-                            && !matches!(material, Material::Coin | Material::Stone)
+                            && material != Material::Coin
                             && self.building(v.target).is_some_and(|b| {
                                 b.stage == Stage::Ready
                                     && (!self.management().ordering(b.flag) || b.exhausted)

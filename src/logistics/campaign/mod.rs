@@ -125,6 +125,8 @@ pub struct Campaign {
     pub(crate) alarms: Alarms,
     #[serde(skip)]
     pub(crate) combat: army::Combat,
+    #[serde(skip)]
+    pub(crate) siege: army::Siege,
     maritime: ships::Fleet,
     parties: Vec<Party>,
     signals: u64,
@@ -314,6 +316,7 @@ impl Campaign {
             domain: Default::default(),
             alarms: Alarms::default(),
             combat: Default::default(),
+            siege: Default::default(),
             military: Default::default(),
             maritime: Default::default(),
             parties: vec![],
@@ -383,6 +386,7 @@ impl Campaign {
                 != 0
             || self.parties.iter().any(|p| !p.valid(w, l))
             || !self.military.valid(w, self.spec.players())
+            || !self.siege.valid(net, &self.rivals, tick)
             || !self.alarms.valid(w, &self.military.battles)
             || !self.maritime.valid(net, l)
         {
@@ -606,6 +610,8 @@ impl Campaign {
                 }
                 Object(at, kind) => {
                     self.place_event(net, at, kind);
+                    // Scripted objects can replace a stone after the border pass.
+                    self.sync_occupancy(net, l);
                     self.active[k] = None;
                     continue;
                 }

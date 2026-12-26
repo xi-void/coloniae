@@ -517,6 +517,11 @@ impl<'a> Desk<'a> {
             self.slot(2298, pos);
             self.slot(art.wares[ware as usize], pos);
         }
+        // BLDWIN::Setup ends the catapult controls at the inventory and
+        // helper. There is no percentage or slider for a siege engine.
+        if k == BuildingKind::Catapult {
+            return;
+        }
         let gauge = area.offset(59, 31, 106, 16);
         self.bar(gauge, b.productivity);
         // SLIDER uses CANVAS::Center at half the inner height (5 px).

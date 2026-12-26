@@ -71,9 +71,14 @@ impl Combat {
     // At a gate the roster holds the defender until death or re-entry.
     // Field interceptors have already been taken out of their home post.
     pub(super) fn defender_outside(&self, at: Node) -> bool {
+        self.gate_defender(at).is_some()
+    }
+
+    pub(super) fn gate_defender(&self, at: Node) -> Option<u8> {
         self.duels
             .get(&at)
-            .is_some_and(|d| !d.field && d.pose != Pose::Enter)
+            .filter(|d| !d.field && d.pose != Pose::Enter)
+            .map(|d| d.rank)
     }
 
     fn prioritize_arrivals(&self, column: &mut [Battle], called: bool) {
@@ -126,6 +131,52 @@ impl Combat {
 }
 
 impl Campaign {
+    /// BUILDINGS::DetachSoldiers on loss of the target. An interceptor has
+    /// already left the roster, whereas a gate defender is still assigned.
+    /// Finish any lethal exchange exactly once before recalling survivors.
+    pub(super) fn disband_column(&mut self, net: &mut Network, home: &mut Logistics, at: Node) {
+        if !self.armies().iter().any(|b| b.target == at) {
+            return;
+        }
+        self.combat.blocked.retain(|&(_, target), _| target != at);
+        let mut duel = self.combat.duels.remove(&at);
+        for b in std::mem::take(&mut self.military.battles) {
+            if b.target != at {
+                self.military.battles.push(b);
+                continue;
+            }
+            if let Some(d) = duel.take() {
+                if d.pose == Pose::Fall {
+                    home.leave_bones(net, b.position());
+                }
+                if d.pose == Pose::Fall && b.next_attack {
+                    self.finish_defender_loss(home, &b, d);
+                } else {
+                    if !d.field && !matches!(d.pose, Pose::Return | Pose::Enter) {
+                        // Demolition will dismiss this last worker. Start
+                        // their recovery at the gate where they are fighting.
+                        let army = if b.defender == 0 {
+                            &mut *home
+                        } else {
+                            &mut self.rivals[b.defender as usize - 1].economy
+                        };
+                        if let Some(id) = army.building_at(at).and_then(|p| p.assigned) {
+                            army.workers.get_mut(&id).unwrap().node = b.position();
+                        }
+                    }
+                    if matches!(d.pose, Pose::Fall | Pose::Return) {
+                        self.finish_loss(net, home, &b, d);
+                        continue;
+                    }
+                }
+            }
+            self.recall(net, home, &b);
+        }
+        if let Some(Some((rank, trip))) = self.alarms.0.remove(&at) {
+            home.recover_field(net, trip.at, Job::RANKS[rank as usize], trip.facing);
+        }
+    }
+
     pub(super) fn validate_encounters(&self) -> Result<(), &'static str> {
         if self.combat.blocked.iter().any(|(&(at, target), &wait)| {
             !(1..RETRY).contains(&wait)
@@ -196,6 +247,16 @@ impl Campaign {
         }
     }
 
+    fn finish_defender_loss(&mut self, l: &mut Logistics, b: &Battle, d: Duel) {
+        if d.field {
+            self.military.fallen[b.defender as usize] += 1;
+            self.alarms.0.insert(b.target, None);
+        } else if let Some(rank) = self.defender(l, b.defender, b.target) {
+            self.casualty(l, b.defender, b.target, rank);
+        }
+        self.credit_win(l, b.attacker);
+    }
+
     // True keeps this order in the column. A fatal hit is committed once,
     // after its fall sequence, even across a save/load boundary.
     fn exchange(
@@ -241,13 +302,7 @@ impl Campaign {
                         }
                         d.begin(Pose::Return);
                     } else {
-                        if d.field {
-                            self.military.fallen[b.defender as usize] += 1;
-                            self.alarms.0.insert(b.target, None);
-                        } else if let Some(rank) = self.defender(l, b.defender, b.target) {
-                            self.casualty(l, b.defender, b.target, rank);
-                        }
-                        self.credit_win(l, b.attacker);
+                        self.finish_defender_loss(l, b, d);
                         b.defense_hp = 0;
                         return true;
                     }
@@ -529,6 +584,58 @@ fn only_the_gate_defender_is_still_on_the_roster_while_outside() {
     }
     combat.duels.insert(at, Duel::start(4, Pose::Ready, true));
     assert!(!combat.defender_outside(at));
+}
+
+#[test]
+fn siege_interrupts_field_and_gate_fights_without_double_counting_a_fall() {
+    use super::evacuation_tests::staffed_site;
+    for field in [true, false] {
+        for (pose, next_attack) in [(Pose::Ready, true), (Pose::Fall, true), (Pose::Fall, false)] {
+            super::super::tests::synthetic(|net, l, c| {
+                let target = Node { x: 19, y: 14 };
+                let flag = staffed_site(net, l, target, BuildingKind::Guardhouse);
+                c.borders(net, l);
+                let gate = net.flag(flag).unwrap().position;
+                let at = if field {
+                    let near = net.base.world.neighbour(gate, Direction::East);
+                    c.alarms
+                        .0
+                        .insert(target, Some((4, Journey::new(near, VecDeque::new()))));
+                    near
+                } else {
+                    c.military.posts.ranks.insert(target, vec![4]);
+                    gate
+                };
+                c.military.battles.push(Battle {
+                    attacker: 1,
+                    defender: 0,
+                    target,
+                    rank: 3,
+                    origin: c.rivals[0].economy.depot.position,
+                    march: Journey::new(at, VecDeque::new()),
+                    attack_hp: 1,
+                    defense_hp: 1,
+                    next_attack,
+                });
+                c.combat.duels.insert(target, Duel::start(4, pose, field));
+                assert!(c.siege_impact(net, l, 1, target));
+                c.borders(net, l);
+                let attacker_dead = pose == Pose::Fall && !next_attack;
+                let defender_dead = pose == Pose::Fall && next_attack;
+                assert_eq!(c.casualties(0), Some(1 + u32::from(defender_dead)));
+                assert_eq!(c.casualties(1), Some(u32::from(attacker_dead)));
+                assert!(c.armies().is_empty() && c.alarms.0.is_empty());
+                assert!(c.validate_encounters().is_ok());
+                let alive = |army: &Logistics, rank: usize| {
+                    army.workers()
+                        .filter(|w| w.node == at && w.job == Job::RANKS[rank])
+                        .count()
+                };
+                assert_eq!(alive(l, 4), usize::from(!defender_dead));
+                assert_eq!(alive(&c.rivals[0].economy, 3), usize::from(!attacker_dead));
+            });
+        }
+    }
 }
 
 #[test]

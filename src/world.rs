@@ -4,6 +4,9 @@
 mod query;
 pub use query::{Edge, Flag, Ground, Queries, Road, Site, Size, Terrain, WorldRules};
 
+/// Gold OBJ_DECOR | 3. Inert scenery, including stones left after a miss.
+pub(crate) const SMALL_STONES: u16 = 0xc803;
+
 /// Temporary Gold static objects. The low bits are row visits left,
 /// including a visible zero stage before the next transition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

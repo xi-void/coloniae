@@ -353,7 +353,9 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
     let mut fighting = 0;
     // Keep the immediate attacks and add a single soldier one production
     // period later so the junction is still loaded at capture.
-    for (size, delay, capture) in [(1, 0, 574), (1, 48, 606), (6, 0, 558)] {
+    // The Nubian launcher now fires before contact. Its target and hit
+    // rolls advance the same gameplay stream used by the gate duel.
+    for (size, delay, capture) in [(1, 0, 654), (1, 48, 606), (6, 0, 558)] {
         let mut run = Save::decode(&bytes).unwrap().resume(&base).unwrap();
         let start = run.simulation().ticks();
         assert_eq!(start, 53567);
@@ -362,6 +364,18 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
             let c = run.campaign().unwrap();
             let e = c.opponents().next().unwrap();
             assert_eq!(c.result(), ResultState::Playing);
+            if dt < capture {
+                let i = Material::Stone as usize;
+                let gun = e.building_at(Node { x: 41, y: 16 }).unwrap();
+                assert_eq!(gun.kind, BuildingKind::Catapult);
+                assert_eq!(gun.stock[i], if (46..369).contains(&dt) { 3 } else { 4 });
+                assert_eq!(e.production_stats().used[i], u64::from(dt >= 46));
+                assert_eq!(c.casualties(0), Some(u32::from(dt >= 115)));
+                assert_eq!(
+                    c.projectiles(start + dt).count(),
+                    usize::from((67..119).contains(&dt))
+                );
+            }
             if dt <= 883 {
                 c.military_scene(
                     run.world(),
@@ -424,14 +438,17 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                         .is_some());
                 }
             }
-            if size == 6 && dt == 1645 {
-                assert!(run
-                    .logistics()
-                    .unwrap()
-                    .buildings()
-                    .any(|b| b.position == second));
+            if size == 6 && (1628..=1629).contains(&dt) {
+                assert_eq!(
+                    run.logistics()
+                        .unwrap()
+                        .buildings()
+                        .any(|b| b.position == second),
+                    dt == 1629
+                );
             }
             if (capture - 1..=capture + 1).contains(&dt)
+                || matches!(dt, 46 | 67 | 114 | 115 | 119 | 1628 | 1629 | 1630)
                 || matches!(
                     dt,
                     0 | 1
@@ -708,13 +725,9 @@ fn free_play_lost_catapult_gate_clears_its_queue_while_the_shot_continues() {
         c.borders(net, l);
         l.works.buildings.get_mut(&f).unwrap().stock[2] = 4;
         let mut rng = GameplayRng::new(1);
-        for _ in 0..4 {
-            c.war(net, l, 46, &mut rng);
-            if !c.military.shots.is_empty() {
-                break;
-            }
-        }
-        assert_eq!(c.military.shots, [(16, target, 1)]);
+        c.war(net, l, 46, &mut rng);
+        assert!(c.catapult_pose(0, f, 0).is_some());
+        assert_eq!(l.production_stats().used[Material::Stone as usize], 1);
         let id = l.reserve(Material::Board, l.depot.flag, true, 0);
         assert_eq!(l.requests.pop_back(), Some(id));
         assert!(l.put(net, f, id));
@@ -725,6 +738,9 @@ fn free_play_lost_catapult_gate_clears_its_queue_while_the_shot_continues() {
         assert!(net.flag(f).is_none());
         assert_eq!(l.demolition_losses()[Material::Board as usize], 1);
         assert!(!l.wares.contains_key(&id));
-        continued_free_play(net, l, c, 40);
+        assert_eq!(l.demolition_losses()[Material::Stone as usize], 3);
+        let after = continued_free_play(net, l, c, 80);
+        assert_eq!(after.casualties(1), Some(1));
+        assert!(after.rivals[0].economy.building_at(target).is_none());
     })
 }

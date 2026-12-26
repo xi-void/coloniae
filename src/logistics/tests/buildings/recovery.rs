@@ -117,6 +117,36 @@ fn cancelled_at_every_handoff_preserves_stock_and_returns_the_builder() {
 }
 
 #[test]
+fn demolishing_a_catapult_counts_stored_ammo_once_and_recalls_the_entering_carrier() {
+    let (mut w, r) = flat();
+    let mut run = single(&mut w, &r, supplied(Catapult), Catapult);
+    until(&mut run, |l| {
+        let b = l.building_at(SITE).unwrap();
+        b.stage == Stage::Ready
+            && b.stock[Stone as usize] == 1
+            && l.workers().any(|w| w.entering == Some(b.flag))
+    });
+    let in_hand = run
+        .logistics()
+        .unwrap()
+        .workers()
+        .find(|w| w.entering.is_some())
+        .unwrap()
+        .cargo
+        .unwrap();
+    demolish(&mut run, SITE);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.demolition_losses()[Stone as usize], 1);
+    assert_eq!(l.ware(in_hand).unwrap().material, Stone);
+    continue_identically(&mut run, 2500);
+    let l = run.logistics().unwrap();
+    assert_eq!(l.economy().stones_used, 2);
+    assert_eq!(l.production_stats().used[Stone as usize], 0);
+    assert_eq!(l.demolition_losses()[Stone as usize], 1);
+    balanced(&run);
+}
+
+#[test]
 fn demolition_preserves_an_outdoor_workers_identity_and_harvest() {
     let (mut w, r) = flat();
     set(&mut w, TARGET, 0xc430);

@@ -270,7 +270,9 @@ impl Works {
             if b.wants(m) {
                 self.wake.material(m);
                 set.insert(flag);
-            } else if set.remove(&flag) && m == Material::Board {
+            } else if set.remove(&flag) && matches!(m, Material::Board | Material::Stone) {
+                // A construction claim may have been protecting the last
+                // available units from a workshop on this network.
                 self.wake.material(m);
             }
         }
@@ -580,31 +582,43 @@ impl Logistics {
             }
         }
     }
-    // Keep the 240-frame order and single-inbound rule for garrisons
-    // and the existing stone store. Neither is a production recipe.
+    // Only garrison coins use the 240-frame, single-inbound order pass.
     pub(super) fn request_nonindustrial(&mut self, net: &Network) {
+        let m = Material::Coin;
         let mut orders = Vec::new();
-        for m in [Material::Coin, Material::Stone] {
-            for &f in &self.works.consumers[m as usize] {
-                let b = &self.works.buildings[&f];
-                if b.stage == Stage::Ready
-                    && self.management().ordering(f)
-                    && b.inbound[m as usize] == 0
-                {
-                    orders.push((
-                        std::cmp::Reverse(self.works.priorities.weight(b.kind, m)),
-                        f,
-                        m,
-                    ));
-                }
+        for &f in &self.works.consumers[m as usize] {
+            let b = &self.works.buildings[&f];
+            if b.stage == Stage::Ready
+                && self.management().ordering(f)
+                && b.inbound[m as usize] == 0
+            {
+                orders.push((
+                    std::cmp::Reverse(self.works.priorities.weight(b.kind, m)),
+                    f,
+                ));
             }
         }
         orders.sort_unstable();
-        for (_, f, m) in orders {
+        for (_, f) in orders {
             if let Some(source) = self.supply(net, f, m) {
                 self.reserve_delivery(source, f, m);
             }
         }
+    }
+
+    /// StartCatapult charges a committed shot once. The builder's earlier
+    /// stone payments stay in Economy::stones_used, separate from ammunition.
+    pub(super) fn consume_ammunition(&mut self, f: FlagId) {
+        let b = self.works.buildings.get_mut(&f).unwrap();
+        let i = Material::Stone as usize;
+        debug_assert_eq!(b.kind, BuildingKind::Catapult);
+        debug_assert_eq!(b.stage, Stage::Ready);
+        debug_assert!(b.staffed() && b.home && self.works.management.producing(f));
+        assert!(b.stock[i] > 0);
+        b.stock[i] -= 1;
+        b.blocked = None;
+        self.works.production.used[i] += 1;
+        self.works.index(f);
     }
 
     pub(super) fn receive(&mut self, id: WareId, f: FlagId) {
@@ -870,13 +884,15 @@ impl Logistics {
                 continue;
             }
             if b.kind == Catapult {
-                // In the single-player sandbox there is no opposing garrison.
-                // Gold never fires at friendly buildings or consumes a stone without a target.
-                b.blocked = Some(if b.stock[Material::Stone as usize] == 0 {
-                    Blocker::Missing(Material::Stone)
-                } else {
-                    Blocker::NoTarget
-                });
+                // Campaign combat chooses another owner's post and commits
+                // the shot. A lone settlement keeps the full stock here.
+                if !self.contest {
+                    b.blocked = Some(if b.stock[Material::Stone as usize] == 0 {
+                        Blocker::Missing(Material::Stone)
+                    } else {
+                        Blocker::NoTarget
+                    });
+                }
                 continue;
             }
             if let Some(lot) = b.output.take() {

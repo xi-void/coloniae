@@ -2,9 +2,9 @@ use super::{blit, FlagSprites, Graphics, Vertex, Workers, HEIGHT_SCALE, STEP_X, 
 use crate::logistics::{Building, Duty, Job, Logistics, Material, Stage, Task, Worker};
 use crate::roads::Network;
 
-pub(super) struct Garrison {
-    pub inside: usize,
-    pub band: u8,
+pub(super) enum Defense {
+    Garrison { inside: usize, band: u8 },
+    Catapult(crate::assets::PoseStep),
 }
 
 pub(super) struct Painter<'a> {
@@ -127,7 +127,7 @@ impl Painter<'_> {
         b: &Building,
         art: &Workers,
         (x, y): (i32, i32),
-        garrison: Option<Garrison>,
+        defense: Option<Defense>,
         crossing: bool,
     ) {
         let number = l.picture(b.kind);
@@ -173,7 +173,7 @@ impl Painter<'_> {
                     }
                 };
                 match b.kind {
-                    Catapult => draw(
+                    Catapult if defense.is_none() => draw(
                         self.dst,
                         art.work.get(1776).and_then(Option::as_ref),
                         (-7, -18),
@@ -217,16 +217,20 @@ impl Painter<'_> {
                         blit(self.dst, light, x, y, shadow);
                     }
                 }
-                if let Some(post) = garrison {
-                    self.pennants((x, y), anchors.pennant, b.flag.phase(), post.inside);
-                    self.territorial_flag(anchors.threat, (x, y), post.band, l.tick());
+                if let Some(Defense::Garrison { inside, band }) = defense {
+                    self.pennants((x, y), anchors.pennant, b.flag.phase(), inside);
+                    self.territorial_flag(anchors.threat, (x, y), band, l.tick());
                 }
                 // Gold uses the same stopped state for ordinary production
                 // and garrison coin orders. Read the actual economic switch.
                 if !l.management().ordering(b.flag) {
                     draw(self.dst, self.gfx.shape(46), anchors.sign);
                 }
-                if let Some(step) = l.production_pose(b) {
+                let pose = match defense {
+                    Some(Defense::Catapult(step)) => Some(step),
+                    _ => l.production_pose(b),
+                };
+                if let Some(step) = pose {
                     self.script(art, step, x, y)
                 }
             }

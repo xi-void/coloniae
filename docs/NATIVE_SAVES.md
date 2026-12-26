@@ -77,7 +77,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 through [v15](#waterway-service-v15).
+Otherwise reject the older version. The reader accepts v1 through [v16](#siege-v16).
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -555,3 +555,37 @@ ends, excessive water lengths and unmatched equipment. Operational routing
 labels are derived again. Keep live pickup claims and next hops across
 restore. An old binary cannot continue v15. Retain the original save
 when testing a newer writer.
+
+## Siege v16
+
+While a shot is loading, in flight, producing dust or reloading, wrap the
+ordinary campaign payload in v16. The outer payload starts with one byte
+for the inner version (2–15) and a little-endian u32 byte count for the
+ordered siege records. Those bytes precede the unchanged inner payload,
+including an optional v15 waterway envelope. The normal size limit, CRC
+and canonical encoding checks cover the whole payload. Idle weapons
+need no wrapper.
+
+The key is firing player and local entrance ID. Records carry start tick,
+source, intended target, actual landing and direction. The authoritative
+tick recovers the phase, including whether impact has already happened.
+No second queue or random draw is needed. The ordinary snapshot retains
+the RNG, worker, stock, committed consumption and outstanding cargo.
+Rebinding checks player and source uniqueness, age, canonical coordinates,
+range, drift and direction. The firing player's local flag counter must
+cover the entrance ID. If the flag still exists it must be southeast of
+the recorded launcher. Removed flags leave no position record. A destroyed
+launcher, a removed entrance or a changed landing occupant is legal.
+
+Decoration 3 persists in the usual topology object overlays, even when
+the last cycle has finished and the v16 wrapper is absent. A replacement
+updates those overlays within the simulation tick. The impact phase
+already contains the changed garrison, worker assignments, military
+losses and landing object. Restoring it cannot kill the resident again,
+recreate a demolished post or place a second decoration.
+
+Older saves start without new cycles. Honor a legacy pending hit on its
+old due tick if the saved target owner still holds the tile. The stone
+has already been spent. Never infer additional ammunition, targets or
+previous misses from usage counters. Earlier binaries cannot read v16.
+Keep an older backup for those builds.

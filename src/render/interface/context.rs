@@ -599,7 +599,11 @@ impl Menu {
                     273,
                     stay(Manage::Coins(flag, !on)),
                 );
-            } else if k != BuildingKind::Lookout {
+            } else if k != BuildingKind::Lookout
+                // BLDWIN omits the switch for the catapult. A native
+                // game stopped under M014 must still be able to resume.
+                && (k != BuildingKind::Catapult || !l.management().producing(flag))
+            {
                 let mut x = 90;
                 if let Some(c) = run
                     .campaign()
@@ -1176,7 +1180,7 @@ mod installed_buildings {
         assert!(
             matches!(
                 events[0].outcome,
-                Outcome::Build(Ok(_)) | Outcome::Found(Ok(_))
+                Outcome::Build(Ok(_)) | Outcome::Found(Ok(_)) | Outcome::Campaign(Ok(()))
             ),
             "{events:?}"
         );
@@ -1532,6 +1536,97 @@ mod installed_buildings {
 
     #[test]
     #[ignore = "requires German Gold game files"]
+    fn catapult_window_tracks_delivered_stones_and_can_resume_a_legacy_stop() {
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let g = Graphics::load(&root, 0).unwrap();
+        let flags = FlagSprites::load(&root, 0).unwrap();
+        let workers = Workers::load(&root, &g, &flags).unwrap();
+        let mut ui = Interface::new(InterfaceArt::load(&root, &g).unwrap());
+        let mut world = World::new(32, 32).unwrap();
+        let terrain = WorldRules::uniform_fixture(Ground::Meadow);
+        let hq = Node { x: 16, y: 16 };
+        let at = Node { x: 22, y: 16 };
+        let stock = GoldStart::load(&root, Stock::High).unwrap();
+        let mut run = Replay::with_hq(&mut world, &terrain, hq, stock, 1234).unwrap();
+        apply(
+            &mut run,
+            Command::Found {
+                player: 0,
+                at,
+                kind: Catapult,
+            },
+        );
+        apply(
+            &mut run,
+            Command::BeginLand {
+                player: 0,
+                at: at.adjacent(Direction::SouthEast),
+            },
+        );
+        apply(
+            &mut run,
+            Command::RoadTo {
+                player: 0,
+                at: hq.adjacent(Direction::SouthEast),
+            },
+        );
+        let mut c = Camera::at_site(run.world(), run.network(), at);
+        let mut renderer = Renderer::new(run.world(), &g);
+        let id = Material::Stone as usize;
+        let stone = g.shape(ui.art.wares[id]).unwrap();
+        let flag = run.logistics().unwrap().building_at(at).unwrap().flag;
+        for count in 0..=4 {
+            loop {
+                let b = run.logistics().unwrap().building(flag).unwrap();
+                if b.stage == Stage::Ready && b.stock[id] == count {
+                    break;
+                }
+                assert!(run.simulation().ticks() < 14000);
+                run.step();
+            }
+            if count == 0 {
+                assert_eq!(click(&mut ui, &run, &mut c, &flags, (W / 2, H / 2)), None);
+            }
+            let menu = ui.menu().unwrap();
+            assert!(!menu.buttons.iter().any(|b| b.tip == 545));
+            let frame = renderer.draw_live_indexed(c, 3, &run, (&flags, &workers), &ui, || None);
+            for slot in 0..4 {
+                let x = menu.area.0 + 76 + 24 * i32::from(slot);
+                let y = menu.area.1 + 72;
+                for span in &stone.spans {
+                    let start = ((y + span.y) * W + x + span.x) as usize;
+                    for (i, &color) in span.pixels.iter().enumerate() {
+                        let dark = |v: u8| g.shadow[usize::from(v)];
+                        let expected = if slot < count {
+                            color
+                        } else {
+                            dark(dark(dark(color)))
+                        };
+                        assert_eq!(
+                            frame.indices[start + i],
+                            expected,
+                            "stock {count} slot {slot}"
+                        );
+                    }
+                }
+            }
+        }
+        apply(&mut run, Command::Manage(Manage::Production(flag, false)));
+        ui.input(&run, &mut c, &flags, None, false, false);
+        let resume = Command::Manage(Manage::Production(flag, true));
+        let p = button(&ui, Action::Stay(resume.clone()));
+        assert_eq!(
+            click(&mut ui, &run, &mut c, &flags, p),
+            Some(resume.clone())
+        );
+        apply(&mut run, resume);
+        ui.input(&run, &mut c, &flags, None, false, false);
+        assert!(!ui.menu().unwrap().buttons.iter().any(|b| b.tip == 545));
+        assert!(run.logistics().unwrap().management().producing(flag));
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
     fn all_new_buildings_use_gold_icons_real_construction_and_live_windows() {
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
         let g = Graphics::load(&root, 0).unwrap();
@@ -1655,6 +1750,12 @@ mod installed_buildings {
             assert_eq!(click(&mut ui, &run, &mut c, &flags, center), None);
             let menu = ui.menu().unwrap();
             assert_eq!(menu.title, HOUSE + kind as usize);
+            if kind == Catapult {
+                assert_eq!(b.stock[Material::Stone as usize], 4);
+                assert!(!menu.buttons.iter().any(|button| button.tip == 545));
+                assert!(menu.buttons.iter().any(|button| button.tip == 503));
+                assert!(menu.buttons.iter().any(|button| button.tip == 219));
+            }
             assert!(
                 menu.page
                     == if kind.store() {
@@ -1739,7 +1840,8 @@ mod installed_buildings {
                 0x30d2f9f63f4f3350,
                 0x987377148a9d0e6b,
                 0x4758be1981269bb2,
-                0xa153d71782035af1
+                // BLDWIN omits both the switch and gauge on catapults.
+                0x6958b6f0f5dd4c57,
             ]
         );
     }

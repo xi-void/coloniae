@@ -143,14 +143,14 @@ fn parse(data: &[u8], expected: usize, list: List) -> Result<Vec<Option<Shape>>>
                                 }
                                 _ => None,
                             }
-                        } else if matches!(slot, 680..=692 | 695 | 740..=747 | 3150..=3169)
+                        } else if matches!(slot, 680..=692 | 695 | 740..=747 | 3100 | 3102..=3105 | 3150..=3169)
                             && kind == 4
                         {
-                            // MAP_*_Z stores the beacon flames with SHADEBOB
-                            // runs too, even though their colours are literal.
+                            // MAP_*_Z stores beacon flames, the flying stone and
+                            // impact dust with SHADEBOB runs in literal colours.
                             Some(decode_flag(data, w, h, hx, hy)?)
                         } else if (matches!(slot,200..=731|1600..=2073|2180..=2187) && kind != 4)
-                            || (matches!(slot,900..=947 | 2530..=2545) && kind == 7)
+                            || (matches!(slot,900..=947 | 2530..=2545 | 3101) && kind == 7)
                             || (matches!(slot, 20..=23 | 40..=46 | 50..=55 | 60..=67 | 2200..=2330 | 2350..=2383 | 2500..=2515 | 2524..=2525)
                                 && kind == 2)
                         {

@@ -600,3 +600,18 @@ fn german_survey_on_akarte07_reports_actual_ore_and_water_without_extraction() {
         );
     }
 }
+
+#[test]
+fn geologist_replaces_small_stones_and_sign_expiry_leaves_bare_ground() {
+    super::super::tests::synthetic(|net, l, c| {
+        let at = Node { x: 19, y: 14 };
+        net.set_object(at, crate::world::SMALL_STONES);
+        l.survey_result(net, at, Some(c));
+        assert!(l.signs_at(at).is_some());
+        assert_eq!(net.queries().object(at), 0);
+        l.tick = l.field.signs[&at].expires;
+        l.advance_field(net, Some(c), &mut GameplayRng::new(0));
+        assert!(l.signs_at(at).is_none());
+        assert_eq!(net.queries().object(at), 0);
+    })
+}

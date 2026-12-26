@@ -470,7 +470,7 @@ impl Fleet {
         for &gate in &l.works.consumers[m as usize] {
             if net.freight_component(gate, &l.load) == district && l.management().ordering(gate) {
                 let b = &l.works.buildings[&gate];
-                if b.stage == Stage::Ready && !matches!(m, Material::Stone | Material::Coin) {
+                if b.stage == Stage::Ready && m != Material::Coin {
                     needed += usize::from(b.deficit(m));
                 }
             }

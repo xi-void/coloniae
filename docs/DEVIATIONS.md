@@ -442,3 +442,38 @@ restore equipment only after actual warehouse entry. A stranded equipped
 helper keeps custody and retries instead of expiring in open water.
 The [M014 checks](M014_VERIFICATION.md#waterway-regression) cover
 interrupted approaches, service, returns and restored cargo.
+
+## M015 · Catapults
+
+**Intentional gameplay change.** The original bounded military search
+could stop after five posts and an own pick could abort the attempt.
+Search the complete 12-ring disk, exclude own buildings before the draw,
+deduplicate wrapped positions and retain the original one-draw indexing.
+Distant posts can be selected even in a dense frontier. A lone foreign
+post is never masked by friendly ones. Defend ownership again at impact
+so a change of hands or drift cannot destroy the shooter's own post.
+Alliance independence itself is verified Gold behavior. See
+[the evidence](ARCHAEOLOGY.md#m015--catapults).
+
+**Intentional engineering deviations.** Apply M014 continuous input
+supply to ammunition, retaining physical travel and construction demand.
+A stocked route can now sustain fire with several incoming stones.
+Use a dynamically sized set of active shots, stable player and entrance
+order, short wrapped direction and projection, and fractional display
+samples. Simultaneous hits read the updated map. The border pass sees
+the complete volley. No DOS allocation limit governs shots.
+
+Gold has a single map-object slot. Native settlements have separate
+overlays for local roads and objects. A landed decoration is mirrored
+and replacements clear the other copies within the same tick.
+[Placement and restoration checks](M015_VERIFICATION.md#impact-and-population-audit)
+cover this representation. The fixed stone graphic, permanence and
+absence of a dedicated sound follow the original handlers.
+
+If a target burns during a duel, settle a committed fall once and recall
+survivors from the field or gate. Gold can leave paired fighters engaged.
+The native policy avoids a dangling battle for a nonexistent target.
+Keep a resume button solely for catapults stopped in older native saves.
+Retain existing paid, delayed hits from those saves with their original
+deadline and ownership guard. Do not infer missing misses or create stock.
+[Regression checks](M015_VERIFICATION.md) exercise these boundaries.

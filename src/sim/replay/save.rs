@@ -26,6 +26,7 @@ const TRADE: u16 = 12;
 const ITINERARIES: u16 = 13;
 const DIRECT: u16 = 14;
 const WATERWAYS: u16 = 15;
+const SIEGE: u16 = 16;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -488,6 +489,20 @@ impl Save {
         } else {
             (version, payload)
         };
+        // Preserve the entire inner format, including optional water service.
+        // Idle catapults need only the ordinary stocks and reservations.
+        let (version, payload) =
+            if let Some(session) = self.campaign.as_deref().filter(|c| !c.siege.is_empty()) {
+                let extra = codec().serialize(&session.siege).map_err(invalid)?;
+                let mut extended = Vec::with_capacity(5 + extra.len() + payload.len());
+                extended.push(version as u8);
+                extended.extend((extra.len() as u32).to_le_bytes());
+                extended.extend(extra);
+                extended.extend(payload);
+                (SIEGE, extended)
+            } else {
+                (version, payload)
+            };
         if payload.len() > LIMIT {
             return Err(invalid("save exceeds size limit"));
         }
@@ -522,9 +537,10 @@ impl Save {
                 | ITINERARIES
                 | DIRECT
                 | WATERWAYS
+                | SIEGE
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 15"
+                "unsupported native save version {version}, expected 1 through 16"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -535,6 +551,26 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
+        let (version, payload, siege) = if version == SIEGE {
+            let [inner, a, b, c, d, rest @ ..] = payload else {
+                return Err(invalid("truncated siege records"));
+            };
+            let inner = u16::from(*inner);
+            if !(CAMPAIGN..=WATERWAYS).contains(&inner) {
+                return Err(invalid("invalid siege inner version"));
+            }
+            let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+            let (extra, body) = rest
+                .split_at_checked(len)
+                .ok_or_else(|| invalid("bad siege length"))?;
+            (
+                inner,
+                body,
+                Some(codec().deserialize(extra).map_err(invalid)?),
+            )
+        } else {
+            (version, payload, None)
+        };
         let legacy_water = version != WATERWAYS;
         let (version, payload) = if legacy_water {
             (version, payload)
@@ -745,6 +781,13 @@ impl Save {
         }
         check_map(&snapshot.map)?;
         // Ordered maps must not hide duplicate keys or noncanonical entries.
+        if let Some(records) = siege {
+            let session = snapshot
+                .campaign
+                .as_mut()
+                .ok_or_else(|| invalid("siege without campaign"))?;
+            session.siege = records;
+        }
         let extended = maritime.is_some();
         if let Some((records, trade)) = maritime {
             let session = snapshot

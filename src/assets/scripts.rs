@@ -66,12 +66,7 @@ impl Scripts {
 
     pub(super) fn load(root: &Path, exe: &[u8]) -> Result<Self> {
         let bytes = read(&root.join("DATA/ANIMDAT/ROM_ANIM.DAT"))?;
-        let mut r = Reader(&bytes);
-        r.tag(21111)?;
-        let count = usize::from(r.word()?);
-        if count * 6 != r.0.len() {
-            return Err(invalid("invalid Roman script length"));
-        }
+        let r = animation_data(&bytes)?;
         let chop = compile(r.0, 89)?;
         let level = compile(r.0, 3110)?;
         let shipwright = compile(r.0, 3476)?;
@@ -200,6 +195,33 @@ impl Scripts {
         }
     }
 }
+
+pub(super) fn animation_data(bytes: &[u8]) -> Result<Reader<'_>> {
+    let mut r = Reader(bytes);
+    r.tag(21111)?;
+    if usize::from(r.word()?) * 6 != r.0.len() {
+        return Err(invalid("invalid Roman script length"));
+    }
+    Ok(r)
+}
+
+// romanim.hpp numbers the six catapult counters in Direction::ALL order.
+// Keep these frames with the display resources, outside save fingerprints.
+pub(super) fn catapult(data: &[u8], art: &[Option<super::Shape>]) -> Result<[Vec<PoseStep>; 6]> {
+    let mut scripts: [Vec<PoseStep>; 6] = Default::default();
+    for (direction, script) in scripts.iter_mut().enumerate() {
+        *script = compile(data, 3206 + direction * 30)?;
+        if script.len() != 28
+            || script
+                .iter()
+                .any(|s| s.figure || !matches!(art.get(usize::from(s.picture)), Some(Some(_))))
+        {
+            return Err(invalid("invalid catapult animation"));
+        }
+    }
+    Ok(scripts)
+}
+
 fn compile(data: &[u8], start: usize) -> Result<Vec<PoseStep>> {
     // COUNTERS::New stores the entry counter. Step preincrements it.
     let mut pc = start + 1;
@@ -247,6 +269,32 @@ fn compile(data: &[u8], start: usize) -> Result<Vec<PoseStep>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn catapult_counters_have_no_direct_or_delegated_sound_instructions() {
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let bytes = read(&root.join("DATA/ANIMDAT/ROM_ANIM.DAT")).unwrap();
+        let steps = animation_data(&bytes).unwrap().0;
+        // A builder sequence in the same archive calls audible subroutines.
+        assert!(compile(steps, 3402).unwrap().iter().any(|p| p.sound != 0));
+        // ANIMS::Step preincrements the counter. Inspect the raw operations
+        // through END, since a sound just before END has no following pose.
+        for dir in crate::world::Direction::ALL {
+            let first = 3206 + 30 * dir as usize + 1;
+            let mut ops = steps
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .skip(first)
+                .map(|step| step[5]);
+            for frame in 0..28 {
+                assert_eq!(ops.next(), Some(255), "{dir:?} pose {frame}");
+            }
+            assert_eq!(ops.next(), Some(1), "{dir:?} end");
+        }
+    }
+
     #[test]
     fn a_second_call_replaces_the_return_register() {
         let data = [
@@ -310,7 +358,7 @@ pub(super) struct Fights {
 }
 
 impl Fights {
-    pub(super) fn load(root: &Path, exe: &[u8]) -> Result<Self> {
+    pub(super) fn load(data: &[u8], exe: &[u8]) -> Result<Self> {
         let mut r = Reader(
             exe.get(0x1cc290..)
                 .ok_or_else(|| invalid("missing fight table"))?,
@@ -320,12 +368,6 @@ impl Fights {
             for id in row {
                 *id = r.word()?;
             }
-        }
-        let bytes = read(&root.join("DATA/ANIMDAT/ROM_ANIM.DAT"))?;
-        let mut data = Reader(&bytes);
-        data.tag(21111)?;
-        if usize::from(data.word()?) * 6 != data.0.len() {
-            return Err(invalid("invalid combat script length"));
         }
         let mut starts = std::collections::BTreeSet::from([805, 5566]);
         for (i, row) in table.iter().enumerate() {
@@ -341,7 +383,7 @@ impl Fights {
         }
         let mut sequences = BTreeMap::new();
         for start in starts {
-            let steps = compile(data.0, start)?;
+            let steps = compile(data, start)?;
             if steps.iter().any(|s| {
                 if s.figure {
                     s.picture >> 8 >= 6 || !(22..=26).contains(&(s.picture as u8))

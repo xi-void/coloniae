@@ -136,3 +136,26 @@ Widelands separately for search workspaces, task transitions, capacity
 wakeups and timed walking. Native regression oracles retain Gold exit
 order, loading terms, carrier turns, projection and sprite cadence.
 See [results](M014_VERIFICATION.md) for the Rust measurements.
+
+## M015 · Secondary siege references
+
+Reviewed locally at s25client `ae98f3f488e688a8d0826e9306087fd374a3c23e`
+(GPL-2.0-or-later). `nofCatapultMan.cpp:107–146` filters visibility and
+attackability. `CatapultStone.cpp:95–122` separates flight and exact-hit
+handling. A miss there creates a random environmental graphic 502 or 503
+at a free destination. Gold writes decoration 3 (503 with shadow 603)
+on the empty-object branch, including a vanished target. The native
+implementation follows Gold and spends no extra draw.
+`nobMilitary.cpp:1509–1541` includes survival logic. Separating
+a projectile from the launcher is useful engineering precedent. The
+diplomatic and visibility restrictions and extra survival checks do
+not apply to the [Gold model](M015_CATAPULTS.md). No code was reused.
+
+The local libsiedler2 revision `62d848dfcfc9d6be715953377b838ac24f995106`
+(GPL-2.0-or-later headers, GPLv3 COPYING) supplies no targeting authority.
+The [Widelands comparison](M014_WIDELANDS_COMPARISON.md) at
+`c5ceba048802cea09929a668f1750eca3ea051f9` (GPL-2.0-or-later) is relevant
+to demand and display scheduling. Its request tracking in `request.cc:412–510`
+is useful for distinguishing in-transit and missing goods. Native siege
+uses the existing M014 reservations and interpolation, with no imported
+economy, timing or presentation rules.

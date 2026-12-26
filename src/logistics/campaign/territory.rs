@@ -153,6 +153,18 @@ impl Campaign {
         if self.rivals.is_empty() {
             return;
         }
+        // Growth and survey signs replace scenery without editing a road.
+        // Retire only the other copies of each displaced decoration.
+        let mut displaced = std::mem::take(&mut net.state.foreign.displaced_stones);
+        for r in &mut self.rivals {
+            displaced.append(&mut r.topology.foreign.displaced_stones);
+        }
+        for at in displaced {
+            net.state.clear_stones(at);
+            for r in &mut self.rivals {
+                r.topology.clear_stones(at);
+            }
+        }
         let sides = std::iter::once((&net.state, home))
             .chain(self.rivals.iter().map(|r| (&r.topology, &r.economy)));
         if sides.clone().map(|(t, _)| t.generation()).eq(net
@@ -187,7 +199,7 @@ impl Campaign {
             .zip(views)
         {
             for n in view.foreign.flags.keys().chain(&view.foreign.buildings) {
-                t.clear_fading(*n);
+                t.clear_replaced(*n);
             }
             t.foreign = view.foreign;
             t.foreign.revisions.clone_from(&revisions);

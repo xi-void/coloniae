@@ -10,6 +10,12 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
+**[Catapults](docs/M015_CATAPULTS.md)** operate automatically. Connect a
+**Katapult** to the road network for a helper and up to four ammunition
+stones. Every occupied foreign military post within twelve hexes can be
+chosen, including an ally's. Bombardment leaves treaties intact. The
+last defender's death destroys the post and changes territorial influence.
+
 **[Ship construction and seafaring](docs/M013_SEAFARING.md)** are playable
 in the Roman campaign. Build a harbor, switch the Werft to ships and
 send an expedition from the **Schiffsregister**. Shipping starts
@@ -434,7 +440,8 @@ the historical charts, Post and configured free games.
 encounters, rival losses and the original architecture of captured posts.
 [Version 10](docs/NATIVE_SAVES.md#evacuation-extension-v10) preserves HQ
 loss, wandering survivors and fading skeletons. [Version 15](docs/NATIVE_SAVES.md#waterway-service-v15)
-preserves boatman assignments and returns. This build reads v1–v15. Keep an older backup to play again on an earlier build.
+preserves boatman assignments and returns. [Version 16](docs/NATIVE_SAVES.md#siege-v16)
+preserves active siege cycles. This build reads v1–v16. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -797,6 +804,8 @@ export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 # cargo test --release --locked --lib roman_iv_waterway_trace -- --ignored --nocapture
 # S2_INPUT_SAVE takes an isolated Roman IV v14 copy at tick 69972, CRC32 ab58276d.
 # S2_INPUT_TICKS=100000 S2_INPUT_TRACE=1 cargo test --release --locked --lib roman_iv_input_trace -- --ignored --nocapture
+# S2_SIEGE_SAVE takes an independent Roman IV v15 copy at tick 112386, CRC32 8c2b15dd.
+# cargo test --release --locked --lib roman_iv_siege_trace -- --ignored --nocapture
 # S2_EXPEDITION_SAVE and S2_SERVICE_SAVE exercise the Roman IV map at ticks 21629 and 36363.
 cargo test --release --locked -- --include-ignored --nocapture
 S2_MARITIME_SOAK=1 cargo test --release --locked --lib sustained_iron_ore_route -- --nocapture
@@ -823,6 +832,9 @@ fullscreen X11 client. Set the installation variables above and use a
 1920 × 1080 desktop to reproduce the 854 × 480 sharp comparison. Without
 `S2_DISPATCH_SAVE` the combat case is skipped. Omit `S2_CASES` to run
 all available cases. The normal installation checks open no window.
+For the [M015 siege benchmark](docs/M015_VERIFICATION.md), set
+`S2_CASES=siege` and `S2_SIEGE_SAVE` to an independent copy of save 34.
+Each rate starts at the same first airborne stone.
 For [scrolling and conquest traces](docs/M013_SPIKES.md), select speeds
 with `S2_RATES=1,8` and set `S2_TRACE_FRAMES=1` to print per-frame
 timings and simulation ticks after each sample. Set `S2_PAN_SAVE` to a
@@ -893,8 +905,8 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [Display · verified](docs/DISPLAY_VERIFICATION.md) | Six logical game resolutions, resizable windows and fullscreen with shared pointer mapping |
 | [M013 · in progress](docs/M013_VERIFICATION.md) | Automatic road upgrades, donkey service, wildlife, reports, mail and configurable single-player games. Campaign acceptance remains open |
 | [Seafaring · in progress](docs/M013_SEAFARING.md) | Physical shipyards, expeditions, automatic freight, [player-defined routes](docs/M013_TRADE_ROUTES.md), [Landkarte and harbor lights](docs/M013_SEAFARING_PRESENTATION.md) |
-| [M014 · under review](docs/M014_VERIFICATION.md) | Pathfinding, movement, [maritime management and cross-map loading](docs/M014_MARITIME_VERIFICATION.md) |
-| [M015 · planned](docs/MILESTONES.md#upcoming-vanilla-work) | Catapults, siege warfare and territorial consequences |
+| [M014](docs/M014_VERIFICATION.md) | Pathfinding, movement, [maritime management and cross-map loading](docs/M014_MARITIME_VERIFICATION.md) |
+| [M015](docs/M015_VERIFICATION.md) | Catapults, siege warfare and territorial consequences |
 | [M016 · planned](docs/MILESTONES.md#upcoming-vanilla-work) | AI development, economic planning and expansion |
 | [M017 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |
 | [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Economy, gameplay and presentation extensions |

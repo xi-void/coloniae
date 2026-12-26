@@ -5,6 +5,31 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M015 · Apparently disappearing stones
+
+**Corrected on Roman IV save 34.** The first stone reached the four-place
+inventory. The old combat stub spent it four seconds later with no visible
+launch or miss. Ready catapults were also excluded from continuous stone
+supply. See the [before and after trace](M015_VERIFICATION.md) and
+[mechanics](M015_CATAPULTS.md). A loaded stone can still be spent on the
+next work pass. The animation and projectile now show why. Fog can conceal
+a target and its destruction.
+
+**Impact review.** On slot 7 the first missed stone lies just above
+the guardhouse pennant. Its animation partly covers the small sprite.
+Other misses can land on existing stones. The native game now protects
+active survey signs and clears obsolete copies of debris when another
+object replaces them. Gold has no dedicated projectile sound in the
+inspected paths. See the [loss and scenery audit](M015_VERIFICATION.md#impact-and-population-audit).
+A matching DOS siege recording, timing and interrupted combat comparison
+remain open.
+
+**Reinforcement movement.** A soldier entering a post destroyed by a
+stone now finishes the doorway step before returning. Farther away, the
+ordinary road recovery path can finish a partial step immediately. See
+the [slot 7 comparison](M015_VERIFICATION.md#final-review) for the effect
+of changing that schedule.
+
 ## M014 · Waterways without carriers
 
 **Corrected on Roman IV save 33.** Both constructed crossings lacked a
