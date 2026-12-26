@@ -55,7 +55,7 @@ impl Shipment {
         }
         match item {
             StockItem::Ware(m) => {
-                l.works.consumers[m as usize].contains(&self.target)
+                l.building(self.target).is_some_and(|b| b.deficit(m) > 0)
                     && l.management().ordering(self.target)
             }
             StockItem::Worker(Job::Helper | Job::Donkey) => true,
@@ -125,24 +125,16 @@ impl Fleet {
                 if !l.management().ordering(f) {
                     continue;
                 }
-                let (capacity, priority) = if b.stage == Stage::Construction {
-                    (
-                        b.cost(m) - b.built[i],
-                        if m == Material::Board {
-                            l.works.priorities.boards
-                        } else {
-                            100
-                        },
-                    )
-                } else {
-                    (b.kind.capacity(m), l.works.priorities.weight(b.kind, m))
+                let units = b.deficit(m);
+                if units == 0 {
+                    continue;
+                }
+                let priority = match (b.stage, m) {
+                    (Stage::Construction, Material::Board) => l.works.priorities.boards,
+                    (Stage::Construction, _) => 100,
+                    _ => l.works.priorities.weight(b.kind, m),
                 };
-                ask(
-                    f,
-                    StockItem::Ware(m),
-                    usize::from(capacity - b.stock[i] - b.inbound[i]),
-                    priority,
-                );
+                ask(f, StockItem::Ware(m), usize::from(units), priority);
             }
         }
         wanted.into_values().collect()
@@ -201,9 +193,15 @@ impl Fleet {
         }
 
         let needs = self.needs(l, net);
+        // Food alternatives remain separate supply candidates but debit
+        // one budget, including cargo already on a vessel or at a dock.
+        let budget = |gate, item| match item {
+            StockItem::Ware(m) => key(gate, StockItem::Ware(m.input_group())),
+            _ => key(gate, item),
+        };
         let mut open: BTreeMap<_, _> = needs
             .iter()
-            .map(|r| (key(r.gate, r.item), r.units))
+            .map(|r| (budget(r.gate, r.item), r.units))
             .collect();
         let mut claim = |s: &Shipment| {
             if withdrawn.contains(&s.lane) {
@@ -212,7 +210,7 @@ impl Fleet {
             if s.export {
                 return true;
             }
-            if let Some(n) = open.get_mut(&key(s.target, s.cargo.item())) {
+            if let Some(n) = open.get_mut(&budget(s.target, s.cargo.item())) {
                 if *n > 0 {
                     *n -= 1;
                     return true;
@@ -246,8 +244,17 @@ impl Fleet {
         pending.retain(|k, _| open.get(k).is_some_and(|&n| n > 0));
         let mut eligible = Vec::new();
         for need in &needs {
-            let k = key(need.gate, need.item);
-            if open[&k] == 0 || local(l, net, need.gate, need.item) {
+            let k = budget(need.gate, need.item);
+            let available = || {
+                if matches!(need.item, StockItem::Ware(m) if economy::FOOD.contains(&m)) {
+                    economy::FOOD
+                        .iter()
+                        .any(|&food| local(l, net, need.gate, StockItem::Ware(food)))
+                } else {
+                    local(l, net, need.gate, need.item)
+                }
+            };
+            if open[&k] == 0 || available() {
                 pending.remove(&k);
             } else {
                 let since = *pending.entry(k).or_insert(l.tick);
@@ -260,6 +267,9 @@ impl Fleet {
         let mut costs = BTreeMap::new();
         for ((_, _, k), need) in eligible {
             let count = open[&k];
+            if count == 0 {
+                continue;
+            }
             let mut travel = |a, b| {
                 *costs
                     .entry((a, b, matches!(need.item, StockItem::Ware(_))))
@@ -335,10 +345,12 @@ impl Fleet {
             // An inland supplier starts one transfer per deficit and pulse.
             // Already available dock stock can sail together.
             if source == lane.from {
+                *open.get_mut(&k).unwrap() -= count.min(spare);
                 for _ in 0..count.min(spare) {
                     self.freight.stage(l, lane, need.gate, actual, false);
                 }
             } else {
+                *open.get_mut(&k).unwrap() -= 1;
                 let cargo = match actual {
                     StockItem::Ware(m) => {
                         let id = l.reserve(m, lane.from, true, l.tick);

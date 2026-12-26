@@ -1794,39 +1794,62 @@ mod direct {
             house.stage = Stage::Ready;
             house.completed = Some(0);
             l.works.index(plant);
-            l.store_mut(b).stock.wares[Ore as usize] = 24;
+            l.store_mut(b).stock.wares[Ore as usize] = 80;
             c.maritime.vessels[0].trip.at = Node { x: 40, y: 7 };
-            let sail = Sail {
-                load: Some(list(b, &[(ORE, 24)])),
-                target: a,
-                automatic: true,
-            };
-            c.maritime_command(&n, &mut l, &MaritimeOrder::Transport(0, sail))
-                .unwrap();
-            for _ in 0..800 {
-                c.maritime.advance(&mut n, &mut l, 47);
-                if c.manual_target(0).is_none() {
-                    break;
+            let mut rng = crate::sim::GameplayRng::new(0);
+            let voyage = |l: &mut Logistics, n: &mut Network, c: &mut Campaign, order| {
+                c.maritime_command(n, l, &MaritimeOrder::Transport(0, order))
+                    .unwrap();
+                for _ in 0..1800 {
+                    c.maritime.advance(n, l, 47);
+                    if c.manual_target(0).is_none() {
+                        return;
+                    }
                 }
-            }
-            assert_eq!(l.store(a).stock.wares[Ore as usize], 24);
+                panic!("manual voyage failed to complete");
+            };
+            // Prime the negative result before either shipload is ashore.
+            l.balance_inputs(&n);
             l.depot.stock.wares[Coal as usize] = 18;
             l.reserve_delivery(hq, plant, Coal);
-            l.request_inputs(&n);
-            assert!(l.requests.iter().any(|id| {
-                let w = &l.wares[id];
-                w.source == a && w.material == Ore && w.target == plant
-            }));
-            assert_eq!(c.dock_stock(&l, a, ORE), 23);
-            assert_eq!(l.building(plant).unwrap().inbound[Ore as usize], 1);
-            assert_eq!(l.building(plant).unwrap().inbound[Coal as usize], 1);
-            assert!(c
-                .maritime_command(
-                    &n,
+            for trip in 1..=2 {
+                if trip == 2 {
+                    voyage(&mut l, &mut n, &mut c, move_to(b, true));
+                    l.send_freight(&n);
+                    l.balance_inputs(&n);
+                }
+                voyage(
                     &mut l,
-                    &MaritimeOrder::Transport(0, Load(list(a, &[(ORE, 24)])))
-                )
-                .is_err());
+                    &mut n,
+                    &mut c,
+                    Sail {
+                        load: Some(list(b, &[(ORE, 40)])),
+                        target: a,
+                        automatic: true,
+                    },
+                );
+                assert_eq!(l.store(a).stock.wares[Ore as usize], 40 * trip - (trip - 1));
+                for frame in 1..=2 {
+                    l.advance(&mut n, l.tick + 1, frame, &mut rng);
+                }
+                assert!(l.requests.iter().any(|id| {
+                    let w = &l.wares[id];
+                    w.source == a && w.material == Ore && w.target == plant
+                }));
+                assert_eq!(c.dock_stock(&l, a, ORE), usize::from(39 * trip));
+                let b = l.building(plant).unwrap();
+                assert_eq!(u16::from(b.inbound[Ore as usize]), trip);
+                assert!(b.inbound[Coal as usize] > 0);
+                if trip == 1 {
+                    assert!(c
+                        .maritime_command(
+                            &n,
+                            &mut l,
+                            &MaritimeOrder::Transport(0, Load(list(a, &[(ORE, 40)])))
+                        )
+                        .is_err());
+                }
+            }
         });
     }
 
@@ -2042,4 +2065,128 @@ mod direct {
             attempt(&mut c, &mut l, &[(ORE, 2)]);
         })
     }
+}
+
+fn plant_at(n: &mut Network, l: &mut Logistics, dock: FlagId) -> FlagId {
+    let pos = l.store(dock).position;
+    let at = Node {
+        x: pos.x + 2,
+        y: pos.y,
+    };
+    let plant = l.found_site(n, 0, at, BuildingKind::Smelter).unwrap();
+    road(n, l, dock, 2);
+    let b = l.works.buildings.get_mut(&plant).unwrap();
+    b.stage = Stage::Ready;
+    b.completed = Some(0);
+    l.works.index(plant);
+    plant
+}
+
+#[test]
+fn independent_industrial_districts_launch_together_and_keep_their_own_gates() {
+    islands(|mut n, mut l, _, docks| {
+        let plants = docks.map(|f| {
+            l.store_mut(f).stock.wares[Ore as usize] = 15;
+            plant_at(&mut n, &mut l, f)
+        });
+        l.balance_inputs(&n);
+        assert_eq!(l.requests.len(), docks.len());
+        l.send_freight(&n);
+        assert_eq!(l.counts.dispatched, 4);
+        l.balance_inputs(&n);
+        l.send_freight(&n);
+        assert_eq!(l.counts.dispatched, 4);
+        assert_eq!(l.requests.len(), 4);
+        for (f, to) in docks.into_iter().zip(plants) {
+            let porter = l.store(f).gate.unwrap();
+            let id = l.workers[&porter].cargo.unwrap();
+            assert_eq!(l.wares[&id].target, to);
+            assert_eq!(l.wares[&id].location, Location::Carried(porter));
+            assert_eq!(l.stock_left(l.store(f), Ore), 13);
+            let b = l.building(to).unwrap();
+            assert_eq!((b.stock[Ore as usize], b.inbound[Ore as usize]), (0, 2));
+        }
+    });
+}
+
+#[test]
+fn scheduled_loading_leaves_connected_industry_its_uncovered_stock() {
+    islands(|mut n, mut l, mut c, [a, _, _, _]| {
+        let plant = plant_at(&mut n, &mut l, a);
+        l.store_mut(a).stock.wares[Ore as usize] = 10;
+        l.balance_inputs(&n);
+        assert_eq!(l.stock_left(l.store(a), Ore), 9);
+        c.maritime.vessels[0].trip.at = Node { x: 12, y: 7 };
+        let f = &mut c.maritime;
+        for order in [Create(AB), Set(1, 0, ORE, Some(0)), Assign(0, Some(1))] {
+            f.trade_order(&n, &mut l, order).unwrap();
+        }
+        f.advance_trade(&n, &mut l, true, true);
+        assert_eq!(c.manifest(0), [ORE; 4]);
+        assert_eq!(l.stock_left(l.store(a), Ore), 5);
+        assert_eq!(l.building(plant).unwrap().deficit(Ore), 5);
+        assert_eq!(c.dock_stock(&l, a, ORE), 5);
+    });
+}
+
+#[test]
+fn automatic_import_covers_its_place_until_released_or_unloaded() {
+    islands(|mut n, mut l, mut c, [a, b, _, _]| {
+        let plant = plant_at(&mut n, &mut l, a);
+        l.store_mut(b).stock.wares[Ore as usize] = 6;
+        let lane = Lane { from: b, to: a };
+        for _ in 0..6 {
+            c.maritime.freight.stage(&mut l, lane, plant, ORE, false);
+        }
+        c.cover_imports(&n, &mut l);
+        l.store_mut(a).stock.wares[Ore as usize] = 8;
+        l.balance_inputs(&n);
+        assert!(l.requests.is_empty());
+        let lost = c.maritime.freight.waiting.pop().unwrap();
+        lost.cargo.store(&mut l, b);
+        c.cover_imports(&n, &mut l);
+        l.balance_inputs(&n);
+        assert_eq!(l.requests.len(), 1);
+        for shipment in c.maritime.freight.waiting.drain(..) {
+            shipment.unload(&n, &mut l, a);
+        }
+        c.cover_imports(&n, &mut l);
+        l.balance_inputs(&n);
+        assert_eq!(l.requests.len(), 6);
+        assert_eq!(l.stock_left(l.store(a), Ore), 7);
+        assert_eq!(l.stock_left(l.store(b), Ore), 1);
+        assert_eq!(l.building(plant).unwrap().deficit(Ore), 0);
+    });
+}
+
+#[test]
+fn automatic_ship_budgets_two_meals_across_three_foods() {
+    islands(|mut n, mut l, mut c, [a, b, _, _]| {
+        let f = plant_at(&mut n, &mut l, a);
+        l.works.buildings.get_mut(&f).unwrap().kind = BuildingKind::IronMine;
+        l.works.consumers = Default::default();
+        l.works.index(f);
+        for &food in economy::FOOD {
+            l.store_mut(b).stock.wares[food as usize] = 1;
+        }
+        for _ in 0..3 {
+            c.maritime.balance(&n, &mut l);
+            c.cover_imports(&n, &mut l);
+            assert_eq!(
+                c.maritime
+                    .freight
+                    .physical()
+                    .filter(|s| s.target == f)
+                    .count(),
+                2
+            );
+            assert_eq!(l.works.wake.room(l.building(f).unwrap(), Bread), 0);
+        }
+        assert!(l.manage(0, Manage::Production(f, false)));
+        c.maritime.balance(&n, &mut l);
+        assert!(c.maritime.freight.physical().all(|s| s.target != f));
+        assert!(economy::FOOD
+            .iter()
+            .all(|&food| l.stock_left(l.store(b), food) == 1));
+    });
 }

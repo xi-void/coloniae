@@ -37,6 +37,7 @@ impl Logistics {
     fn detach_workplace(&mut self, net: &mut Network, position: Node) -> Building {
         let f = self.works.at.remove(&position).unwrap();
         let b = self.works.buildings.remove(&f).unwrap();
+        self.works.wake.material(Material::Board);
         self.works.vacant.remove(&f);
         self.works.garrisons.remove(&f);
         for consumers in &mut self.works.consumers {
@@ -217,7 +218,7 @@ impl Logistics {
 
     // An open store has no inbound counter. A demolished recipient
     // has already left the demand index.
-    fn release_inbound(&mut self, target: FlagId, m: Material) {
+    pub(super) fn release_inbound(&mut self, target: FlagId, m: Material) {
         if self.controls_store(target) {
             return;
         }
@@ -236,6 +237,9 @@ impl Logistics {
                 return true;
             }
             let ware = self.wares.remove(id).unwrap();
+            if self.controls_store(ware.source) {
+                self.wake_store(ware.source);
+            }
             if ware.to_building {
                 self.release_inbound(ware.target, ware.material);
             }

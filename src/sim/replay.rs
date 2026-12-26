@@ -429,6 +429,9 @@ impl<'a> Replay<'a> {
             });
         }
         if let Some(logistics) = &mut self.logistics {
+            if let Some(session) = &self.campaign {
+                session.cover_imports(&self.network, logistics);
+            }
             logistics.advance_home(
                 &mut self.network,
                 self.sim.ticks(),

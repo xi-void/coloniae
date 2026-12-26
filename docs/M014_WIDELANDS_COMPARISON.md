@@ -379,3 +379,58 @@ materials and previous departures proceed independently. This avoids
 serializing a long ore journey behind an unrelated coal delivery and
 avoids materializing every empty slot as a warehouse reservation. See
 [measurements and limitations](M014_REPLENISHMENT.md).
+
+## Continuous production supply
+
+**Secondary-reference behavior, 26 December 2026.** Rechecked the local
+trees at the revisions and licenses in [Scope and provenance](#scope-and-provenance).
+This is a source comparison. No Widelands timings were measured.
+
+* **Demand lifetime.** In Widelands, `logic/map_objects/tribes/productionsite.cc`
+  (453, 527) installs a queue per described input. In
+  `production_program.cc` (1232–1341) the program plans consumption before
+  debiting the queues. `economy/wares_queue.cc` (38–109) accounts for
+  entries, changes to filled quantity, teardown and economy membership.
+  Each fill change can update the request. `input_queue.cc` (35–130)
+  distinguishes capacity, desired fill, physical fill and a consumption
+  interval. Reaching the target retires the request. The request count
+  includes active transfers. Only the difference is open
+  (`request.h` 74–99). Subtracting those transfers again from the
+  open count would under-order.
+* **Matching.** Registration changes and splits schedule a game-time
+  balance. Timer IDs discard stale work. The default 200 ms delay in
+  `economy.h` (243, 294–297) is also used to revisit failed pairs and
+  remaining units after a successful match in `economy.cc` (723–730,
+  894–987, 1370–1391). This is conditional work. Inactive supply can
+  wait for a predicted need. Each open request proposes one pair in a
+  pass. Explicit pair IDs break ties. Execution checks that both objects,
+  the request and actual stock still qualify. `request.cc` (282–324)
+  combines user priority, elapsed time and a decreasing function of
+  route cost, with special treatment of the priority extremes.
+* **Cost and scale.** `economy.cc` (739–849) scans providers per request,
+  excludes ship providers, collapses equivalent source flags and uses
+  district and map distance to shortlist imports. Reusable candidate
+  arrays feed a route or nearest-source query. This reduces graph work
+  but can miss a good route across district lines. `flag.cc` (302,
+  428–455) prices endpoint waiting and maintains physical capacity
+  waiters. `logic/map_objects/tribes/warehouse.cc` (285–311, 1264ff)
+  separates availability from launching an actual ware.
+* **Ownership.** `request.cc` (374–385, 412–510) can shrink the transfer
+  list, launch several transfers, complete one and decrease the count,
+  or drop a failed transfer without satisfying demand. `transfer.cc`
+  (120–176, 237–266) checks the economy and destination again and
+  reroutes from the holder. `ware_instance.cc` (311–378, 464–510)
+  withdraws idle supply on assignment, fails a replaced transfer and
+  can expose a stranded ware as supply again. A carrier can be between
+  routing decisions when demand changes.
+
+**Applicability.** Keep the native integer clock, exact land component
+filter, weighted backward search and stable IDs. Use two 125 ms ticks
+to coalesce changes before the next physical order pass. Count actual
+slots and deliveries, allow overlapping journeys and revalidate at
+handoff. Preserve the existing save ledger and cancellation paths.
+Widelands district heuristics, configurable targets, predicted idling,
+worker rules and priority constants would change other parts of this
+economy. The RttR source above rotates a single input on its own event
+and can consume the most abundant alternative. Neither policy defines
+native mine food selection.

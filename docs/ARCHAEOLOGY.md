@@ -1731,3 +1731,26 @@ shipping controls nor harbor naming comes from this handler. The updated
 native harbor reserves this line exclusively for item and control names.
 See the [Roman IV measurements](M014_REPLENISHMENT.md). No new DOS timing
 or framebuffer comparison was performed.
+
+### M014 follow-up on independent gates
+
+**Verified original behavior in the reconstructed sources.** In
+`game/trans.cpp:1104–1123`, request creation precedes dispatch on a
+shared boundary. Figures move first. In `game/orders.cpp:603–651`,
+eligibility includes ready buildings before a worker arrives. The
+scan excludes stores, stopped work, exhausted mines and fully promoted
+occupied posts. A strict comparison retains the first equal minimum.
+Supply lookup follows creation, so a missing material may win even if
+only a different material is available. The exceptional uncovered
+first unit and the aggregate request test apply to warehouse pull.
+They do not impose a one-ware physical transport limit.
+
+`ORDERS::Tick` (309–329) visits multiple ranked orders, calling
+`DoWare` (407ff) for each applicable entry. `BUILDINGS::SendWare`
+(`game/buildings.cpp:690–716`) tests stock, flag room and that store's
+porter availability. A successful launch clears readiness there.
+**Inferred behavior.** Independent eligible depots can launch on the
+same pass. No single economy-wide freight token is evident here.
+The native single successful FIFO removal was a Rust restriction.
+These are source findings. The private Roman IV replay measures the
+native simulation, with no new DOS runtime comparison.

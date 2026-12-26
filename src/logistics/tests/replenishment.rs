@@ -37,6 +37,9 @@ struct Input {
     delivered: usize,
     latency: u64,
     transport: u64,
+    wait: u64,
+    gate_delay: u64,
+    cancelled: usize,
     per_source: BTreeMap<FlagId, usize>,
 }
 
@@ -81,6 +84,21 @@ fn roman_iv_input_trace() {
     let baseline = l.counts();
     let iron = l.production_stats().produced[Material::Iron as usize];
     let mut items = [Input::default(), Input::default()];
+    let produced = l.production_stats().produced.iter().sum::<u64>();
+    // Age open places FIFO, clipping demand already open at the save boundary.
+    let mut pending = METALS.map(|m| {
+        let b = l.building(f).unwrap();
+        let j = m as usize;
+        VecDeque::from(vec![
+            start;
+            usize::from(
+                b.kind.capacity(m) - b.stock[j] - b.inbound[j]
+            )
+        ])
+    });
+    let mut full_flags = 0;
+    let mut peak_inbound = 0;
+    let existing: BTreeSet<_> = l.wares.keys().copied().collect();
     let mut tracked = BTreeMap::<WareId, Tracking>::new();
     let mut active = l.building(f).unwrap().started.is_some();
     let (mut working, mut cycles, mut productivity, mut peak_queue, mut total_queue, mut cpu) =
@@ -139,6 +157,12 @@ fn roman_iv_input_trace() {
         active = busy;
         working += u64::from(active);
         productivity += u64::from(b.productivity);
+        full_flags += l
+            .slots
+            .values()
+            .filter(|slots| slots.iter().all(Option::is_some))
+            .count();
+        peak_inbound = peak_inbound.max(b.inbound.iter().sum::<u8>());
         peak_queue = peak_queue.max(l.requests.len());
         total_queue += l.requests.len();
         for (i, &m) in METALS.iter().enumerate() {
@@ -191,8 +215,9 @@ fn roman_iv_input_trace() {
             let state = (w.location, w.claimed_by);
             let track = tracked.entry(id).or_insert_with(|| {
                 let item = usize::from(w.material == Coal);
-                if step > 1 {
+                if !existing.contains(&id) {
                     items[item].orders += 1;
+                    items[item].wait += tick - pending[item].pop_front().unwrap_or(tick);
                     *items[item].per_source.entry(w.source).or_default() += 1;
                 }
                 if trace {
@@ -216,16 +241,28 @@ fn roman_iv_input_trace() {
             }
             if track.left.is_none() && w.location != Location::Reserved {
                 track.left = Some(tick);
-                if step > 1 {
+                if !existing.contains(&id) {
                     items[track.item].sent += 1;
+                    items[track.item].gate_delay += tick - track.created;
                 }
             }
+        }
+        for (&m, places) in METALS.iter().zip(&mut pending) {
+            let j = m as usize;
+            let open = usize::from(b.kind.capacity(m) - b.stock[j] - b.inbound[j]);
+            // Other coverage, e.g. a direct producer, also retires a place.
+            while places.len() > open {
+                places.pop_front();
+            }
+            places.resize(open, tick);
         }
         tracked.retain(|id, t| {
             if l.wares.get(id).is_some_and(|w| w.target == f) {
                 return true;
             }
-            if t.created > start + 1 && !l.wares.contains_key(id) {
+            if !existing.contains(id) && (l.wares.contains_key(id) || t.left.is_none()) {
+                items[t.item].cancelled += 1;
+            } else if !existing.contains(id) {
                 let input = &mut items[t.item];
                 if let Some(sent) = t.left {
                     input.delivered += 1;
@@ -253,6 +290,10 @@ fn roman_iv_input_trace() {
         }
         if step == 10_000 || step == ticks {
             let counts = l.counts();
+            eprintln!(
+                "network full_flag_ticks={full_flags} peak_inbound={peak_inbound} produced={}",
+                l.production_stats().produced.iter().sum::<u64>() - produced
+            );
             eprintln!("summary steps={step} cycles={cycles} active={working} productivity_sum={productivity} iron={} dispatch={} delivered={} blocked={} queue_sum={total_queue} peak_queue={peak_queue} cpu_ns_per_step={} starts={starts:?}",l.production_stats().produced[Material::Iron as usize]-iron,counts.dispatched-baseline.dispatched,counts.delivered-baseline.delivered,counts.blocked-baseline.blocked,cpu/step);
             for (m, stats) in METALS.iter().zip(&items) {
                 eprintln!("{m:?} {stats:?}");

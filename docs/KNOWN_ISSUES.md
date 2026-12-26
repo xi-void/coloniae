@@ -606,7 +606,11 @@ reconnecting or restocking. See the [UI audit](M012_UI_AUDIT.md),
   were checked against installed graphics. Two Roman phases have exact
   DOS color checks and a third has a placement check. The absolute
   animation phase of separately founded ports remains unverified.
-- **[Warehouse replenishment](M014_REPLENISHMENT.md).** A reserved input
+- **[Continuous production supply](M014_CONTINUOUS_SUPPLY.md).** Faster
+  reservations reduce the first ore gap on Roman IV. They cannot recover
+  travel time or guarantee a higher iron yield. The equal-rank rotation
+  uses the dispatch count, so it offers no maximum wait under sustained
+  priority imbalance. A reserved input
   can still be several road segments away. A full source flag, a busy
   gate or an interrupted road can delay refills. A one-off shipment
   feeds both connected smelters until its stock runs out. Continuing

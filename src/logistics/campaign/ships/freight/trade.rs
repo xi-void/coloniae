@@ -433,8 +433,66 @@ impl Fleet {
         self.stock_excluding(l, f, item, None)
     }
 
-    fn trade_available(&self, l: &Logistics, f: FlagId, to: FlagId, item: StockItem) -> usize {
-        self.stock_excluding(l, f, item, Some(l.store(to).position))
+    fn trade_available(
+        &self,
+        net: &Network,
+        l: &Logistics,
+        f: FlagId,
+        to: FlagId,
+        item: StockItem,
+    ) -> usize {
+        let available = self.stock_excluding(l, f, item, Some(l.store(to).position));
+        if available == 0 {
+            return 0;
+        }
+        let dock_need: usize = self
+            .expedition_needs()
+            .filter(|&(port, wanted, _)| port == f && wanted == item)
+            .map(|(_, _, n)| n)
+            .sum();
+        let available = available.min(
+            match item {
+                StockItem::Ware(m) => l.stock_left(l.store(f), m),
+                StockItem::Worker(j) => usize::from(l.store(f).stock.workers[j as usize]),
+            }
+            .saturating_sub(dock_need),
+        );
+        let StockItem::Ware(m) = item else {
+            return available;
+        };
+        // Dock stock used to bypass the local-needs check in inland
+        // procurement. Recheck free stock after each actual withdrawal.
+        // Price the shortfall once across connected stores, even when
+        // several scheduled ships are competing at different harbors.
+        let district = net.land_component(f);
+        let meals = economy::FOOD.contains(&m);
+        let mut needed = 0;
+        for &gate in &l.works.consumers[m as usize] {
+            if net.land_component(gate) == district && l.management().ordering(gate) {
+                let b = &l.works.buildings[&gate];
+                if b.stage == Stage::Ready && !matches!(m, Material::Stone | Material::Coin) {
+                    needed += usize::from(b.deficit(m));
+                }
+            }
+        }
+        if needed == 0 {
+            return available;
+        }
+        let mut supply = 0;
+        for d in l
+            .depots()
+            .filter(|d| net.land_component(d.flag) == district)
+        {
+            supply += if meals {
+                economy::FOOD
+                    .iter()
+                    .map(|&food| l.stock_left(d, food))
+                    .sum::<usize>()
+            } else {
+                l.stock_left(d, m)
+            };
+        }
+        available.min(supply.saturating_sub(needed + dock_need))
     }
 
     fn cancel_pickup(&mut self, i: usize) {
@@ -733,7 +791,7 @@ impl Fleet {
             self.request(l, i, s).is_some_and(|req| {
                 req.items
                     .iter()
-                    .any(|&(item, _, to)| self.trade_available(l, req.from, to, item) > 0)
+                    .any(|&(item, _, to)| self.trade_available(net, l, req.from, to, item) > 0)
             })
         };
         if !loading && !has_stock(side) {
@@ -785,7 +843,9 @@ impl Fleet {
                 }
                 let lane = Lane { from, to };
                 let room = r.room(l, side, to, &loads);
-                let count = limit.min(room).min(self.trade_available(l, from, to, item));
+                let count = limit
+                    .min(room)
+                    .min(self.trade_available(net, l, from, to, item));
                 for _ in 0..count {
                     let cargo = Freight::withdraw(l, from, item);
                     let path = Trade::collect(&mut self.trade.imports, l, lane, cargo);

@@ -14,8 +14,27 @@ subsequent player-authorized multi-stop extension and cross-map loads.
 The [Roman IV warehouse trace](M014_REPLENISHMENT.md) follows the
 later manual ship build. It separates time waiting for a warehouse
 request, an open gate and physical travel from the effects of running
-out of ore. The scheduler reuses the weighted supplier search and
-consumer sets for each material on the freight turn.
+out of ore. The [continuous supply follow-up](M014_CONTINUOUS_SUPPLY.md)
+compares that build with a two-tick opportunity for changed inputs and
+independent porter departures.
+
+### Matching and movement
+
+A warehouse offer is specific to a material and a connected land
+component. The graph supplies component labels lazily. Use those labels
+only to exclude disconnected sources within the current revision.
+A reverse freight search still chooses the supplier by current cost,
+including road usage and waiting goods. A failed search within one
+component can become affordable when a carrier arrives or congestion
+drops. Coalesce such retries with the next matching opportunity. Discard
+derived work on a topology change. No route survives as a supplier promise.
+
+The order queue and transport graph have different jobs. A reservation
+claims inventory and a place at the receiver. On a 16-frame turn, each
+store can send its own porter once, subject to the existing class order,
+gate occupation, flag capacity and a fresh route check. Waiting loads
+retain relative order. Only the normal carrier, exchange and building
+entry paths move the ware. The worker pass and rendering remain separate.
 
 ## Scope and dependencies
 

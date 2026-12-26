@@ -112,7 +112,8 @@ The settlement retains its 8 Hz step. After stamped commands, run workers in ID 
 | When | Action |
 |---|---|
 | Frame divisible by 240 | Check coin and defensive stone demand. |
-| Frame divisible by 16 | Rotate first access to warehouse exits. On the freight turn, check construction and indexed production demand, then launch at most one freight porter from an eligible gate. |
+| Even frame | Match changed industrial inputs. On a freight turn this runs after construction orders and before porter dispatch. |
+| Frame divisible by 16 | Rotate first access to warehouse exits. Each eligible store can launch one freight porter on its turn. |
 | Frame plus two divisible by 48 | Advance construction and production in gate ID order. A builder also attempts work on arrival. |
 | Every tick after building work | Process due field growth and decay buckets. Run the existing HQ replenishment when frame plus one is divisible by 240. |
 
@@ -122,25 +123,31 @@ A reservation reduces availability without removing stock. The porter withdraws 
 
 A producer searches **forward** for a customer using live freight costs. Admission uses an ordered index per material keyed by gate ID. Update it when staffing, demand, stock or reservations change. Cap construction by required quantities and mill inputs by six including inbound. A test rebuilds these sets from all buildings. Route selection still traverses the freight graph. The index avoids a separate all-building search per output. Every 48 frames the production pass visits existing buildings. The worker pass remains linear in active figures. Measure both before introducing additional scheduling machinery.
 
-**M014 warehouse replenishment.** The same index serves the reverse
-search for warehouse stock. For each recipe input, a filled slot or a
-delivery already counted in `inbound` covers one place. Consumption
-reopens that place. A fresh delivery from a producer also counts,
-regardless of its route. On the next freight turn, take a local snapshot
-of warehouse inventories, deduct unsent commitments and exclude full
-departure flags and stores with a production porter still queued.
-Protect outstanding construction boards at reachable stores. Nothing
-in the snapshot changes inventory.
+**M014 warehouse replenishment.** The reverse search in
+`industry/inputs.rs` uses the same per-material index as forward output.
+A ready building's desired stock is its existing input capacity. Subtract
+physical units, land inbound units and valid automatic workplace imports,
+once each. Mine foods compete for two shared places. An older surplus
+can drain naturally. Construction uses the remaining bill. Military coin
+and stone requests keep their separate pass.
 
-Rank uncovered inputs first, then use the shared fill and distribution
-score. Rotate equal ranks in flag and material order using the saved
-dispatch count. Find the cheapest eligible store over the existing
-weighted freight network. Each grant removes that source from this
-turn's search and becomes an ordinary reserved ware. The next order
-can follow a porter while its predecessor is still on the road.
-[The Roman IV trace](M014_REPLENISHMENT.md) covers attribution, competing
-consumers and save continuation. No additional saved scheduler or RNG
-state is needed.
+Reindex the affected workplace on a grant, receipt, cancellation, change
+of staffing or consumption. Resume wakes its inputs. Stopping or exhausting
+a site cancels its unsent production orders. A porter returning from a full
+flag rechecks eligibility before restoring the order. A depot receipt wakes
+that material. Freeing a staging position or flag slot can expose more than
+one offer. A topology revision or cold restore checks all materials.
+The derived wake mask coalesces changes and can skip an idle opportunity.
+
+When a material has demand, project store stock less unsent commitments,
+excluding full departure flags and stores with a production porter queued.
+Group offers by land component and material. Protect unpaid boards for
+reachable construction. Rank wholly uncovered inputs first, then staffed
+workplaces, weighted fill and distribution score, and finally a recorded
+shortage. Rotate ties in flag and material order using the saved dispatch
+count. Query current freight cost and stable source ID. Reserving one unit
+removes its store from this pass and immediately reduces remaining room.
+See [Roman IV results and limitations](M014_CONTINUOUS_SUPPLY.md).
 
 The loader compiles bounded Roman work programs into immutable steps. Felling and leveling advance in simulation with the window closed. In the timber chain only tree selection draws from the gameplay generator. Builder gestures, saw poses and rendering consume no gameplay draws. Checkpoints include the work state, claims, paths, cargo provenance, site edits, scheduled decay and all outstanding demand. The tree coordinate can cross storage and milling for validation. It has no effect on travel, recipes or priorities. See [the trace](M005_VERIFICATION.md), [Gold evidence](ARCHAEOLOGY.md#m005-construction-and-timber) and [D20–D24](DEVIATIONS.md).
 
@@ -241,9 +248,8 @@ store joins the settlement.
   free equipment and helper, then checks the outgoing gate. Freight checks local stock less local reservations and uses the
   loaded freight cost. Ties use flag ID. A blocked door, no route and a missing
   worker are distinct. A cut does not release reserved cargo to another source.
-  Existing output routing can now terminate at any reachable store. Preserve
-  the common order phase and single departure decision per 16 ticks for now.
-  Compare with multi-store traces before increasing throughput.
+  Output can terminate at any reachable admitting store. See the M014
+  [per-store dispatch rules](#warehouse-departures) for independent exits.
 - **Local changes.** Index growth by due tick and animals by node. A scheduled
   visit rechecks the current object. The first soldier entering a garrison adds
   reachable neutral territory to the network overlay. Update affected border
@@ -255,11 +261,10 @@ store joins the settlement.
   gameplay RNG and all pending commands. The UI
   binds stock pages to a position and reads the resident and local counters.
   Redrawing, switching pages and dismissal cannot request goods or consume RNG.
-- **Scale.** Candidate selection currently walks the store set and can issue
-  a route query per candidate. Local availability checks scan outstanding
-  reservations. The large mill soak measures one store. Measure many-store
-  networks, cuts and contention separately before adding cached routes,
-  incremental reservation counts or additional departure scheduling.
+- **Scale.** Match from indexed consumers and a pass-local snapshot of
+  store offers. One reverse search considers the eligible sources for a
+  consumer. Local availability checks elsewhere still scan outstanding
+  reservations. Keep large mill, competing store and cut tests separate.
 
 ### Two fidelity policies
 
@@ -644,7 +649,10 @@ door phase. Merge board and stone demand by flag ID and prefer boards
 within a site. Keep a reachable outstanding construction reservation in
 the queue. Actual shipment needs the source, a free exit, flag space and
 a freight route. The order pass leaves the ware ID and destination intake
-claim intact while waiting.
+claim intact while waiting. The freight turn inspects the existing FIFO
+once, preserving relative order among deferred shipments. The first
+successful launch at a store occupies its exit. Other stores can still
+launch on this turn.
 
 ### Freight recovery
 
@@ -1061,6 +1069,13 @@ and [save compatibility](NATIVE_SAVES.md#maritime-extension-v11).
   refused landfall and recall. Founding creates the normal construction
   site on a trial topology and transfers ownership of its resources only
   after validation succeeds.
+* Before land movement, project valid automatic workplace shipments from
+  inland bookings, waiting dock cargo and holds. Manual and scheduled
+  deliveries to a port have no workplace claim. On discharge, use the
+  same automatic cargo ID for an eligible onward road reservation.
+  Uncommitted imports wake ordinary demand as soon as they enter stock.
+  A scheduled pickup checks expedition commitments and connected local
+  production needs at the dock as well as during inland procurement.
 * The harbor phase consumes actual receipts from ordinary road movement.
   On the 100-frame pulse, match remaining local needs to eligible sources,
   respect existing claims and rank by waiting age and priority. Cache

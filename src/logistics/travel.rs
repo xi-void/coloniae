@@ -95,10 +95,26 @@ impl Logistics {
                         if material == Material::Log {
                             d.logs.push_front(tree)
                         }
-                        let load = self.wares.get_mut(&id).unwrap();
-                        self.requests.push_back(id);
-                        load.location = Location::Reserved;
-                        load.last_progress = self.tick;
+                        // A stopped or exhausted customer can have lost
+                        // eligibility during the return from a full flag.
+                        let v = &self.wares[&id];
+                        if v.to_building
+                            && !matches!(material, Material::Coin | Material::Stone)
+                            && self.building(v.target).is_some_and(|b| {
+                                b.stage == Stage::Ready
+                                    && (!self.management().ordering(b.flag) || b.exhausted)
+                            })
+                        {
+                            let target = v.target;
+                            self.wares.remove(&id);
+                            self.release_inbound(target, material);
+                            self.works.wake.material(material);
+                        } else {
+                            let load = self.wares.get_mut(&id).unwrap();
+                            self.requests.push_back(id);
+                            load.location = Location::Reserved;
+                            load.last_progress = self.tick;
+                        }
                         self.counts.deposited += 1;
                     }
                     self.release(w);
@@ -127,6 +143,7 @@ impl Logistics {
                     w.last_progress = self.tick;
                     if w.job == Job::Helper {
                         self.load.busy(r, 0);
+                        self.works.wake.cheaper_route();
                     }
                     debug_assert_eq!(net.flag(f).unwrap().position, w.node);
                 } else {
@@ -163,6 +180,7 @@ impl Logistics {
                         self.needed.remove(&r);
                         self.staff.insert(r, Some(w.id));
                         self.load.busy(r, 0);
+                        self.works.wake.cheaper_route();
                     }
                     w.duty = Duty::Serve(r);
                     w.walk = None;
@@ -341,7 +359,10 @@ impl Logistics {
                 // RunCarrier claims now and starts approaching on next idle.
                 return;
             } else {
-                self.load.busy(r, usage.saturating_sub(10));
+                if usage > 0 {
+                    self.load.busy(r, usage.saturating_sub(10));
+                    self.works.wake.cheaper_route();
+                }
                 target = len / 2;
             }
         }

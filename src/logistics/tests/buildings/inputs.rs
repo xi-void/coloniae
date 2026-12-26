@@ -67,6 +67,7 @@ fn each_industrial_input_respects_its_own_free_slots() {
         Bakery,
         Mill,
         Sawmill,
+        Slaughterhouse,
         PigFarm,
         DonkeyBreeder,
         IronMine,
@@ -83,17 +84,22 @@ fn each_industrial_input_respects_its_own_free_slots() {
             b.kind = k;
             l.works.consumers = Default::default();
             for &m in k.inputs() {
-                l.depot.stock.wares[m as usize] = 24;
-                b.stock[m as usize] = k.capacity(m) - u8::from(m == open);
+                let alternative = k.size() == crate::world::Size::Mine && m != open;
+                l.depot.stock.wares[m as usize] = if alternative { 0 } else { 24 };
+                b.stock[m as usize] = if alternative {
+                    0
+                } else {
+                    k.capacity(m) - u8::from(m == open)
+                };
             }
             l.works.index(f);
-            l.request_inputs(run.network());
+            l.balance_inputs(run.network());
             assert_eq!(l.requests.len(), 1, "{k:?}");
             let cargo = &l.wares[&l.requests[0]];
             assert_eq!((cargo.target, cargo.material), (f, open));
             assert_eq!(l.building(f).unwrap().inbound[open as usize], 1);
             assert!(!l.works.consumers[open as usize].contains(&f));
-            l.request_inputs(run.network());
+            l.balance_inputs(run.network());
             assert_eq!(l.requests.len(), 1);
         }
     }
@@ -115,17 +121,17 @@ fn competing_grain_consumers_share_stock_and_respect_weights() {
     assert!(l.requests.is_empty());
     l.depot.stock.wares[Grain as usize] = 2;
     assert!(l.adjust(0, Priority::Input(Brewery, Grain), true).is_some());
-    l.request_inputs(run.network());
+    l.balance_inputs(run.network());
     assert_eq!(l.wares[&l.requests[0]].target, b);
     // Keep the first porter on the road while another consumer is empty.
     let id = l.requests.pop_front().unwrap();
     l.depot.stock.wares[Grain as usize] -= 1;
     let worker = l.send_from(run.network(), l.depot.flag, Duty::Porter, Some(id));
     l.wares.get_mut(&id).unwrap().location = Location::Carried(worker);
-    l.request_inputs(run.network());
+    l.balance_inputs(run.network());
     assert_eq!(l.wares[&l.requests[0]].target, a);
     assert_eq!(l.available(Grain), 0);
-    l.request_inputs(run.network());
+    l.balance_inputs(run.network());
     assert_eq!(l.requests.len(), 1);
     conserved(&l, &[(Grain, 2)]);
 }
@@ -149,11 +155,106 @@ fn construction_keeps_the_last_boards_ahead_of_shipyard_refills() {
     assert!(l.works.consumers[j].contains(&mill));
     l.depot.stock.wares[j] = u16::from(Mill.cost(Board));
     l.order_materials(run.network());
-    l.request_inputs(run.network());
+    l.balance_inputs(run.network());
     assert_eq!(l.building(mill).unwrap().inbound[j], 1);
     assert_eq!(l.building(yard).unwrap().inbound[j], 0);
     l.depot.stock.wares[j] += 1;
-    l.request_inputs(run.network());
+    l.works.wake.material(Board);
+    l.balance_inputs(run.network());
     assert_eq!(l.building(yard).unwrap().inbound[j], 1);
     assert_eq!(l.available(Board), 1);
+}
+
+#[test]
+fn stopping_releases_only_unsent_stock_and_resume_wakes_demand() {
+    let (mut w, r) = flat();
+    let mut run = single(&mut w, &r, supplied(Smelter), Smelter);
+    advance(&mut run, 6000);
+    let mut l = run.logistics().unwrap().clone();
+    let f = l.building_at(SITE).unwrap().flag;
+    let net = run.network();
+    l.depot.stock.wares[Ore as usize] = 6;
+    l.send_freight(net);
+    let first = l.wares().find(|(_, w)| w.target == f).unwrap().0;
+    l.balance_inputs(net);
+    let pending = l.requests[0];
+    assert_eq!(l.building(f).unwrap().inbound[Ore as usize], 2);
+    assert!(l.manage(0, Manage::Production(f, false)));
+    l.balance_inputs(net);
+    assert!(l.requests.is_empty());
+    assert_eq!(l.available(Ore), 5);
+    assert!(!l.wares.contains_key(&pending));
+    assert!(matches!(l.wares[&first].location, Location::Carried(_)));
+    assert!(l.manage(0, Manage::Production(f, true)));
+    l.balance_inputs(net);
+    assert_eq!(l.requests.len(), 1);
+    assert_eq!(l.available(Ore), 4);
+    assert_eq!(l.building(f).unwrap().deficit(Ore), 4);
+    l.validate(net, l.tick).unwrap();
+    conserved(&l, &[(Ore, 6)]);
+}
+
+#[test]
+fn mine_food_uses_one_budget_across_alternatives_and_legacy_stock() {
+    let (mut w, r) = flat();
+    let mut run = single(&mut w, &r, supplied(Smelter), Smelter);
+    advance(&mut run, 6000);
+    let mut l = run.logistics().unwrap().clone();
+    let f = l.building_at(SITE).unwrap().flag;
+    l.works.buildings.get_mut(&f).unwrap().kind = CoalMine;
+    l.works.consumers = Default::default();
+    l.works.index(f);
+    for m in [Bread, Ham, Fish] {
+        l.depot.stock.wares[m as usize] = 1;
+    }
+    l.send_freight(run.network());
+    l.balance_inputs(run.network());
+    let mine = l.building(f).unwrap();
+    assert_eq!(mine.inbound.iter().sum::<u8>(), 2);
+    assert_eq!(l.requests.len(), 1);
+    for &m in CoalMine.inputs() {
+        assert_eq!(mine.deficit(m), 0);
+    }
+    // A pre-upgrade mine can already have a different meal in every slot.
+    let mut old = mine.clone();
+    old.inbound.fill(0);
+    for &m in old.kind.inputs() {
+        old.stock[m as usize] = 1;
+    }
+    assert!(old.kind.inputs().iter().all(|&m| old.deficit(m) == 0));
+    old.stock[Fish as usize] = 0;
+    old.stock[Ham as usize] = 0;
+    assert!(old.kind.inputs().iter().all(|&m| old.deficit(m) == 1));
+}
+
+#[test]
+fn rebuilding_demand_after_every_tick_keeps_the_same_ports_and_cargo() {
+    let (mut w, rules) = flat();
+    let mut run = single(&mut w, &rules, supplied(Smelter), Smelter);
+    advance(&mut run, 6000);
+    let mut warm = run.logistics().unwrap().clone();
+    let target = warm.building_at(SITE).unwrap().flag;
+    for m in [Ore, Coal] {
+        warm.depot.stock.wares[m as usize] = 24;
+    }
+    let mut cold = warm.clone();
+    let mut a = Network::from_queries(run.network().queries());
+    let mut b = Network::from_queries(run.network().queries());
+    let mut rng = crate::sim::GameplayRng::new(0);
+    let mut resumed = crate::sim::GameplayRng::new(0);
+    for step in 1..=2400 {
+        cold.works.wake = Default::default();
+        for (l, net, r) in [
+            (&mut warm, &mut a, &mut rng),
+            (&mut cold, &mut b, &mut resumed),
+        ] {
+            if matches!(step, 87 | 161) {
+                assert!(l.manage(0, Manage::Production(target, step == 161)));
+            }
+            l.advance(net, l.tick + 1, step, r);
+        }
+        assert!(warm == cold, "rebuilding the index changed step {step}");
+    }
+    assert!(warm.production_stats().produced[Iron as usize] > 0);
+    conserved(&warm, &[(Ore, 24), (Coal, 24), (Iron, 0)]);
 }

@@ -277,13 +277,19 @@ impl Logistics {
                 };
                 if on {
                     set.remove(&f);
+                    self.works.index(f);
                 } else {
                     set.insert(f);
-                    // CancelCoins cancels outstanding requests only. A
-                    // porter that has left the store already has a load.
-                    if coins {
-                        self.cancel_requests(|v| v.target == f && v.material == Material::Coin);
-                    }
+                    // A porter that has left already owns a physical load.
+                    self.cancel_requests(|v| {
+                        v.to_building
+                            && v.target == f
+                            && match v.material {
+                                Material::Coin => coins,
+                                Material::Stone => false,
+                                _ => !coins,
+                            }
+                    });
                 }
             }
             Manage::Storage(f, _, policy)
@@ -304,6 +310,9 @@ impl Logistics {
                 let changed = entry.apply(policy, mask, value);
                 if entry.stop | entry.export == 0 {
                     storage.remove(&f);
+                }
+                if changed & WARES != 0 {
+                    self.wake_store(f);
                 }
                 // Reopening a door can unblock a returning worker even
                 // though no road changed, so retry on the next step.

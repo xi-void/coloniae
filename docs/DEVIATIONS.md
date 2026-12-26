@@ -38,7 +38,7 @@ The preservation target is recognizable gameplay, including economic constraints
 | D32 · M007 distribution | `pageDefs` labels water rows three and four as pig farm and donkey breeder. `groupInfo` reverses their targets. Keep the original label order and route the setting to the named workplace. Retain the F4 shortcut alongside the original main selector. | Test release, held presses, cancellation, re-entry, six pages, per-category reset and owner validation. Preferences without implemented consumers are inert. Main selector actions outside distribution and tools are visible but unavailable. See the [DOS comparison](M007_VERIFICATION.md) for graphics coverage. |
 | D33 · M007 contextual windows | Gold has campaign unlocks, multiple information windows, military reserves, storage policies and building commands that require simulation support. Keep the installed Roman catalogue and the original size, road, flag and display hierarchy. Apply the Gold disabled shading to unsupported actions. Keep a single active building or activity context plus separate settings and help. | Avoid controls that appear to succeed without an economic effect. Keep the physical test delivery on B and diagnostic waterway on F6. Test the actual page order, command release, right dismissal and DOS window regions. The two stock pages use real inventory. M008 adds independent warehouses. Military reserves remain unmodeled. |
 | D34 · M007 input and speed | Use V at 1× and 2× with the retained accumulator. Tab remains a diagnostic 16× option. Use a two-pixel motion tolerance for the right drag. Apply the complete displacement at three map pixels per pointer pixel after crossing it. | DOS uses two pixels to disqualify a click. Immediate tiny-drag behavior and hardware acceleration may differ. The 3× response is measured at normal zoom. Verify on a controlled X11 display, including recentering, release and pause. Compare checkpoints after changing playback rates. |
-| D35 · M008 stores | Gold gives each store a local inventory and recruits from it. Keep independent gates and bind every reservation to a source. Prefer an eligible open store by route cost then flag ID. Keep one departure decision per global order pulse. | Equal-cost assignment, reordering and throughput with many stores need DOS traces. Never move a reservation across an outage to make progress. Check local quarry deliveries, a cut and reconnection, a busy gate and an unavailable worker. If a breeder loses all routes, hold the finished batch at the building until a donkey can walk home. Gold can release a wanderer in this case. |
+| D35 · M008 stores | Gold gives each store a local inventory and recruits from it. Keep independent gates and bind every reservation to a source. Prefer an eligible open store by route cost then flag ID. The original native one-departure limit was superseded for freight in [M014](#m014--independent-production-inputs). | Equal-cost assignment, reordering and throughput with many stores need DOS traces. Never move a reservation across an outage to make progress. Check local quarry deliveries, a cut and reconnection, a busy gate and an unavailable worker. If a breeder loses all routes, hold the finished batch at the building until a donkey can walk home. Gold can release a wanderer in this case. |
 | D36 · M008 hunting | Gold animals roam, flee and can be claimed during pursuit. Model a stationary target and reserve its node through approach, shot and dressing. Start forest replenishment when the first hunting site is ordered. Keep the editor rabbit appearance without the optional dark-rabbit draw. Ignore invalid or off-sheet animal records. | Game distribution, hunt duration, simultaneous hunts and RNG consumption differ. This avoids inventing movement or changing pre-hunting replay draws. Check a kill and a surviving duck, four ducks in a forest, identical seeded runs and malformed records. |
 | D37 · M008 occupation | Apply the unthreatened default of one resident. Claim neutral land locally on arrival, stop at foreign owners and leave the sandbox fully visible. Keep earned sight separate from ownership. | No contested influence, military sliders, fog or harbor claim. Keep a loaded catapult idle without a target. Check the four exclusion rings, lack of a private, occupation, four coin promotions, scout sight and retained ammunition. |
 | D38 · native file access | Keep Gold F1/F2, direct row activation and the running clock. Add Ctrl+O/S while paused, keyboard focus with explicit Enter and a separate atomic snapshot per slot. Preserve pause on load. Only switch maps at startup. | In DOS the arrows can pan beneath the window and loading clears pause. The native window consumes gameplay input. Check keyboard focus, right dismissal, paused load, rejected replacements and exact continuation. See [native saves](NATIVE_SAVES.md). |
@@ -386,13 +386,21 @@ See [original capacity evidence](M013_TRADE_EVIDENCE.md) and
 Gold selects a single least-filled input on its 240-frame order scan.
 For top-ups, an outstanding order can block the whole workplace.
 On the [Roman IV road to the smelter](M014_REPLENISHMENT.md) a single
-ore journey spans several such scans. The native freight turn now
-considers each unsatisfied production input every 16 frames. An unsent
-production order occupies its source until departure. Several physical
-deliveries may be on the way to different slots of the same input.
+ore journey spans several such scans. The initial M014 correction
+checked independent production inputs on each 16-frame order pass.
 
-An uncovered input gets first consideration before a top-up. Within
-a class the distribution and fill score applies, with rotating ties.
+**Authorized gameplay and engineering change.** The
+[follow-up](M014_CONTINUOUS_SUPPLY.md) checks changed demand on even
+frames. Independent gates launch freight together on the existing order
+turn, revising D35. One ordinary unsent industrial request stages at
+each store. Earlier loads can still be on the road. Mines request up to
+two meals across the alternatives, preserving older holdings and the
+existing choice at consumption. Scheduled ship pickups leave connected
+workplaces their uncovered requirements. Automatic shipments for a
+specific workplace cover input slots before physical discharge.
+
+An uncovered input precedes a top-up. Prefer staffed sites, distribution
+and fill score, then an observed input block, with rotating ties.
 Protect unpaid boards for reachable construction. These choices can
 change delivery order, productivity and the rate at which stores run
 down. They leave recipes, capacities, consumption timing, exit and

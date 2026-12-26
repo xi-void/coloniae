@@ -613,9 +613,9 @@ fn service_ticks() {
         // Replenishment changes economic state at these sampling points.
         // Lock the new continuation and check each serialized round trip.
         let expected = match tick {
-            36_477 => 0xfb69_9ef4,
-            36_621 => 0x38e1_a43c,
-            37_163 => 0x89d5_702f,
+            36_477 => 0xbe0f_9953,
+            36_621 => 0x15b2_7641,
+            37_163 => 0x2ff9_9578,
             _ => continue,
         };
         let bytes = Save::capture(&run, &file, scenario)

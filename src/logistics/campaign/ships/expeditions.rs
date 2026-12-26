@@ -39,6 +39,7 @@ fn unload(l: &mut Logistics, f: FlagId) {
     for m in MATERIALS {
         stock.wares[m as usize] += required(m);
     }
+    l.works.wake.material(Material::Board);
 }
 
 impl Campaign {

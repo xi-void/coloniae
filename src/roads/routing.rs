@@ -191,6 +191,11 @@ impl Network<'_> {
         .route
     }
 
+    /// For known settlement flags only. Compare within one graph revision.
+    pub(crate) fn land_component(&self, flag: FlagId) -> usize {
+        self.state.graph().component(flag, false)
+    }
+
     /// The scoring rule for stores is (cost, persistent flag ID). Scan
     /// backwards once and finish the entire winning cost band. A temporary
     /// discovery slot breaks path ties, never supplier ties.

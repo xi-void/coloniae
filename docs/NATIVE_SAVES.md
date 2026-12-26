@@ -8,6 +8,23 @@ playback measurements. This is an unnumbered milestone after M008.
 describes the separate DOS files. No native operation imports, exports
 or updates a DOS game.
 
+## M014 production demand
+
+[Continuous supply](M014_CONTINUOUS_SUPPLY.md) uses the existing native
+layouts through v14. Keep physical inputs, land inbound counts, consumer
+sets, queued ware IDs and sources, worker and slot custody, ship bookings,
+priorities, phase and dispatch count. Each can change the next decision.
+A historical mine may have more than two meals across its separate food
+slots. Existing deliveries remain valid and new demand saturates at zero
+until the total falls below two.
+
+The changed-material mask, pending cost retries and projection of automatic
+workplace imports are derived. On restore, start with all materials eligible
+for inspection and project shipments before the next land step. Never add
+the projection to persisted inbound counts. A freshly decoded settlement
+and an uninterrupted one must make the same grants. Later gameplay and
+checksums can differ from an older executable.
+
 ## Snapshot boundary
 
 Save only between completed logical ticks, including before the first

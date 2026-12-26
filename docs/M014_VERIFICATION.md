@@ -17,7 +17,8 @@ The [maritime follow-up](M014_MARITIME_VERIFICATION.md) records the
 subsequent candidate separately. See also the
 [manual transport checks](M014_MANUAL_VERIFICATION.md) and
 [Roman IV warehouse and harbor verification](M014_REPLENISHMENT.md).
-Figures below describe the earlier build.
+The [final supply measurements](M014_CONTINUOUS_SUPPLY.md) compare that
+warehouse build against independent gates. Figures below describe the earlier build.
 
 ## Builds and controls
 

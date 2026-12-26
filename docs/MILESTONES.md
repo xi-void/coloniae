@@ -277,6 +277,9 @@ The [warehouse follow-up](M014_REPLENISHMENT.md) lets production
 inputs replenish independently over long roads and restores a compact
 harbor window. [Review checks](M014_REPLENISHMENT.md#final-review)
 cover competing arrivals and expedition pickups.
+The final [M014 supply comparison](M014_CONTINUOUS_SUPPLY.md) checks
+independent warehouse launches, event-driven matching, shared mine meals,
+competing routes and v14 continuation before the M015 siege work.
 
 **Native release under review.** The control is the M013 toolbar revision, including maritime
 trade. See the [design](PATHFINDING_AND_MOVEMENT.md), [Widelands comparison](M014_WIDELANDS_COMPARISON.md)

@@ -1014,6 +1014,7 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             first..first + 37
         })
     };
+    let mut first_post = None;
     for t in 1..=50_000 {
         let changes = a.step();
         assert_eq!(changes, b.step());
@@ -1026,23 +1027,20 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
                 "{c:?}"
             );
         }
+        if first_post.is_none() && a.logistics().unwrap().mailbox().fresh() {
+            first_post = Some(t);
+        }
         if matches!(t, 1 | 6500 | 15000 | 50000) {
             let frame = scene.draw_play(home, 3, &a, &flags, &workers, &ui);
             assert!(frame == Renderer::new(w, &g).draw_play(home, 3, &a, &flags, &workers, &ui));
-            // The late frames now include depletion letters. Lock the
-            // complete new frame and also compare the original scene with
-            // just the fourth toolbar button restored to its empty state.
+            // Shared mine meals move the first depletion past 15,000.
+            // Check the final scene with and without its mail indicator.
             if t == 1 {
                 empty_post = post().map(|r| frame[r].to_vec()).collect();
             }
-            if t >= 15000 {
-                assert!(a.logistics().unwrap().mailbox().fresh());
-                let expected = if t == 15000 {
-                    0x4ac0649894e45540
-                } else {
-                    0x8538b216b3094861
-                };
-                assert_eq!(pixel_hash(frame), expected);
+            assert_eq!(a.logistics().unwrap().mailbox().fresh(), t == 50000);
+            if t == 50000 {
+                assert_eq!(pixel_hash(frame), 0xf40f875383898411);
             }
             let mut original = frame.to_vec();
             for (r, empty) in post().zip(&empty_post) {
@@ -1055,15 +1053,16 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             );
         }
     }
+    assert_eq!(first_post, Some(17_037));
     assert_eq!(
         hashes,
         [
             0xc5e6f3d9f1abea88,
             // These native frames include the active production doors in
             // addition to mill, chimney and traffic effects.
-            0x4ad063ff906d5fa3,
-            0x51452b9b89d5517d,
-            0x80d1252a1045e55d
+            0xfad001fd169312da,
+            0xa5c46701b3c164a0,
+            0xf7cdfc0cc77c738d
         ]
     );
     let l = a.logistics().unwrap();
@@ -2537,11 +2536,11 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
             let tick = run.simulation().ticks();
             // Same frontier commands, including M014 warehouse orders in each save.
             let expected = match (strong, tick) {
-                (false, 49938) => Some(0xed7e_8dbb),
-                (false, 50002) => Some(0x5b68_2a9e),
-                (true, 49938) => Some(0x3916_b1ed),
-                (true, 49970) => Some(0xdb0b_efe9),
-                (true, 50003) => Some(0x5117_b8f4),
+                (false, 49938) => Some(0xfea4_8e9d),
+                (false, 50002) => Some(0x05b4_6933),
+                (true, 49938) => Some(0x57d9_9d9a),
+                (true, 49970) => Some(0x6572_eb8c),
+                (true, 50003) => Some(0x595a_acc9),
                 _ => None,
             };
             if let Some(crc) = expected {

@@ -47,6 +47,7 @@ impl Cargo {
                 if m == Material::Log {
                     d.logs.push_back(tree);
                 }
+                l.works.wake.material(m);
             }
             Self::Worker(_, j) => d.stock.workers[j as usize] += 1,
         }
@@ -77,6 +78,46 @@ struct Shipment {
     export: bool,
 }
 
+impl Campaign {
+    /// Project automatic, workplace-bound cargo for this land step only.
+    /// The fleet retains custody. On discharge the same ID can become a
+    /// land reservation, replacing this projection on the next step.
+    pub(crate) fn cover_imports(&self, net: &Network, l: &mut Logistics) {
+        let q = &self.maritime.freight;
+        let mut incoming = BTreeMap::<_, u8>::new();
+        let inland = q
+            .inland
+            .values()
+            .filter(|s| s.cargo.on_road(l, s.lane.from));
+        for s in inland.chain(q.physical()) {
+            if s.export || s.target == s.lane.to {
+                continue;
+            }
+            let Cargo::Ware(_, m, _) = s.cargo else {
+                continue;
+            };
+            if matches!(m, Material::Stone | Material::Coin)
+                || !l.management().ordering(s.target)
+                || !l.accepts(s.lane.to, s.cargo.item())
+                || harbor(l, s.lane.to).is_none()
+            {
+                continue;
+            }
+            let Some(b) = l.building(s.target) else {
+                continue;
+            };
+            if b.stage == Stage::Ready
+                && b.deficit(m) > 0
+                && net.land_component(s.target) == net.land_component(s.lane.to)
+            {
+                let n = incoming.entry((s.target, m.input_group())).or_default();
+                *n = n.saturating_add(1);
+            }
+        }
+        l.works.wake.imports(incoming);
+    }
+}
+
 impl Shipment {
     fn unload(self, net: &Network, l: &mut Logistics, port: FlagId) {
         self.cargo.store(l, port);
@@ -85,7 +126,7 @@ impl Shipment {
         if let Cargo::Ware(id, m, _) = self.cargo {
             if self.target != port
                 && self.lane.to == port
-                && l.works.consumers[m as usize].contains(&self.target)
+                && l.building(self.target).is_some_and(|b| b.deficit(m) > 0)
                 && l.management().ordering(self.target)
                 && net.freight(port, self.target, &l.load).is_some()
             {
@@ -158,7 +199,8 @@ impl Freight {
                 if s.cargo.on_road(l, s.lane.from) && l.wares[&id].location == Location::Reserved {
                     // A completed depot has no consumer inbound counter.
                     canceled.insert(id);
-                    l.wares.remove(&id);
+                    let v = l.wares.remove(&id).unwrap();
+                    l.works.wake.material(v.material);
                 }
             }
             false

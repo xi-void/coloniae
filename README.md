@@ -24,6 +24,12 @@ then **Übernehmen** and **Schiff hinzufügen**. The last stop leads back to
 the first. See [trade controls and examples](docs/M013_TRADE_ROUTES.md)
 for naming, return cargo, full loads and the effect on automatic service.
 
+**[Production supply](docs/M014_CONTINUOUS_SUPPLY.md)** starts automatically.
+After unloading, leave the harbor connected by road. A smelter can order
+ore from the harbor while coal is on its way from another warehouse.
+You can leave **Auslagern** off. Several loads can travel at once.
+A one-off voyage supplies only the cargo you unload.
+
 **M013 is in progress.** [The vanilla review](docs/M013_VERIFICATION.md)
 covers automatic road upgrades, pack donkeys, animal movement, mill sails,
 chimney smoke, campaign resources, reinforcement recovery and ship arrivals.
@@ -815,8 +821,10 @@ The second opens the Landkarte before measuring. For the individual
 ship, set `S2_PAN_SAVE` and `S2_DOCK_SAVE` to the same copy with an idle
 manual ship in port. Use `S2_CASES=campaign-pan,ship-pan,load-pan,course-pan`
 to compare [manual freight windows](docs/M014_MANUAL_VERIFICATION.md).
-See the [Roman IV warehouse trace](docs/M014_REPLENISHMENT.md) for
-smelter utilization, supplier queues and pacing on the same save.
+The [first warehouse trace](docs/M014_REPLENISHMENT.md) and
+[continuous supply comparison](docs/M014_CONTINUOUS_SUPPLY.md) use the
+same Roman IV save. The second report includes the five-speed X11 runs,
+per-material reservation times, production and a separate matching profile.
 
 ```sh
 S2_FRAMES=120 S2_CASES=fresh,medium,pan cargo test --release --locked --lib frame_matrix -- --ignored --nocapture

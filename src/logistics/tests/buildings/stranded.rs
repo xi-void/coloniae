@@ -317,7 +317,7 @@ fn miss202_both_stranded_coins_reach_the_promotion_fortress() {
     let mut twin = resume_copy(&run);
     let mut legs = [0; 2];
     let mut arrived = [None; 2];
-    while run.simulation().ticks() < 65500 {
+    while run.simulation().ticks() < 66000 {
         let before = run.logistics().unwrap();
         let stock = before.building(target).unwrap().stock[COIN];
         let held = ids.map(|id| before.ware(id).map(|v| v.location));
@@ -344,7 +344,7 @@ fn miss202_both_stranded_coins_reach_the_promotion_fortress() {
                 arrived[i] = Some(tick);
             }
         }
-        if matches!(tick, 63196 | 63216 | 64500) {
+        if matches!(tick, 63196 | 63216 | 64500 | 65500) {
             assert!(run.checkpoint() == twin.checkpoint());
             twin = resume_copy(&twin);
         }
@@ -353,8 +353,8 @@ fn miss202_both_stranded_coins_reach_the_promotion_fortress() {
     println!("MISS202 {ids:?} pickups {legs:?}, received {arrived:?}");
     // Same two chains with the independent warehouse refills sharing
     // the roads. Receipt still requires the final carrier and stock credit.
-    assert_eq!(arrived, [Some(63551), Some(65399)]);
-    assert_eq!(legs, [5, 30]);
+    assert_eq!(arrived, [Some(63589), Some(65764)]);
+    assert_eq!(legs, [5, 39]);
 }
 
 #[test]

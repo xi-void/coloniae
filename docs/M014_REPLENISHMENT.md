@@ -5,6 +5,9 @@
 [Deliberate differences](DEVIATIONS.md#m014--independent-production-inputs) ·
 [Ship controls](M013_TRADE_ROUTES.md#one-off-transport)
 
+The candidate in this dated report became the control for the
+[continuous supply follow-up](M014_CONTINUOUS_SUPPLY.md).
+
 ## What happened at the smelter
 
 **Observed native behavior.** The private v14 save of Roman IV,

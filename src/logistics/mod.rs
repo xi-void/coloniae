@@ -614,6 +614,8 @@ impl Logistics {
         }
         if frame.is_multiple_of(16) {
             self.orders(net);
+        } else if frame.is_multiple_of(2) {
+            self.balance_inputs(net);
         }
         if (frame + 2).is_multiple_of(48) {
             self.production(net, rng, (frame + 2).is_multiple_of(960));
@@ -828,7 +830,7 @@ impl Logistics {
         #[cfg(test)]
         let _timing = crate::profile::time("send_freight");
         self.order_materials(net);
-        self.request_inputs(net);
+        self.balance_inputs(net);
         if self.requests.is_empty() {
             return;
         }
@@ -836,23 +838,31 @@ impl Logistics {
             self.dispatch_wait = Some(Wait::DoorBusy);
             return;
         }
+        // Drain one pass over the existing FIFO. A launch takes only its
+        // own gate. Keep the order of every deferred load, including those
+        // behind a busy exit or a temporarily unreachable destination.
         let mut wait = Wait::Disconnected;
-        let Some(i) = self.requests.iter().position(|id| {
-            let ware = &self.wares[id];
+        let mut launched = false;
+        for _ in 0..self.requests.len() {
+            let id = self.requests.pop_front().unwrap();
+            let ware = &self.wares[&id];
             if self.exit_busy(ware.source) {
                 wait = Wait::DoorBusy;
-                return false;
-            }
-            if self.full(ware.source) {
+            } else if self.full(ware.source) {
                 wait = Wait::FullFlag;
-                return false;
+            } else if net.freight(ware.source, ware.target, &self.load).is_some() {
+                self.launch_freight(net, id);
+                launched = true;
+                continue;
             }
-            net.freight(ware.source, ware.target, &self.load).is_some()
-        }) else {
+            self.requests.push_back(id);
+        }
+        if !launched {
             self.dispatch_wait = Some(wait);
-            return;
-        };
-        let id = self.requests.remove(i).unwrap();
+        }
+    }
+
+    fn launch_freight(&mut self, net: &Network, id: WareId) {
         let source = self.wares[&id].source;
         let material = self.wares[&id].material;
         let porter = self.send_from(net, source, Duty::Porter, Some(id));
@@ -868,6 +878,7 @@ impl Logistics {
         board.location = Location::Carried(porter);
         board.last_progress = self.tick;
         self.counts.dispatched += 1;
+        self.wake_store(source);
     }
 
     fn full(&self, f: FlagId) -> bool {
@@ -914,8 +925,13 @@ impl Logistics {
         assert_eq!(slots[slot as usize].take(), Some(id));
         let count = slots.iter().flatten().count() as u8;
         self.load.waiting(flag, count).unwrap();
+        if count >= 4 {
+            self.works.wake.cheaper_route();
+        }
         if count == 0 {
             self.slots.remove(&flag);
+        } else if count == 7 && self.controls_store(flag) {
+            self.wake_store(flag);
         }
     }
 

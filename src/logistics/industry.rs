@@ -6,6 +6,7 @@ use crate::{
 };
 use std::sync::Arc;
 
+mod inputs;
 mod productivity;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,9 +188,8 @@ impl Building {
         }
     }
     fn input_score(&self, m: Material, priorities: &Priorities) -> u32 {
-        let i = m as usize;
-        let filled =
-            u32::from(self.stock[i] + self.inbound[i]) * 100 / u32::from(self.kind.capacity(m));
+        let capacity = self.kind.capacity(m);
+        let filled = u32::from(capacity - self.deficit(m)) * 100 / u32::from(capacity);
         (100 - filled + 3 * u32::from(priorities.weight(self.kind, m))) / 4
     }
     pub fn pending_output(&self) -> Option<Material> {
@@ -218,6 +218,8 @@ pub(crate) struct Works {
     pub(super) stats: Economy,
     pub(super) vacant: BTreeSet<FlagId>,
 
+    #[serde(skip)]
+    pub(super) wake: inputs::InputWake,
     pub(super) consumers: [BTreeSet<FlagId>; 31],
     pub(super) priorities: Priorities,
     pub(super) production: Production,
@@ -250,6 +252,7 @@ impl Works {
             wildlife_scan: 0,
             stats: Economy::default(),
             vacant: BTreeSet::new(),
+            wake: Default::default(),
             consumers: Default::default(),
             garrisons: Default::default(),
             revealed: Default::default(),
@@ -265,9 +268,10 @@ impl Works {
         {
             let set = &mut self.consumers[m as usize];
             if b.wants(m) {
+                self.wake.material(m);
                 set.insert(flag);
-            } else {
-                set.remove(&flag);
+            } else if set.remove(&flag) && m == Material::Board {
+                self.wake.material(m);
             }
         }
     }
@@ -603,124 +607,13 @@ impl Logistics {
         }
     }
 
-    /// Keep a single unsent production order per warehouse. The gate can
-    /// admit its next order as soon as the porter leaves, independently
-    /// of how many earlier loads are still crossing the road network.
-    pub(super) fn request_inputs(&mut self, net: &Network) {
-        use std::cmp::Reverse;
-        let demand = Material::ALL.into_iter().filter(|&m| {
-            !matches!(m, Material::Coin | Material::Stone)
-                && !self.works.consumers[m as usize].is_empty()
-        });
-        if demand.clone().next().is_none() {
-            return;
-        }
-        let mut free: BTreeMap<_, _> = self
-            .depots()
-            .filter(|d| !self.full(d.flag))
-            .map(|d| (d.flag, d.stock.wares))
-            .collect();
-        // Held stock is still in inventory. Count each reservation once,
-        // including exports, construction and maritime bookings.
-        for id in &self.requests {
-            let w = &self.wares[id];
-            if w.to_building
-                && !matches!(w.material, Material::Coin | Material::Stone)
-                && self
-                    .building(w.target)
-                    .is_some_and(|b| b.stage == Stage::Ready && b.kind.capacity(w.material) > 0)
-            {
-                free.remove(&w.source);
-            } else if let Some(stock) = free.get_mut(&w.source) {
-                stock[w.material as usize] -= 1;
-            }
-        }
-        let mut orders = Vec::new();
-        for m in demand {
-            let j = m as usize;
-            if !free.values().any(|stock| stock[j] > 0) {
-                continue;
-            }
-            for &f in &self.works.consumers[j] {
-                let b = &self.works.buildings[&f];
-                if b.stage != Stage::Ready || !self.management().ordering(f) {
-                    continue;
-                }
-                // A missing first unit precedes a top-up. Within each
-                // class use the same fill and distribution score as output.
-                let covered = b.stock[j] + b.inbound[j];
-                orders.push((
-                    covered > 0,
-                    Reverse(b.input_score(m, &self.works.priorities)),
-                    f,
-                    m,
-                ));
-            }
-        }
-        if orders.is_empty() {
-            return;
-        }
-        let supplier = |f, m: Material, stock: &BTreeMap<FlagId, [u16; 31]>| {
-            net.supplier(
-                f,
-                Mode::Ware,
-                &self.load,
-                stock
-                    .iter()
-                    .filter_map(|(&s, n)| (n[m as usize] > 0).then_some(s)),
-            )
-        };
-        // Leave reachable sites their unpaid boards without putting a
-        // site's entire bill in the porter queue.
-        if orders.iter().any(|o| o.3 == Material::Board) {
-            let j = Material::Board as usize;
-            for &f in &self.works.consumers[j] {
-                let b = &self.works.buildings[&f];
-                if b.stage != Stage::Construction {
-                    continue;
-                }
-                let mut left =
-                    u16::from(b.cost(Material::Board) - b.built[j] - b.stock[j] - b.inbound[j]);
-                while left > 0 {
-                    let Some(source) = supplier(f, Material::Board, &free) else {
-                        break;
-                    };
-                    let stock = &mut free.get_mut(&source).unwrap()[j];
-                    let n = left.min(*stock);
-                    *stock -= n;
-                    left -= n;
-                }
-            }
-        }
-        orders.sort_unstable();
-        let mut grants = Vec::new();
-        for equal in orders.chunk_by_mut(|a, b| a.0 == b.0 && a.1 == b.1) {
-            let first = self.counts.dispatched as usize % equal.len();
-            equal.rotate_left(first);
-            for &(_, _, f, m) in equal.iter() {
-                if let Some(source) = supplier(f, m, &free) {
-                    free.remove(&source);
-                    grants.push((source, f, m));
-                }
-                if free.is_empty() {
-                    break;
-                }
-            }
-            if free.is_empty() {
-                break;
-            }
-        }
-        for (source, f, m) in grants {
-            self.reserve_delivery(source, f, m);
-        }
-    }
-
     pub(super) fn receive(&mut self, id: WareId, f: FlagId) {
         let ware = self.wares.remove(&id).unwrap();
         assert_eq!(ware.target, f);
         let i = ware.material as usize;
         if self.controls_store(f) {
             self.note_receipt(f, Receipt::Goods(id));
+            self.works.wake.material(ware.material);
             self.store_mut(f).stock.wares[i] += 1;
             self.works.production.stored[i] += 1;
             let stats = &mut self.works.stats;
@@ -785,6 +678,9 @@ impl Logistics {
                 } else {
                     100
                 };
+            }
+            if self.works.wake.room(b, m) == 0 {
+                return 0;
             }
             b.input_score(m, &self.works.priorities)
         })
@@ -1085,6 +981,7 @@ impl Logistics {
                 }
                 b.mark_exhausted();
                 self.works.index(f);
+                self.cancel_requests(|v| v.to_building && v.target == f);
                 return;
             }
             if kind != BuildingKind::Well {

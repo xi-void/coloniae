@@ -107,12 +107,10 @@ fn local_needs(l: &Logistics, net: &Network, item: StockItem) -> Vec<(FlagId, us
                     continue;
                 }
                 let b = &l.works.buildings[&f];
-                let limit = if b.stage == Stage::Construction {
-                    b.cost(m) - b.built[i]
-                } else {
-                    b.kind.capacity(m)
-                };
-                needs.push((f, usize::from(limit - b.stock[i] - b.inbound[i])));
+                let units = b.deficit(m);
+                if units != 0 {
+                    needs.push((f, usize::from(units)));
+                }
             }
         }
         StockItem::Worker(job) => {
@@ -147,7 +145,8 @@ fn release(l: &mut Logistics, cancel: BTreeSet<WareId>) {
         // counter to undo. A worker or a carried load stays on land.
         l.requests.retain(|id| !cancel.contains(id));
         for id in cancel {
-            l.wares.remove(&id);
+            let v = l.wares.remove(&id).unwrap();
+            l.works.wake.material(v.material);
         }
     }
 }
@@ -211,7 +210,7 @@ impl Fleet {
 
     // Stock committed at a dock is also unavailable as inland supply for
     // another dock on the same road. Keep competing requests in ship order.
-    fn credit_docks(&self, l: &Logistics, requests: &mut [SupplyRequest]) -> Counts {
+    fn credit_docks(&self, net: &Network, l: &Logistics, requests: &mut [SupplyRequest]) -> Counts {
         let mut docks = BTreeMap::new();
         for r in requests {
             let from = r.from;
@@ -234,7 +233,7 @@ impl Fleet {
                 });
                 let n = stock.credit(
                     l.store(to).position,
-                    self.trade_available(l, from, to, *item),
+                    self.trade_available(net, l, from, to, *item),
                     r.space.min(*limit),
                 );
                 *limit -= n;
@@ -426,7 +425,7 @@ impl Fleet {
             return;
         }
         let mut roads = Roads::default();
-        let local_used = self.credit_docks(l, &mut requests);
+        let local_used = self.credit_docks(net, l, &mut requests);
         self.credit_arrivals(l, &mut requests, &orders);
         let mut free = self.surplus(net, l, &mut roads, &requests, &orders, local_used);
 

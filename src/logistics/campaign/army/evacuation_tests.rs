@@ -351,7 +351,9 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
     let gate = base.world().neighbour(hq, Direction::SouthEast);
     let mut walks = BTreeSet::new();
     let mut fighting = 0;
-    for size in [1, 6] {
+    // Keep the immediate attacks and add a single soldier one production
+    // period later so the junction is still loaded at capture.
+    for (size, delay, capture) in [(1, 0, 574), (1, 48, 606), (6, 0, 558)] {
         let mut run = Save::decode(&bytes).unwrap().resume(&base).unwrap();
         let start = run.simulation().ticks();
         assert_eq!(start, 53567);
@@ -381,8 +383,7 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
             }
             // Replenishment changes the shared RNG history before the
             // fights. Check the occupied flag immediately before capture.
-            let capture = if size == 1 { 638 } else { 558 };
-            if size == 1 && dt == capture - 1 {
+            if delay == 48 && dt == capture - 1 {
                 let b = e
                     .buildings()
                     .find(|b| b.position == Node { x: 42, y: 18 })
@@ -423,7 +424,7 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                         .is_some());
                 }
             }
-            if size == 6 && dt == 1725 {
+            if size == 6 && dt == 1645 {
                 assert!(run
                     .logistics()
                     .unwrap()
@@ -448,6 +449,9 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                         | 884
                         | 943
                         | 1200
+                        | 1644
+                        | 1645
+                        | 1646
                         | 1676
                         | 1677
                         | 1724
@@ -470,7 +474,7 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                 );
             }
             let target = match (size, dt) {
-                (_, 0) => Some((first, size)),
+                (_, t) if t == delay => Some((first, size)),
                 (6, 722) => Some((hq, 1)),
                 (6, 943) => Some((
                     second,

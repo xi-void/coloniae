@@ -303,3 +303,55 @@ fn repeated_freight_cuts() {
 }
 
 mod movement;
+
+#[test]
+fn scarce_grain_covers_sixteen_mills_before_any_second_unit() {
+    with_grid(8, 16, |run, point| {
+        let net = run.network();
+        let mut l = run.logistics().unwrap().clone();
+        let grain = Material::Grain as usize;
+        let sites: Vec<_> = l.works.buildings.keys().copied().collect();
+        for &f in &sites {
+            let b = l.works.buildings.get_mut(&f).unwrap();
+            b.stage = Stage::Ready;
+            b.completed = Some(0);
+            l.works.index(f);
+        }
+        // Separate stocked gates isolate the allocator from porter motion.
+        l.depot.stock.wares[grain] = 1;
+        for i in 1..64 {
+            let f = net.flag_at(point(i % 8, i / 8)).unwrap();
+            if !sites.contains(&f) {
+                let mut d = l.depot.clone();
+                d.flag = f;
+                d.position = point(i % 8, i / 8).adjacent(NorthWest);
+                l.stores.insert(f, d);
+            }
+            if l.stores.len() == 15 {
+                break;
+            }
+        }
+        l.balance_inputs(net);
+        assert_eq!(l.requests.len(), 16);
+        assert!(sites
+            .iter()
+            .all(|&f| l.building(f).unwrap().inbound[grain] == 1));
+        assert!(l.depots().all(|d| l.stock_left(d, Material::Grain) == 0));
+        let mut cold = l.clone();
+        let blocked = l.requests[5];
+        for economy in [&mut l, &mut cold] {
+            let source = economy.wares[&blocked].source;
+            economy.cancel_requests(|v| v.source == source);
+            economy.balance_inputs(net);
+            assert!(!economy.wares.contains_key(&blocked));
+            assert_eq!(economy.requests.len(), 16);
+            economy.send_freight(net);
+            assert_eq!(economy.counts.dispatched, 16);
+            assert!(economy.requests.is_empty());
+            assert!(sites
+                .iter()
+                .all(|&f| economy.building(f).unwrap().inbound[grain] == 1));
+        }
+        assert_eq!(l, cold);
+    });
+}
