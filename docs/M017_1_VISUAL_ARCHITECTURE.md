@@ -80,9 +80,10 @@ counts. See [measurements](M017_1_VERIFICATION.md) for GPU and CPU time.
    necessary. Wrapped copies therefore meet at every supported zoom.
    Identical definitions share one texture. A uniform, single-layer
    face costs one replacement fetch. Static periodic waves mix optional artist
-   variations once per level. Installed edges still use Gold's strip
-   masks, including shorelines. An earlier half-weight wedge experiment
-   left sawteeth at the coast and was discarded. This projection does
+   variations once per level. Fallback edges use Gold's strip masks.
+   The [optional coast](M017_3_SHORELINE.md) replaces the water edge.
+   An earlier half-weight wedge experiment left sawteeth at the
+   coast and was discarded. This projection does
    not stretch strokes along slopes. Sharp installed edges and some
    small raster discontinuities remain possible.
 6. **Lighting and coverage.** Brightness uses the existing vertex light,
@@ -212,10 +213,28 @@ weights locally using the painted red channel. Cream snow projects
 further over the rock, darker pools into turf and exposed stone out
 of soil. The hue calculation precedes diagnostic tinting. The earlier
 grass and beach weighting stays intact away from these contacts.
-A second corner count records water incidence for damp sand and
-wetland fringes. The shore strip continues the damp tint. Masks,
-quads and water animation still use the installed infrastructure.
-Composition occurs in the existing damaged terrain strips.
+Without a coast declaration a second corner count records water
+incidence for damp sand and wetland fringes. Installed masks and
+palette rotation continue to provide water in that case.
+
+## M017.3 · Animated coast and lava
+
+The [coast renderer](M017_3_SHORELINE.md) skips water wedges and
+the old damp tint when the Greenland pack supplies coastal colors.
+The rasterizer marks the exact covered samples, including sight and
+fringe. Only damaged strips need distance and phase sampling. The
+terrain cache shifts these records with the image and retains them
+on zoom switches. A new visual frame invalidates the composed ground
+and objects while retaining the static terrain. Watch windows borrow
+the same field and clock. Both RGB and layered output resolve the
+same premultiplied samples.
+
+[Lava](M017_3_LAVA.md) and surf share one eight-byte tagged sample
+per cached logical pixel. A temporary face records sight and the
+interpolated volcanic share. Preparation replaces the face with
+water, molten flow, rock or an empty slot. The shoreline takes
+precedence in its band. Both effects draw before the existing roads,
+sprites and desktop. Only the coast needs the map distance grids.
 
 The active pack reads 8,206,336 source pixels within the unchanged
 8,388,608 limit. The compiled terrain uses 16,918,720 pixels across
@@ -244,8 +263,8 @@ outside replay, saved commands and RNG state.
 
 ## Next steps
 
-M017.2 can refine shore materials, repetition at low zoom and fog.
-M017.3 covers remaining vegetation, water and deposits. M017.4 needs
+Review repetition at low zoom, fog and the cost of rebuilding coastal
+views. M017.3 still covers remaining vegetation and deposits. M017.4 needs
 a semantic pose/event boundary, profession and carried-ware masks,
 entrances and team cues. M017.5 extends civilization-specific themes.
 

@@ -2,6 +2,27 @@ schema = 1
 id = "cozy"
 shadow = [63, 48, 96, 93]
 
+[lava]
+origin = "independent"
+shadow = [56, 30, 52]
+basalt = [123, 66, 79]
+rim = [212, 107, 86]
+ember = [154, 26, 40]
+molten = [242, 64, 23]
+amber = [255, 139, 34]
+gold = [255, 235, 119]
+
+[coast]
+origin = "independent"
+sand = [240, 193, 149]
+stone = [151, 147, 132]
+ice = [207, 220, 228]
+shallows = [138, 220, 184]
+lagoon = [45, 193, 184]
+sea = [16, 151, 173]
+deep = [28, 99, 145]
+foam = [255, 248, 215]
+
 [[resource]]
 id = "greenland.meadow1"
 origin = "independent"

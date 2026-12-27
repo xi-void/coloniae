@@ -4,7 +4,7 @@ Cozy is an optional presentation for the same settlement. The first Roman
 camp is the main review scene. The supplied Sakura Meadow Strategy Outpost
 concept guides the broad pools of green, sandy margins, blossom clusters
 and quiet space around the tent. The frame, tent, granite, remaining trees,
-roads, workers and water still come from the installation. There are no
+roads and workers still come from the installation. There are no
 added map objects. The two pink trees west of the camp occupy real mature
 tree positions. A worker can cut either down.
 
@@ -43,6 +43,35 @@ A bad declaration aborts CLI selection with a diagnostic. In Options the
 previous selection survives and the terminal reports the error. No file
 watcher or live mutation of a running renderer. For fast validation without
 a display, replace `--campaign 1` with `--inspect 33 38`.
+
+## Coastal colors
+
+Pan west from the Roman I tent. Pause with P to watch one wash clear
+and the wet strip recede. For a fixed view or a movie, use the
+[shoreline example](M017_3_SHORELINE.md#repeat-the-comparison).
+
+The optional `[coast]` table in `profile.toml` supplies eight opaque
+RGB triplets with components from 0 to 255 and an `origin` declaration.
+Edit `sand`, `stone` and `ice` for the exposed bank, then `shallows`,
+`lagoon`, `sea` and `deep` for the color progression out to sea.
+`foam` sets the brightest wash and glints. Remove the entire table for
+the installed water, original edge wedges and M017.2 damp margins.
+No table entry changes a face, height, port marker or timing rule.
+
+## Lava colors
+
+The optional `[lava]` table supplies seven RGB triplets and an
+`origin` declaration. Use components from 0 to 255. Set `shadow`,
+`basalt` and `rim` for the exposed ledges. The gradient from `ember`
+through `molten` and `amber` to `gold` controls the current and bubble
+highlights. At least one of the four volcanic PNG bindings must be
+present. Unbound faces keep the installed fallback. Remove this table
+to restore the static artwork. The coast table is independent.
+
+For the [comparison cameras](M017_3_LAVA.md#repeat-the-captures), try
+`basin 200` for the pool, `slope 200` for [downhill currents](M017_3_DOWNHILL.md)
+and `island 200` for lava alongside surf. The map heights supply the
+direction. Recoloring a binding keeps its flow unchanged.
 
 ## Coverage and inspection
 

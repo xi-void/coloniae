@@ -579,3 +579,26 @@ obscure animation and add frame cost while enabled. Switching modes
 invalidates cached pictures. The diagnostic has no simulation, save
 or persistent preference field. Compare matched Gold renders and
 exercise enable, filter and disable in both profiles.
+
+## M017.3 · Cozy shoreline
+
+**Intentional presentation difference.** The optional Greenland
+coast replaces triangular edge wedges and cycling water with rounded
+contours, a depth ramp and ambient surf. The exposed and submerged
+bank can move across a map edge. The original interaction grid,
+border posts, ship routes and cursor stay put. Pausing gameplay leaves
+the surf running. Original and packs without coastal colors keep their
+previous water rendering. See the [limits and checks](M017_3_SHORELINE.md).
+
+## M017.3 · Cozy lava
+
+**Intentional presentation difference.** In opted-in Greenland packs,
+[volcanic material colors](M017_1_COZY_PROFILE.md#lava-colors) enable
+slow current, exposed basalt, glowing seams and occasional bubbles
+over the static artwork. A rock in the current has no object, hit box,
+resource or collision. Adjacent ground can pick up reflected warmth.
+An absolute visual timestamp keeps the flow moving during pause and
+independent of game speed. The [downhill refinement](M017_3_DOWNHILL.md)
+uses local elevations to orient and pace highlights. It changes no
+terrain, stores no fluid volume and creates no simulation events.
+See the [map controls and limitations](M017_3_LAVA.md).

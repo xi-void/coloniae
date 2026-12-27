@@ -619,3 +619,5 @@ fn zoom_return_rebuilds_construction_demolition_and_grade() {
         scene.draw_roads(other, 0, 0, &net, &flags);
     }
 }
+
+mod lava;

@@ -241,6 +241,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                 .get_mouse_pos(MouseMode::Discard)
                 .and_then(|(x, y)| view.logical((x as i32, y as i32)));
             ui.input(&run, &mut camera, &flags, mouse, false, false);
+            scene.ambient_time(now - start);
             scene.motion_substep(pacer.substep());
             let cpu_draw = sample();
             let a = Instant::now();

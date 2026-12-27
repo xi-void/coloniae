@@ -773,6 +773,7 @@ fn session(
     audio.reset(&replay, load_path.is_some());
     let mut started = Instant::now();
     let mut last = started;
+    let mut ambient = Duration::ZERO;
     let mut fps_start = started;
     let (mut frames, mut fps) = (0u32, 0u32);
     let mut dismiss_pending = false;
@@ -1450,6 +1451,8 @@ fn session(
         if desktop.is_none() && filter != Coverage::Off {
             scene.coverage_cursor(mouse);
         }
+        ambient += elapsed.min(Duration::from_millis(250));
+        scene.ambient_time(ambient);
         scene.motion_substep(pacer.substep());
         let sim = replay.simulation();
         let rgb = if let (Some(sprites), Some(art)) = (&sprites, &workers) {

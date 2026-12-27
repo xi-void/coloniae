@@ -50,6 +50,11 @@ pub(super) struct Surface {
     pub shadow: [u8; 4],
     pub coverage: Vec<u8>,
     pub trace: Option<Box<super::coverage::Trace>>,
+    // While composing UI, nested watch views share the parent's immutable
+    // distance field and visual timestamp, independent of their camera.
+    pub watch: Option<(Option<std::rc::Rc<super::shoreline::Field>>, u32)>,
+    pub face: super::ambient::Sample,
+    pub surf: Vec<super::ambient::Sample>,
 }
 impl Surface {
     pub fn new(size: Resolution, color: u8) -> Self {
@@ -60,6 +65,9 @@ impl Surface {
             grid: Default::default(),
             coverage: Vec::new(),
             trace: None,
+            surf: Vec::new(),
+            face: Default::default(),
+            watch: None,
             ink: Vec::new(),
             shadow: crate::assets::visual::shadow(),
             pixels: vec![color; (size.w * size.h) as usize],

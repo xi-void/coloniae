@@ -30,6 +30,26 @@ See the [cost and invalidation tests](M015_6_RENDERING_PROFILE.md).
 Desktop coverage, the trade map, watch windows and physical presentation
 keep their existing coordinate spaces.
 
+### M017.3 · Opt-in coast
+
+The [Greenland coast](M017_3_SHORELINE.md) belongs to the renderer.
+Cozy builds wrapped shore distances from the projected faces and
+caches per-pixel wave parameters alongside each terrain image. The
+host supplies the visual timestamp. Recompose the water before roads,
+border stones and objects. Neither the resulting surface nor the
+cosmetic time is accessible to terrain queries, commands or saves.
+
+The [lava pass](M017_3_LAVA.md) shares the terrain cache and visual
+clock. Each sample stores one material at a time. An optional lava
+palette works even when the pack keeps the installed water. Only
+the terrain pass reads the lava shares at projected corners. It fits
+[local gradients](M017_3_DOWNHILL.md) from masked heights and the
+renderer’s construction grades. When a grade changes within two steps
+of a volcanic face, invalidate the view to include neighbouring slopes.
+Later frames reuse the banks, rocks, texture coordinates and projected
+velocity. Two overlapping samples of a shared heat pattern travel
+with that velocity. Flat pools have no imposed drift.
+
 ## Reference hierarchy
 
 1. **German Gold.** Use `/home/anon/Work/settlers2decompiled/sources/`

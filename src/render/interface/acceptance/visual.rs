@@ -534,3 +534,101 @@ fn visual_coverage_filters_are_reversible() {
         assert!(before == run.checkpoint());
     }
 }
+
+#[test]
+#[ignore = "installed Roman I and Cozy"]
+fn visual_shoreline_time_scroll_and_restore() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let path = "DATA/MAPS/MISS200.WLD";
+    let rules = crate::world::WorldRules::load(&root).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let mut m = Map::load(&root.join(path)).unwrap();
+    let mut run = Replay::mission(
+        &mut m.world,
+        &rules,
+        Mission::load(&root, 1).unwrap(),
+        stock,
+        1234,
+    )
+    .unwrap();
+    for tick in 1..=30 {
+        if run.campaign().unwrap().diary().is_some() {
+            run.schedule(
+                Stamp { tick, sequence: 0 },
+                Command::Campaign(Order::Continue),
+            )
+            .unwrap();
+        }
+        run.step();
+    }
+    check_ambient(&root, run, path, Node { x: 26, y: 39 });
+}
+
+#[test]
+#[ignore = "installed Abenteuerland and Cozy"]
+fn visual_lava_time_scroll_and_restore() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let path = "DATA/MAPS4/KARTE12.WLD";
+    let rules = crate::world::WorldRules::load(&root).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    for at in [Node { x: 83, y: 66 }, Node { x: 73, y: 72 }] {
+        let mut m = Map::load(&root.join(path)).unwrap();
+        let mut run =
+            Replay::with_hq(&mut m.world, &rules, m.start.unwrap(), stock.clone(), 1234).unwrap();
+        for _ in 0..30 {
+            run.step();
+        }
+        check_ambient(&root, run, path, at);
+    }
+}
+
+fn check_ambient(root: &Path, mut run: Replay<'_>, path: &str, at: Node) {
+    use std::time::Duration;
+    let save = |r: &Replay| {
+        Save::capture(r, path, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap()
+    };
+    let before = save(&run);
+    let mut twin = Save::decode(&before).unwrap().resume(&run).unwrap();
+    let flags = FlagSprites::load(root, 0).unwrap();
+    for v in [Visuals::default(), cozy()] {
+        let gfx = Graphics::load(root, 0).unwrap().with_visuals(&v);
+        let workers = Workers::load(root, &gfx, &flags).unwrap();
+        let size = Resolution::ALL[3];
+        let ui = Interface::with_resolution(
+            InterfaceArt::for_player(root, &gfx, Language::De, run.campaign()).unwrap(),
+            size,
+        );
+        let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+        let draw = |r: &Replay, s: &mut Renderer, cam, ms| {
+            s.ambient_time(Duration::from_millis(ms));
+            let px = s.draw_live(cam, 0, r, (&flags, &workers), &ui, || None);
+            crc32fast::hash(bytemuck::cast_slice(px))
+        };
+        let cam = Camera::at_site(run.world(), run.network(), at).with_resolution(size);
+        let still = draw(&run, &mut scene, cam, 0);
+        let moved = draw(&run, &mut scene, cam, 980);
+        assert_eq!(still != moved, v.profile() == VisualProfile::Cozy);
+        assert_eq!(still, draw(&run, &mut scene, cam, 17_067)); // frame 512
+        assert_eq!(still, draw(&run, &mut scene, cam, 0));
+        for z in Zoom::ALL {
+            let mut c = cam.with_zoom(z);
+            draw(&run, &mut scene, c, 500);
+            c.pan_screen(run.world(), -9, 3);
+            let mut fresh = Renderer::with_resolution(twin.world(), &gfx, size);
+            assert_eq!(
+                draw(&run, &mut scene, c, 1267),
+                draw(&twin, &mut fresh, c, 1267),
+                "{z:?}"
+            );
+        }
+        assert_eq!(before, save(&run));
+    }
+    for _ in 0..256 {
+        assert_eq!(run.step(), twin.step());
+    }
+    assert!(run.checkpoint() == twin.checkpoint());
+    assert_eq!(save(&run), save(&twin));
+}

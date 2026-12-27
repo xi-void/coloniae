@@ -95,6 +95,7 @@ pub(super) struct Catalog {
     // asset changes. IDs in the report always come from named bindings.
     bindings: BTreeMap<usize, u32>,
     faces: [u32; 23],
+    shore: u32,
     edges: [u32; 5],
     roads: [u32; 12],
     tiles: Vec<u32>,
@@ -184,7 +185,20 @@ impl Catalog {
                 .filter(|_| gfx.set == 0)
                 .map_or("face", |(role, _)| role);
             let name = format!("{role}.{raw:02X}");
-            let id = if let Some(t) = gfx.pack.as_ref().and_then(|p| p.ground(raw)) {
+            let id = if let Some(s) = gfx
+                .pack
+                .as_ref()
+                .and_then(|p| p.coast)
+                .filter(|_| category == C::Water)
+            {
+                a.add(
+                    category,
+                    name,
+                    "profile.toml [coast]".into(),
+                    s.origin,
+                    String::new(),
+                )
+            } else if let Some(t) = gfx.pack.as_ref().and_then(|p| p.ground(raw)) {
                 let base = gfx.pack.as_ref().unwrap().base(raw).unwrap();
                 let mut deps = Vec::new();
                 if base.origin == Origin::Gold {
@@ -212,11 +226,31 @@ impl Catalog {
                 } else {
                     t.origin
                 };
+                let (source, origin) = match gfx.pack.as_ref().and_then(|p| p.lava) {
+                    Some(lava) if crate::assets::visual::volcanic(raw) => (
+                        format!("{source} + profile.toml [lava]"),
+                        if origin == Origin::Independent {
+                            lava.origin
+                        } else {
+                            origin
+                        },
+                    ),
+                    _ => (source, origin),
+                };
                 a.add(category, name, source, origin, deps.join("+"))
             } else {
                 a.gold(category, name, &page)
             };
             a.faces[raw as usize] = id;
+        }
+        if let Some(s) = gfx.pack.as_ref().and_then(|p| p.coast) {
+            a.shore = a.add(
+                C::Water,
+                "greenland.shore".into(),
+                "profile.toml [coast]".into(),
+                s.origin,
+                String::new(),
+            );
         }
         for i in 0..5 {
             a.edges[i] = a.gold(
@@ -456,6 +490,9 @@ impl Trace {
     }
     pub fn ground(&mut self, face: u8, strip: Option<usize>) {
         self.current = strip.map_or(self.catalog.faces[face as usize], |i| self.catalog.edges[i]);
+    }
+    pub fn shore(&mut self, i: usize) {
+        self.mark(self.catalog.shore, i, 1);
     }
     pub fn terrain(&self) -> bool {
         self.filter.matches(C::Terrain)

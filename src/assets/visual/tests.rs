@@ -425,6 +425,18 @@ fn raw_materials_are_independent_within_their_biome() {
         assert!(std::ptr::eq(p.detail(9).unwrap(), p.ground(9).unwrap()));
     }
     let visuals = load(&def).unwrap();
+    assert!(visuals.for_set(0).unwrap().lava.is_none());
+    let lava = "[lava]\norigin='independent'\nshadow=[0,0,0]\nbasalt=[40,20,20]\nrim=[120,90,90]\nember=[120,20,30]\nmolten=[210,50,10]\namber=[240,140,20]\ngold=[255,233,90]\n";
+    assert!(load(&format!("{def}{lava}")).is_err());
+    let hot = def.replace("greenland.meadow'", "greenland.lava'");
+    let animated = load(&format!("{hot}{lava}")).unwrap();
+    let pack = animated.for_set(0).unwrap();
+    assert!(pack.coast.is_none() && pack.lava.is_some());
+    for set in [1, 2] {
+        assert!(animated.for_set(set).is_none());
+    }
+    assert!(load(&format!("{hot}{lava}speed=12")).is_err());
+    assert!(load(&format!("{hot}{}", lava.replace("255", "256"))).is_err());
     fs::remove_dir_all(&dir).unwrap();
     for set in [1, 2] {
         assert!(visuals.for_set(set).is_none());

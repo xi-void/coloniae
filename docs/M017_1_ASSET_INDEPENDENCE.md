@@ -22,7 +22,14 @@ Neither layer provides objects, site rules or a distribution map.
 
 The [Greenland mapping](M017_2_GREENLAND.md) accounts for 23 selectors.
 Nineteen have independent land art, one has provisional art and three
-still draw installed water. The oak has 16 mature, three growing and
+use the [procedural coast](M017_3_SHORELINE.md) in the supplied pack.
+The water filter reports the three raw faces and `greenland.shore`
+under `profile.toml [coast]`. Waves, wash, foam and glints are generated
+from those colors. There are no frame files to count. The installed
+page, masks and palette remain in the adapter for fallback. The four volcanic
+roles retain their PNGs and name the additional `profile.toml [lava]`
+source when the [molten effect](M017_3_LAVA.md) is active. The flow
+uses no extra image files. The oak has 16 mature, three growing and
 eight falling cells. These numbers do not estimate project completion.
 
 Use the [artist commands](M017_1_COZY_PROFILE.md#coverage-and-inspection)

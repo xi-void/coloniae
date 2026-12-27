@@ -9,14 +9,28 @@ reports lacked an exact tick, command trace or saved game. The newer
 
 [Cozy](M017_1_COZY_PROFILE.md) covers [Greenland land](M017_2_GREENLAND.md)
 and one oak family from growth through falling. The unnamed 0x11
-is provisional. The new 0x10 lava is static. The coverage ledger
+is provisional. The coverage ledger
 counts decoded play bindings and excludes launcher-only screens. The minimap,
-water, stump, other terrain sets, units and interface still use installed
-art. Mixed edges can show their original strip shape. Terrain variation
-repeats, especially over large open fields at low zoom. Individual
-blooms can be clipped at a map author's patch edge. Two mature crown
-variants are supplied. Profile choice
-is session-only. A missing declared image rejects the pack. An executable
+stump, other terrain sets, units and interface still use installed
+art. Mixed edges without a replacement can show their original strip shape.
+
+[Lava currents](M017_3_DOWNHILL.md) follow local slopes. Highlights
+can dissipate where currents meet, and a nearly edge-on slope can
+show little motion. Flat pools retain changing heat. The three rare
+volcanic variants have synthetic checks only. The installed Greenland maps use
+0x10 exclusively for lava. Small vents can be mostly crust.
+
+[Cozy surf](M017_3_SHORELINE.md) moves across the fixed gameplay edge.
+A border post can stand in the swash. The build cursor, fishing, water
+routes and port sites still use the map. A harbour approach, a junction
+or a very small feature can retain sharper turns. A change to a coastal
+height or visibility can require rebuilding the distance field and
+repainting a view.
+
+Terrain variation repeats, especially over large open fields at low
+zoom. Individual blooms can be clipped at a map author's patch edge.
+Two mature crown variants are supplied. Profile choice is session-only.
+A missing declared image rejects the pack. An executable
 moved away from its project layout needs an explicit pack directory.
 
 [Physical measurements](M017_1_VERIFICATION.md#meadow-performance-on-the-physical-x270)

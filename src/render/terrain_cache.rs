@@ -32,6 +32,9 @@ impl TerrainCache {
                     active.size,
                     (!active.ink.is_empty()).then_some(active.shadow),
                 );
+                if !active.surf.is_empty() {
+                    s.surf.resize(s.len(), Default::default());
+                }
                 s.trace = active.trace.as_ref().map(|t| t.blank(s.len()));
                 s
             },
@@ -46,7 +49,7 @@ impl TerrainCache {
     pub fn bytes(&self) -> usize {
         self.0
             .iter()
-            .map(|(_, s)| s.len() + s.ink.len() * size_of::<u32>())
+            .map(|(_, s)| s.len() + s.ink.len() * size_of::<u32>() + size_of_val(s.surf.as_slice()))
             .sum()
     }
 }

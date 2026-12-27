@@ -1,5 +1,6 @@
 //! Terrain is cached by camera. Only presentation
 //! receives a frame phase. Rendering never receives mutable simulation state.
+mod ambient;
 mod camera;
 mod coverage;
 pub use coverage::Coverage;
@@ -11,6 +12,7 @@ pub use interface::{
     Aid, AudioSettings, FileAction, FileDialog, FileEntry, FileMode, HostRequest, Interface,
     Interval, StartAction, StartScreen, Startup, UiScale, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
 };
+mod lava;
 mod occupancy;
 mod overlay;
 #[cfg(test)]
@@ -19,6 +21,7 @@ mod projectiles;
 mod raster;
 mod roads;
 mod settlement;
+mod shoreline;
 mod sprites;
 mod terrain_cache;
 use crate::{assets::Workers, sim::replay::Replay};
@@ -143,6 +146,9 @@ pub struct Renderer<'a> {
     previous_tiles: Vec<VisibleTile>,
     cues: Vec<(Node, u8, u8)>,
     motion_substep: u8,
+    shore: Option<std::rc::Rc<shoreline::Field>>,
+    ambient: u32,
+    last_ambient: u32,
     max_lift: i32,
     grades: std::collections::BTreeMap<Node, u8>,
 }
@@ -184,6 +190,9 @@ impl<'a> Renderer<'a> {
             previous_tiles: Vec::new(),
             cues: Vec::new(),
             motion_substep: 0,
+            shore: None,
+            ambient: 0,
+            last_ambient: 0,
             max_lift: i32::from(highest) * HEIGHT_SCALE,
         }
     }
@@ -194,6 +203,8 @@ impl<'a> Renderer<'a> {
         let buffers = (self.terrain.len() + self.terrain.ink.len() * size_of::<u32>()) * 4
             + self.pixels.len() * size_of::<u32>();
         let caches = self.recent.bytes()
+            + size_of_val(self.terrain.surf.as_slice())
+            + self.shore.as_deref().map_or(0, shoreline::Field::bytes)
             + self.candidates.capacity()
             + bytes(
                 self.visible.capacity() + self.previous_tiles.capacity(),
@@ -261,6 +272,12 @@ impl<'a> Renderer<'a> {
     pub fn motion_substep(&mut self, fraction: u8) {
         self.motion_substep = fraction.min(15);
     }
+    /// Absolute presentation time, independent of the simulation and its speed.
+    /// Headless callers default to a reproducible still at zero.
+    pub fn ambient_time(&mut self, time: std::time::Duration) {
+        self.ambient = (time.as_nanos() * 30 / 1_000_000_000) as u32;
+    }
+
     pub fn draw_play(
         &mut self,
         camera: Camera,
@@ -313,12 +330,13 @@ impl<'a> Renderer<'a> {
             overlays: ui.map_overlays(run.network()),
             substep: self.motion_substep,
         };
-        let same_scene = self.live.is_some_and(|last| {
-            PlayFrame {
-                substep: frame.substep,
-                ..last
-            } == frame
-        });
+        let same_scene = (self.terrain.surf.is_empty() || self.ambient == self.last_ambient)
+            && self.live.is_some_and(|last| {
+                PlayFrame {
+                    substep: frame.substep,
+                    ..last
+                } == frame
+            });
         // While scrolling, the next frame will need different roads and
         // overlay positions. Compose once, without two full RGBA copies.
         let stream = self.streaming(camera);
@@ -350,11 +368,13 @@ impl<'a> Renderer<'a> {
             #[cfg(test)]
             let _interface = probe::time("interface");
             self.probe_mouse = ui.world_mouse;
+            dst.watch = (!self.terrain.surf.is_empty()).then(|| (self.shore.clone(), self.ambient));
             ui.draw(dst, self.gfx, camera, run, (flags, Some(workers)), || {
                 let p = sample();
                 self.probe_mouse = p.or(self.probe_mouse);
                 p
             });
+            dst.watch = None;
         }
         self.frame(palette_step, !stream)
     }
@@ -412,14 +432,41 @@ impl<'a> Renderer<'a> {
             self.indexed.restore(&self.ground);
         } else {
             self.object_tiles.clear();
+            let colors = ambient::Colors::from_pack(self.gfx.pack.as_deref());
+            let moving = colors.active() && self.last_ambient != self.ambient;
+            self.last_ambient = self.ambient;
             let grades = construction.map(|(net, _)| net.grades());
             let graded = grades.map_or(!self.grades.is_empty(), |new| new != &self.grades);
             if graded {
+                if colors.lava.is_some()
+                    && lava::gradient::affected(self.world, &self.grades, grades)
+                {
+                    self.last_view = None;
+                }
                 self.grades = grades.cloned().unwrap_or_default();
             }
             // Sight grows monotonically within a run. Loading starts a clean renderer.
             let sight = campaign.map(|c| c.explored_count());
             let changed = graded || self.sight != sight;
+            if colors.coast.is_some()
+                && self
+                    .shore
+                    .as_ref()
+                    .is_none_or(|f| changed && f.changed(self.world, &self.grades, campaign))
+            {
+                self.shore = Some(std::rc::Rc::new(shoreline::Field::new(
+                    self.world,
+                    &self.grades,
+                    campaign,
+                )));
+                // Depth can change beyond the footprint of a revealed or graded face.
+                self.last_view = None;
+            }
+            if colors.active() {
+                self.terrain
+                    .surf
+                    .resize(self.terrain.pixels.len(), Default::default());
+            }
             if changed {
                 self.recent.clear();
             }
@@ -470,7 +517,8 @@ impl<'a> Renderer<'a> {
                 // and a transfer can all change pixels without moving the camera.
                 let styles =
                     borders.map(|entry| entry.map(|(art, color)| (art.nation, art.set, color)));
-                let mut dirty = self.tiles.len() != self.visible.len() || styles != self.styles;
+                let mut dirty =
+                    moving || self.tiles.len() != self.visible.len() || styles != self.styles;
                 self.styles = styles;
                 #[cfg(test)]
                 let _road_inputs = probe::time("road_inputs");
@@ -538,6 +586,9 @@ impl<'a> Renderer<'a> {
                     #[cfg(test)]
                     let _roads = probe::time("roads");
                     self.ground.restore(&self.terrain);
+                    if colors.active() {
+                        ambient::animate(&mut self.ground, &self.terrain, colors, self.ambient);
+                    }
                     for (view, tile) in self.visible.iter().zip(&self.tiles) {
                         let corners = view.corners;
                         if tile.byte != 0 {
@@ -578,6 +629,9 @@ impl<'a> Renderer<'a> {
                 }
             } else {
                 self.indexed.restore(&self.terrain);
+                if colors.active() {
+                    ambient::animate(&mut self.indexed, &self.terrain, colors, self.ambient);
+                }
             }
         }
         #[cfg(test)]
@@ -1390,10 +1444,19 @@ impl<'a> Renderer<'a> {
                         }
                     });
                     let mix = texture.and(nodes).map(|points| {
-                        raster::Materials::new(world, gfx.pack.as_ref().unwrap(), points, ground)
+                        raster::Materials::new(
+                            world,
+                            gfx.pack.as_ref().unwrap(),
+                            points,
+                            ground,
+                            &self.grades,
+                        )
                     });
                     if let Some(t) = &mut dst.trace {
                         t.ground(ground, edge.map(|(strip, _)| strip));
+                    }
+                    if !dst.surf.is_empty() {
+                        dst.face = ambient::Sample::face(ground, seen < 3);
                     }
                     raster::paint(
                         dst,
@@ -1436,6 +1499,11 @@ impl<'a> Renderer<'a> {
                 let mut blend = |v: [Vertex; 3], center, ground, neighbors: [u8; 3], seen| {
                     for (i, other) in neighbors.into_iter().enumerate() {
                         let edge = [v[i], v[(i + 1) % 3], center];
+                        if self.shore.is_some()
+                            && (shoreline::water(ground) || shoreline::water(other))
+                        {
+                            continue;
+                        }
                         if let Some((mat, strip)) = gfx.blend(ground, other) {
                             if gfx.pack.as_ref().is_some_and(|p| {
                                 p.ground(ground).is_some() && p.ground(other).is_some()
@@ -1473,6 +1541,18 @@ impl<'a> Renderer<'a> {
                 );
             }
         }
+        if !self.terrain.surf.is_empty() {
+            let colors = ambient::Colors::from_pack(self.gfx.pack.as_deref());
+            for (clip, _) in damage {
+                colors.prepare(
+                    &mut self.terrain,
+                    camera,
+                    clip,
+                    world,
+                    self.shore.as_deref(),
+                );
+            }
+        }
     }
 }
 
@@ -1485,6 +1565,7 @@ fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2]
     if dx.abs() >= full.right || dy.abs() >= full.bottom {
         terrain.fill(0);
         terrain.ink.fill(0);
+        terrain.surf.fill(Default::default());
         if let Some(t) = &mut terrain.trace {
             t.ids.fill(0);
         }
@@ -1507,6 +1588,9 @@ fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2]
         if !terrain.ink.is_empty() {
             if let Some(t) = &mut terrain.trace {
                 t.ids.copy_within(range.clone(), dst);
+            }
+            if !terrain.surf.is_empty() {
+                terrain.surf.copy_within(range.clone(), dst);
             }
             terrain.ink.copy_within(range, dst);
         }

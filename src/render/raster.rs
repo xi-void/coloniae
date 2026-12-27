@@ -15,6 +15,8 @@ pub(super) struct Materials<'a> {
     len: usize,
     ids: [u8; GREENLAND.len()],
     water: [i32; 3],
+    lava: [i32; 3],
+    slope: Option<super::lava::gradient::Slope>,
     damp: bool,
     irregular: bool,
     detail: Option<&'a Texture>,
@@ -25,6 +27,7 @@ impl<'a> Materials<'a> {
         pack: &'a crate::assets::visual::Pack,
         nodes: [crate::world::Node; 3],
         face: u8,
+        grades: &std::collections::BTreeMap<crate::world::Node, u8>,
     ) -> Self {
         let mut result = Self {
             layers: [None; GREENLAND.len()],
@@ -32,6 +35,8 @@ impl<'a> Materials<'a> {
             len: 0,
             ids: [0; GREENLAND.len()],
             water: [0; 3],
+            lava: [0; 3],
+            slope: None,
             damp: false,
             irregular: false,
             detail: pack.detail(face),
@@ -50,6 +55,9 @@ impl<'a> Materials<'a> {
                 let Some(t) = pack.base(g) else {
                     continue;
                 };
+                if pack.lava.is_some() && crate::assets::visual::volcanic(g) {
+                    result.lava[i] += 40;
+                }
                 let k = result.layers[..result.len]
                     .iter()
                     .position(|v| v.is_some_and(|tex| std::ptr::eq(tex, t)))
@@ -69,7 +77,10 @@ impl<'a> Materials<'a> {
                 w[i] *= 60 / total;
             }
         }
-        result.damp = matches!(face, 3 | 4 | 7) && result.water != [0; 3];
+        if result.lava != [0; 3] {
+            result.slope = Some(super::lava::gradient::Slope::new(world, grades, nodes));
+        }
+        result.damp = pack.coast.is_none() && matches!(face, 3 | 4 | 7) && result.water != [0; 3];
         result
     }
 
@@ -280,6 +291,9 @@ impl Clip {
                 if let Some(t) = &mut dst.trace {
                     t.ids[range.clone()].fill(0);
                 }
+                if !dst.surf.is_empty() {
+                    dst.surf[range.clone()].fill(Default::default());
+                }
                 dst.ink[range].fill(0);
             }
         }
@@ -378,6 +392,10 @@ fn sampled<const Q: i32, const ART: bool>(
     clip: Clip,
     texture: Option<Paint<'_>>,
 ) {
+    let face = dst.face;
+    let lava = texture
+        .and_then(|(_, _, m)| m)
+        .and_then(|m| m.slope.map(|s| (m.lava, s)));
     let stride = dst.stride();
     let [a, b, c] = v;
     let (bx, by) = dst.grid.bias;
@@ -429,6 +447,29 @@ fn sampled<const Q: i32, const ART: bool>(
                     let light = if mat.flat { 64 } else { normalize(light) };
                     if ART {
                         let pos = (x0 + i as i32, y);
+                        if !dst.surf.is_empty() {
+                            dst.surf[start + i] = match (face, lava) {
+                                (
+                                    super::ambient::Sample::Face { raw, fringe, .. },
+                                    Some((weights, slope)),
+                                ) => {
+                                    // Six incident faces give a continuous 0..240 share.
+                                    // Keep an isolated hot face legible at its centre.
+                                    let mut heat = normalize(dot(weights, p, q, r));
+                                    if crate::assets::visual::volcanic(raw) {
+                                        heat =
+                                            heat.max(normalize(i64::from(p.min(q).min(r)) * 600));
+                                    }
+                                    super::ambient::Sample::Face {
+                                        raw,
+                                        fringe,
+                                        amount: heat as u8,
+                                        current: slope.current(p, q, r, area),
+                                    }
+                                }
+                                _ => face,
+                            };
+                        }
                         dst.ink[start + i] = texture.map_or(0, |(t, pattern, mix)| {
                             let sample = |tex| {
                                 pattern.annotate(

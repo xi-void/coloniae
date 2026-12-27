@@ -2263,3 +2263,59 @@ their mission source and slot identities.
 is marked in both diagnostics. We have no direct DOS observation of
 those fields. Neither the new images nor any visual classification
 feeds the six-face terrain queries.
+
+## M017.3 · Where a shore is drawn
+
+**Verified original behavior.** In the German reconstruction,
+`game/mapview.cpp` uses `MAPPOS::DrawTile` to project staggered
+vertices with their height, expand the two faces for coverage and
+apply the sight-dependent light. `BlendTexture` selects a neighbouring
+material or suppresses its wedge according to ground kinds and set.
+`NearestNode` operates on the projected grid. The harbour test in
+`game/sites.cpp` reads the lower-plane marker defined in
+`include/map.hpp`. These paths provide no continuous beach contour.
+
+**Observed installed data.** The German MISS200 and MISS203 maps use
+the same Greenland adapter. An incident-face census at the lower
+and right selectors found 17 Roman IV nodes with four wet/dry
+crossings. Roman I had only two-way turns on the coast. See the
+[material audit](M017_2_GREENLAND.md) for the different movement
+semantics of 05, 06 and 13 hex.
+
+**Intentional presentation difference.** The [Cozy curve](M017_3_SHORELINE.md)
+uses those three selectors as a water appearance mask. Distance from
+the curve is an artistic depth cue. It has no interpretation as a
+sailing, fishing or walking classification.
+
+## M017.3 · Greenland lava
+
+**Verified original behavior.** The reconstruction distinguishes
+four texture selectors of kind 11 in `game/groundtab.cpp`. In
+`game/mapview.cpp`, `MAPPOS::DrawTile` masks the two terrain planes
+and projects the heights and sight fringe. `BlendTexture` tests the
+two kinds and texture set. `game/display.cpp` constructs a cycle for
+indices 248–251. `DISPLAY::Cycle` steps both that range and 240–247
+when the elapsed timer count exceeds eight. `game/sites.cpp` tests
+the lava bit independently of display. The Rust palette retains its
+two rotations. No timing change was made to the Gold path.
+
+**Installed file evidence.** The [Greenland inventory](M017_2_GREENLAND.md)
+and a second count of the low six bits on both planes locate the 158
+lava faces on four maps. None uses the extra three volcanic selectors.
+The [new review](M017_3_LAVA.md) distinguishes those artist choices
+from the installed texture and its color cycle. No DOS comparison of
+the new motion is claimed.
+
+**Verified original geometry.** `game/mapview.cpp:505–562` in
+`MAPPOS::DrawTile` masks the four heights and offsets the two lower
+corners by row parity. Each unit of elevation raises the projected
+vertex. The Rust renderer samples A, SE, SW on the lower face and A,
+E, SE on the right face. Its native steps are 56 across, 28 per row
+and five up per height unit.
+
+**Installed file evidence.** Around (73,72) on Abenteuerland
+(`MAPS4/KARTE12.WLD`), the masked height at (72,72) is 9. The
+neighbouring heights at (72,71), (73,72) and (72,73) are 10, 13
+and 12. These give opposing slopes within a single visible pool.
+The [Cozy current](M017_3_DOWNHILL.md) is an intentional rendering
+deviation. The verified Gold palette cycle supplies no flow vectors.

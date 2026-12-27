@@ -214,6 +214,12 @@ impl<'a> Desk<'a> {
                     if let Some(t) = &self.dst.trace {
                         view.watch(t);
                     }
+                    if let Some((field, time)) = &self.dst.watch {
+                        view.shore = field.clone();
+                        view.ambient = *time;
+                        view.grades = run.network().grades().clone();
+                        view.sight = run.campaign().map(|c| c.explored_count());
+                    }
                     view.draw_settlement(camera, 0, run, roman, workers);
                     let stride = self.dst.stride();
                     for dy in 0..area.3 {

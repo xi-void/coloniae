@@ -63,12 +63,47 @@ impl Visuals {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
+    lava: Option<Lava>,
+    coast: Option<Coast>,
     schema: u32,
     id: String,
     #[serde(default)]
     resource: Vec<Resource>,
     #[serde(default = "shadow")]
     shadow: [u8; 4],
+}
+
+/// Optional colors for the molten channels and the surrounding ledges.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Lava {
+    pub shadow: [u8; 3],
+    pub basalt: [u8; 3],
+    pub rim: [u8; 3],
+    pub ember: [u8; 3],
+    pub molten: [u8; 3],
+    pub amber: [u8; 3],
+    pub gold: [u8; 3],
+    pub origin: Origin,
+}
+
+pub(crate) fn volcanic(raw: u8) -> bool {
+    matches!(raw, 0x10 | 0x14..=0x16)
+}
+
+/// Optional external swatches for the procedural Greenland coast.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Coast {
+    pub sand: [u8; 3],
+    pub stone: [u8; 3],
+    pub ice: [u8; 3],
+    pub shallows: [u8; 3],
+    pub lagoon: [u8; 3],
+    pub sea: [u8; 3],
+    pub deep: [u8; 3],
+    pub foam: [u8; 3],
+    pub origin: Origin,
 }
 
 /// Artist attestations apply to external files only. Installed sources
@@ -160,6 +195,8 @@ fn terrain_id(name: &str) -> Option<u8> {
 
 #[derive(Default)]
 pub(crate) struct Pack {
+    pub lava: Option<Lava>,
+    pub coast: Option<Coast>,
     pub shadow: [u8; 4],
     terrain: [Option<Arc<Texture>>; 23],
     underlays: [Option<u8>; 23],
@@ -210,7 +247,8 @@ impl Pack {
     }
 
     fn empty(&self) -> bool {
-        self.terrain.iter().all(Option::is_none)
+        self.coast.is_none()
+            && self.terrain.iter().all(Option::is_none)
             && self.mature.is_none()
             && self.growing.is_none()
             && self.falling.is_none()
@@ -290,6 +328,8 @@ impl Pack {
         let mut budget = MAX_PIXELS;
         let mut pack = Self {
             shadow: manifest.shadow,
+            coast: manifest.coast,
+            lava: manifest.lava,
             ..Default::default()
         };
         for r in &manifest.resource {
@@ -313,6 +353,9 @@ impl Pack {
                     "missing or layered underlay for face {id:#04x}"
                 )));
             }
+        }
+        if pack.lava.is_some() && !(0..23).any(|g| volcanic(g) && pack.ground(g).is_some()) {
+            return Err(invalid("lava colors require a Greenland lava material"));
         }
         Ok(pack)
     }

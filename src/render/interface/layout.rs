@@ -129,7 +129,9 @@ impl Layout {
             trace.ids.fill(THROUGH);
             trace
         });
+        layer.watch.clone_from(&dst.watch);
         draw(&mut layer);
+        layer.watch = None;
         if let (Some(to), Some(from)) = (&mut dst.trace, &layer.trace) {
             to.hand = from.hand;
             for (row, &y) in to.ids.chunks_exact_mut(dst.size.w as usize).zip(&self.rows) {
