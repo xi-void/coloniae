@@ -235,6 +235,8 @@ interpolated volcanic share. Preparation replaces the face with
 water, molten flow, rock or an empty slot. The shoreline takes
 precedence in its band. Both effects draw before the existing roads,
 sprites and desktop. Only the coast needs the map distance grids.
+The [magnified lava measurements](M017_3_LAVA_PERFORMANCE.md) cover
+the shared heat table, repeated samples and frame equivalence.
 
 The active pack reads 8,206,336 source pixels within the unchanged
 8,388,608 limit. The compiled terrain uses 16,918,720 pixels across

@@ -19,6 +19,9 @@ can dissipate where currents meet, and a nearly edge-on slope can
 show little motion. Flat pools retain changing heat. The three rare
 volcanic variants have synthetic checks only. The installed Greenland maps use
 0x10 exclusively for lava. Small vents can be mostly crust.
+The [optimized slope](M017_3_LAVA_PERFORMANCE.md) still has a visible
+first-draw cost. Cold draws include terrain preparation and building
+the shared heat table.
 
 [Cozy surf](M017_3_SHORELINE.md) moves across the fixed gameplay edge.
 A border post can stand in the swash. The build cursor, fishing, water

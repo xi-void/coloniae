@@ -51,6 +51,7 @@ fn prepare_current(
         .with_resolution(size)
         .with_zoom(zoom);
     let mut terrain = Surface::world(size, Some(visual::shadow()));
+    terrain.grid = cam.viewport().1;
     terrain.ink.fill(BACKGROUND);
     terrain.surf.resize(
         terrain.len(),
@@ -252,5 +253,96 @@ fn molten_highlights_travel_with_the_current_in_both_directions() {
             }
         }
         assert!(forward < reverse, "angle {angle}: {forward} vs {reverse}");
+    }
+}
+
+#[test]
+fn magnified_melt_matches_individual_samples_across_damage_and_fringe() {
+    // Use odd clip boundaries and shifted sampling grids. Two neighbours
+    // can share coordinates but disagree on visibility or material.
+    let world = World::new(7, 8).unwrap();
+    let size = Resolution { w: 69, h: 51 };
+    for zoom in [150, 200] {
+        let mut cam = Camera::at(&world, Node::default())
+            .with_resolution(size)
+            .with_zoom(Zoom::try_from(zoom).unwrap());
+        for shift in 0..3 {
+            cam.pan_screen(&world, 1, -1);
+            let fresh = || {
+                let mut s = Surface::world(size, Some(visual::shadow()));
+                s.grid = cam.viewport().1;
+                let stride = s.stride();
+                for i in 0..s.len() {
+                    let (x, y) = (i % stride, i / stride);
+                    s.ink[i] = BACKGROUND + i as u32;
+                    s.surf.push(Sample::Face {
+                        raw: if i % 17 == 0 { 0x14 } else { 0x10 },
+                        fringe: i % 7 == 0,
+                        amount: if i % 11 == 0 { 0 } else { 240 },
+                        current: Current {
+                            // Coherent patches exercise reuse on both axes.
+                            angle: (x / 7 + 17 * (y / 5)) as u8,
+                            speed: 57,
+                        },
+                    });
+                }
+                s
+            };
+            let mut reference = fresh();
+            let mut actual = fresh();
+            let paint =
+                |surface: &mut Surface, rect| COLORS.prepare(surface, cam, rect, &world, None);
+            for y in 0..size.h {
+                for x in 0..size.w {
+                    paint(
+                        &mut reference,
+                        Clip {
+                            left: x,
+                            top: y,
+                            right: x + 1,
+                            bottom: y + 1,
+                        },
+                    );
+                }
+            }
+            // Disable neighbour reuse in the reference recolouring pass.
+            reference.grid.zoom = Zoom::ORIGINAL;
+            let full = Clip::full(size);
+            paint(
+                &mut actual,
+                Clip {
+                    left: 7,
+                    top: 5,
+                    right: 43,
+                    bottom: 32,
+                },
+            );
+            assert!(matches!(
+                actual.surf[32 * size.w as usize + 33],
+                Sample::Face { .. }
+            ));
+            assert!(matches!(
+                actual.surf[12 * size.w as usize + 43],
+                Sample::Face { .. }
+            ));
+            paint(&mut actual, full);
+            assert!(reference.surf == actual.surf);
+            assert!(reference.ink == actual.ink);
+            // Require a complete 2x2 group as well as the clipped cases.
+            let stride = actual.stride();
+            assert!((0..actual.surf.len() - stride - 1).any(|i| {
+                i % stride + 1 < stride
+                    && matches!(actual.surf[i], Sample::Melt(_))
+                    && [i + 1, i + stride, i + stride + 1]
+                        .into_iter()
+                        .all(|j| actual.surf[i] == actual.surf[j])
+            }));
+            for t in [0, 31, 63, 64, 127, 448, 511, 512] {
+                assert!(
+                    frame(&reference, t) == frame(&actual, t),
+                    "{zoom}% pan {shift} frame {t}"
+                );
+            }
+        }
     }
 }

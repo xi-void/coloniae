@@ -26,7 +26,7 @@ pub(super) fn wave(phase: i32) -> i32 {
     x * (128 - x.abs()) / 32
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(super) enum Sample {
     #[default]
     Empty,
@@ -93,17 +93,17 @@ impl Colors {
             let y = (oy + grid.source((0, sy)).1).rem_euclid(extent.1);
             for sx in clip.left..clip.right {
                 let idx = sy as usize * stride + sx as usize;
-                let sample = &mut dst.surf[idx];
+                let sample = dst.surf[idx];
                 let Sample::Face {
                     raw,
                     fringe,
                     amount,
                     current,
-                } = *sample
+                } = sample
                 else {
                     continue;
                 };
-                *sample = Sample::Empty;
+                dst.surf[idx] = Sample::Empty;
                 let x = (ox + grid.source((sx, sy)).0).rem_euclid(extent.0);
                 if let Some((field, coast)) = shore.zip(self.coast) {
                     if let Some(w) =
@@ -114,7 +114,7 @@ impl Colors {
                                 t.shore(idx);
                             }
                         }
-                        *sample = if fringe {
+                        dst.surf[idx] = if fringe {
                             Sample::DimWater(w)
                         } else {
                             Sample::Water(w)
@@ -123,7 +123,7 @@ impl Colors {
                     }
                 }
                 if let Some(colors) = self.lava.filter(|_| amount > 0) {
-                    *sample = lava::prepare(
+                    let prepared = lava::prepare(
                         (x, y),
                         extent,
                         raw,
@@ -132,6 +132,32 @@ impl Colors {
                         &mut dst.ink[idx],
                         colors,
                     );
+                    dst.surf[idx] = prepared;
+                    // A magnified native pixel covers at most 2x2 screen
+                    // pixels. Only melt is opaque and independent of the
+                    // higher-resolution artwork underneath it. Limit reuse
+                    // to identical, still unprepared faces in this clip.
+                    if grid.zoom.quarters() > 4
+                        && matches!(prepared, Sample::Melt(_) | Sample::DimMelt(_))
+                    {
+                        let same = |other| grid.source((sx, sy)) == grid.source(other);
+                        let right = sx + 1 < clip.right && same((sx + 1, sy));
+                        let below = sy + 1 < clip.bottom && same((sx, sy + 1));
+                        let mut copy = |i: usize| {
+                            if dst.surf[i] == sample {
+                                dst.surf[i] = prepared;
+                            }
+                        };
+                        if right {
+                            copy(idx + 1);
+                        }
+                        if below {
+                            copy(idx + stride);
+                            if right {
+                                copy(idx + stride + 1);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -140,14 +166,31 @@ impl Colors {
 
 pub(super) fn animate(dst: &mut Surface, terrain: &Surface, colors: Colors, frame: u32) {
     let tick = (frame & 511) as i32;
-    let ramp = colors.lava.map(lava::ramp);
-    for (p, s) in dst.ink.iter_mut().zip(&terrain.surf) {
-        let (c, fringe) = match *s {
+    let mut animation = None;
+    let magnified = terrain.grid.zoom.quarters() > 4;
+    let stride = terrain.stride();
+    for (i, &s) in terrain.surf.iter().enumerate() {
+        let (c, fringe) = match s {
             Sample::Empty | Sample::Face { .. } => continue,
-            Sample::Water(w) => (w.animate(*p, colors.coast.unwrap(), tick), false),
-            Sample::DimWater(w) => (w.animate(*p, colors.coast.unwrap(), tick), true),
-            Sample::Melt(flow) => (flow.animate(ramp.as_ref().unwrap(), tick), false),
-            Sample::DimMelt(flow) => (flow.animate(ramp.as_ref().unwrap(), tick), true),
+            Sample::Water(w) => (w.animate(dst.ink[i], colors.coast.unwrap(), tick), false),
+            Sample::DimWater(w) => (w.animate(dst.ink[i], colors.coast.unwrap(), tick), true),
+            Sample::Melt(flow) | Sample::DimMelt(flow) => {
+                // Compare the full tag, including the sight fringe. This
+                // works even when a pan splits a magnified block at a seam.
+                if magnified {
+                    if i >= stride && terrain.surf[i - stride] == s {
+                        dst.ink[i] = dst.ink[i - stride];
+                        continue;
+                    }
+                    if i > 0 && terrain.surf[i - 1] == s {
+                        dst.ink[i] = dst.ink[i - 1];
+                        continue;
+                    }
+                }
+                let lava = animation
+                    .get_or_insert_with(|| lava::Animation::new(colors.lava.unwrap(), tick));
+                (lava.color(flow), matches!(s, Sample::DimMelt(_)))
+            }
             Sample::Rock {
                 phase,
                 glow,
@@ -160,10 +203,10 @@ pub(super) fn animate(dst: &mut Surface, terrain: &Surface, colors: Colors, fram
                 } else {
                     bright
                 };
-                *p = mix(*p, highlight, i32::from(glow) * (132 + light) / 260);
+                dst.ink[i] = mix(dst.ink[i], highlight, i32::from(glow) * (132 + light) / 260);
                 continue;
             }
         };
-        *p = if fringe { shade(c, dst.shadow) } else { c };
+        dst.ink[i] = if fringe { shade(c, dst.shadow) } else { c };
     }
 }

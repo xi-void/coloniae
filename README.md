@@ -1012,7 +1012,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M017.1](docs/M017_1_VERIFICATION.md) | [Visual profiles](docs/M017_1_VISUAL_ARCHITECTURE.md) and opt-in Cozy artwork |
 | [M017.2](docs/M017_2_GREENLAND.md) | Greenland land materials, matched captures and asset inventory |
 | [M017.3 · shoreline](docs/M017_3_SHORELINE.md) | Rounded Greenland coasts and ambient surf in Cozy |
-| [M017.3 · lava](docs/M017_3_LAVA.md) | Animated Greenland lava, basalt ledges and heat fissures in Cozy |
+| [M017.3 · lava](docs/M017_3_LAVA.md) | Cozy Greenland downhill currents, basalt ledges and [matched rendering times](docs/M017_3_LAVA_PERFORMANCE.md) |
 | [M017.3–M017.5](docs/MILESTONES.md#visual-overhaul) | Terrain, environment, buildings, workers and national interface themes |
 | [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |
 | [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |

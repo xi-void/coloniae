@@ -50,6 +50,12 @@ Later frames reuse the banks, rocks, texture coordinates and projected
 velocity. Two overlapping samples of a shared heat pattern travel
 with that velocity. Flat pools have no imposed drift.
 
+At 150% and 200% zoom the [molten pass](M017_3_LAVA_PERFORMANCE.md)
+can reuse a prepared sample within its native pixel and a final colour
+for matching flow records. Rock and water still read each pixel’s own
+substrate. The renderer prepares the heat phases and colour ramp on
+the first visible molten sample in each frame.
+
 ## Reference hierarchy
 
 1. **German Gold.** Use `/home/anon/Work/settlers2decompiled/sources/`

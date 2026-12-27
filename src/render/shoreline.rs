@@ -284,7 +284,7 @@ impl Field {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Wave {
     phase: u8,
     glint: u8,

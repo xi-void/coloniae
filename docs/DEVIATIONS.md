@@ -601,4 +601,6 @@ An absolute visual timestamp keeps the flow moving during pause and
 independent of game speed. The [downhill refinement](M017_3_DOWNHILL.md)
 uses local elevations to orient and pace highlights. It changes no
 terrain, stores no fluid volume and creates no simulation events.
-See the [map controls and limitations](M017_3_LAVA.md).
+The [magnification optimization](M017_3_LAVA_PERFORMANCE.md) keeps
+the same phases, sampling precision and visual clock. See the
+[map controls and limitations](M017_3_LAVA.md).

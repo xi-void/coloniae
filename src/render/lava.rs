@@ -8,7 +8,7 @@ mod current;
 pub(super) mod gradient;
 use gradient::Current;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct Flow {
     x: u8,
     y: u8,
@@ -178,7 +178,7 @@ pub(super) fn prepare(
     }
 }
 
-pub(super) fn ramp(colors: Lava) -> [u32; 256] {
+fn ramp(colors: Lava) -> [u32; 256] {
     let stops = [colors.ember, colors.molten, colors.amber, colors.gold].map(color);
     std::array::from_fn(|i| {
         let i = i as i32;
@@ -193,16 +193,34 @@ pub(super) fn ramp(colors: Lava) -> [u32; 256] {
     })
 }
 
-impl Flow {
+pub(super) struct Animation {
+    ramp: [u32; 256],
+    phase: current::Phase,
+    tick: i32,
+}
+
+impl Animation {
+    pub fn new(colors: Lava, tick: i32) -> Self {
+        Self {
+            ramp: ramp(colors),
+            phase: current::Phase::new(tick),
+            tick,
+        }
+    }
+
     #[inline]
-    pub fn animate(&self, ramp: &[u32; 256], tick: i32) -> u32 {
-        let heat = i32::from(self.heat) + current::temperature(self.x, self.y, self.current, tick);
+    pub fn color(&self, flow: Flow) -> u32 {
+        let ramp = &self.ramp;
+        let (vx, vy) = flow.current.velocity();
+        let heat = i32::from(flow.heat)
+            + self
+                .phase
+                .temperature(flow.x, flow.y, flow.current.angle, (vx, vy));
         let mut c = ramp[heat.clamp(0, 255) as usize];
-        let age = (tick + 2 * i32::from(self.seed)) & 511;
-        if age < 52 && self.vent != 0 {
-            let (vx, vy) = self.current.velocity();
-            let x = (i32::from(self.vent & 15) - 8) * 4 - age * vx / 640;
-            let y = (i32::from(self.vent >> 4) - 8) * 6 - age * vy / 480;
+        let age = (self.tick + 2 * i32::from(flow.seed)) & 511;
+        if age < 52 && flow.vent != 0 {
+            let x = (i32::from(flow.vent & 15) - 8) * 4 - age * vx / 640;
+            let y = (i32::from(flow.vent >> 4) - 8) * 6 - age * vy / 480;
             let r = x * x + y * y;
             let radius = 3 + age / 3;
             if age < 33 && r <= radius * radius {

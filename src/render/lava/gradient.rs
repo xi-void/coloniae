@@ -4,7 +4,7 @@ use super::super::{HEIGHT_SCALE, STEP_X, STEP_Y};
 use crate::world::{Direction, Node, World};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub(crate) struct Current {
     pub angle: u8,
     // Quarter pixels travelled per 64 presentation frames.
