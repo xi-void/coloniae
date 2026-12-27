@@ -15,6 +15,8 @@ impl Planner {
         if l.tick < self.reconsider {
             return;
         }
+        #[cfg(test)]
+        let _evaluation = evaluation::decision(l.depot.owner, evaluation::Category::Build);
         self.reconsider = l.tick + 240;
         let owner = l.depot.owner;
         // A mission may already have requested a group of isolated houses.
@@ -30,6 +32,8 @@ impl Planner {
             let to = net.flag(f).unwrap().position;
             if let Some((id, path)) = road(net, l, to, n) {
                 if link(net, owner, id, &path, f).is_some() {
+                    #[cfg(test)]
+                    evaluation::event(owner, l.tick, "reconnect", n, path.len());
                     connect(net, l, id, path);
                     return;
                 }
@@ -68,6 +72,8 @@ impl Planner {
         if !spec.permitted(kind) {
             return;
         }
+        #[cfg(test)]
+        evaluation::record(owner, |s| s.intent = Some(kind));
         let w = net.base.world;
         self.attempts += 1;
         let mut centers = vec![center];
@@ -137,6 +143,8 @@ impl Planner {
                 continue;
             }
             if l.found_site(net, owner, n, kind).is_ok() {
+                #[cfg(test)]
+                evaluation::placed(l, n, kind, path.len());
                 connect(net, l, id, path)
             }
             return;

@@ -1,6 +1,8 @@
 //! Gold campaign scheduling. Static scenario inputs are rebound on load.
 mod army;
 mod computer;
+#[cfg(test)]
+pub(crate) mod evaluation;
 mod field;
 mod free;
 pub(crate) use free::ComputerPolicy;
@@ -445,7 +447,7 @@ impl Campaign {
             Order::Survey(at) => l.expedition(net, at, Job::Geologist),
             Order::Scout(at) => l.expedition(net, at, Job::Scout),
             Order::Sortie(at, count, strong) => self.sortie(net, l, at, count, strong),
-            Order::Attack(at) => self.launch(net, l, 0, at),
+            Order::Attack(at) => self.sortie(net, l, at, 1, true),
             _ => self.maritime.command(cmd, net, l),
         }
     }

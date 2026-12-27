@@ -421,6 +421,10 @@ impl Logistics {
         tick: u64,
     ) {
         debug_assert!(!self.wares.contains_key(&id));
+        #[cfg(test)]
+        campaign::evaluation::record(self.depot.owner, |s| {
+            s.sent.insert(id, tick);
+        });
         self.wares.insert(
             id,
             Ware {

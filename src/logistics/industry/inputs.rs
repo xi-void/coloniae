@@ -277,6 +277,8 @@ impl Logistics {
                 let Some(source) = self.input_supplier(net, f, stock) else {
                     // Same component but outside the live cost budget.
                     // A change in traffic alone can make this route valid.
+                    #[cfg(test)]
+                    campaign::evaluation::record(self.depot.owner, |s| s.failed_supply += 1);
                     self.works.wake.over_budget |= 1 << m as usize;
                     continue;
                 };

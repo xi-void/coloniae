@@ -626,3 +626,68 @@ fn sustained_exports_promote_the_road_and_one_real_pack_animal_assists() {
     conserved(l, &[(Beer, 236)]);
     resume_copy(&run);
 }
+
+// Compare equal-length corridors under the live export, staffing and
+// upgrade rules. Only the junction layout and supplied load/animals vary.
+#[test]
+#[ignore = "requires German Gold game files"]
+fn ai_flag_spacing() {
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let start = GoldStart::load(&root, Stock::Normal).unwrap();
+    println!("spacing,steps,donkeys,load,first,last,carriers,pack_peak,handoffs,blocked");
+    for (donkeys, load) in [(0, 1), (0, 236), (1, 236), (3, 236)] {
+        for layout in [
+            "5", "23", "32", "6", "24", "42", "33", "222", "7", "34", "43", "223", "232", "322",
+        ] {
+            let (mut world, rules) = flat();
+            let mut s = start.clone();
+            s.inventory = supplied(Storehouse).inventory;
+            s.inventory.workers[Job::Donkey as usize] = donkeys;
+            s.inventory.wares[Beer as usize] = load;
+            let mut run = Replay::with_hq(&mut world, &rules, START, s, 1234).unwrap();
+            let mut gate = GATE;
+            for digit in layout.bytes() {
+                let steps = digit - b'0';
+                link(&mut run, gate, steps);
+                gate.x += i32::from(steps);
+            }
+            let at = gate.adjacent(NorthWest);
+            build(&mut run, at, Storehouse);
+            while run.simulation().ticks() < 6000 {
+                run.step();
+            }
+            let l = run.logistics().unwrap();
+            let home = l.depot.flag;
+            let before = l.counts();
+            assert!(l.depot_at(at).is_some());
+            assert_eq!(l.unstaffed(), 0);
+            let mut first = None;
+            let mut peak = 0;
+            order(&mut run, Manage::Storage(home, Goods(Beer), Export));
+            loop {
+                run.step();
+                let l = run.logistics().unwrap();
+                let t = l.tick - 6000;
+                let n = l.depot_at(at).unwrap().stock.wares[Beer as usize];
+                peak = peak.max(l.donkeys.len());
+                if n > 0 {
+                    first.get_or_insert(t);
+                }
+                if n == load {
+                    conserved(l, &[(Beer, load.into())]);
+                    let counts = l.counts();
+                    println!(
+                        "{layout},{},{donkeys},{load},{},{t},{},{peak},{},{}",
+                        gate.x - GATE.x,
+                        first.unwrap(),
+                        l.staff.len(),
+                        counts.handoffs - before.handoffs,
+                        counts.blocked - before.blocked
+                    );
+                    break;
+                }
+                assert!(t < 100000, "{layout} remaining {}", load - n);
+            }
+        }
+    }
+}

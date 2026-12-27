@@ -4,7 +4,7 @@ use super::*;
 
 impl Campaign {
     fn attack_force(&self, net: &Network, l: &Logistics, side: u8, at: Node) -> usize {
-        self.marches(net, l, side, at)
+        self.marches(net, l, Issuer::Computer(side), at)
             .map_or(0, |(_, routes)| routes.iter().map(|r| r.1).sum())
     }
 
@@ -113,7 +113,7 @@ impl Campaign {
         Some((at, count as u8))
     }
 
-    pub(super) fn free_attacks(
+    pub(in crate::logistics::campaign) fn free_attacks(
         &mut self,
         net: &Network,
         l: &mut Logistics,
@@ -123,6 +123,8 @@ impl Campaign {
         let Some(policy) = self.spec.actors[side as usize].computer.as_ref() else {
             return;
         };
+        #[cfg(test)]
+        let _evaluation = evaluation::decision(side, evaluation::Category::Attack);
         let round = l.tick / 40 + 1;
         let attack = u64::from(policy.attack_tick);
         let hq = u64::from(policy.hq_tick);
@@ -130,7 +132,14 @@ impl Campaign {
         let (min, max) = (usize::from(policy.hq_min), usize::from(policy.max_soldiers));
         if round.is_multiple_of(attack) {
             if let Some((at, count)) = self.choose_post(net, l, side, round / attack, rng) {
-                let _ = self.send(net, l, side, at, count, rng.draw() % 101 < chance);
+                let _ = self.send(
+                    net,
+                    l,
+                    Issuer::Computer(side),
+                    at,
+                    count,
+                    rng.draw() % 101 < chance,
+                );
             }
         }
         if round.is_multiple_of(hq) {
@@ -140,7 +149,11 @@ impl Campaign {
                 .actors
                 .iter()
                 .enumerate()
-                .find(|(i, _)| self.color_slot(*i as u8) == color)
+                .find(|(i, _)| {
+                    self.color_slot(*i as u8) == color
+                        && *i != side as usize
+                        && !self.allied(side, *i as u8)
+                })
                 .and_then(|(_, a)| a.hq)
             {
                 let available = self.attack_force(net, l, side, actor);
@@ -148,7 +161,7 @@ impl Campaign {
                     let _ = self.send(
                         net,
                         l,
-                        side,
+                        Issuer::Computer(side),
                         actor,
                         available.min(max) as u8,
                         rng.draw() % 101 < chance,

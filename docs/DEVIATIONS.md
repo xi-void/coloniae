@@ -527,3 +527,20 @@ The [follow-up](M015_6_RENDERING_PROFILE.md) changes the cost of those
 steps. A conservative occupancy filter and a bounded cache of indexed
 terrain leave the visible result unchanged in the paired captures.
 They hide no class of object and carry no authoritative state.
+
+## M016.1 · Permanent computer alliances
+
+**Intentional engineering deviation.** Gold's conventional dispatch can
+invoke a broad `Unally` even after a candidate filter. See the [source
+trace](M016_1_GOLD_AI.md#alliance-boundary-for-all-m016-work). The native
+engine permits secession only after validating an explicit human order
+in a free game with nation teams. All remaining computer pairs keep
+their links. An AI in any slot must refuse an allied conventional target.
+Neither AI pressure nor M015 friendly fire, demolition or territorial
+loss changes diplomacy. The [regressions](M016_1_VERIFICATION.md) cover
+these consequences and native restore.
+
+**Original behavior restored.** Active nonhuman World slots begin
+allied, including on rebind of an earlier native save. This can change
+which HQ the planner aims toward. No new command, wire field, reciprocal
+Roman bit or siege rule is introduced.

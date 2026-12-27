@@ -86,6 +86,24 @@ fn policy(exe: &[u8], index: u8) -> Result<ComputerPolicy> {
     })
 }
 
+#[cfg(test)]
+impl Mission {
+    pub(crate) fn benchmark_leaders(&mut self, root: &Path) -> Result<Vec<u8>> {
+        let exe = super::records(root)?;
+        self.actors
+            .iter_mut()
+            .enumerate()
+            .map(|(i, actor)| {
+                let (nation, index, _) = cast_record(&exe, actor.cast)?;
+                if self.free.is_some() && i == 0 {
+                    actor.computer = Some(policy(&exe, index)?);
+                }
+                Ok(nation)
+            })
+            .collect()
+    }
+}
+
 impl FreeConfig {
     /// Validate slots against the original header again on every load.
     /// No map coordinates or player parameters are trusted from the save.

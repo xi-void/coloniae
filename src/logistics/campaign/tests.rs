@@ -63,6 +63,11 @@ fn all_roman_gate_graphs_fire_once_and_activate_their_map_object() {
 fn world_checks_require_human_survival_and_follow_local_successor_masks() {
     for chapter in 11..=19 {
         fixture(chapter, |net, l, c| {
+            for i in 0..c.spec.players() as u8 {
+                for j in 0..c.spec.players() as u8 {
+                    assert_eq!(c.allied(i, j), i != j && i != 0 && j != 0);
+                }
+            }
             let mut rng = GameplayRng::new(0);
             let mut lose = c.clone();
             c.defeated = (1 << c.spec.players()) - 2;

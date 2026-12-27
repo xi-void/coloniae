@@ -5,6 +5,17 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M016.1 · Computer economies and combat
+
+The [current controller](M016_1_CURRENT_AI_AUDIT.md) can repeatedly
+attempt the same impossible project. It does not plan surveys, mines,
+weapons, new warehouses or maritime development. Recruitment from initial
+stock and high building counts can mask the absence of sustainable
+industry. Free-game attack scoring sees hidden positions and reserves.
+Home and rival field defense differ. See the [baseline](M016_1_AI_BENCHMARKS.md)
+for stalled runs and expensive searches. These remain open for the
+[planned stages](MILESTONES.md#m016--ai-development-economic-planning-and-expansion).
+
 ## M015.6 · Camera review
 
 The [initial X270 results](M015_6_VERIFICATION.md) and

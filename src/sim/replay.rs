@@ -199,6 +199,19 @@ impl<'a> Replay<'a> {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn automate_home(
+        &mut self,
+        turn: impl FnOnce(&mut Campaign, &mut Network, &mut Logistics, &mut super::GameplayRng),
+    ) {
+        turn(
+            self.campaign.as_deref_mut().unwrap(),
+            &mut self.network,
+            self.logistics.as_mut().unwrap(),
+            &mut self.sim.gameplay,
+        );
+    }
+
     pub fn campaign(&self) -> Option<&Campaign> {
         self.campaign.as_deref()
     }

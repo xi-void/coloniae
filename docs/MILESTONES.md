@@ -361,10 +361,51 @@ Manual camera and motion review remains open.
 
 ### M016 · AI development, economic planning and expansion
 
-Investigate sustainable industry, short road segments, military planning,
-expansion, harbors and maritime service under the same economic constraints
-as the player. Compare deterministic openings, recovery and long-running
-multi-settlement outcomes. Keep player-defined trade routes intact.
+**Permanent rule for all stages.** A computer never leaves a team or
+attacks an outgoing ally with conventional forces. Only explicit human
+action under the scenario's rules may dissolve an alliance. M015 fire
+can destroy an allied post and change ownership of land without changing
+any diplomatic relation. Preserve directed campaign protections, fixed
+teams and computer pairs across combat, defeat and save restoration.
+
+#### M016.1 · Investigation and evaluation
+
+The [native audit](M016_1_CURRENT_AI_AUDIT.md) and investigations of
+[Gold](M016_1_GOLD_AI.md), [Widelands](M016_1_WIDELANDS_AI.md) and
+[RTTR](M016_1_RTTR_AI.md) inform the [comparison](M016_1_AI_COMPARISON.md)
+and [proposed controller](M016_AI_ARCHITECTURE.md). The [runner and
+observer](M016_1_AI_BENCHMARKS.md) measure the current controller.
+Review the [per-seat baseline](M016_1_AI_BASELINE.csv), controlled road
+experiment and [verification](M016_1_VERIFICATION.md). Acceptance requires
+all 16 cases at 25k and 100k on three seeds, selected 250k continuations,
+repeatable non-timing CSV, save/resume equality, legal human secession
+and zero AI treaty changes during allied bombardment and extended play.
+
+#### Planned stages after M016.1
+
+These are proposed review gates. No replacement planner has been enabled.
+Keep the order below. Put the smallest common observation, validation and
+work accounting changes in .2, before new planning depends on them.
+Build .4 against explicit material observations and scripted mines so
+autonomous surveys can follow independently. A military or naval fixture
+may supply a legitimate scenario start to isolate a later stage.
+
+| Stage and prerequisites | Separate exit test |
+|---|---|
+| M016.2 · Siting and expansion, after .1 | On each of the three seeds, the workable timber control must saw new boards by 25k. A blocked site must yield to a second feasible project. On a constrained pass fixture gain staffed usable land without occupying the only viable large plot with a small house. Reject every illegal foundation. Hidden-state twins must issue identical new placement orders. Count visits and bound them per tick. |
+| M016.3 · Roads and logistics, after .2 | Replay all 56 corridor cells. Match or beat unsplit bulk completion on each staffed control and report single-load latency and staffing costs. Demonstrate a useful parallel path, depot access without the HQ and recovery after a cut with no lost, duplicated or teleported goods. An unchanged impossible link must not trigger repeated full searches. |
+| M016.4 · Production and capacity, after .3 | Separate a cut route, missing tool, exhausted source and genuine capacity limit in four matched fixtures. Each feasible shortage must return to positive deliveries and output by 100k. A stalled producer must not induce duplicate factories. Show positive board and meal increments in each of the last two 25k windows of a sustainable economy. |
+| M016.5 · Survey and extraction, after .4 | On each viable mining fixture, record a physical survey, sign, legal mine and delivered ore by 100k. After exhaustion deliver from a second discovered deposit by 250k. Hidden ore changes may not change pre-survey orders. An ore-free map must stop repeating failed searches until new evidence appears. |
+| M016.6 · Recruitment, promotion and defense, after .4–.5 | From no spare recruiting kits, produce and consume real kits, replace casualties and train at least one new general with accounted coins by 250k in a supplied fixture. Prove a threatened border receives reinforcement without stripping the required home garrison. Repeat with swapped seats. |
+| M016.7 · Attack coordination and siege, after .6 | Against a reachable weak post, stage a legal capture. On a repulsed sortie, preserve the reserve and reassess before retrying. Build, supply and fire an actual catapult. Repeat the allied lethal-shot regressions. Require zero hostile conventional orders against protected players on every seed. |
+| M016.8 · Ships and island economies, after .3–.7 | On a viable two-island fixture build a ship, found an overseas port and complete a physical outbound and return shipment by 250k. Restore mid-voyage and after a service cut. Reconcile all cargo and crews, preserve manual routes and detect a stranded island separately from a global shortage. |
+| M016.9 · Difficulty, optimization and integration, after .2–.8 | Replay the full baseline and swapped seats at each proposed level, all ten Roman and nine World starts, treaty tests and interrupted saves. Verify player access through normal German setup. Publish competence distributions, failures, tail CPU and memory on X270 for one, four and seven seats. Demonstrate sustained 8 Hz without growing debt, no starvation, no difficulty grants or hidden knowledge and identical future commands across reload and display/audio variants. |
+
+For each stage keep a reviewable diff, old-save migration evidence where
+applicable, a fixed replay, a failure case and a comparison against .1.
+Use documented fixtures with feasible starting resources for positive
+gates. Preserve negative controls and report every stalled or defeated
+seat. The gates are test targets, never gameplay deadlines or bonuses.
 
 ## Future extension work
 

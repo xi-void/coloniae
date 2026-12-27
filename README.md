@@ -820,6 +820,10 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
+For the test-only AI tournament, offline graphical observer, CSV definitions
+and checkpoint comparisons, see [M016.1 benchmarks](docs/M016_1_AI_BENCHMARKS.md).
+The [investigation](docs/M016_1_AI_COMPARISON.md) links all four audits.
+
 Run the standard checks and the headless clock benchmark from the repository root.
 
 ```sh

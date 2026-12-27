@@ -288,6 +288,13 @@ impl Logistics {
                         } else {
                             continue;
                         }
+                        #[cfg(test)]
+                        if Job::RANKS[i + 1] == Job::General {
+                            campaign::evaluation::record(self.depot.owner, |s| {
+                                s.generals += 1;
+                                s.first.general.get_or_insert(self.tick);
+                            });
+                        }
                         promoted += 1;
                     }
                 }

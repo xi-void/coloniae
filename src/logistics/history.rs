@@ -158,7 +158,7 @@ impl Overview {
         totals
     }
 
-    fn comparison(&self, l: &Logistics) -> [u32; 8] {
+    pub(super) fn comparison(&self, l: &Logistics) -> [u32; 8] {
         let mut total = 0;
         let mut kinds = 0;
         for kind in BuildingKind::ALL {

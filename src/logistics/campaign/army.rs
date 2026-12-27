@@ -442,6 +442,22 @@ fn threat(w: &World, n: Node, enemies: &[Node]) -> u8 {
         0
     }
 }
+// Authority belongs to the order source, never to a slot number alone.
+// In particular an automated player in slot zero cannot dissolve a team.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Issuer {
+    Human,
+    Computer(u8),
+}
+impl Issuer {
+    fn side(self) -> u8 {
+        match self {
+            Self::Human => 0,
+            Self::Computer(side) => side,
+        }
+    }
+}
+
 type March = (Node, usize, VecDeque<Node>);
 impl Campaign {
     pub fn casualties(&self, player: usize) -> Option<u32> {
@@ -475,16 +491,17 @@ impl Campaign {
         if !self.visible(target) {
             return 0;
         }
-        self.marches(net, l, 0, target).map_or(0, |(_, routes)| {
-            routes.iter().map(|r| r.1).sum::<usize>().min(255) as u8
-        })
+        self.marches(net, l, Issuer::Human, target)
+            .map_or(0, |(_, routes)| {
+                routes.iter().map(|r| r.1).sum::<usize>().min(255) as u8
+            })
     }
     pub fn enemy_post(&self, n: Node) -> bool {
         self.visible(n)
             && self.domain.origins.get(&n).is_some_and(|&(side, _)| {
                 side != 0
                     && self.defeated & (1 << side) == 0
-                    && (self.is_free() || !self.allied(0, side))
+                    && (self.may_secede() || !self.allied(0, side))
                     && self.military_target(n)
             })
     }
@@ -519,14 +536,14 @@ impl Campaign {
         }
     }
 
-    pub(super) fn launch(
+    fn launch(
         &mut self,
         net: &Network,
         l: &mut Logistics,
         side: u8,
         target: Node,
     ) -> Result<(), &'static str> {
-        self.send(net, l, side, target, 1, true)
+        self.send(net, l, Issuer::Computer(side), target, 1, true)
     }
     pub(super) fn sortie(
         &mut self,
@@ -539,7 +556,7 @@ impl Campaign {
         if !self.visible(target) {
             return Err("Außer Sichtweite");
         }
-        self.send(net, l, 0, target, count, strong)
+        self.send(net, l, Issuer::Human, target, count, strong)
     }
     fn has_target(&self, home: &Logistics, side: u8, target: Node) -> bool {
         let l = if side == 0 {
@@ -556,9 +573,10 @@ impl Campaign {
         &self,
         net: &Network,
         l: &Logistics,
-        side: u8,
+        issuer: Issuer,
         target: Node,
     ) -> Result<(u8, Vec<March>), &'static str> {
+        let side = issuer.side();
         let w = net.base.world;
         let &(other, radius) = self
             .domain
@@ -566,7 +584,7 @@ impl Campaign {
             .get(&target)
             .ok_or("Select an occupied enemy post")?;
         if other == side
-            || (side != 0 || !self.is_free()) && self.allied(side, other)
+            || self.allied(side, other) && (issuer != Issuer::Human || !self.may_secede())
             || self.defeated & (1 << other) != 0
             || self.defeated & (1 << side) != 0
         {
@@ -622,18 +640,21 @@ impl Campaign {
         &mut self,
         net: &Network,
         l: &mut Logistics,
-        side: u8,
+        issuer: Issuer,
         target: Node,
         mut count: u8,
         strong: bool,
     ) -> Result<(), &'static str> {
-        let (other, routes) = self.marches(net, l, side, target)?;
+        let side = issuer.side();
+        let (other, routes) = self.marches(net, l, issuer, target)?;
         if count == 0 || routes.iter().map(|r| r.1).sum::<usize>() < usize::from(count) {
             return Err("No eligible sortie");
         }
-        if side == 0 && self.is_free() && self.allied(side, other) {
+        if issuer == Issuer::Human && self.allied(side, other) {
             self.break_treaty();
         }
+        #[cfg(test)]
+        evaluation::attack(side, l.tick, target, count);
         let army = if side == 0 {
             l
         } else {
@@ -933,6 +954,8 @@ impl Campaign {
             &self.rivals[owner as usize - 1].economy
         };
         if economy.has_headquarters() && economy.depot.position == b.target {
+            #[cfg(test)]
+            evaluation::destroy_hq(b.attacker, owner, l.tick, b.target);
             if owner == 0 {
                 l.destroy_headquarters(net);
             } else {
@@ -943,6 +966,8 @@ impl Campaign {
             self.sync_occupancy(net, l);
             self.recall(net, l, b);
         } else {
+            #[cfg(test)]
+            evaluation::capture(b.attacker, owner, l.tick, b.target);
             self.transfer_post(net, l, b.target, b.defender, b.attacker, b.rank);
         }
         self.signals += 1;
@@ -1048,8 +1073,10 @@ impl Campaign {
             }
             if l.tick % 40 == side as u64
                 && self.defeated & (1 << side) == 0
-                && self.spec.actors[side].allies & 1 == 0
+                && !self.allied(side as u8, 0)
             {
+                #[cfg(test)]
+                let _evaluation = evaluation::decision(side as u8, evaluation::Category::Attack);
                 let targets: Vec<_> = self
                     .domain
                     .origins
@@ -1696,7 +1723,8 @@ fn enemy_fortress_counts_only_soldiers_left_inside_after_a_sortie() {
             army.garrison_inside(army.building_at(fort).unwrap(), Some(c))
         };
         assert_eq!(inside(c), 9);
-        c.send(net, l, 1, target, 7, true).unwrap();
+        c.send(net, l, Issuer::Computer(1), target, 7, true)
+            .unwrap();
         assert_eq!(c.armies().len(), 7);
         assert_eq!(inside(c), 2);
     })
@@ -1759,7 +1787,8 @@ fn explored_enemy_pennants_show_depletion_without_exposing_rank() {
         Arc::make_mut(&mut ally.spec).actors[0].allies |= 2;
         assert!(ally.allied(0, 1));
         assert_eq!(snap(l, &ally, size), full);
-        c.send(net, l, 1, target, 7, true).unwrap();
+        c.send(net, l, Issuer::Computer(1), target, 7, true)
+            .unwrap();
         let depleted = snap(l, c, size);
         assert_ne!(depleted, full);
         let owner_pixels = |pixels: &[u32]| {

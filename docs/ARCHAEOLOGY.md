@@ -2080,3 +2080,21 @@ Zero rows draw nothing. The hull in `game/mapview.cpp:1146–1152` also
 grows from the bottom. Both pass a source row range to `DrawPart`
 (`game/bob.cpp:236`). The native reduction therefore excludes hidden
 rows before choosing a palette index at the construction boundary.
+
+## M016.1 · Computer players and treaty boundaries
+
+**Verified original behavior.** The [Gold audit](M016_1_GOLD_AI.md)
+follows scheduled master work from the blackboard through plans, site
+and network searches, garrison orders and consequences. The installed
+profiles and mission rows are separate file evidence. In particular
+`game/setupmenu.cpp` allies active World computers. Roman commands in
+`game/missions.cpp` set individual directed cells. Reflecting a single
+command would change protection in the early campaign.
+
+**Verified original behavior.** `attack_master.cpp:125,201` filters
+conventional candidates. The shared dispatch path at
+`garrison.cpp:567` can still call `Unally` in `settings.cpp:166–174`.
+Automatic artillery has a different target rule. No diplomacy write
+was found in impact or land recalculation. The [native policy](DEVIATIONS.md#m0161--permanent-computer-alliances)
+preserves friendly fire but excludes autonomous secession. No new DOS
+runtime comparison underwrites these static findings.

@@ -110,6 +110,8 @@ impl Logistics {
     }
 
     fn destroy_workplace(&mut self, net: &mut Network, b: Building, f: FlagId, position: Node) {
+        #[cfg(test)]
+        campaign::evaluation::loss(self.depot.owner, self.tick, position, b.stage);
         // BUILDINGS::Remove skips ignition for an unfinished site.
         if b.stage == Stage::Ready {
             self.place_fire(net, position, crate::world::Remains::ignite(b.kind.size()));

@@ -178,6 +178,13 @@ impl Campaign {
     }
 
     pub(super) fn validate_encounters(&self) -> Result<(), &'static str> {
+        if self
+            .armies()
+            .iter()
+            .any(|b| self.allied(b.attacker, b.defender))
+        {
+            return Err("sortie against an ally");
+        }
         if self.combat.blocked.iter().any(|(&(at, target), &wait)| {
             !(1..RETRY).contains(&wait)
                 || !self

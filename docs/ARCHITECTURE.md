@@ -1309,3 +1309,21 @@ Reinforcements still travelling are tracked separately. For a soldier
 entering the destroyed post a siege loss transfers the remaining doorway
 step from the journey to the returning worker. The map uses the same step
 calculation for both representations.
+
+## M016.1 · Computer authority and observation
+
+`Campaign` owns the static directed scenario rows and the validated
+free-game secession bit. Conventional military dispatch takes an
+explicit issuer. Only a legal human action may set that bit. Loading
+a battle against an outgoing ally is invalid. The independent M015
+siege path still resolves an eligible foreign building by position.
+
+The [evaluation runner](M016_1_AI_BENCHMARKS.md) is a library test.
+It reuses the normal planner, campaign and replay. A separate controller
+can play the free-game home seat in tests. It has computer authority.
+Metrics and CPU clocks live in test-only thread-local state. Spatial
+and route probes run on snapshots outside authoritative decisions.
+Private checkpoints wrap a native save, home controller and deterministic
+counters. Normal saves retain their existing format. The optional GTK
+viewer reads CSV only. The [future design](M016_AI_ARCHITECTURE.md)
+separates player knowledge, shared services, planner memory and validation.

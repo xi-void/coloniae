@@ -183,6 +183,13 @@ impl Mission {
             m.actors.push(Start {
                 hq: Some(Self::map_start(&data, p)?.ok_or_else(|| invalid("missing world HQ"))?),
                 cast,
+                // MENU::StartWorld allies all active computers. Keep the
+                // native convention of excluding self from outgoing links.
+                allies: if p == 0 {
+                    0
+                } else {
+                    ((1u8 << data[35]) - 1) & !1 & !(1 << p)
+                },
                 ..Default::default()
             });
         }

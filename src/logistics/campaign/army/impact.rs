@@ -94,6 +94,8 @@ impl Campaign {
         // BUILDINGS::HitBuilding always removes the weakest soldier inside,
         // independently of the player's preference for sorties and defense.
         if let Some(rank) = inside.iter().position(|&n| n != 0) {
+            #[cfg(test)]
+            evaluation::record(shooter, |s| s.siege_kills += 1);
             self.casualty(home, owner, at, rank as u8);
             inside[rank] -= 1;
         }
@@ -302,9 +304,20 @@ mod tests {
             assert!(c.siege_impact(net, l, 0, OTHER));
             assert!(c.command(Order::Sortie(OTHER, 9, true), net, l).is_err());
             assert!(c.allied(0, 1) && c.allied(1, 0));
+            for (side, target) in [(0, OTHER), (1, HOME)] {
+                assert_eq!(
+                    c.send(net, l, Issuer::Computer(side), target, 1, true),
+                    Err("Allied or inactive")
+                );
+            }
+            assert!(c.armies().is_empty() && c.allied(0, 1) && c.allied(1, 0));
             c.command(Order::Attack(OTHER), net, l).unwrap();
             assert!(!c.allied(0, 1) && !c.allied(1, 0));
             assert_eq!(c.armies().len(), 1);
+            // A corrupted checkpoint must not recreate this attack with
+            // the same treaty still in force.
+            c.free = Some(free);
+            assert!(c.validate_encounters().is_err());
         });
     }
 
@@ -338,4 +351,55 @@ mod tests {
             assert!(e.building_at(OTHER).is_none());
         });
     }
+}
+
+#[test]
+fn ai_alliance_survives_friendly_fire_land_loss_and_restore() {
+    use crate::logistics::campaign::{army::evacuation_tests::staffed_site, tests::settlements};
+    use crate::sim::replay::{
+        save::{Save, Scenario},
+        Replay,
+    };
+    settlements([53, 12, 34], |net, l, c| {
+        let target = Node { x: 19, y: 14 };
+        let gun = Node { x: 27, y: 14 };
+        for (i, start) in Arc::make_mut(&mut c.spec).actors.iter_mut().enumerate() {
+            start.allies = 0b111 & !(1 << i);
+        }
+        c.rivals[0].on_map(net, |v, e, _| {
+            staffed_site(v, e, target, BuildingKind::Guardhouse);
+        });
+        c.rivals[1].on_map(net, |v, e, _| {
+            let f = staffed_site(v, e, gun, BuildingKind::Catapult);
+            e.works.buildings.get_mut(&f).unwrap().stock[Material::Stone as usize] = 2;
+            e.works.index(f);
+        });
+        c.borders(net, l);
+        let before = c.rivals[0].economy.depot.land;
+        let mut run = Replay::prepared(Network::from_queries(net.queries()), l.clone(), 0)
+            .with_test_campaign(c.clone());
+        for tick in 1..=2400 {
+            run.step();
+            let c = run.campaign().unwrap();
+            assert!(c.armies().is_empty());
+            for i in 0..3 {
+                for j in 0..3 {
+                    assert_eq!(c.allied(i, j), i != j);
+                }
+            }
+            if tick == 70 || tick == 300 {
+                let bytes = Save::capture(&run, "synthetic.WLD", Scenario::Settlement)
+                    .unwrap()
+                    .encode()
+                    .unwrap();
+                let restored = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+                assert!(run.checkpoint() == restored.checkpoint());
+                run = restored;
+            }
+        }
+        let c = run.campaign().unwrap();
+        assert_eq!(c.casualties(1), Some(1));
+        assert!(c.rivals[0].economy.building_at(target).is_none());
+        assert!(c.rivals[0].economy.depot.land < before);
+    });
 }

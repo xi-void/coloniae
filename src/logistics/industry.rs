@@ -578,6 +578,8 @@ impl Logistics {
                         self.reserve_delivery(source, f, m);
                         return;
                     }
+                    #[cfg(test)]
+                    campaign::evaluation::record(self.depot.owner, |s| s.failed_supply += 1);
                 }
             }
         }
@@ -622,6 +624,8 @@ impl Logistics {
     }
 
     pub(super) fn receive(&mut self, id: WareId, f: FlagId) {
+        #[cfg(test)]
+        campaign::evaluation::delivered(self.depot.owner, self.tick, id);
         let ware = self.wares.remove(&id).unwrap();
         assert_eq!(ware.target, f);
         let i = ware.material as usize;
@@ -708,6 +712,10 @@ impl Logistics {
     ) {
         let id = WareId(self.next_ware);
         self.next_ware += 1;
+        #[cfg(test)]
+        campaign::evaluation::record(self.depot.owner, |s| {
+            s.sent.insert(id, self.tick);
+        });
         self.wares.insert(
             id,
             Ware {
@@ -780,6 +788,8 @@ impl Logistics {
         b.home = false;
         b.assigned = None;
         b.completed = Some(self.tick);
+        #[cfg(test)]
+        campaign::evaluation::completed(self.depot.owner, self.tick, b);
         self.works.stats.built += 1;
         if !b.kind.store() {
             self.works.vacant.insert(f);

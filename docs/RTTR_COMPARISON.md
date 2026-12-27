@@ -178,3 +178,14 @@ The [detailed Widelands inspection](M015_6_WIDELANDS_COMPARISON.md)
 follows wheel events through field selection, atlas sampling, draw
 queues and SDL presentation. The [native measurements](M015_6_RENDERING_PROFILE.md)
 evaluate field indexing and raster reuse on the X270.
+
+## M016.1 · Opponent development
+
+The [local RTTR investigation](M016_1_RTTR_AI.md) traces the factory,
+difficulty settings, planners, commands and aftermath. Compare the
+[Widelands scheduler and economic decisions](M016_1_WIDELANDS_AI.md)
+and [native recommendations](M016_1_AI_COMPARISON.md). In particular,
+a maximum job count cannot bound several path searches inside one job.
+Neither RTTR alliance expiry nor attackable-only catapult filtering
+belongs in the native policy. See the [measured corridor cases](M016_1_AI_BENCHMARKS.md)
+before choosing a flag spacing.

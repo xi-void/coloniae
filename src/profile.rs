@@ -107,7 +107,7 @@ impl Drop for Searches {
     }
 }
 
-fn cpu_ns() -> u64 {
+pub(crate) fn cpu_ns() -> u64 {
     use rustix::time::{clock_gettime, ClockId};
     let t = clock_gettime(ClockId::ThreadCPUTime);
     t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64
@@ -124,9 +124,13 @@ pub(crate) struct Search {
 
 pub(crate) fn search(kind: &'static str, key: impl std::fmt::Debug) -> Option<Search> {
     AUDIT.with(|&enabled| {
-        enabled.then(|| Search {
+        (enabled || crate::logistics::campaign::evaluation::deciding()).then(|| Search {
             kind,
-            key: format!("{key:?}"),
+            key: if enabled {
+                format!("{key:?}")
+            } else {
+                String::new()
+            },
             job: ROLE.get().map_or(Job::ALL.len(), |j| j as usize),
             nodes: 0,
             hit: false,
@@ -137,6 +141,10 @@ pub(crate) fn search(kind: &'static str, key: impl std::fmt::Debug) -> Option<Se
 
 impl Drop for Search {
     fn drop(&mut self) {
+        crate::logistics::campaign::evaluation::search(self.kind, self.nodes, self.hit);
+        if !AUDIT.with(|&enabled| enabled) {
+            return;
+        }
         let cost = cpu_ns() - self.start;
         SEARCHES.with_borrow_mut(|s| {
             let t = s.0.entry((self.kind, self.job)).or_default();

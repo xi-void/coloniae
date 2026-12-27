@@ -250,7 +250,12 @@ impl Campaign {
         }
         Ok(())
     }
+    pub(super) fn may_secede(&self) -> bool {
+        self.free.is_some_and(|f| f.alliances == 2 && !f.seceded)
+    }
+
     pub(super) fn break_treaty(&mut self) {
+        assert!(self.may_secede());
         if let Some(f) = &mut self.free {
             f.seceded = true;
         }
