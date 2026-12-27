@@ -621,3 +621,49 @@ fn zoom_return_rebuilds_construction_demolition_and_grade() {
 }
 
 mod lava;
+
+#[test]
+#[ignore = "requires installed Gold archives"]
+fn campaign_scenery_respects_the_active_archive_and_bear_frames_have_shadows() {
+    use crate::assets::Mission;
+    let root = root();
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let bear = &workers.animals[0];
+    assert_eq!(
+        (bear.walk, bear.frames, bear.shadow, bear.shadows),
+        (0, 8, 49, [0; 6])
+    );
+    for slot in 1600..1648 {
+        let s = gfx.shape(slot).unwrap();
+        assert!(s.spans.iter().any(|r| !r.pixels.is_empty()));
+    }
+    let shadow = &gfx.shape(1649).unwrap().spans;
+    assert!(!shadow.is_empty() && shadow.iter().all(|r| r.pixels.is_empty()));
+    let none = MissionArt::Active(None);
+    for id in [0xc815, 0xc81f, 0xc820, 0xc821] {
+        assert!(gfx.scenery_in(id, 0, none).is_none());
+        assert!(gfx.scenery(id, 0).unwrap().1.is_some());
+    }
+    for id in [0xc807, 0xc808, 0xc80b, 0xc816, 0xc817, 0xc82b] {
+        let (shadow, pic) = gfx.scenery_in(id, 0, none).unwrap();
+        assert!(shadow.is_some() && pic.is_some());
+    }
+    for chapter in 1..=10 {
+        let spec = Mission::load(&root, chapter).unwrap();
+        let m = Map::load(&root.join(spec.path())).unwrap();
+        let gfx = Graphics::load(&root, m.set).unwrap();
+        let active = MissionArt::Active(Some(spec.bobs.into()));
+        for y in 0..m.world.height() {
+            for x in 0..m.world.width() {
+                let id = m.world.object(Node { x, y });
+                if let Some(d) = gfx.decoration(id).filter(|d| d.mission.is_some()) {
+                    let (mask, pic) = gfx.scenery_in(id, 0, active).unwrap();
+                    assert!(mask.is_some() && pic.is_some());
+                    assert_eq!(d.mission, Some(spec.bobs));
+                }
+            }
+        }
+    }
+}

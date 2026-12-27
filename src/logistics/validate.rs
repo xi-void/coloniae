@@ -5,9 +5,9 @@ use crate::world::Direction::SouthEast;
 
 type Check = Result<(), &'static str>;
 
-fn animals(w: &World) -> BTreeMap<Node, Vec<u8>> {
+fn animals(w: &World, legacy_animals: bool) -> BTreeMap<Node, Vec<u8>> {
     let mut groups = BTreeMap::<Node, Vec<u8>>::new();
-    for &(n, k) in &w.animals {
+    for (n, k) in w.animal_starts(legacy_animals) {
         groups.entry(n).or_default().push(k);
     }
     groups
@@ -38,14 +38,14 @@ impl Logistics {
     }
 
     pub(crate) fn animal_delta(&mut self, world: &World) {
-        for (n, group) in animals(world) {
+        for (n, group) in animals(world, false) {
             if self.works.animals.entry(n).or_default() == &group {
                 self.works.animals.remove(&n);
             }
         }
     }
 
-    pub(crate) fn rebind(&mut self, source: &Self, world: &World) -> Check {
+    pub(crate) fn rebind(&mut self, source: &Self, world: &World, legacy_animals: bool) -> Check {
         if self.depot.owner != source.depot.owner
             || self.depot.position != source.depot.position
             || self.depot.flag != source.depot.flag
@@ -63,21 +63,21 @@ impl Logistics {
             .iter()
             .filter_map(|(&id, v)| (v.target == FlagId::UNASSIGNED).then_some(id))
             .collect();
-        let mut groups = animals(world);
+        let mut groups = animals(world, legacy_animals);
         for (n, v) in std::mem::take(&mut self.works.animals) {
             if v.is_empty() {
                 if groups.remove(&n).is_none() {
                     return Err("invalid animal removal");
                 }
             } else {
-                if v.iter().any(|k| !matches!(k, 1..=6 | 8)) || groups.get(&n) == Some(&v) {
+                if v.iter().any(|&k| k > 8) || groups.get(&n) == Some(&v) {
                     return Err("invalid wildlife change");
                 }
                 groups.insert(n, v);
             }
         }
         self.works.animals = groups;
-        self.restore_wildlife(world)
+        self.restore_wildlife(world, legacy_animals)
     }
 
     fn depot_id(&self, id: FlagId) -> bool {

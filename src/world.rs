@@ -204,6 +204,16 @@ impl World {
         }
     }
 
+    /// Gold wraps figure-layer addresses, including the off-sheet WLD
+    /// starts in GREEN and SASIA. Pre-M017.4b.2 saves used only in-bounds
+    /// records and omitted the scripted kind-zero animals.
+    pub(crate) fn animal_starts(&self, legacy: bool) -> impl Iterator<Item = (Node, u8)> + '_ {
+        self.animals.iter().filter_map(move |&(at, kind)| {
+            let node = self.wrap(at);
+            (!legacy || (at == node && kind != 0)).then_some((node, kind))
+        })
+    }
+
     pub fn neighbour(&self, n: Node, d: Direction) -> Node {
         self.wrap(self.wrap(n).adjacent(d))
     }

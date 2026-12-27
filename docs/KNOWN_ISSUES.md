@@ -677,10 +677,21 @@ also updates individual animals in `FIGURES::RunAnimal`
 rest and repeated restores. A hunter claims one animal and leaves the duck
 on a water edge. The exact DOS claim timing and rival hunters remain open.
 
-**Verification pending.** At 1× with the game running, follow one animal
-from its spawn point. Record its species, position and tick range. Compare
-its movement with German Gold, distinguishing travel between map nodes
-from animation in place or another animal spawning nearby.
+**M017.4b.2.** [Roman IV polar bears](M017_4B_2_CAMPAIGN.md) were
+lost before actor creation. Fresh starts now place all six. Older native
+Roman IV saves with the omitted-species fingerprint recover them once
+at the scripted starts. The audit covers travel, rest, shadows, repeated
+loads and a qualitative DOSBox sighting. The identity of the unused
+MIS4 pile and the damaged German AKARTE08 header remain open. The
+figure-layer wrap restores the 72 off-sheet starts on fresh World V
+and VIII maps. MIS5 has no installed campaign binding.
+
+**Movement observed.** The 1× Roman IV recording follows bear 17 from
+(43,13) through (43,14) and (43,15) toward (44,15) over ticks 0–143.
+It rests at the first destination from tick 25 until tick 54.
+The [motion trace](M017_4B_2_CAMPAIGN.md) tracks stable IDs through
+tick 2048. German DOSBox also showed travel over snow. A simultaneous
+frame and tick comparison with DOS remains open.
 
 ## Roman HQ placement
 

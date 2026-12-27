@@ -189,3 +189,22 @@ a maximum job count cannot bound several path searches inside one job.
 Neither RTTR alliance expiry nor attackable-only catapult filtering
 belongs in the native policy. See the [measured corridor cases](M016_1_AI_BENCHMARKS.md)
 before choosing a flag spacing.
+
+## M017.4b.2 · Bears and decorative objects
+
+**Secondary-reference behavior.** At the revisions and licenses above,
+RttR `MISS203.lua:209–214` agrees with the installed RTX on six starts.
+Its `noAnimal.cpp:285–288` tests the shared edge for snow. Gold checks
+the entire destination node. That difference matters on the edge of a
+snowfield. RttR `MapLoader.cpp:372–428` associates extra words starting
+at C833 with MIS5. There are no matching initialized Gold descriptors
+or shipped placements. The [editor catalogue](M017_4B_2_CAMPAIGN.md)
+keeps the artwork separate. The libsiedler2 map reader in
+`src/ArchivItem_Map.cpp:125` also distinguishes extra animal records.
+Gold's load order determines which ones become actors.
+
+[Widelands comparison and license](M015_6_WIDELANDS_COMPARISON.md)
+apply to `src/logic/map_objects/bob.cc:707–742` at the same revision.
+Render-time interpolation avoids display-rate dependence. Native play
+retains Gold's destination-relative step, elevation rounding and sprite
+phase, reusing the existing walker projection. No external code was used.

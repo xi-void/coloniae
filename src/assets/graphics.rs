@@ -31,6 +31,14 @@ pub struct Decoration {
     pub shadow: usize,
 }
 
+/// An unbound map preview uses the catalogue. Gold play selects one archive
+/// for the session, and some modes deliberately select none.
+#[derive(Clone, Copy)]
+pub(crate) enum MissionArt {
+    Catalogue,
+    Active(Option<usize>),
+}
+
 struct Tables {
     rules: WorldRules,
     ground: [Ground; 23],
@@ -179,6 +187,8 @@ impl Graphics {
         let panel_shade = shadow.map(|s| grey[shadow[s as usize] as usize]);
         let shapes = shapes::load(&read(&root.join(format!("DATA/MAP_{set}_Z.LST")))?)?;
         let mut missions = Vec::new();
+        // All initialized DECOR records and shipped HQ overrides stop at
+        // MIS4. MIS5 is archival art, with no installed scenario binding.
         for file in 0..=4 {
             let bytes = read(&root.join(format!("DATA/MIS{file}BOBS.LST")))?;
             let list = shapes::pictures(&bytes, if file < 2 { 100 } else { 20 })?;
@@ -283,6 +293,15 @@ impl Graphics {
         object: u16,
         phase: u8,
     ) -> Option<(Option<&Shape>, Option<&Shape>)> {
+        self.scenery_in(object, phase, MissionArt::Catalogue)
+    }
+
+    pub(crate) fn scenery_in(
+        &self,
+        object: u16,
+        phase: u8,
+        mission: MissionArt,
+    ) -> Option<(Option<&Shape>, Option<&Shape>)> {
         let id = usize::from(object);
         let (image, mask) = match id & 0xfc00 {
             0xc400 => {
@@ -300,8 +319,15 @@ impl Graphics {
             0xc800 => {
                 let d = self.decoration(object)?;
                 if let Some(file) = d.mission {
-                    let list = self.missions.get(usize::from(file))?;
-                    return Some((list[d.shadow].as_ref(), list[d.image].as_ref()));
+                    let active = match mission {
+                        MissionArt::Catalogue => usize::from(file),
+                        MissionArt::Active(selected) => selected?,
+                    };
+                    let list = self.missions.get(active)?;
+                    return Some((
+                        list.get(d.shadow).and_then(Option::as_ref),
+                        list.get(d.image).and_then(Option::as_ref),
+                    ));
                 }
                 (d.image, d.shadow)
             }

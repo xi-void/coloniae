@@ -374,6 +374,7 @@ remaining dependencies. Numbered historical reports keep their original scope.
 | M017.4 · Complete Cozy Greenland Vegetation | [Identity audit, artwork and verification](M017_4_VEGETATION.md). Check growth, felling, field harvest, fading, profile coverage and ordinary play at 100%. |
 | M017.4b · Greenland surface granite | [Single and twin peaks, depletion and coverage](M017_4B_GRANITE.md). Two families, four rows each and six amounts with matching shadows. |
 | M017.4b.1 · Greenland small scenery | [Three pebble types, six decorative stones and two skeletons](M017_4B_1_SCENERY.md). Check the supplied artwork, independent shadows and the fixed stone left by a catapult miss. |
+| M017.4b.2 · Campaign objects and wildlife | [Archive inventory, polar bears and save continuity](M017_4B_2_CAMPAIGN.md). Original graphics in both profiles. Private review prepared for manual acceptance. MIS5 remains separate for editor research. |
 | M017.4b · Future Wasteland granite | Author a separate set-one collection for both families. Verify the six amounts, shadows, bare-ground contact and quarry runs against Wasteland maps. Retain installed art until then. |
 | M017.4b · Future Winterland granite | Author a separate set-two collection for both families. Verify snow contrast, shadows, depletion and quarry runs on Winterland maps. Retain installed art until then. |
 | M017.4b · Remaining environmental artwork | Other non-vegetation scenery, animals, environmental variants, shadows and biome reviews remain separate. |

@@ -29,7 +29,7 @@ use std::io::{self, Read};
 use std::path::Path;
 
 pub use graphics::{Decoration, Graphics};
-pub(crate) use graphics::{Face, Material};
+pub(crate) use graphics::{Face, Material, MissionArt};
 pub use shapes::FlagSprites;
 pub(crate) use shapes::{Shape, Span};
 pub use terrain::Map;

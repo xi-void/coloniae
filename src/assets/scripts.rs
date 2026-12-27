@@ -126,6 +126,10 @@ impl Scripts {
             let record = exe
                 .get(at..at + 8)
                 .ok_or_else(|| invalid("missing animal gait"))?;
+            let mut habitat = Reader(&record[2..6]);
+            if (habitat.word()?, habitat.word()?) != (u16::from(i == 6), u16::from(i == 0)) {
+                return Err(invalid("unexpected swimming or snow species"));
+            }
             *pair = (record[6], record[7]);
             if pair.0 > 3 || !matches!(pair.1, 1 | 2 | 4) {
                 return Err(invalid("invalid animal gait"));

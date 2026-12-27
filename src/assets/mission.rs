@@ -286,7 +286,7 @@ impl Mission {
                     *count = count.checked_add(n as u16).ok_or_else(bad)?;
                 }
                 ("!ADD_ANIMAL", &[k, n, x, y])
-                    if matches!(k, 0..=6 | 8)
+                    if (0..=8).contains(&k)
                         && (0..=255).contains(&n)
                         && m.animals.len() + n as usize <= 4096 =>
                 {
@@ -392,7 +392,13 @@ mod tests {
             )
         };
         assert_eq!(parse("!ENABLE_HOUSE 1").unwrap().enabled, 2);
+        for kind in 0..=8 {
+            let m = parse(&format!("!ADD_ANIMAL {kind} 2 3 4")).unwrap();
+            assert_eq!(m.animals, [(Node { x: 3, y: 4 }, kind); 2]);
+        }
         for bad in [
+            "!ADD_ANIMAL -1 1 3 4",
+            "!ADD_ANIMAL 9 1 3 4",
             "!UNKNOWN 3",
             "!ADD_PEOPLE 30 1",
             "!ADD_WARE 1 65535\n!ADD_WARE 1 1",

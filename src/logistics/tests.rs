@@ -1074,3 +1074,53 @@ fn a_moving_animal_keeps_its_identity_through_rest_and_resume() {
     assert!(positions.len() > 6 && rested);
 }
 mod waterways;
+
+#[test]
+fn polar_bear_uses_any_snow_at_destination_and_never_takes_a_land_fallback() {
+    let (mut w, mut r) = flat();
+    let from = Node { x: 0, y: 0 };
+    let to = w.neighbour(from, East);
+    // Exactly one neighbour touches this triangle. The common edge
+    // itself is meadow, and a normal walker cannot enter the destination.
+    r.grounds[1] = Ground::Snow;
+    w.plane_mut(Layer::Right)[1] = 1;
+    w.animals.push((from, 0));
+    let mut stock = fixture(2, 0);
+    std::sync::Arc::make_mut(&mut stock.scripts).animal_gait[0] = (0, 2);
+    let mut run = Replay::with_hq(&mut w, &r, START, stock, 1234).unwrap();
+    assert!(!run.network().queries().can_pass(to));
+    run.step();
+    let (_, a) = run.logistics().unwrap().wildlife().next().unwrap();
+    assert_eq!((a.node, a.facing, a.motion.unwrap().speed), (to, East, 8));
+    let mut twin = resume_copy(&run);
+    for _ in 0..31 {
+        run.step();
+        twin.step();
+    }
+    let (_, a) = run.logistics().unwrap().wildlife().next().unwrap();
+    assert!(a.motion.is_none());
+    assert_eq!(a.frame, 31);
+    assert_eq!(run.checkpoint(), twin.checkpoint());
+
+    let (mut w, r) = flat();
+    w.animals.push((from, 0));
+    let mut run = start(&mut w, &r, 2, 0);
+    run.step();
+    assert_eq!(run.logistics().unwrap().wildlife().count(), 0);
+    resume_copy(&run);
+}
+
+#[test]
+fn editor_rabbits_roll_in_file_order_even_with_duplicates_and_restore_without_rerolling() {
+    let (mut w, r) = flat();
+    let a = Node { x: 4, y: 3 };
+    let b = Node { x: 1, y: 2 };
+    w.animals.extend([(a, 3), (a, 1), (b, 1), (a, 1)]);
+    let run = start(&mut w, &r, 2, 0);
+    let l = run.logistics().unwrap();
+    // Seed 1234 starts with an even draw, then an odd draw.
+    assert_eq!(l.works.animals[&a], [3, 2, 2]);
+    assert_eq!(l.works.animals[&b], [1]);
+    assert_eq!(run.world().animals[1], (a, 1));
+    resume_copy(&run);
+}

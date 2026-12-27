@@ -195,6 +195,25 @@ the home topology. See [D64](DEVIATIONS.md). Older binaries cannot read
 v6. Preserve backups. Roaming and the new traffic rules can change later
 outcomes relative to replaying the same orders in M012.
 
+**M017.4b.2 compatibility.** The [Roman IV wildlife repair](M017_4B_2_CAMPAIGN.md)
+needs no format change. Only Roman IV can accept the previous landscape
+fingerprint computed with every kind-zero order omitted. The remaining
+map, campaign, installation, population, claim and motion checks still
+apply. Rebind the historical delta first, then append the installed bear
+orders at their original coordinates, with fresh IDs and no RNG draws.
+Existing actors retain their identities. There is no history of where
+the missing bears would have walked. New snapshots use the complete
+fingerprint, so the repair cannot repeat or revive an actor lost in play.
+WLD rabbit coats are saved as ordinary species changes. Restoring a save
+retains its coats and gameplay generator state.
+
+The same legacy fingerprint check reproduces the former in-bounds-only
+WLD filter. It covers the 42 wrapped starts on GREEN and 30 on SASIA.
+Rebind home and rival deltas against that same historical base. Preserve
+the saved huntable population without adding prey or replaying old draws.
+Subsequent snapshots express that population relative to the complete
+wrapped base. Fresh starts include all of the wrapped records.
+
 When opening a campaign via the launcher or `--load`, reconstruct its
 base using the [Gold start order](ARCHAEOLOGY.md#roman-campaign-starts).
 If **every** HQ in the snapshot matches the scripted roster, retain that

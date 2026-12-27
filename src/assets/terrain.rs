@@ -84,8 +84,10 @@ impl Map {
                 break;
             }
             let n = Node {
-                x: i32::from(r.word()?),
-                y: i32::from(r.word()?),
+                // GetFigure and PutFigure take signed 16-bit coordinates.
+                // Keep the original position for historical save matching.
+                x: i32::from(r.word()? as i16),
+                y: i32::from(r.word()? as i16),
             };
             // WLD editor species are numbered differently from map figures.
             let kind = match code {
@@ -97,12 +99,10 @@ impl Map {
                 6 => 8,
                 _ => continue,
             };
-            if n == world.wrap(n) {
-                if world.animals.len() == 65536 {
-                    return Err(invalid("too many animal records"));
-                }
-                world.animals.push((n, kind));
+            if world.animals.len() == 65536 {
+                return Err(invalid("too many animal records"));
             }
+            world.animals.push((n, kind));
         }
         if !r.0.is_empty() {
             return Err(invalid("trailing bytes after animal terminator"));
@@ -147,18 +147,24 @@ mod tests {
     }
 
     #[test]
-    fn animal_records_preserve_order_and_duplicates_without_wrapping_bad_positions() {
+    fn animal_records_preserve_order_and_wrap_both_signed_coordinates() {
         let mut bytes = tiny();
         bytes.pop();
         for code in [1, 2, 3, 4, 5, 6, 6, 0, 7] {
             bytes.extend([code, 3, 0, 1, 0]);
         }
-        bytes.extend([3, 4, 0, 1, 0, 255]);
+        bytes.extend([3, 4, 0, 1, 0, 2, 255, 255, 2, 0, 255]);
         let map = Map::decode(&bytes).unwrap();
         let n = Node { x: 3, y: 1 };
         assert_eq!(
-            map.world.animals,
+            map.world.animal_starts(true).collect::<Vec<_>>(),
             [1, 3, 4, 5, 6, 8, 8].map(|kind| (n, kind))
+        );
+        let records = map.world.animal_starts(false).collect::<Vec<_>>();
+        assert_eq!(&records[..7], &[1, 3, 4, 5, 6, 8, 8].map(|kind| (n, kind)));
+        assert_eq!(
+            &records[7..],
+            &[(Node { x: 0, y: 1 }, 4), (Node { x: 3, y: 0 }, 3)]
         );
         assert!(Map::decode(&bytes[..bytes.len() - 2]).is_err());
         bytes.push(255);

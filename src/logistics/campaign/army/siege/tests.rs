@@ -707,7 +707,7 @@ fn roman_iv_siege_trace() {
         }
         land = c.rivals[0].economy.depot.land;
         if (launches == 1 && matches!(phase, Some(0 | 21 | 42 | 68 | 69 | 73 | 143)))
-            || matches!(tick, 113537 | 113538)
+            || matches!(tick, 112961 | 112962 | 113537 | 113538 | 115697 | 115698)
             || step % 1000 == 0
             || step == ticks
         {
@@ -728,7 +728,7 @@ fn roman_iv_siege_trace() {
             (delivered, launches, previous, impacts, removals),
             (31, 31, 0, 31, 1)
         );
-        assert_eq!(run.campaign().unwrap().casualties(1), Some(21));
+        assert_eq!(run.campaign().unwrap().casualties(1), Some(16));
         assert_eq!((max_stock, peak), (3, 4));
     }
 }

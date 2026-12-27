@@ -767,12 +767,12 @@ fn service_ticks() {
         } else {
             other.push(elapsed);
         }
-        // Replenishment changes economic state at these sampling points.
-        // Lock the new continuation and check each serialized round trip.
+        // Full save CRCs include the six restored bears and their RNG
+        // draws. M017.4b.2 records the earlier service continuation.
         let expected = match tick {
-            36_477 => 0xbe0f_9953,
-            36_621 => 0x15b2_7641,
-            37_163 => 0x2ff9_9578,
+            36_477 => 0xd727_599a,
+            36_621 => 0xcee7_6fa4,
+            37_163 => 0x1520_d990,
             _ => continue,
         };
         let bytes = Save::capture(&run, &file, scenario)

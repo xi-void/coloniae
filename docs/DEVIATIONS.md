@@ -639,3 +639,21 @@ skeletons retain their original registration even when the head points
 the other way. The same fixed C803 follows a miss or map placement.
 The Roman IV replay compares restored frames and save bytes. No change
 to projectile timing, construction, removal or quarry work is implied.
+
+## M017.4b.2 · Wildlife continuity
+
+**D36 update.** Fresh play now makes Gold's one coat draw per accepted
+WLD rabbit, in file order. RTX explicitly selects the species. The
+signed figure-layer wrap restores all 72 off-sheet records on GREEN
+and SASIA. The species filter and record limit remain. Older WLD saves
+retain their existing huntable population to avoid introducing prey
+during play. Fresh starts apply the full Gold roster.
+D63 still governs the deterministic eight-Hz actor updates, stable ID
+order and hunter claims.
+
+**Intentional migration.** For [older Roman IV saves](NATIVE_SAVES.md#traffic-and-wildlife-v6),
+restore the six animals at the mission starts because those saves have
+no bear history. Preserve all prior draws and positions. Later gameplay
+draws can change as the bears take turns. New play also consumes the
+previously omitted WLD draws on affected maps. Keep historical baselines
+dated and compare the [new trace](M017_4B_2_CAMPAIGN.md) separately.

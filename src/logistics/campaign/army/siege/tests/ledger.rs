@@ -74,7 +74,7 @@ impl Ledger {
             self.lost[rank] += 1;
             expected[rank] -= 1;
             inside[rank] -= 1;
-            if tick == 113538 {
+            if tick == 112962 {
                 assert_eq!(s.target, Node { x: 90, y: 43 });
                 assert_eq!(resident, WorkerId(282));
                 assert_eq!(inside, [0; 5]);
@@ -90,12 +90,23 @@ impl Ledger {
             eprintln!("{tick} hit {:?} rank={rank} numbered={numbered} resident={resident:?} remaining={inside:?} living={expected:?}", s.target);
         } else {
             self.misses += 1;
-            let new = self.debris.insert(s.landing);
-            assert_eq!(
-                before.network().queries().object(s.landing),
-                if new { 0 } else { crate::world::SMALL_STONES }
-            );
-            eprintln!("{tick} drift {:?} new={new}", s.landing);
+            // The Roman IV guardhouse entrance can also be struck. Its
+            // flag occupies a separate layer and blocks the rock deposit.
+            if tick == 115698 {
+                eprintln!("{tick} flag {:?}", s.landing);
+                assert_eq!(s.landing, Node { x: 89, y: 35 });
+                assert!(c.rivals[0].topology.flag(s.landing).is_some());
+                assert_eq!(before.network().queries().object(s.landing), 0);
+                assert_eq!(after.network().queries().object(s.landing), 0);
+                assert!(next.rivals[0].topology.flag(s.landing).is_some());
+            } else {
+                let new = self.debris.insert(s.landing);
+                assert_eq!(
+                    before.network().queries().object(s.landing),
+                    if new { 0 } else { crate::world::SMALL_STONES }
+                );
+                eprintln!("{tick} drift {:?} new={new}", s.landing);
+            }
         }
         assert_eq!(ranks(after), expected, "rank counts at {tick}");
         if let Some(b) = post {
@@ -120,9 +131,9 @@ impl Ledger {
         );
         assert_eq!(self.opening, [37, 17, 4, 0, 3]);
         assert_eq!(trained(run), self.trained);
-        assert_eq!(self.lost, [20, 1, 0, 0, 0]);
-        assert_eq!(ranks(run), [17, 16, 4, 0, 3]);
+        assert_eq!(self.lost, [15, 1, 0, 0, 0]);
+        assert_eq!(ranks(run), [22, 16, 4, 0, 3]);
         assert_eq!(self.retired, BTreeSet::from([WorkerId(282)]));
-        assert_eq!((self.misses, self.debris.len()), (10, 5));
+        assert_eq!((self.misses, self.debris.len()), (15, 4));
     }
 }

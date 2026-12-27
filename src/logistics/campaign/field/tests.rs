@@ -303,13 +303,13 @@ fn legacy_survey_rebind_preserves_worker_and_imports_signs_once() {
         });
         c.domain.signs.insert(sign, 1);
         let stock = l.depot.stock.clone();
-        c.rebind(&base, n, l, 0).unwrap();
+        c.rebind(&base, n, l, 0, false).unwrap();
         assert_eq!(l.depot.stock, stock);
         assert!(c.parties.is_empty() && c.domain.signs.is_empty());
         assert_eq!(l.signs_at(sign), Some((1, 0)));
         assert_eq!(l.expeditions().count(), 1);
         assert_eq!(l.field.active.values().next().unwrap().surveys, 4);
-        c.rebind(&base, n, l, 0).unwrap();
+        c.rebind(&base, n, l, 0, false).unwrap();
         assert_eq!(l.expeditions().count(), 1);
         l.validate(n, 0).unwrap();
         l.field.active.values_mut().next().unwrap().phase = Phase::Dig(93);

@@ -62,14 +62,14 @@ fn codec() -> impl Options {
         .reject_trailing_bytes()
 }
 
-fn landscape(w: &World) -> u32 {
+fn landscape(w: &World, legacy_animals: bool) -> u32 {
     let mut crc = crc32fast::Hasher::new();
     crc.update(&w.width().to_le_bytes());
     crc.update(&w.height().to_le_bytes());
     for layer in crate::world::STORED {
         crc.update(w.plane(layer));
     }
-    for &(n, kind) in &w.animals {
+    for (n, kind) in w.animal_starts(legacy_animals) {
         crc.update(&n.x.to_le_bytes());
         crc.update(&n.y.to_le_bytes());
         crc.update(&[kind]);
@@ -204,7 +204,7 @@ impl Save {
             campaign,
             map: map.into(),
             scenario,
-            landscape: landscape(run.world()),
+            landscape: landscape(run.world(), false),
             installation: installation(
                 run,
                 l,
@@ -829,7 +829,14 @@ impl Save {
         let original = base
             .logistics()
             .ok_or_else(|| invalid("load requires a settlement"))?;
-        if self.landscape != landscape(base.world()) {
+        // Recreate only the former startup filters. The kind-zero repair
+        // is specific to Roman IV. All other fingerprints still apply.
+        let legacy_animals = self.landscape != landscape(base.world(), false);
+        if legacy_animals
+            && (self.landscape != landscape(base.world(), true)
+                || (self.mission() != Some((false, 4))
+                    && base.world().animals.iter().any(|&(_, kind)| kind == 0)))
+        {
             return Err(invalid(format!(
                 "map mismatch, open {} or use --load",
                 self.map
@@ -870,7 +877,7 @@ impl Save {
             .map_or(1, |s| s.opponents().count() as u8 + 1);
         network.validate_for(0, players).map_err(invalid)?;
         self.logistics
-            .rebind(original, base.world())
+            .rebind(original, base.world(), legacy_animals)
             .map_err(invalid)?;
         self.logistics.validate(&network, tick).map_err(invalid)?;
         self.logistics.restore_freight(&network);
@@ -883,7 +890,13 @@ impl Save {
         }
         match (&mut self.campaign, base.campaign()) {
             (Some(c), Some(initial)) => c
-                .rebind(initial, &mut network, &mut self.logistics, tick)
+                .rebind(
+                    initial,
+                    &mut network,
+                    &mut self.logistics,
+                    tick,
+                    legacy_animals,
+                )
                 .map_err(invalid)?,
             (None, None) => {}
             _ => return Err(invalid("campaign mismatch, use --load")),

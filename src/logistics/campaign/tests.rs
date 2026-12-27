@@ -291,7 +291,7 @@ fn hq_influence_and_wrapping_paths_respect_the_terrain() {
         assert!(!journey.valid(net.base.world));
         let base = c.clone();
         c.domain.captured.insert(at, 7);
-        assert!(c.rebind(&base, net, l, 0).is_err());
+        assert!(c.rebind(&base, net, l, 0, false).is_err());
     })
 }
 
@@ -598,3 +598,159 @@ fn mail_enemy_spread_reports_real_human_loss_once() {
 }
 
 mod seafaring;
+
+#[test]
+#[ignore = "requires installed Gold missions"]
+fn roman_iv_bears_spawn_walk_rest_and_resume_including_pre_restoration_saves() {
+    use crate::world::Ground;
+
+    let root = installation();
+    let spec = Mission::load(&root, 4).unwrap();
+    let name = spec.path();
+    let rules = WorldRules::load(&root).unwrap();
+    let start = GoldStart::load(&root, Stock::Normal).unwrap();
+    assert!(!start.scripts.huntable(0));
+    assert!(!start.scripts.species.contains(&0));
+    assert_eq!(start.scripts.animal_gait[0], (0, 2));
+    let mut m = Map::load(&root.join(&name)).unwrap();
+    let mut run = Replay::mission(&mut m.world, &rules, spec.clone(), start.clone(), 1234).unwrap();
+    let bears = |run: &Replay| {
+        run.logistics()
+            .unwrap()
+            .wildlife()
+            .filter(|(_, a)| a.kind == 0)
+            .map(|(id, a)| (id, *a))
+            .collect::<Vec<_>>()
+    };
+    let expected = [(8, 17), (16, 11), (24, 7), (40, 7), (45, 14), (43, 13)]
+        .map(|(x, y)| Node { x, y })
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    let positions = |run: &Replay| {
+        bears(run)
+            .into_iter()
+            .map(|(_, a)| a.node)
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(positions(&run), expected);
+    assert_eq!(run.logistics().unwrap().wildlife().count(), 21);
+    assert!(run
+        .campaign()
+        .unwrap()
+        .opponents()
+        .all(|l| l.wildlife().next().is_none()));
+
+    let capture = |r: &Replay| {
+        Save::capture(r, &name, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap()
+    };
+    let restore = |r: &Replay| Save::decode(&capture(r)).unwrap().resume(&run).unwrap();
+    // Model the old startup filter while retaining the installed RTX fingerprint.
+    let mut old = spec;
+    old.animals.retain(|&(_, kind)| kind != 0);
+    let mut prior = Map::load(&root.join(&name)).unwrap();
+    let mut original = Replay::mission(&mut prior.world, &rules, old, start, 1234).unwrap();
+    for _ in 0..17 {
+        original.step();
+    }
+    let migrated = restore(&original);
+    assert_eq!(positions(&migrated), expected);
+    assert_eq!(migrated.simulation(), original.simulation());
+    assert!(migrated
+        .logistics()
+        .unwrap()
+        .wildlife()
+        .filter(|(_, a)| a.kind != 0)
+        .eq(original.logistics().unwrap().wildlife()));
+    let resumed = restore(&migrated);
+    assert_eq!(resumed.checkpoint(), migrated.checkpoint());
+    assert_eq!(bears(&resumed).len(), 6);
+
+    run.step();
+    assert!(bears(&run).iter().any(|(_, a)| a.motion.is_some()));
+    let mut twin = Save::decode(&capture(&run)).unwrap().resume(&run).unwrap();
+    let mut directions = BTreeSet::new();
+    let mut rested = false;
+    for tick in 2..=2048 {
+        assert_eq!(run.step(), twin.step());
+        let animals = bears(&run);
+        assert_eq!(animals.len(), 6);
+        for (_, a) in animals {
+            if let Some(motion) = a.motion {
+                assert!(run
+                    .network()
+                    .queries()
+                    .terrain(a.node)
+                    .0
+                    .contains(&Ground::Snow));
+                assert_eq!(run.world().neighbour(motion.from, a.facing), a.node);
+                directions.insert(a.facing as u8);
+            }
+            if a.rest > 0 {
+                rested = true;
+                assert_eq!(a.frame, 0);
+                assert!(a.motion.is_none());
+            }
+        }
+        if tick % 257 == 0 {
+            assert_eq!(run.checkpoint(), twin.checkpoint());
+            twin = Save::decode(&capture(&run)).unwrap().resume(&run).unwrap();
+        }
+    }
+    assert!(rested);
+    assert_eq!(directions.len(), 6);
+    assert_eq!(capture(&run), capture(&twin));
+}
+
+#[test]
+#[ignore = "requires installed Gold missions"]
+fn world_animal_trailers_wrap_and_old_saves_retain_their_population() {
+    let root = installation();
+    let rules = WorldRules::load(&root).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    for (chapter, before, full, sample) in [
+        (5, 92, 134, Node { x: 7, y: 16 }),
+        (8, 107, 137, Node { x: 115, y: 44 }),
+    ] {
+        let spec = Mission::world(&root, chapter).unwrap();
+        let name = spec.path();
+        let mut map = Map::load(&root.join(&name)).unwrap();
+        let run =
+            Replay::mission(&mut map.world, &rules, spec.clone(), stock.clone(), 1234).unwrap();
+        let actors = |r: &Replay| {
+            r.logistics()
+                .unwrap()
+                .wildlife()
+                .map(|(id, a)| (id, *a))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(actors(&run).len(), full);
+        assert!(actors(&run)
+            .iter()
+            .any(|(_, a)| a.node == sample && matches!(a.kind, 1 | 2)));
+        let mut prior = Map::load(&root.join(&name)).unwrap();
+        prior.world.animals = prior.world.animal_starts(true).collect();
+        let mut old = Replay::mission(&mut prior.world, &rules, spec, stock.clone(), 1234).unwrap();
+        assert_eq!(actors(&old).len(), before);
+        for _ in 0..17 {
+            old.step();
+        }
+        let restore = |r: &Replay| {
+            let bytes = Save::capture(r, &name, Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap();
+            Save::decode(&bytes).unwrap().resume(&run).unwrap()
+        };
+        let mut loaded = restore(&old);
+        assert_eq!(actors(&old), actors(&loaded));
+        assert_eq!(old.simulation(), loaded.simulation());
+        let mut twin = restore(&loaded);
+        for _ in 0..128 {
+            assert_eq!(loaded.step(), twin.step());
+        }
+        assert_eq!(loaded.checkpoint(), twin.checkpoint());
+    }
+}

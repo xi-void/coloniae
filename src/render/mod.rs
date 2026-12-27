@@ -26,7 +26,7 @@ mod sprites;
 mod terrain_cache;
 use crate::{assets::Workers, sim::replay::Replay};
 
-use crate::assets::{Face, FlagSprites, Graphics, Shape, Span};
+use crate::assets::{Face, FlagSprites, Graphics, MissionArt, Shape, Span};
 use crate::roads::Network;
 use crate::world::{Direction::*, Layer, Node, Remains, World};
 use camera::{project, HEIGHT_SCALE, STEP_X, STEP_Y};
@@ -63,17 +63,20 @@ fn terrain_light(world: &World, grades: &std::collections::BTreeMap<Node, u8>, n
 
 // The destination may be across a seam. Form the displacement in the
 // local unwrapped hex and sample the two elevations through wrapped queries.
-fn step_offset(net: &Network, n: Node, d: crate::world::Direction, left: u8) -> (i32, i32) {
+fn step_offset(
+    net: &Network,
+    n: Node,
+    d: crate::world::Direction,
+    left: u8,
+    speed: u8,
+    substep: u8,
+) -> (i32, i32) {
     let from = n.adjacent(d.opposite());
     let dx = (2 * (from.x - n.x) + (from.y & 1) - (n.y & 1)) * STEP_X / 2;
     let dy = (from.y - n.y) * STEP_Y;
     let q = net.queries();
     let rise = i32::from(q.elevation(n)) - i32::from(q.elevation(net.base.world.wrap(from)));
-    let t = i32::from(left);
-    (
-        (dx * t) >> 8,
-        ((dy * t) >> 8) + ((rise * HEIGHT_SCALE * t) >> 8),
-    )
+    settlement::walk_offset((dx, dy), rise, left, speed, substep)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -416,6 +419,18 @@ impl<'a> Renderer<'a> {
         self.cues.clear();
         let economy = session.and_then(|(r, a)| r.logistics().map(|l| (l, a)));
         let campaign = session.and_then(|(r, _)| r.campaign());
+        let mission_art = campaign.map_or(MissionArt::Catalogue, |c| {
+            // StartWorld has no mission archive. StartUnlimited selects
+            // MIS1 only on Wasteland. Roman chapters use GLOBAL_SET_BOBS.
+            let active = if c.world_mode() {
+                None
+            } else if c.is_free() {
+                (self.gfx.set == 1).then_some(1)
+            } else {
+                Some(c.bobs())
+            };
+            MissionArt::Active(active)
+        });
         let installed = construction;
         let construction = installed.map(|(net, roman)| {
             let home = match (campaign, economy) {
@@ -950,7 +965,7 @@ impl<'a> Renderer<'a> {
                 if draw_remains(&mut self.indexed, self.gfx, n, remains, phase, (x, y)) {
                     self.cues.push((n, 46, 0));
                 }
-            } else if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
+            } else if let Some((shadow, image)) = self.gfx.scenery_in(object, phase, mission_art) {
                 occupied = true;
                 let art = self
                     .gfx
@@ -1003,7 +1018,15 @@ impl<'a> Renderer<'a> {
                     };
                     let (mut ax, mut ay) = (x, y);
                     if let (Some(m), Some((net, _))) = (animal.motion, construction) {
-                        let (dx, dy) = step_offset(net, n, m.direction, m.remaining);
+                        self.interpolating = true;
+                        let (dx, dy) = step_offset(
+                            net,
+                            n,
+                            m.direction,
+                            m.remaining,
+                            m.speed,
+                            self.motion_substep,
+                        );
                         ax += dx;
                         ay += dy;
                     }
@@ -1058,7 +1081,7 @@ impl<'a> Renderer<'a> {
                         self.interpolating = true;
                         remaining += 15 - self.motion_substep;
                     }
-                    let (sx, sy) = step_offset(net, n, v.facing(), remaining);
+                    let (sx, sy) = step_offset(net, n, v.facing(), remaining, 0, 0);
                     let (x, y) = (x + sx, y + sy);
                     let dir = v.facing() as usize;
                     let image = dir * 2 + if v.sailing() { 12 } else { 0 };

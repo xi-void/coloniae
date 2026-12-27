@@ -196,7 +196,10 @@ impl Workers {
             let mut r = Reader(&exe[0x1cc6fc + 56 * kind + 8..]);
             let walk = r.length()?;
             let frames = r.length()?;
-            r.take(8)?;
+            // These full-memory records stand on the first frame of the
+            // directional walk. A different layout needs its own lookup.
+            let stand = r.length()?;
+            let stand_frames = r.length()?;
             let dead = r.length()?;
             let shadow = r.length()?;
             let mut shadows = [0; 6];
@@ -204,6 +207,7 @@ impl Workers {
                 *v = r.length()?
             }
             if !(1..=8).contains(&frames)
+                || (stand, stand_frames) != (walk, frames)
                 || walk + 6 * frames > 500
                 || dead >= 500
                 || shadow >= 500

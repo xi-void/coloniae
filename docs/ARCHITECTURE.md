@@ -30,6 +30,24 @@ See the [cost and invalidation tests](M015_6_RENDERING_PROFILE.md).
 Desktop coverage, the trade map, watch windows and physical presentation
 keep their existing coordinate spaces.
 
+### M017.4b.2 · Campaign graphics and wildlife
+
+[Mission art](M017_4B_2_CAMPAIGN.md) has two different lookups. The
+unbound catalogue can inspect a decoration's nominal file. During play
+the renderer uses the session's single selected list, which can be absent.
+The map word continues to control the site, removal and event checks.
+
+The raw WLD positions retain signed coordinates. `World::animal_starts`
+wraps them at the figure layer and can reproduce the pre-restoration
+selection for validating an older save. WLD records precede explicit
+RTX orders in the base map. Only WLD rabbits request a coat draw.
+Settlement startup makes those draws
+in record order before play, keeping the installation fingerprint and
+raw species list stable. The human settlement owns all roaming animals.
+Polar bears use the destination's incident terrain. The renderer projects
+body and shadow together from saved motion, using the same fractional
+step as walkers. Profile, visibility and redraw rate never enter a roll.
+
 ### M017.4b.1 · Small scenery
 
 The [public catalogue](../src/world/scenery.rs) identifies eleven static

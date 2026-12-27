@@ -502,7 +502,7 @@ impl Painter<'_> {
 /// Keep both Gold tick endpoints exact, including the two separate
 /// arithmetic shifts on Y. Rounding them independently at *each display
 /// sample* can wobble on slopes where the two contributions oppose.
-fn walk_offset(
+pub(super) fn walk_offset(
     (dx, dy): (i32, i32),
     rise: i32,
     remaining: u8,

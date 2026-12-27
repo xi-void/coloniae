@@ -2409,3 +2409,24 @@ The impact state is separate. Compare `Campaign::siege_impact` and
 Hunted animals carry a figure flag in `game/animals.cpp:113–115` and
 `game/mapdraw.cpp:884`. Neither case selects static kind 7 or 8.
 Mission ribs (C821) and the skull heap (C832) have their own lists.
+
+## M017.4b.2 · Animal namespaces and mission art
+
+**Verified original behavior.** The one-based WLD trailer in
+`game/gamefile.cpp:147–181` and direct figure numbers in
+`game/missions.cpp:272–282` take different paths. Zero in an RTX order
+creates a polar bear. In `asm/s2asm_obj04.asm:369–442` both GetFigure
+and PutFigure wrap signed x and y before indexing the figure layers.
+This resolves the off-map animal question in GREEN and SASIA.
+`game/animals.cpp:121–258` checks for any snow at
+the destination before ordinary step, road and occupancy decisions.
+`game/mapdraw.cpp:841–910` projects the signed elevation change and
+uses the current facing for both sprite and shadow.
+
+**Verified original behavior.** The decoration table distinguishes the
+shared sheet from mission art. Actual mission drawing uses one loaded
+list. See `game/objpics.cpp:63–71,124–131`, `game/gamectl.cpp:627–641`
+and `game/setupmenu.cpp:652,693–700`. Therefore the earlier nominal
+archive counts overstate visible placements in World and free play.
+The [campaign audit](M017_4B_2_CAMPAIGN.md) distinguishes bindings,
+script changes, observed DOS presentation and unassigned pictures.

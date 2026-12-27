@@ -222,12 +222,15 @@ impl<'a> Replay<'a> {
         stock: GoldStart,
         seed: u32,
     ) -> Result<Self, String> {
-        let (network, logistics, session) = Campaign::start(world, rules, spec, stock)?;
+        let records = world.animals.len();
+        let (network, mut logistics, session) = Campaign::start(world, rules, spec, stock)?;
+        let mut sim = Simulation::with_seed(seed);
+        logistics.roll_map_rabbits(network.base.world, records, &mut sim.gameplay);
         Ok(Self {
             campaign: Some(Box::new(session)),
             logistics: Some(logistics),
             network,
-            sim: Simulation::with_seed(seed),
+            sim,
             pending: BTreeMap::new(),
         })
     }
@@ -242,12 +245,18 @@ impl<'a> Replay<'a> {
         start: GoldStart,
         seed: u32,
     ) -> Result<Self, PlacementError> {
-        let (network, depot) = Logistics::found(world, rules, node, start)?;
+        let (network, mut depot) = Logistics::found(world, rules, node, start)?;
+        let mut sim = Simulation::with_seed(seed);
+        depot.roll_map_rabbits(
+            network.base.world,
+            network.base.world.animals.len(),
+            &mut sim.gameplay,
+        );
         Ok(Self {
             network,
             campaign: None,
             logistics: Some(depot),
-            sim: Simulation::with_seed(seed),
+            sim,
             pending: BTreeMap::new(),
         })
     }

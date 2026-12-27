@@ -70,6 +70,28 @@ impl Wildlife {
 }
 
 impl Logistics {
+    /// GAMEFILE::LoadMap rolls a rabbit coat once, in WLD record order.
+    /// Keep the raw map and explicit RTX species intact for save deltas.
+    pub(crate) fn roll_map_rabbits(
+        &mut self,
+        world: &World,
+        records: usize,
+        rng: &mut GameplayRng,
+    ) {
+        if !world.animals[..records].iter().any(|&(_, kind)| kind == 1) {
+            return;
+        }
+        let mut offsets = BTreeMap::<Node, usize>::new();
+        for (at, kind) in world.animal_starts(false).take(records) {
+            let index = offsets.entry(at).or_default();
+            if kind == 1 && rng.draw() & 1 == 0 {
+                self.works.animals.get_mut(&at).unwrap()[*index] = 2;
+            }
+            *index += 1;
+        }
+        self.wildlife = Wildlife::initial(0, &self.works.animals);
+    }
+
     pub fn wildlife(&self) -> impl Iterator<Item = (u64, &Animal)> {
         self.wildlife.actors.iter().map(|(&id, a)| (id, a))
     }
@@ -78,7 +100,11 @@ impl Logistics {
         self.works.carcasses.contains(&n) && self.wildlife.hunted.get(&n) == Some(&id)
     }
 
-    pub(super) fn restore_wildlife(&mut self, world: &World) -> Result<(), &'static str> {
+    pub(super) fn restore_wildlife(
+        &mut self,
+        world: &World,
+        legacy_animals: bool,
+    ) -> Result<(), &'static str> {
         if self.depot.owner != 0 {
             return if self.wildlife == Wildlife::default() {
                 Ok(())
@@ -143,6 +169,24 @@ impl Logistics {
         if !population.is_empty() {
             return Err("missing animal");
         }
+        // Bears cannot be hunted or repopulated. Bind an old delta against
+        // its original population first, then append the omitted orders once.
+        // On WLD maps preserve the saved huntable population and RNG instead
+        // of rolling fresh coats or injecting new prey into an ongoing game.
+        let starts = world.animals.iter().filter(|&&(_, kind)| kind == 0);
+        let limit = starts.clone().count();
+        let bears = herd.actors.values().filter(|a| a.kind == 0).count();
+        if bears > limit
+            || (legacy_animals && (bears != 0 || herd.next + limit as u64 > i64::MAX as u64))
+        {
+            return Err("invalid polar bear population");
+        }
+        if legacy_animals {
+            for &(n, kind) in starts {
+                self.wildlife.add(n, kind);
+                self.works.animals.entry(n).or_default().push(kind);
+            }
+        }
         Ok(())
     }
 
@@ -194,16 +238,20 @@ impl Logistics {
             for i in 0..6 {
                 let d = Direction::ALL[(i + 5) % 6];
                 let to = world.neighbour(at, d);
-                if net.flag_at(to).is_some() {
+                // RunAnimal tests the destination's six incident triangles
+                // before flags, obstacles, edge tests or meadow preferences.
+                if a.kind == 0 {
+                    if !q.terrain(to).0.contains(&crate::world::Ground::Snow) {
+                        continue;
+                    }
+                } else if net.flag_at(to).is_some() {
                     continue;
-                }
-                let edge = terrain.edge(d);
-                if a.kind == 6 {
-                    if !edge.swim {
+                } else if a.kind == 6 {
+                    if !terrain.edge(d).swim {
                         continue;
                     }
                 } else {
-                    if !edge.walk || !q.can_pass(to) {
+                    if !terrain.edge(d).walk || !q.can_pass(to) {
                         continue;
                     }
                     if !q.terrain(to).meadow()

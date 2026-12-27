@@ -856,7 +856,8 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [small scenery gallery and catapult replay](docs/M017_4B_1_SCENERY.md),
+See the [campaign object and wildlife audit](docs/M017_4B_2_CAMPAIGN.md),
+[small scenery gallery and catapult replay](docs/M017_4B_1_SCENERY.md),
 [granite comparisons and quarry runs](docs/M017_4B_GRANITE.md),
 [vegetation review](docs/M017_4_VEGETATION.md), [Greenland checks](docs/M017_2_GREENLAND.md) and
 [M017.1 verification](docs/M017_1_VERIFICATION.md) for private

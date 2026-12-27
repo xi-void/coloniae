@@ -190,16 +190,18 @@ mod tests {
         .unwrap();
         base.initialize_reserve();
         let mut run = save.resume(&base).unwrap();
+        // With the six additional animals drawing from the simulation
+        // RNG, the shot above the pennant now lands at tick 113682.
         let (from, to, dir, _) = loop {
             let tick = run.simulation().ticks();
             let campaign = run.campaign().unwrap();
             if let Some(shot) = campaign
                 .projectiles(run.logistics().unwrap().tick())
-                .find(|s| s.3 == 12)
+                .find(|s| s.3 == 12 && s.1 == Node { x: 89, y: 33 })
             {
                 break shot;
             }
-            assert!(tick < 113386, "no shot reached quarter flight");
+            assert!(tick < 113682, "no shot reached quarter flight");
             if campaign.diary().is_some() {
                 run.schedule(
                     Stamp {
@@ -242,19 +244,19 @@ mod tests {
         assert!(positions.len() > 1);
         assert!(run.checkpoint() == copy.checkpoint());
 
-        // The first drift lands immediately above the guardhouse pennant.
+        // This drift lands immediately above the guardhouse pennant.
         // Check the actual map sprite after the projectile overlay expires.
-        assert_eq!(to, Node { x: 89, y: 33 });
+        assert_eq!(run.simulation().ticks(), 113646);
         let camera = Camera::at_site(run.world(), run.network(), to).with_resolution(size);
         live.motion_substep(0);
-        for at in [112673, 112674, 112677, 112678, 112720] {
+        for at in [113681, 113682, 113685, 113686, 113728] {
             while run.simulation().ticks() < at {
                 run.step();
             }
             let word = run.network().queries().object(to);
             assert_eq!(
                 word,
-                if at < 112674 {
+                if at < 113682 {
                     0
                 } else {
                     crate::world::SMALL_STONES
@@ -269,7 +271,7 @@ mod tests {
             let frame = live.draw_live_indexed(camera, 0, &run, (&flags, &art), &ui, || None);
             let other = fresh.draw_live_indexed(camera, 0, &restored, (&flags, &art), &ui, || None);
             assert!(frame.indices == other.indices, "landing redraw at {at}");
-            if at == 112720 {
+            if at == 113728 {
                 assert_eq!(run.campaign().unwrap().projectiles(at).count(), 0);
                 // Isolate the map layer for the exact sprite comparison.
                 // In ordinary play the foreground pennant covers part of it.

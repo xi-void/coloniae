@@ -22,6 +22,25 @@ Neither layer provides objects, site rules or a distribution map.
 
 ## Coverage reports
 
+The M017.4b.2 release exported 77,451 Gold resources and 77,436 Cozy
+resources, plus 75 summaries each. Each profile lists 365 animal slots
+per landscape. All 50 bear slots resolve to installed resources in
+every case. Gold exposes 38 mission slots per set, including HQ and masks.
+Cozy exposes 34 in Greenland and 38 in the other sets. The four-slot
+difference is the two Greenland dead trees and their masks.
+
+[Campaign inventory](M017_4B_2_CAMPAIGN.md) adds a private, per-frame
+cross-reference to the two renderer reports. The Greenland pack covers
+30 of 33 shared C8 identities. Both gateway states and the snowman use
+Gold. The 18 visible mission pictures (including the HQ) and all nine
+animal records still use installed art in their active landscapes.
+The Greenland `dead_tree` and `twisted_tree` bindings are available in
+the catalogue. Their only installed Greenland placements are on
+AKARTE04 with no selected list. The corresponding Wasteland pictures
+still use Gold. No new pack keys were assigned.
+The unused MIS4 picture and four MIS5 entries have no shipped placement.
+Keep the separate editor catalogue out of runtime coverage totals.
+
 The [Greenland mapping](M017_2_GREENLAND.md) accounts for 23 selectors.
 Nineteen have independent land art, one has provisional art and three
 use the [procedural coast](M017_3_SHORELINE.md) in the supplied pack.

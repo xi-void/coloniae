@@ -102,7 +102,7 @@ impl Works {
         self.saplings.entry(due).or_default().push(n);
     }
     pub(super) fn initial_fields(&mut self, world: &World) {
-        for &(n, kind) in &world.animals {
+        for (n, kind) in world.animal_starts(false) {
             self.animals.entry(n).or_default().push(kind);
         }
         for (i, &hi) in world.plane(Layer::ObjectHigh).iter().enumerate() {

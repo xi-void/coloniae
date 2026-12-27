@@ -262,9 +262,9 @@ impl Campaign {
             if world.wrap(at) != at {
                 return Err(format!("invalid animal position {at:?}"));
             }
-            if kind != 0 {
-                world.animals.push((at, kind));
-            }
+            // RTX kinds are figure indices. Zero is a polar bear, unlike
+            // the one-based species codes in the WLD trailer.
+            world.animals.push((at, kind));
         }
         world.prepare_walk_regions(rules);
         let mut teams = Vec::new();
@@ -344,6 +344,7 @@ impl Campaign {
         net: &mut Network,
         l: &mut Logistics,
         tick: u64,
+        legacy_animals: bool,
     ) -> Result<(), &'static str> {
         if (
             self.chapter,
@@ -408,7 +409,7 @@ impl Campaign {
             };
             let owner = fresh.economy.depot.owner;
             view.validate_for(owner, self.spec.players() as u8)?;
-            side.economy.rebind(&fresh.economy, w)?;
+            side.economy.rebind(&fresh.economy, w, legacy_animals)?;
             // The management extension holds human choices only. Opponent
             // military settings are fixed by their fingerprinted profile.
             if let Some(policy) = &self.spec.actors[owner as usize].computer {
