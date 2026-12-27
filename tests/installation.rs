@@ -96,6 +96,68 @@ fn installed_maps_and_terrain_pages() {
 }
 
 #[test]
+#[ignore = "requires German Gold and the Cozy granite sheets"]
+fn visual_granite_coverage_counts_only_active_pictures_and_shadows() {
+    use settlers2_rs::{
+        assets::{VisualProfile, Visuals},
+        render::Coverage,
+    };
+    use std::fs;
+
+    let root = root();
+    let map = Map::load(&root.join("DATA/MAPS4/KARTE12.WLD")).unwrap();
+    let report = |pack: &Visuals| {
+        let gfx = Graphics::load(&root, map.set).unwrap().with_visuals(pack);
+        let mut scene = Renderer::new(&map.world, &gfx);
+        scene.set_coverage(Coverage::Granite, None, None, None);
+        let mut csv = Vec::new();
+        scene.write_coverage(&mut csv).unwrap();
+        String::from_utf8(csv).unwrap()
+    };
+    let full = Visuals::load(VisualProfile::Cozy, std::path::Path::new("visuals/cozy")).unwrap();
+    let csv = report(&full);
+    let granite = |line: &&str| line.starts_with("resource,0,Granite,");
+    assert_eq!(csv.lines().filter(granite).count(), 48);
+    assert!(csv
+        .lines()
+        .filter(granite)
+        .all(|s| s.contains(",Independent,,")));
+    let dir = std::env::temp_dir().join(format!("s2-granite-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::copy("visuals/cozy/granite/spire.png", dir.join("spire.png")).unwrap();
+    // Omit CC altogether and request the installed shadow under CD.
+    fs::write(
+        dir.join("profile.toml"),
+        r#"schema = 1
+id = "cozy"
+[[resource]]
+id = "greenland.granite.spire"
+image = "spire.png"
+anchor = [42, 67]
+density = 2
+frames = 6
+variants = 4
+"#,
+    )
+    .unwrap();
+    let partial = Visuals::load(VisualProfile::Cozy, &dir);
+    fs::remove_dir_all(dir).unwrap();
+    let csv = report(&partial.unwrap());
+    assert_eq!(csv.lines().filter(granite).count(), 24 + 6 + 12);
+    for frame in 0..6 {
+        for prefix in ["single", "spire"] {
+            assert!(csv.contains(&format!(
+                "Granite,granite.{prefix}.f{frame}.shadow,MAP_0_Z.LST,Gold,"
+            )));
+        }
+        assert!(csv.contains(&format!(
+            "Granite,granite.single.f{frame},MAP_0_Z.LST,Gold,"
+        )));
+        assert!(!csv.contains(&format!("Granite,granite.spire.f{frame},")));
+    }
+}
+
+#[test]
 #[ignore = "requires German Gold and the Cozy oak sheet"]
 fn visual_tree_only_pack_invalidates_paused_frames_and_names_fallbacks() {
     use settlers2_rs::{

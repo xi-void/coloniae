@@ -372,7 +372,10 @@ remaining dependencies. Numbered historical reports keep their original scope.
 | M017.2 · Terrain, palettes, lighting and ground textures | [Greenland land studies, 23-ID audit and developer coverage](M017_2_GREENLAND.md). Review the temporary 11 treatment, lava cycling, slopes, shore edges and remaining zoom costs. Animated water remains separate. |
 | M017.3 · Greenland water and lava | [Cozy shoreline and surf](M017_3_SHORELINE.md) and [lava](M017_3_LAVA.md) cover Greenland water and volcanic terrain. [Downhill currents](M017_3_DOWNHILL.md) use the local height gradient. [Measured magnified lava](M017_3_LAVA_PERFORMANCE.md) preserves the full loop. The remaining environmental work is split below. |
 | M017.4 · Complete Cozy Greenland Vegetation | [Identity audit, artwork and verification](M017_4_VEGETATION.md). Check growth, felling, field harvest, fading, profile coverage and ordinary play at 100%. |
-| M017.4b · Deposits and remaining environmental artwork | Keep granite, depletion states, non-vegetation scenery, animals, environmental variants, independent shadows and the other biome reviews separate. |
+| M017.4b · Greenland surface granite | [Single and twin peaks, depletion and coverage](M017_4B_GRANITE.md). Two families, four rows each and six amounts with matching shadows. |
+| M017.4b · Future Wasteland granite | Author a separate set-one collection for both families. Verify the six amounts, shadows, bare-ground contact and quarry runs against Wasteland maps. Retain installed art until then. |
+| M017.4b · Future Winterland granite | Author a separate set-two collection for both families. Verify snow contrast, shadows, depletion and quarry runs on Winterland maps. Retain installed art until then. |
+| M017.4b · Remaining environmental artwork | Other non-vegetation scenery, animals, environmental variants, shadows and biome reviews remain separate. |
 | M017.4c · Buildings, workers, professions and animations | Carry forward the original M017.4 scope. Bind cosmetic frames to authoritative events. Check doors, progress, carried loads, player masks, military cues and occlusion. |
 | M017.5 · Civilization-specific interface themes | Extend the existing theme roles for the existing nations. Check both languages, UI scale, picking and Gold fallback. |
 

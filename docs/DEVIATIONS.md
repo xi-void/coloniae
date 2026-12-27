@@ -616,3 +616,14 @@ moves the same sheets to cherry. Existing saves therefore display their
 original object kind with the current profile. No migration occurs.
 See the [audit and verification](M017_4_VEGETATION.md) for editor identities,
 coverage and worker recordings.
+
+## M017.4b · Cozy Greenland surface granite
+
+**Intentional presentation difference.** The opt-in Greenland sheets
+use the supplied rose-grey stone, moss and flowers. Four arrangements
+per family replace the single installed drawing for each amount.
+A contact shadow projected from each arrangement replaces the matching
+installed shadow. CC06 retains one peak, CD06 two. Both lose the
+summit on the first cut. The [quarry checks](M017_4B_GRANITE.md)
+cover physical output and mid-depletion saves. No placement, amount,
+extraction rule or worker timing changes.

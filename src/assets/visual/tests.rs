@@ -111,7 +111,9 @@ fn visual_installed_artwork() {
     assert_eq!(pack.plants[&0xc5c0].image, "vegetation/sapling.png");
     assert_eq!(pack.plants[&0xc5c8].image, "vegetation/felling.png");
     assert_eq!(pack.plants[&0xc4b0].image, "vegetation/oak-mature.png");
-    for obj in [0xc540, 0xc578, 0xc670, 0xcd05, 0xc815] {
+    for obj in [
+        0xc540, 0xc578, 0xc670, 0xc815, 0xc803, 0xc825, 0xcc00, 0xcd07, 0xce06, 0xcf06, 0,
+    ] {
         assert!(pack.sprite(obj, 0, node, 3).is_none());
     }
     for (i, z) in crate::render::Zoom::ALL.into_iter().enumerate() {
@@ -152,6 +154,64 @@ fn visual_installed_artwork() {
             assert!(first.iter().collect::<BTreeSet<_>>().len() > 127);
         }
     }
+}
+
+#[test]
+#[ignore = "Cozy reference artwork"]
+fn visual_granite_has_stable_rows_and_individual_shadows() {
+    let visuals = Visuals::load(VisualProfile::Cozy, Path::new("visuals/cozy")).unwrap();
+    let pack = visuals.for_set(0).unwrap();
+    let mut sprites = BTreeSet::new();
+    let mut shadows = BTreeSet::new();
+    for (word, role) in GRANITE {
+        let strip = &pack.granite[&word];
+        assert_eq!((strip.frames, strip.variants), (6, 4));
+        assert_eq!(strip.origin, Origin::Independent);
+        assert!(strip.embedded_shadow);
+        for row in strip.cells.as_chunks::<6>().0 {
+            let mut last = 0;
+            for levels in row {
+                let picture = &levels[5];
+                assert!(sprites.insert(&picture.pixels), "{role}");
+                let solid = picture.pixels.iter().filter(|&&c| c >> 24 > 200).count();
+                assert!(solid > last, "{role}");
+                last = solid;
+                let mask: Vec<_> = picture
+                    .pixels
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, &pixel)| {
+                        let a = pixel >> 24;
+                        ((1..=125).contains(&a) && pixel & 0xffffff == scale(0x37264e, a))
+                            .then_some((i, a))
+                    })
+                    .collect();
+                assert!(!mask.is_empty() && shadows.insert(mask));
+            }
+        }
+        let mut rows = BTreeSet::new();
+        for x in 0..32 {
+            let node = Node { x, y: 7 };
+            let first = pack.sprite(word | 1, 0, node, 3).unwrap().0;
+            let row = strip
+                .cells
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .position(|r| std::ptr::eq(first, &r[0][3]))
+                .unwrap();
+            rows.insert(row);
+            for amount in 1..=6 {
+                for (zoom, expected) in strip.cells[row * 6 + amount - 1].iter().enumerate() {
+                    let (level, own) = pack.sprite(word | amount as u16, 255, node, zoom).unwrap();
+                    assert!(own && std::ptr::eq(level, expected));
+                    assert_eq!(level.anchor, strip.cells[0][zoom].anchor);
+                }
+            }
+        }
+        assert_eq!(rows.len(), 4);
+    }
+    assert_eq!((sprites.len(), shadows.len()), (48, 48));
 }
 
 #[test]
@@ -278,6 +338,9 @@ fn reject_invalid_and_escaping_packs() {
     assert!(read(&File::open(&dir).unwrap(), "outside/alpha.png", 1024).is_err());
     for (id, extra, msg) in [
         ("greenland.granite.spire", "", "frames"),
+        ("greenland.granite.single", "frames=5", "frames"),
+        ("wasteland.oak.mature", "", "unknown visual resource"),
+        ("winterland.granite.mine", "", "unknown visual resource"),
         ("greenland.meadow", "", "dimensions"),
         ("greenland.oak.mature", "anchor=[99,99]", "anchor"),
         ("greenland.oak.mature", "anchor=[0,0]\nframes=2", "frames"),
@@ -315,6 +378,28 @@ fn reject_invalid_and_escaping_packs() {
     for object in [0xcc06, 0xcd00, 0xcd07, 0xc4b0] {
         assert!(granite.sprite(object, 0, Node::default(), 3).is_none());
     }
+    // Independent namespaces, with no inheritance from another set.
+    let mut manifest = String::from(header);
+    for (set, family) in [
+        ("greenland", "single"),
+        ("wasteland", "spire"),
+        ("winterland", "single"),
+    ] {
+        manifest.push_str(&format!("[[resource]]\nid='{set}.granite.{family}'\nimage='stones.png'\nframes=6\nanchor=[0,0]\n"));
+    }
+    let packs = load(&manifest).unwrap();
+    for set in 0..3 {
+        let pack = packs.for_set(set).unwrap();
+        for (word, _) in GRANITE {
+            for amount in 1..=6 {
+                assert_eq!(
+                    pack.sprite(word | amount, 0, Node::default(), 3).is_some(),
+                    (word == 0xcd00) == (set == 1)
+                );
+            }
+        }
+    }
+    assert!(packs.for_set(3).is_none());
     let def = format!("{tree}image='alpha.png'\n");
     for extra in [
         "density=0",

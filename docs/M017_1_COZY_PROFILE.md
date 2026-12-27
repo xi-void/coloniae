@@ -3,8 +3,9 @@
 Cozy is an optional presentation for the same settlement. The first Roman
 camp is the main review scene. The supplied Sakura Meadow Strategy Outpost
 concept guides the broad pools of green, sandy margins, blossom clusters
-and quiet space around the tent. The frame, tent, granite, roads and workers still come from the
-installation. [M017.4](M017_4_VEGETATION.md) gives the two oaks west of
+and quiet space around the tent. The frame, tent, roads and workers still come from the
+installation. [M017.4b](M017_4B_GRANITE.md) adds the two families of
+surface granite southeast of the camp. [M017.4](M017_4_VEGETATION.md) gives the two oaks west of
 the tent green crowns. The existing pink art belongs to kind 7, cherry.
 All replacements use the existing world objects.
 
@@ -172,7 +173,16 @@ color key or common palette. See [bounds](M017_1_VISUAL_ARCHITECTURE.md#admissio
 | `greenland.cherry.mature` | 1–8 | Standing animation. Use eight for the full loop. |
 | `greenland.cherry.growing` | 3 | First growth stage through last sapling. |
 | `greenland.cherry.falling` | 4 | Four events of the existing chopping program, in order. |
-| `greenland.granite.spire` | 6 | Optional. Remaining units one through six, left to right. |
+| `greenland.granite.single` | 6 | CC01–06. Low boulders through one full peak. |
+| `greenland.granite.spire` | 6 | CD01–06. Low boulders through twin peaks. |
+
+Granite columns run from one remaining stone to six, left to right.
+Use a common anchor and keep the surviving stones in the same position
+in every column of a variant row. The shipped strips each have four
+rows and include the corresponding shadow in each cell. Omitting
+`embedded_shadow` keeps the installed shadow. The same two granite
+suffixes are available separately under `wasteland.` and `winterland.`.
+Neither set has artwork in this pack. All resources share one budget.
 
 The same tree suffixes apply to `pine`, `birch`, `oak`, `palm1`, `palm2`,
 `cypress` and `fir`. Only `pineapple.mature` exists for kind 5. Use one
@@ -359,8 +369,8 @@ done
 ```
 
 Keep the soft sage meadow, warm soil, honey beach and dusty lavender
-shadows. Further work can introduce mossy mauve-grey granite
-while retaining the miniature scale and small deliberate strokes.
+shadows. The mossy rose-grey granite uses the supplied rock sprites
+at miniature scale. See the [packing guide](M017_4B_GRANITE.md).
 The [land brushes](../examples/greenland/land.rs) work at native
 density, using wrapped marks and separate colors for lit lips, cracks
 and shadows. The four supplied terrain illustrations guided spacing

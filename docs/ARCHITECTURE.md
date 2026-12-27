@@ -30,6 +30,21 @@ See the [cost and invalidation tests](M015_6_RENDERING_PROFILE.md).
 Desktop coverage, the trade map, watch windows and physical presentation
 keep their existing coordinate spaces.
 
+### M017.4b · Surface granite
+
+[Granite](M017_4B_GRANITE.md) uses the existing projected scenery pass.
+The loader builds a separate optional pack per texture set within
+one bounded manifest. Terrain, coast, lava and plant roles remain
+Greenland-only. The two granite IDs resolve within their own set.
+No declarations for a set means no pack on its graphics adapter.
+
+The high byte selects the strip. The low three bits select a one-based
+amount and the wrapped node selects the row. The same anchor applies
+to every column, including its composited shadow. The coverage catalog
+checks the same selectors before hiding each installed picture and
+shadow independently. Gold, the network object overlay, the stonemason
+and the native save layout have no dependency on these rows.
+
 ### M017.4 · Greenland vegetation
 
 [World identities](../src/world/vegetation.rs) expose named plants, category,

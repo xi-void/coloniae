@@ -36,14 +36,14 @@ impl std::str::FromStr for VisualProfile {
 
 /// Frozen until the player makes another explicit choice in the launcher.
 #[derive(Clone, Default)]
-pub struct Visuals(Option<Arc<Pack>>);
+pub struct Visuals(Option<[Option<Arc<Pack>>; 3]>);
 
 impl Visuals {
     pub fn load(profile: VisualProfile, directory: &Path) -> Result<Self> {
         match profile {
             VisualProfile::Gold => Ok(Self::default()),
             VisualProfile::Cozy => Pack::load(directory)
-                .map(|p| Self(Some(Arc::new(p))))
+                .map(|packs| Self(Some(packs)))
                 .map_err(|e| invalid(format!("Cozy pack {}: {e}", directory.display()))),
         }
     }
@@ -57,7 +57,7 @@ impl Visuals {
     }
 
     pub(super) fn for_set(&self, set: u8) -> Option<Arc<Pack>> {
-        self.0.clone().filter(|p| set == 0 && !p.empty())
+        self.0.as_ref()?.get(usize::from(set))?.clone()
     }
 }
 
@@ -196,6 +196,10 @@ fn terrain_id(name: &str) -> Option<u8> {
         .map(|&(_, id)| id)
 }
 
+// Keep the original schema-1 spire ID bound to CD (the double summit).
+pub(crate) const GRANITE: [(u16, &str); 2] =
+    [(0xcc00, "granite.single"), (0xcd00, "granite.spire")];
+
 #[derive(Default)]
 pub(crate) struct Pack {
     pub lava: Option<Lava>,
@@ -204,7 +208,7 @@ pub(crate) struct Pack {
     terrain: [Option<Arc<Texture>>; 23],
     underlays: [Option<u8>; 23],
     plants: BTreeMap<u16, Strip>,
-    granite: Option<Strip>,
+    granite: BTreeMap<u16, Strip>,
 }
 
 // Equivalent terrain declarations share both the six cached levels and
@@ -227,7 +231,11 @@ impl Pack {
     ) {
         for (role, strip) in vegetation::roles()
             .filter_map(|r| self.plants.get(&r.word).map(|s| (r.name, s)))
-            .chain(self.granite.as_ref().map(|s| ("granite.spire".into(), s)))
+            .chain(
+                GRANITE
+                    .into_iter()
+                    .filter_map(|(word, name)| self.granite.get(&word).map(|s| (name.into(), s))),
+            )
         {
             for (i, levels) in strip.cells.iter().enumerate() {
                 register(
@@ -253,7 +261,7 @@ impl Pack {
         self.coast.is_none()
             && self.terrain.iter().all(Option::is_none)
             && self.plants.is_empty()
-            && self.granite.is_none()
+            && self.granite.is_empty()
     }
     pub fn ground(&self, ground: u8) -> Option<&Texture> {
         self.terrain.get(usize::from(ground))?.as_deref()
@@ -281,12 +289,15 @@ impl Pack {
     ) -> Option<(&Level, bool)> {
         let hash =
             (node.x as u32).wrapping_mul(0x9e3779b9) ^ (node.y as u32).wrapping_mul(0x85ebca6b);
-        let (strip, frame) = if object & 0xff00 == 0xcd00 {
+        let (strip, frame) = if object & 0xfc00 == 0xcc00 {
             let amount = object & 7;
             if !(1..=6).contains(&amount) {
                 return None;
             }
-            (self.granite.as_ref()?, usize::from(amount - 1))
+            (
+                self.granite.get(&(object & 0xff00))?,
+                usize::from(amount - 1),
+            )
         } else {
             let (word, frame) = vegetation::cell(object, phase, hash)?;
             let s = self.plants.get(&word)?;
@@ -306,7 +317,7 @@ impl Pack {
         ))
     }
 
-    fn load(dir: &Path) -> Result<Self> {
+    fn load(dir: &Path) -> Result<[Option<Arc<Self>>; 3]> {
         let root = File::from(rustix::fs::open(
             dir,
             OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
@@ -326,12 +337,14 @@ impl Pack {
         let mut tiles = Tiles::new();
         let mut budget = MAX_PIXELS;
         let mut sprite_budget = MAX_SPRITE_SAMPLES;
-        let mut pack = Self {
+        // Only granite has roles outside Greenland. All sets share the
+        // manifest's path, provenance and allocation limits.
+        let mut packs: [Self; 3] = std::array::from_fn(|_| Self {
             shadow: manifest.shadow,
-            coast: manifest.coast,
-            lava: manifest.lava,
             ..Default::default()
-        };
+        });
+        packs[0].coast = manifest.coast;
+        packs[0].lava = manifest.lava;
         for r in &manifest.resource {
             for file in std::iter::once(&r.image).chain(&r.player_mask) {
                 if origins
@@ -344,9 +357,17 @@ impl Pack {
             if !ids.insert(&r.id) {
                 return Err(invalid(format!("conflicting resource {}", r.id)));
             }
-            pack.install(&root, r, &mut budget, &mut sprite_budget, &mut tiles)
+            let set = match r.id.split_once('.') {
+                Some(("greenland", _)) => 0,
+                Some(("wasteland", _)) => 1,
+                Some(("winterland", _)) => 2,
+                _ => return Err(invalid(format!("unknown visual resource {}", r.id))),
+            };
+            packs[set]
+                .install(&root, r, &mut budget, &mut sprite_budget, &mut tiles)
                 .map_err(|e| invalid(format!("{} ({}): {e}", r.id, r.image)))?;
         }
+        let pack = &packs[0];
         for id in pack.underlays.iter().flatten() {
             if pack.ground(*id).is_none() || pack.detail(*id).is_some() {
                 return Err(invalid(format!(
@@ -357,7 +378,7 @@ impl Pack {
         if pack.lava.is_some() && !(0..23).any(|g| volcanic(g) && pack.ground(g).is_some()) {
             return Err(invalid("lava colors require a Greenland lava material"));
         }
-        Ok(pack)
+        Ok(packs.map(|p| (!p.empty()).then(|| Arc::new(p))))
     }
     fn install<'a>(
         &mut self,
@@ -369,6 +390,9 @@ impl Pack {
     ) -> Result<()> {
         let id = r.id.as_str();
         let terrain = terrain_id(id);
+        let granite = id
+            .split_once('.')
+            .and_then(|(_, role)| GRANITE.into_iter().find(|&(_, name)| name == role));
         let plant = id
             .strip_prefix("greenland.")
             .and_then(|name| vegetation::roles().find(|role| role.name == name));
@@ -377,7 +401,7 @@ impl Pack {
             Some(role) if role.animated() => return Err(invalid("expected 1–8 mature frames")),
             Some(role) => role.count,
             None if terrain.is_some() => 0,
-            None if id == "greenland.granite.spire" => 6,
+            None if granite.is_some() => 6,
             None => return Err(invalid("unknown visual resource")),
         };
         if !(1..=4).contains(&r.variants) || r.frames != expected.max(1) {
@@ -436,8 +460,8 @@ impl Pack {
             let strip = source.frames(r, mask.as_ref(), sprite_budget)?;
             if let Some(role) = plant {
                 self.plants.insert(role.word, strip);
-            } else {
-                self.granite = Some(strip);
+            } else if let Some((word, _)) = granite {
+                self.granite.insert(word, strip);
             }
         }
         Ok(())

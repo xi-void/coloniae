@@ -683,3 +683,24 @@ density = 2
 frames = 1
 variants = 1
 embedded_shadow = true
+
+# Surface granite. Columns are remaining stones 1..6.
+[[resource]]
+id = "greenland.granite.single"
+image = "granite/single.png"
+origin = "independent"
+anchor = [42, 67]
+density = 2
+frames = 6
+variants = 4
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.granite.spire"
+image = "granite/spire.png"
+origin = "independent"
+anchor = [42, 67]
+density = 2
+frames = 6
+variants = 4
+embedded_shadow = true

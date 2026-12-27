@@ -4,7 +4,7 @@
 use super::{FlagSprites, Graphics, Interface, Renderer, Shape, Surface, Workers};
 use crate::assets::{
     theme::{Ornament, Panel},
-    visual::{vegetation, Level, Origin, GREENLAND},
+    visual::{vegetation, Level, Origin, GRANITE, GREENLAND},
 };
 use std::{
     cell::Cell,
@@ -315,34 +315,43 @@ impl Catalog {
         // Resolve eligible fallback pictures by the same adapter used at draw time.
         // Include mission decoration lists. Suppressed Gold cells are reserves,
         // not missing artwork, and should not count against the active profile.
-        let mut vegetation_shapes = BTreeMap::new();
+        let mut reserves = BTreeMap::new();
         let mut groups = BTreeMap::new();
+        let mut bind = |category, name: &str, i, word| {
+            let replacement = gfx
+                .pack
+                .as_ref()
+                .and_then(|p| p.sprite(word, 0, Default::default(), 3));
+            if let Some((shadow, image)) = gfx.scenery(word, 0) {
+                for (shape, hidden) in [
+                    (shadow, replacement.is_some_and(|(_, own)| own)),
+                    (image, replacement.is_some()),
+                ] {
+                    if let Some(shape) = shape {
+                        reserves.insert(
+                            shape.spans.as_ptr() as usize,
+                            (!hidden).then(|| (category, format!("{name}.f{i}"))),
+                        );
+                    }
+                }
+            }
+        };
         if gfx.set == 0 {
             for role in vegetation::roles() {
                 let category = C::from(role.group);
                 for (i, word) in role.objects().enumerate() {
-                    let replacement = gfx
-                        .pack
-                        .as_ref()
-                        .and_then(|p| p.sprite(word, 0, Default::default(), 3));
-                    if let Some((shadow, image)) = gfx.scenery(word, 0) {
-                        for (shape, hidden) in [
-                            (shadow, replacement.is_some_and(|(_, own)| own)),
-                            (image, replacement.is_some()),
-                        ] {
-                            if let Some(shape) = shape {
-                                vegetation_shapes.insert(
-                                    shape.spans.as_ptr() as usize,
-                                    (!hidden).then(|| (category, format!("{}.f{i}", role.name))),
-                                );
-                            }
-                        }
-                    }
+                    bind(category, &role.name, i, word);
                 }
                 groups.insert(role.name, category);
             }
         }
         if let Some(pack) = &gfx.pack {
+            for (base, name) in GRANITE {
+                for frame in 0..6 {
+                    bind(C::Granite, name, frame, base | (frame as u16 + 1));
+                }
+                groups.insert(name.into(), C::Granite);
+            }
             pack.sprite_frames(|role, image, origin, row, frame, embedded, levels| {
                 let mut deps = Vec::new();
                 if origin == Origin::Gold {
@@ -354,7 +363,7 @@ impl Catalog {
                 if !levels[0].mask.is_empty() {
                     deps.push("team palette");
                 }
-                let category = groups.get(role).copied().unwrap_or(C::Granite);
+                let category = groups[role];
                 let id = a.add(
                     category,
                     format!("{role}.v{row}.f{frame}"),
@@ -367,7 +376,7 @@ impl Catalog {
                 }
             });
         }
-        let register = |a: &mut Self, c, source: &str, id, s: &Shape| match vegetation_shapes
+        let register = |a: &mut Self, c, source: &str, id, s: &Shape| match reserves
             .get(&(s.spans.as_ptr() as usize))
         {
             Some(Some((category, name))) => a.shape(*category, source, name.clone(), s),

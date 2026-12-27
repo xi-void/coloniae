@@ -2341,3 +2341,31 @@ standing phase, stage, fall bit and fading picture. Compare S2.EXE
 `logistics/forestry.rs`. The [inventory](M017_4_VEGETATION.md) separates
 file evidence and presentation choices. Placement, permitted work,
 random draws and native save words remain untouched.
+
+## M017.4b · Surface granite
+
+**Verified original behavior.** In the German reconstruction,
+`include/map.hpp` defines the stone class, two kind bits and three
+amount bits. The editor in `game/terrain.cpp` around 1372 calls
+SetStone with kind 0 or 1 and amount 1–6. See `game/owner.cpp`
+SetStone, StoneAt and TakeStone (S2 0x3dc68, 0x3dc84 and 0x3dcb0).
+A non-final cut preserves the kind. The final cut writes zero.
+`game/buildings.cpp` SeekStone and the quarry dispatch lead to
+`game/aimer.cpp` FIGURES::FinishWork, where a stonemason removes
+one unit, becomes a stone carrier and accounts for one stone.
+SeekGranite is a separate underground resource path.
+
+**Verified file evidence.** ObjPic and ObjShadow in `game/objpics.cpp`
+(S2 0x94cc4 and 0x9507c) and `include/shapes.hpp` address the
+picture at 515 plus six times the kind plus the remaining amount,
+and the shadow 100 slots later. Isolating CC01–06 and CD01–06
+in the native renderer with German MAP_0_Z.LST shows one high
+peak at slot 521, twin peaks at 527 and lower formations at all
+ten preceding amounts. The labels describe these silhouettes.
+The former schema-1 name `granite.spire` selected CD only.
+
+**Observed original behavior.** A disposable German S2EDIT session
+under DOSBox Staging 0.83.0 offered “Granit” in “Landschaft”.
+Painting it produced mixed low formations and peaked outcrops.
+This checks placement and appearance. The [recorded extraction
+sequences](M017_4B_GRANITE.md) use the Rust replay and renderer.
