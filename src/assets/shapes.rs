@@ -9,7 +9,10 @@ pub(crate) struct Span {
     pub pixels: Vec<u8>,
 }
 
+type Sizes = [std::sync::OnceLock<Box<[Span]>>; crate::render::Zoom::ALL.len()];
+
 pub(crate) struct Shape {
+    pub scales: std::sync::OnceLock<Box<Sizes>>,
     pub height: usize,
     pub hot_y: i32,
     pub spans: Vec<Span>,
@@ -221,6 +224,7 @@ pub(super) fn decode(
         }
     }
     Ok(Shape {
+        scales: Default::default(),
         spans,
         height: h,
         hot_y: hy,
@@ -243,6 +247,7 @@ pub(super) fn decode_flag(data: &[u8], w: usize, h: usize, hx: i32, hy: i32) -> 
         shade_row(&mut r, w, -hx, y as i32 - hy, &mut spans)?;
     }
     Ok(Shape {
+        scales: Default::default(),
         spans,
         height: h,
         hot_y: hy,

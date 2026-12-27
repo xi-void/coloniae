@@ -159,3 +159,22 @@ to demand and display scheduling. Its request tracking in `request.cc:412–510`
 is useful for distinguishing in-transit and missing goods. Native siege
 uses the existing M014 reservations and interpolation, with no imported
 economy, timing or presentation rules.
+
+## M015.6 · Camera engineering
+
+**Secondary-reference behavior.** Rechecked the revisions in the provenance
+table. In s25client, `libs/s25main/world/GameWorldView.cpp:66–155` separates
+a target zoom from an effective zoom, interpolates the scale and inverts
+it for input. Its DPI-adjusted view would couple two choices that M015.6
+keeps separate. libsiedler2 supplies file formats and has no authority
+over these controls. Widelands at `c5ceba048802cea09929a668f1750eca3ea051f9`
+(`COPYING` and GPL-2.0-or-later header in `src/ui/wui/mapview.cc`) uses
+floating views, animated transitions and a jump around the last mouse
+position at lines 616–624. Anchoring is applicable. Fractional transitions
+would introduce additional sampling phases for indexed art. The native
+implementation uses exact discrete steps. No reference code was imported.
+
+The [detailed Widelands inspection](M015_6_WIDELANDS_COMPARISON.md)
+follows wheel events through field selection, atlas sampling, draw
+queues and SDL presentation. The [native measurements](M015_6_RENDERING_PROFILE.md)
+evaluate field indexing and raster reuse on the X270.

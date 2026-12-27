@@ -70,6 +70,18 @@ impl Clip {
         }
     }
 
+    // Convert damage once per strip, outside the visible tile loop.
+    pub fn native(self, grid: super::camera::Grid) -> Self {
+        let (left, top) = grid.source((self.left, self.top));
+        let (right, bottom) = grid.source((self.right - 1, self.bottom - 1));
+        Self {
+            left,
+            top,
+            right: right + 1,
+            bottom: bottom + 1,
+        }
+    }
+
     pub fn intersects(self, points: [Vertex; 4]) -> bool {
         self.left < self.right
             && self.top < self.bottom
@@ -108,12 +120,36 @@ pub(super) fn triangle(
     transparent: bool,
     clip: Clip,
 ) {
+    // Specialize common integer strides. No full-size intermediate image,
+    // no rounded triangle corners, including narrow transparent road quads.
+    match dst.grid.zoom.quarters() {
+        1 => sampled::<1>(dst, gfx, v, mat, transparent, clip),
+        2 => sampled::<2>(dst, gfx, v, mat, transparent, clip),
+        3 => sampled::<3>(dst, gfx, v, mat, transparent, clip),
+        4 => sampled::<4>(dst, gfx, v, mat, transparent, clip),
+        6 => sampled::<6>(dst, gfx, v, mat, transparent, clip),
+        8 => sampled::<8>(dst, gfx, v, mat, transparent, clip),
+        _ => unreachable!(),
+    }
+}
+
+fn sampled<const Q: i32>(
+    dst: &mut Surface,
+    gfx: &Graphics,
+    v: [Vertex; 3],
+    mat: Material,
+    transparent: bool,
+    clip: Clip,
+) {
     let stride = dst.stride();
     let [a, b, c] = v;
-    let x0 = clip.left.max(a.x.min(b.x).min(c.x));
-    let x1 = (clip.right - 1).min(a.x.max(b.x).max(c.x));
-    let y0 = clip.top.max(a.y.min(b.y).min(c.y));
-    let y1 = (clip.bottom - 1).min(a.y.max(b.y).max(c.y));
+    let (bx, by) = dst.grid.bias;
+    // Invert source = floor(4 * (pixel + bias) / Q) for a half-open run.
+    let first = |p: i32| (p * Q + 3).div_euclid(4);
+    let x0 = clip.left.max(first(a.x.min(b.x).min(c.x)) - bx);
+    let x1 = clip.right.min(first(a.x.max(b.x).max(c.x) + 1) - bx) - 1;
+    let y0 = clip.top.max(first(a.y.min(b.y).min(c.y)) - by);
+    let y1 = clip.bottom.min(first(a.y.max(b.y).max(c.y) + 1) - by) - 1;
     let area = edge(a, b, c.x, c.y);
     if x0 > x1 || y0 > y1 || area == 0 {
         return;
@@ -134,9 +170,12 @@ pub(super) fn triangle(
     };
     let delta = |values| dot(values, dp, dq, -dp - dq);
     let (du, dv, dl) = (delta(us), delta(vs), delta(lights));
+    let sx = (x0 + bx) * 4 / Q;
     for y in y0..=y1 {
-        let mut p = edge(b, c, x0, y) * sign;
-        let mut q = edge(c, a, x0, y) * sign;
+        let sy = (y + by) * 4 / Q;
+        let mut p = edge(b, c, sx, sy) * sign;
+        let mut q = edge(c, a, sx, sy) * sign;
+        let mut phase = (x0 + bx) * 4 % Q;
         let start = |values| dot(values, p, q, area - p - q);
         let (mut u, mut v, mut light) = (start(us), start(vs), start(lights));
         let row = &mut dst[y as usize * stride..][..stride];
@@ -151,11 +190,19 @@ pub(super) fn triangle(
                     *pixel = gfx.shades[light * 256 + usize::from(index)];
                 }
             }
-            p += dp;
-            q += dq;
-            u += du;
-            v += dv;
-            light += dl;
+            let step = if 4 % Q == 0 {
+                4 / Q
+            } else {
+                phase += 4;
+                let step = phase / Q;
+                phase %= Q;
+                step
+            };
+            p += dp * step;
+            q += dq * step;
+            u += du * i64::from(step);
+            v += dv * i64::from(step);
+            light += dl * i64::from(step);
         }
     }
 }

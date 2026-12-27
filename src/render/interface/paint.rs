@@ -141,7 +141,18 @@ impl Interface {
                         let center = camera.selected(run.world(), net);
                         let pos = minimap::Minimap::marker(run.world(), area, center);
                         if let Some(marker) = gfx.shape(23) {
-                            desk.clipped_sprite(marker, area, pos, 128);
+                            // At original scale keep the Gold marker until the
+                            // pointer enters the chart. The interactive outline
+                            // uses the installed marker's own palette index.
+                            if camera.zoom() == crate::render::Zoom::ORIGINAL
+                                && !self.mouse.is_some_and(|p| area.contains(p))
+                            {
+                                desk.clipped_sprite(marker, area, pos, 128);
+                            } else if let Some(&color) =
+                                marker.spans.iter().find_map(|s| s.pixels.first())
+                            {
+                                minimap::Minimap::outline(desk.dst, area, run, camera, color);
+                            }
                         }
                     }
                 }
@@ -273,8 +284,26 @@ impl Desk<'_> {
     }
     fn markers(&mut self, camera: Camera, net: &Network) {
         let world = net.base.world;
-        let screen = |n| camera.screen(world, net, n);
-        let draft = self.ui.visible_draft(net);
+        let ui = self.ui;
+        let screen = |n| camera.local(world, net, n);
+        self.dst.grid = camera.viewport().1;
+        let (w, h) = self.dst.grid.extent(self.dst.size);
+        let copies = |at: i32, period: i32, edge: i32| {
+            let first = (at + 56).rem_euclid(period) - 56;
+            (first..edge + 56).step_by(period as usize)
+        };
+        let mut mark = |id, (x, y): Point| {
+            if camera.zoom() == super::super::Zoom::ORIGINAL {
+                self.slot(id, (x, y));
+                return;
+            }
+            for px in copies(x, world.width() * super::super::STEP_X, w) {
+                for py in copies(y, world.height() * super::super::STEP_Y, h) {
+                    self.slot(id, (px, py));
+                }
+            }
+        };
+        let draft = ui.visible_draft(net);
         if let Some(draft) = draft {
             let here = draft.tip();
             let (x, y) = screen(here);
@@ -292,41 +321,35 @@ impl Desk<'_> {
                     60 + rise.min(3)
                 } as usize;
                 match step {
-                    Step::Back => self.slot(67, (u, v)),
-                    Step::Extend => self.slot(grade, (u, v)),
+                    Step::Back => mark(67, (u, v)),
+                    Step::Extend => mark(grade, (u, v)),
                     Step::Join(_) | Step::Split(_) => {
-                        self.slot(grade, ((x + u) / 2, (y + v) / 2));
-                        self.slot(20, (u, v));
+                        mark(grade, Camera::road_midpoint(world, (x, y), (u, v)));
+                        mark(20, (u, v));
                     }
                 }
             }
-            self.slot(21, (x, y));
-        } else if let Some(menu) = self
-            .ui
-            .activity()
-            .and_then(|i| self.ui.desktop.stack[i].context())
-        {
-            self.slot(20, screen(menu.node));
+            mark(21, (x, y));
+        } else if let Some(menu) = ui.activity().and_then(|i| ui.desktop.stack[i].context()) {
+            mark(20, screen(menu.node));
         }
-        if let Some(p) = self
-            .ui
+        if let Some(p) = ui
             .mouse
-            .filter(|&p| field(self.ui.size, p) && !self.ui.desktop.covers(p) && !self.ui.right)
+            .filter(|&p| field(ui.size, p) && !ui.desktop.covers(p) && !ui.right)
         {
             let node = camera.pick(
                 world,
                 net,
-                self.ui
-                    .world_mouse
-                    .unwrap_or_else(|| self.ui.layout.screen(p)),
+                ui.world_mouse.unwrap_or_else(|| ui.layout.screen(p)),
             );
             let cursor = if draft.is_none() {
                 Aid::at(net, node).map(Aid::cursor)
             } else {
                 None
             };
-            self.slot(cursor.unwrap_or(22), screen(node));
+            mark(cursor.unwrap_or(22), screen(node));
         }
+        self.dst.grid = Default::default();
     }
 
     // Only layout rectangles wholly inside the fixed desktop reach these helpers.
@@ -702,6 +725,7 @@ pub(super) fn desktop_mask(art: &InterfaceArt, size: Resolution) -> Shape {
         }
     }
     Shape {
+        scales: Default::default(),
         height: size.h as usize,
         hot_y: 0,
         spans,

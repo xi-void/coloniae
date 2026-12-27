@@ -13,6 +13,37 @@ fn root() -> PathBuf {
 }
 
 #[test]
+fn construction_cuts_hide_unbuilt_pixels_and_shadows_before_scaling() {
+    for shadow in [false, true] {
+        let row = |x, y, color| Span {
+            x,
+            y,
+            len: 1,
+            pixels: if shadow { Vec::new() } else { vec![color] },
+        };
+        let shape = Shape {
+            scales: Default::default(),
+            height: 4,
+            hot_y: 4,
+            spans: vec![row(0, -2, 128), row(8, -1, 42)],
+        };
+        for zoom in Zoom::ALL {
+            let mut dst = Surface::new(Resolution::VGA, 0);
+            dst.grid.zoom = zoom;
+            for percent in [0, 1, 24] {
+                blit_part(&mut dst, &shape, 40, 40, &[1; 256], percent);
+                assert_eq!(dst.sprites, 0);
+            }
+            blit_part(&mut dst, &shape, 40, 40, &[1; 256], 25);
+            let at =
+                |x, y| (zoom.scale(40 + y) as usize * dst.stride()) + zoom.scale(40 + x) as usize;
+            assert_eq!(dst[at(0, -2)], 0);
+            assert_eq!(dst[at(8, -1)], if shadow { 1 } else { 42 });
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires German Gold game files"]
 fn paired_smoke_flames_and_ash_art_for_every_terrain_set() {
     let n = Node { x: 4, y: 7 };
@@ -450,5 +481,141 @@ fn clipped_scanlines_match_direct_barycentric_sampling() {
                 }
             }
         }
+    }
+}
+
+#[test]
+#[ignore = "installed Gold art and map"]
+fn zoom_integer_replication_and_reduced_sprite_coverage() {
+    let dir = root();
+    let map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let size = Resolution::ALL[1];
+    let g = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let mut scene = Renderer::with_resolution(&map.world, &g, size);
+    let at = Camera::at(&map.world, map.start.unwrap()).with_resolution(size);
+    let original = scene.draw(at, 2, 3).to_vec();
+    let enlarged = scene.draw(at.with_zoom(Zoom::ALL[5]), 2, 3);
+    for y in 0..600 {
+        for x in 0..800 {
+            assert_eq!(
+                enlarged[y * 800 + x],
+                original[(150 + y / 2) * 800 + 200 + x / 2]
+            );
+        }
+    }
+
+    // Sprite masks alone, excluding empty slots. Compare the nearest
+    // texel at each hotspot-relative sample against all covered footprints.
+    let shapes: Vec<_> = (0..3200)
+        .filter_map(|i| g.shape(i))
+        .chain((0..500).filter_map(|i| flags.shape(i)))
+        .filter(|s| !s.spans.is_empty())
+        .collect();
+    for z in Zoom::ALL[..3].iter().copied() {
+        let start = std::time::Instant::now();
+        let mut missed = 0;
+        let mut nearest = 0;
+        let sampled = |p: i32| (z.scale(p) * 4).div_euclid(z.quarters()) == p;
+        for s in &shapes {
+            let count: usize = s
+                .spans
+                .iter()
+                .filter(|r| sampled(r.y))
+                .map(|r| (r.x..r.x + r.len as i32).filter(|&x| sampled(x)).count())
+                .sum();
+            missed += usize::from(count == 0);
+            nearest += count;
+        }
+        let plain = start.elapsed();
+        let start = std::time::Instant::now();
+        let covered = || {
+            shapes
+                .iter()
+                .map(|s| {
+                    let scaled = s.at_zoom(z);
+                    assert!(!scaled.is_empty());
+                    scaled.iter().map(|r| r.len).sum::<usize>()
+                })
+                .sum::<usize>()
+        };
+        let pixels = covered();
+        let cold = start.elapsed();
+        let start = std::time::Instant::now();
+        assert_eq!(covered(), pixels);
+        eprintln!("{z:?} {} shapes nearest {nearest} pixels {missed} empty {plain:?}, covered {pixels} cold {cold:?}, warm {:?}",shapes.len(),start.elapsed());
+    }
+}
+
+#[test]
+#[ignore = "installed Gold artwork"]
+fn zoom_return_rebuilds_construction_demolition_and_grade() {
+    use crate::{
+        logistics::BuildingKind,
+        sim::replay::{Command, Stamp},
+        world::{Ground, WorldRules},
+    };
+    let root = root();
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let mut world = World::new(32, 32).unwrap();
+    let rules = WorldRules::uniform_fixture(Ground::Meadow);
+    let at = Node { x: 22, y: 16 };
+    let mut run = Replay::with_hq(
+        &mut world,
+        &rules,
+        Node { x: 16, y: 16 },
+        GoldStart::load(&root, Stock::High).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let size = Resolution::VGA;
+    let camera = Camera::at(run.world(), at)
+        .with_resolution(size)
+        .with_zoom(Zoom::ALL[0]);
+    let other = camera.with_zoom(Zoom::ORIGINAL);
+    let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+    let mut previous = Vec::new();
+    for tick in 0..=2 {
+        if tick > 0 {
+            let cmd = if tick == 1 {
+                Command::Found {
+                    player: 0,
+                    at,
+                    kind: BuildingKind::Woodcutter,
+                }
+            } else {
+                Command::Demolish {
+                    at,
+                    entrance: run.logistics().unwrap().building_at(at).unwrap().flag,
+                    remove_flag: false,
+                }
+            };
+            run.schedule(Stamp { tick, sequence: 0 }, cmd).unwrap();
+            run.step();
+        }
+        assert_eq!(
+            run.logistics().unwrap().building_at(at).is_some(),
+            tick == 1
+        );
+        let mut cold = Renderer::with_resolution(run.world(), &gfx, size);
+        let pixels = scene.draw_settlement(camera, 0, &run, &flags, &workers);
+        assert!(pixels == cold.draw_settlement(camera, 0, &run, &flags, &workers));
+        assert!(pixels != previous);
+        previous = pixels.to_vec();
+        scene.draw_settlement(other, 0, &run, &flags, &workers);
+        assert_eq!(scene.recent.bytes(), size.size().0 * size.size().1);
+    }
+    let mut net = Network::from_queries(run.network().queries());
+    for height in [3, 0] {
+        net.survey(at, height);
+        let mut cold = Renderer::with_resolution(run.world(), &gfx, size);
+        assert!(
+            scene.draw_roads(camera, 0, 0, &net, &flags)
+                == cold.draw_roads(camera, 0, 0, &net, &flags)
+        );
+        assert_eq!(scene.recent.bytes(), 0);
+        scene.draw_roads(other, 0, 0, &net, &flags);
     }
 }

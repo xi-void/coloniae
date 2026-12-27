@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     assets::{FlagSprites, Graphics, InterfaceArt, Map, Mission, Workers},
     logistics::campaign::{FreeConfig, Order},
-    render::{Camera, Interface, Renderer, Resolution},
+    render::{Camera, Interface, Renderer, Resolution, Zoom},
     sim::{Pacer, TICK},
 };
 use minifb::{Key, MouseMode, Window, WindowOptions};
@@ -12,6 +12,8 @@ use s2_gl_present::Pixels;
 use std::path::Path;
 #[path = "pump.rs"]
 mod pump;
+#[path = "render_profile.rs"]
+mod render_profile;
 #[path = "viewport.rs"]
 mod viewport;
 use viewport::Scaling;
@@ -90,10 +92,18 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
             .map(|l| l.workers().count())
             .collect::<Vec<_>>()
     );
+    let zooms = std::env::var("S2_ZOOMS")
+        .unwrap_or_else(|_| if case == "jump" { "25" } else { "100" }.to_owned());
+    let gpu_timing = std::env::var_os("S2_GPU_TIME").is_some();
+    let cache_start = Renderer::with_resolution(run.world(), &gfx, size).counters()[4];
     let rates = std::env::var("S2_RATES").unwrap_or_default();
     let trace = std::env::var_os("S2_TRACE_FRAMES").is_some();
     let trace_cpu = std::env::var_os("S2_TRACE_CPU").is_some();
-    for rate in [0, 1, 2, 4, 8, 16] {
+    let conditions = zooms.split(',').flat_map(|z| {
+        let zoom = Zoom::try_from(z.parse::<u16>().unwrap()).unwrap();
+        [0, 1, 2, 4, 8, 16].map(|rate| (zoom, rate))
+    });
+    for (zoom, rate) in conditions {
         if !rates.is_empty() && !rates.split(',').any(|r| r.parse() == Ok(rate)) {
             continue;
         }
@@ -103,8 +113,11 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
             .resume(run)
             .unwrap();
         assert_eq!(checkpoint, run.checkpoint());
+        eprintln!("ZOOM {}", u16::from(zoom));
         let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
-        let mut camera = Camera::at_site(run.world(), run.network(), at).with_resolution(size);
+        let mut camera = Camera::at_site(run.world(), run.network(), at)
+            .with_resolution(size)
+            .with_zoom(zoom);
         let mut ui = Interface::with_resolution(InterfaceArt::load(root, &gfx).unwrap(), size);
         ui.set_ui_scale(crate::render::UiScale::Auto);
         match case {
@@ -145,10 +158,24 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
         let mut start = last;
         let mut previous = last;
         let mut cpu = 0.;
+        let sequence: &[usize] = match case {
+            "sweep" => &[2, 1, 0, 1, 2, 3],
+            "jump" => &[5, 0],
+            _ => &[],
+        };
+        let mut transitions = Vec::with_capacity(count);
+        let mut due_frames = 0;
         let mut events = 0;
         for i in 0..(count + 12) {
             assert!(window.is_open());
             if i == 12 {
+                if gpu_timing {
+                    output
+                        .gpu
+                        .as_mut()
+                        .expect("requested GPU timing")
+                        .time_frames(count);
+                }
                 cpu = cpu_ms();
                 start = Instant::now();
                 last = start;
@@ -172,6 +199,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                     false
                 });
                 debt = debt.max(pacer.due());
+                due_frames += usize::from(pacer.due() > 0);
             }
             if matches!(
                 case,
@@ -183,8 +211,21 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
                     | "load-pan"
                     | "course-pan"
             ) {
-                camera.pan(run.world(), 7, 0);
+                camera.pan_screen(run.world(), 7, 0);
             }
+            let transition = (!sequence.is_empty() && i >= 12 || case == "zoom" && i % 6 == 0)
+                .then(|| {
+                    let started = Instant::now();
+                    let next = if !sequence.is_empty() {
+                        Zoom::ALL[sequence[(i - 12) % sequence.len()]]
+                    } else if i % 12 == 0 {
+                        zoom.step(zoom != Zoom::ALL[Zoom::ALL.len() - 1])
+                    } else {
+                        zoom
+                    };
+                    camera.zoom_at(run.world(), next, size.center());
+                    started
+                });
             let view = viewport::Viewport::new(size, window.get_size(), Scaling::Sharp);
             if i == 10 {
                 eprintln!("client {:?} center {:?}", view.window, view.center());
@@ -220,6 +261,9 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
             };
             let end = Instant::now();
             if i >= 12 {
+                if let Some(t) = transition {
+                    transitions.push((end - t).as_nanos());
+                }
                 if trace_cpu {
                     cpu_frames.push((
                         cpu_draw - cpu_start,
@@ -244,7 +288,33 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
         }
         let secs = start.elapsed().as_secs_f64();
         let util = (cpu_ms() - cpu) / secs / 10.;
-        if trace_cpu {
+        let gpu = if gpu_timing {
+            let (ns, upload) = output.gpu.as_mut().unwrap().finish_timings();
+            eprintln!(
+                "STAGES {case} {} {rate} {} {} {} {} {}",
+                u16::from(zoom),
+                upload.iter().sum::<u64>(),
+                ns.iter().sum::<u64>(),
+                proc_value("/proc/self/status", "VmHWM:"),
+                transitions.first().copied().unwrap_or_default(),
+                transitions.iter().skip(sequence.len()).sum::<u128>()
+            );
+            assert_eq!(ns.len(), count);
+            ns
+        } else {
+            Vec::new()
+        };
+        let [tiles, sprites, buffers, view_bytes, assets] = scene.counters();
+        let mean = |ns: u64| ns as f64 / count as f64 / 1e6;
+        let sim = mean(cpu_ticks.iter().map(|t| t.1).sum());
+        let paint = mean(cpu_frames.iter().map(|t| t.1).sum());
+        let gpu_ms = mean(gpu.iter().sum());
+        let swap = mean(present.iter().sum::<u128>() as u64);
+        if !sequence.is_empty() {
+            eprintln!("SWITCH {case} {rate} {transitions:?}");
+        }
+        transitions.sort_unstable();
+        if trace_cpu && trace {
             eprintln!("CPU case rate frame sim_ui_ns draw_ns submit_ns");
             for (i, (work, paint, show)) in cpu_frames.into_iter().enumerate() {
                 eprintln!("CPU {case} {rate} {i} {work} {paint} {show}");
@@ -271,6 +341,16 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
         let low = 1e9 * slow.len() as f64 / slow.iter().sum::<u128>() as f64;
         let fps = count as f64 / secs;
         let rss = proc_value("/proc/self/status", "VmRSS:");
+        if trace_cpu && gpu_timing {
+            let low01 = &frames[count - count.div_ceil(1000)..];
+            let low01 = 1e9 * low01.len() as f64 / low01.iter().sum::<u128>() as f64;
+            let over = |limit| frames.iter().filter(|&&t| t > limit).count();
+            let (w, h) = size.size();
+            eprintln!("MEASURE {w}x{h},{case},{},{rate},{count},{fps:.2},{low:.2},{low01:.2},{:.3},{:.3},{:.3},{:.3},{},{},{},{sim:.4},{paint:.4},{gpu_ms:.4},{swap:.4},{tiles},{sprites},{buffers},{view_bytes},{},{rss},{due_frames},{debt},{},{},{:.3},{:.3}",
+            u16::from(zoom),quantile(&frames,50),quantile(&frames,95),quantile(&frames,99),quantile(&frames,100),
+            over(16_670_000),over(25_000_000),over(33_330_000),assets-cache_start,pacer.due(),transitions.len(),
+            quantile(&transitions,50),quantile(&transitions,95));
+        }
         eprintln!(
             "FRAME {case} {rate} {fps:.2} {low:.2} {:.3} {:.3} {:.3} {:.3} {} \
              {:.4} {:.4} {:.4} {:.4} {debt} {} {util:.1} {rss} {:.3} {:.3} {:.3} {events}",
@@ -345,9 +425,11 @@ fn frame_matrix() {
             &mut window,
         );
     }
-    if ["medium", "windows", "labels", "aid", "pan", "build"]
-        .into_iter()
-        .any(wanted)
+    if [
+        "medium", "windows", "labels", "aid", "pan", "build", "zoom", "sweep", "jump",
+    ]
+    .into_iter()
+    .any(wanted)
     {
         let mut m = Map::load(&root.join(ECONOMY_MAP)).unwrap();
         let at = m.start.unwrap();
@@ -359,15 +441,30 @@ fn frame_matrix() {
         for _ in 0..30000 {
             run.step();
         }
-        for case in ["medium", "pan", "windows", "aid", "labels"] {
+        for case in [
+            "medium", "pan", "windows", "aid", "labels", "zoom", "sweep", "jump",
+        ] {
             if wanted(case) {
                 bench(root, case, &run, m.set, at, &mut window);
             }
         }
     }
+    if wanted("frontier") {
+        let spec = Mission::load(root, 5).unwrap();
+        let mut m = Map::load(&root.join(spec.path())).unwrap();
+        let run = crate::logistics::campaign::Campaign::display_frontier(
+            &mut m.world,
+            &rules,
+            spec,
+            stock.clone(),
+        );
+        let at = run.logistics().unwrap().depot().position;
+        bench(root, "frontier", &run, m.set, at, &mut window);
+    }
     for (case, variable) in [
         ("combat", "S2_DISPATCH_SAVE"),
         ("siege", "S2_SIEGE_SAVE"),
+        ("maritime", "S2_WATER_SAVE"),
         ("campaign-pan", "S2_PAN_SAVE"),
         ("minimap-pan", "S2_PAN_SAVE"),
         ("ship-pan", "S2_PAN_SAVE"),
@@ -393,6 +490,11 @@ fn frame_matrix() {
         )
         .unwrap();
         let mut run = save.resume(&base).unwrap();
+        if case == "maritime" {
+            let at = run.campaign().unwrap().ships()[0].position();
+            bench(root, case, &run, m.set, at, &mut window);
+            continue;
+        }
         if case == "siege" {
             // Warm up outside the measured interval. Start all rates at
             // the first visible frame of the same airborne stone.

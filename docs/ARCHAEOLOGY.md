@@ -2048,3 +2048,35 @@ can return the selected road without materializing unused successors.
 The [audit](M015_5_PATHFINDING_AUDIT.md) compares these choices with native
 paths, saves and pixel output. Exact DOS frame cadence and input-to-photon
 latency remain unresolved.
+
+## M015.6 · World view and input
+
+**Verified original behavior.** The reconstruction's `game/mapview.cpp:964–1063`
+normalizes the staggered grid and searches three columns across twenty
+rows by wrapped squared distance, including the masked height. The first
+tie wins. `game/desktop.cpp:622–631,866–875` routes arrow scrolling.
+`game/minimap.cpp:381–429` places the view sprite by center node and
+refreshes four rows per step. See [Landkarte](M013_GOLD_MINIMAP.md) for
+independent per-axis projection and the window's own size control. The
+installed German `DATA/TXT2/KEYS.GER` reserves Z for a window and plus/minus
+for Post. The native document viewer consumes page keys first.
+
+**Intentional engineering deviation.** [Camera zoom](M015_6_CAMERA_ZOOM.md)
+is a host feature. No DOS claim is made for cursor anchoring, the six
+magnifications or the variable outline. The 100% pixel control is the
+M015.5 native client. No new DOS captures were needed for this comparison.
+
+**Verified original behavior.** The drawing stages relevant to the
+[profile](M015_6_RENDERING_PROFILE.md) are `game/mapview.cpp` at
+`DrawTile` (350), `DrawObjects` (1266) and `DrawOverlay` (1624–1652).
+The native filter preserves the projected traversal and overlay order.
+The terrain history and sparse candidate checks are independent engineering
+choices. [Widelands](M015_6_WIDELANDS_COMPARISON.md) supplies secondary
+evidence for the cost of field traversal and resource reuse only.
+
+**Verified original behavior.** `game/mapdraw.cpp:560–596` computes the
+height of the visible part separately for a building and its shadow.
+Zero rows draw nothing. The hull in `game/mapview.cpp:1146–1152` also
+grows from the bottom. Both pass a source row range to `DrawPart`
+(`game/bob.cpp:236`). The native reduction therefore excludes hidden
+rows before choosing a palette index at the construction boundary.

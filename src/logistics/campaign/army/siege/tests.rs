@@ -405,6 +405,60 @@ fn demolition_and_removing_the_flag_do_not_cancel_a_saved_shot() {
     });
 }
 
+impl Campaign {
+    pub(crate) fn display_frontier<'a>(
+        world: &'a mut World,
+        rules: &'a WorldRules,
+        mission: Mission,
+        stock: GoldStart,
+    ) -> Replay<'a> {
+        use crate::sim::replay::{Command, Stamp};
+        let (net, l, c, _, _) = Self::controlled_frontier(world, rules, mission, stock);
+        let mut run = Replay::prepared(net, l, 0).with_test_campaign(c);
+        for tick in 1..=66 {
+            if run.campaign().unwrap().diary().is_some() {
+                run.schedule(
+                    Stamp { tick, sequence: 0 },
+                    Command::Campaign(Order::Continue),
+                )
+                .unwrap();
+            }
+            run.step();
+        }
+        let c = run.campaign().unwrap();
+        assert!(c.diary().is_none() && c.projectiles(66).next().is_some());
+        run
+    }
+
+    /// Share the installed Roman V test position with the display benchmark.
+    fn controlled_frontier<'a>(
+        world: &'a mut World,
+        rules: &'a WorldRules,
+        mission: Mission,
+        stock: GoldStart,
+    ) -> (Network<'a>, Logistics, Self, FlagId, Node) {
+        let (mut net, mut l, mut c) = Campaign::start(world, rules, mission, stock).unwrap();
+        let w = net.base.world;
+        let hq = l.depot.position;
+        // Use legal building plots on the installed map, then arrange a
+        // change of hands without waiting for a full campaign playthrough.
+        let at = fields::nearby(w, hq, 5)
+            .find(|&n| l.plan_site(&net, 0, n, BuildingKind::Catapult).is_ok())
+            .unwrap();
+        let gate = gun(&mut net, &mut l, at, 1);
+        let enemy = fields::nearby(w, hq, 9)
+            .filter(|&n| distance(w, at, n) <= 12 && distance(w, at, n) >= 6)
+            .find(|&n| l.plan_site(&net, 0, n, BuildingKind::Barracks).is_ok())
+            .unwrap();
+        staffed_site(&mut net, &mut l, enemy, BuildingKind::Barracks);
+        c.borders(&mut net, &mut l);
+        c.transfer_post(&mut net, &mut l, enemy, 0, 1, 1);
+        c.borders(&mut net, &mut l);
+        assert_eq!(net.queries().owner(enemy), Some(1));
+        (net, l, c, gate, enemy)
+    }
+}
+
 #[test]
 #[ignore = "German Gold Roman V with a controlled frontier"]
 fn im_oedland_firing_at_a_captured_post_releases_its_claim() {
@@ -414,30 +468,14 @@ fn im_oedland_firing_at_a_captured_post_releases_its_claim() {
     assert!(mission.path().ends_with("MISS204.WLD"));
     let mut map = Map::load(&root.join(mission.path())).unwrap();
     let rules = WorldRules::load(&root).unwrap();
-    let (mut net, mut l, mut c) = Campaign::start(
+    let (mut net, mut l, mut c, gate, enemy) = Campaign::controlled_frontier(
         &mut map.world,
         &rules,
         mission,
         GoldStart::load(&root, Stock::Normal).unwrap(),
-    )
-    .unwrap();
-    let w = net.base.world;
+    );
     let hq = l.depot.position;
-    // Use legal building plots on the installed map, then arrange a
-    // change of hands without waiting for a full campaign playthrough.
-    let at = fields::nearby(w, hq, 5)
-        .find(|&n| l.plan_site(&net, 0, n, BuildingKind::Catapult).is_ok())
-        .unwrap();
-    let gate = gun(&mut net, &mut l, at, 1);
-    let enemy = fields::nearby(w, hq, 9)
-        .filter(|&n| distance(w, at, n) <= 12 && distance(w, at, n) >= 6)
-        .find(|&n| l.plan_site(&net, 0, n, BuildingKind::Barracks).is_ok())
-        .unwrap();
-    staffed_site(&mut net, &mut l, enemy, BuildingKind::Barracks);
-    c.borders(&mut net, &mut l);
-    c.transfer_post(&mut net, &mut l, enemy, 0, 1, 1);
-    c.borders(&mut net, &mut l);
-    assert_eq!(net.queries().owner(enemy), Some(1));
+    let at = l.building(gate).unwrap().position;
     let garrison = &c.rivals[0].economy;
     let id = garrison.building_at(enemy).unwrap().assigned.unwrap();
     let job = garrison.workers[&id].job;
@@ -716,4 +754,68 @@ fn siege_volley_cost() {
             eprintln!("count={count} enemy={enemy} median_ns_search_flight_per_tick_impact_with_borders={median:?}");
         })
     }
+}
+
+#[test]
+#[ignore = "installed Roman V frontier and graphics"]
+fn zoom_return_reveals_terrain_in_inactive_views() {
+    use crate::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
+    use crate::render::{Camera, Interface, Renderer, Resolution, Zoom};
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mission = Mission::load(&root, 5).unwrap();
+    let mut map = Map::load(&root.join(mission.path())).unwrap();
+    let gfx = Graphics::load(&root, map.set).unwrap();
+    let flags = FlagSprites::load(&root, map.set).unwrap();
+    let art = Workers::load(&root, &gfx, &flags).unwrap();
+    let (net, l, mut c, _, _) = Campaign::controlled_frontier(
+        &mut map.world,
+        gfx.rules(),
+        mission,
+        GoldStart::load(&root, Stock::Normal).unwrap(),
+    );
+    let world = net.base.world;
+    let at = fields::nearby(world, l.depot.position, 24)
+        .find(|&n| !c.seen(n))
+        .unwrap();
+    let size = Resolution::VGA;
+    let camera = Camera::at(world, at)
+        .with_resolution(size)
+        .with_zoom(Zoom::ALL[1]);
+    let mut scene = Renderer::with_resolution(world, &gfx, size);
+    let before = Replay::prepared(Network::from_queries(net.queries()), l.clone(), 0)
+        .with_test_campaign(c.clone());
+    let hidden = scene
+        .draw_settlement(camera, 0, &before, &flags, &art)
+        .to_vec();
+    scene.draw_settlement(camera.with_zoom(Zoom::ORIGINAL), 0, &before, &flags, &art);
+    c.domain.reveal(&net, fields::nearby(world, at, 4));
+    // Branch from the same tick, revealing an equal number of distant
+    // fields. A count alone cannot identify fog in independent snapshots.
+    let mut branch = before.campaign().unwrap().clone();
+    let added = c.explored_count() - branch.explored_count();
+    let away = world.wrap(Node {
+        x: at.x + world.width() / 2,
+        y: at.y,
+    });
+    branch.domain.reveal(
+        &net,
+        fields::nearby(world, away, 24)
+            .filter(|&n| !c.seen(n))
+            .take(added),
+    );
+    assert_eq!(branch.explored_count(), c.explored_count());
+    let alternate = Replay::prepared(Network::from_queries(net.queries()), l.clone(), 0)
+        .with_test_campaign(branch);
+    let after = Replay::prepared(Network::from_queries(net.queries()), l, 0).with_test_campaign(c);
+    let pixels = scene.draw_settlement(camera, 0, &after, &flags, &art);
+    let mut cold = Renderer::with_resolution(world, &gfx, size);
+    assert!(pixels != hidden && pixels == cold.draw_settlement(camera, 0, &after, &flags, &art));
+
+    scene.draw_settlement(camera.with_zoom(Zoom::ORIGINAL), 0, &after, &flags, &art);
+    let ui = Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+    let mut fresh = Renderer::with_resolution(world, &gfx, size);
+    assert!(
+        scene.draw_play(camera, 0, &alternate, &flags, &art, &ui)
+            == fresh.draw_play(camera, 0, &alternate, &flags, &art, &ui)
+    );
 }

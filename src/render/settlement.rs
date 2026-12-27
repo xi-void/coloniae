@@ -45,6 +45,8 @@ pub(super) fn border(
 
 impl Painter<'_> {
     pub fn headquarters(&mut self, x: i32, y: i32, l: &Logistics, art: &Workers) {
+        #[cfg(test)]
+        let _profile = super::probe::time("headquarters");
         let open = l.depot().door_open();
         for slot in [251, 250, 254] {
             if slot != 254 || open {
@@ -130,6 +132,8 @@ impl Painter<'_> {
         defense: Option<Defense>,
         crossing: bool,
     ) {
+        #[cfg(test)]
+        let _profile = super::probe::time("site");
         let number = l.picture(b.kind);
         let base = 250 + 5 * number;
         let anchors = &art.sites[self.flags.nation][b.kind as usize];
@@ -295,7 +299,7 @@ impl Painter<'_> {
         }
     }
     pub(super) fn script(&mut self, art: &Workers, step: crate::assets::PoseStep, x: i32, y: i32) {
-        if step.sound != 0 && self.dst.size.contains((x, y)) {
+        if step.sound != 0 && self.dst.size.contains(self.dst.grid.pixel((x, y))) {
             self.cues.push((self.node, step.sound, step.phase));
         }
         let at = (x + i32::from(step.dx), y + i32::from(step.dy));
@@ -424,6 +428,8 @@ impl Painter<'_> {
         (mut x, mut y): (i32, i32),
         substep: u8,
     ) {
+        #[cfg(test)]
+        let _profile = super::probe::time("worker");
         if matches!(w.duty, Duty::Workplace(_, Task::Inside | Task::Builder)) {
             return;
         }
@@ -468,7 +474,7 @@ impl Painter<'_> {
                 &self.gfx.shadow,
                 self.color,
             );
-            if stroke == 1 && self.dst.size.contains((x, y)) {
+            if stroke == 1 && self.dst.size.contains(self.dst.grid.pixel((x, y))) {
                 self.cues.push((self.node, 34, 1));
             }
             if let Some(ware) = cargo {

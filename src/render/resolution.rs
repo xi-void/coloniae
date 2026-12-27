@@ -39,8 +39,10 @@ impl Default for Resolution {
 }
 
 /// Keep pitch and bounds with the indexed pixels used by all drawing paths.
-#[derive(PartialEq)]
 pub(super) struct Surface {
+    #[cfg(test)]
+    pub sprites: usize,
+    pub grid: super::camera::Grid,
     pub size: Resolution,
     pixels: Vec<u8>,
     pub coverage: Vec<u8>,
@@ -49,6 +51,9 @@ impl Surface {
     pub fn new(size: Resolution, color: u8) -> Self {
         Self {
             size,
+            #[cfg(test)]
+            sprites: 0,
+            grid: Default::default(),
             coverage: Vec::new(),
             pixels: vec![color; (size.w * size.h) as usize],
         }
@@ -76,5 +81,12 @@ impl std::ops::Deref for Surface {
 impl std::ops::DerefMut for Surface {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.pixels
+    }
+}
+
+#[cfg(test)]
+impl PartialEq for Surface {
+    fn eq(&self, other: &Self) -> bool {
+        self.size == other.size && self.pixels == other.pixels && self.coverage == other.coverage
     }
 }

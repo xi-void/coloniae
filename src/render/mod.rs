@@ -1,4 +1,4 @@
-//! Indexed terrain is cached for the current camera. Only presentation
+//! Indexed terrain is cached by camera. Only presentation
 //! receives a frame phase. Rendering never receives mutable simulation state.
 mod camera;
 mod resolution;
@@ -9,18 +9,23 @@ pub use interface::{
     Aid, AudioSettings, FileAction, FileDialog, FileEntry, FileMode, HostRequest, Interface,
     Interval, StartAction, StartScreen, Startup, UiScale, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
 };
+mod occupancy;
 mod overlay;
+#[cfg(test)]
+pub(crate) mod probe;
 mod projectiles;
 mod raster;
 mod roads;
 mod settlement;
+mod sprites;
+mod terrain_cache;
 use crate::{assets::Workers, sim::replay::Replay};
 
 use crate::assets::{Face, FlagSprites, Graphics, Shape, Span};
 use crate::roads::Network;
 use crate::world::{Direction::*, Layer, Node, Remains, World};
-pub use camera::Camera;
 use camera::{project, HEIGHT_SCALE, STEP_X, STEP_Y};
+pub use camera::{Camera, Zoom};
 use raster::{triangle, Clip, Vertex};
 
 pub const WIDTH: usize = 1024;
@@ -104,6 +109,8 @@ pub struct Renderer<'a> {
     last_view: Option<Camera>,
     sight: Option<usize>,
     terrain: Surface,
+    recent: terrain_cache::TerrainCache,
+    candidates: occupancy::Candidates,
     ground: Surface,
     tiles: Vec<roads::Tile>,
     styles: [Option<(usize, u8, u8)>; 7],
@@ -141,6 +148,8 @@ impl<'a> Renderer<'a> {
             last_view: None,
             sight: None,
             terrain: Surface::new(size, 0),
+            recent: Default::default(),
+            candidates: Default::default(),
             ground: Surface::new(size, 0),
             tiles: Vec::new(),
             styles: [None; 7],
@@ -157,6 +166,34 @@ impl<'a> Renderer<'a> {
             motion_substep: 0,
             max_lift: i32::from(highest) * HEIGHT_SCALE,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn counters(&self) -> [usize; 5] {
+        let bytes = |cap: usize, item: usize| cap * item;
+        let buffers = self.terrain.len() * 4 + self.pixels.len() * size_of::<u32>();
+        let caches = self.recent.bytes()
+            + self.candidates.capacity()
+            + bytes(
+                self.visible.capacity() + self.previous_tiles.capacity(),
+                size_of::<VisibleTile>(),
+            )
+            + bytes(self.tiles.capacity(), size_of::<roads::Tile>())
+            + bytes(self.object_tiles.capacity(), size_of::<usize>())
+            + bytes(self.projected.capacity(), size_of::<(Vertex, bool)>());
+        let clip = Clip::full(self.indexed.size).native(self.indexed.grid);
+        let tiles = self
+            .visible
+            .iter()
+            .filter(|t| t.seen.iter().any(|&v| v) && clip.intersects(t.corners))
+            .count();
+        [
+            tiles,
+            self.indexed.sprites + self.ground.sprites,
+            buffers,
+            caches,
+            sprites::CACHE_BYTES.get(),
+        ]
     }
 
     pub fn invalidate_language(&mut self) {
@@ -213,6 +250,11 @@ impl<'a> Renderer<'a> {
         ui: &Interface,
     ) -> &[u32] {
         self.live = None;
+        // Independent campaigns can have equally many explored fields in
+        // different places. Force the usual terrain and zoom invalidation.
+        if run.campaign().is_some() {
+            self.sight = None;
+        }
         ui.invalidate_minimap();
         self.draw_live(camera, palette_step, run, (flags, workers), ui, || None)
     }
@@ -269,8 +311,14 @@ impl<'a> Renderer<'a> {
         }
         // Keep the world and its cues intact. Repaint all interactive elements
         // including selection markers, the hand and hover state on every frame.
+        #[cfg(test)]
+        let _compose = probe::time("compose");
         self.desktop.copy_from_slice(&self.indexed);
+        #[cfg(test)]
+        drop(_compose);
         if run.logistics().is_some() {
+            #[cfg(test)]
+            let _interface = probe::time("interface");
             ui.draw(
                 &mut self.desktop,
                 self.gfx,
@@ -300,7 +348,15 @@ impl<'a> Renderer<'a> {
     ) {
         self.live = None;
         self.interpolating = false;
+        #[cfg(test)]
+        {
+            self.indexed.sprites = 0;
+        }
         let camera = camera.with_resolution(self.indexed.size);
+        let grid = camera.viewport().1;
+        use occupancy::{EDGE, OBJECT, ROAD, SITE, WORKER};
+        self.ground.grid = grid;
+        self.indexed.grid = grid;
         self.cues.clear();
         let economy = session.and_then(|(r, a)| r.logistics().map(|l| (l, a)));
         let campaign = session.and_then(|(r, _)| r.campaign());
@@ -331,12 +387,33 @@ impl<'a> Renderer<'a> {
             // Sight grows monotonically within a run. Loading starts a clean renderer.
             let sight = campaign.map(|c| c.explored_count());
             let changed = graded || self.sight != sight;
+            if changed {
+                self.recent.clear();
+            }
             if self.last_view != Some(camera) || changed {
-                self.paint_terrain(camera, campaign, changed);
+                let mut restored = false;
+                if let Some(old) = self.last_view.filter(|c| c.zoom() != camera.zoom()) {
+                    self.last_view = None;
+                    if !changed {
+                        #[cfg(test)]
+                        let _switch = probe::time("switch");
+                        restored = self.recent.switch(old, camera, &mut self.terrain);
+                        #[cfg(test)]
+                        probe::count(if restored { "hit" } else { "miss" });
+                    }
+                }
+                self.terrain.grid = grid;
+                if restored {
+                    self.project_tiles(camera, campaign);
+                } else {
+                    self.paint_terrain(camera, campaign, changed);
+                }
                 self.sight = sight;
                 self.tiles.clear();
                 self.last_view = Some(camera);
             }
+            self.candidates
+                .reset(self.world.width(), self.visible.len());
             if let Some((net, home)) = construction {
                 // DrawTile takes slot zero from the territorial owner's list.
                 // Free-game colors can differ from the compact owner IDs.
@@ -362,6 +439,18 @@ impl<'a> Renderer<'a> {
                     borders.map(|entry| entry.map(|(art, color)| (art.nation, art.set, color)));
                 let mut dirty = self.tiles.len() != self.visible.len() || styles != self.styles;
                 self.styles = styles;
+                #[cfg(test)]
+                let _road_inputs = probe::time("road_inputs");
+                // Sparse inputs are rebuilt from this frame, including a
+                // cleared object or former HQ. No revision or tick shortcut.
+                let map = &mut self.candidates;
+                map.mark(EDGE, net.state.edges.keys().copied());
+                map.mark(OBJECT, net.state.cleared_nodes());
+                map.mark(OBJECT, net.state.foreign.buildings.iter().copied());
+                for top in std::iter::once(&net.state).chain(rivals.iter().map(|&(t, _)| t)) {
+                    map.mark(ROAD, top.road_nodes());
+                    map.mark(ROAD | OBJECT, top.objects.keys().copied());
+                }
                 self.tiles
                     .resize(self.visible.len(), roads::Tile::default());
                 for (view, tile) in self.visible.iter().zip(&mut self.tiles) {
@@ -371,12 +460,15 @@ impl<'a> Renderer<'a> {
                         *tile = roads::Tile::default();
                         continue;
                     }
+                    let bits = map.at(n);
                     let mut byte = if preview {
                         net.preview_byte(n)
+                    } else if bits & ROAD == 0 {
+                        self.world.get(Layer::Roads, n)
                     } else {
                         net.road_byte(n)
                     };
-                    if byte == 0 {
+                    if byte == 0 && bits & ROAD != 0 {
                         for (top, _) in &rivals {
                             byte = top.road_byte_inner(n, 0);
                             if byte != 0 {
@@ -386,10 +478,12 @@ impl<'a> Renderer<'a> {
                     }
                     let mountain =
                         byte != 0 && (self.world.mountain_road(n) || net.mountain_surface(n));
-                    let edges = if economy.is_some() {
-                        q.border_edges(n)
-                    } else {
+                    let edges = if economy.is_none() {
                         0
+                    } else if bits & EDGE == 0 {
+                        self.world.get(Layer::Territory, n) & 0x70
+                    } else {
+                        q.border_edges(n)
                     };
                     let owner = if edges != 0 { q.owner(n) } else { None };
                     let next = roads::Tile {
@@ -401,7 +495,15 @@ impl<'a> Renderer<'a> {
                     dirty |= *tile != next;
                     *tile = next;
                 }
+                #[cfg(test)]
+                drop(_road_inputs);
                 if dirty {
+                    #[cfg(test)]
+                    {
+                        self.ground.sprites = 0;
+                    }
+                    #[cfg(test)]
+                    let _roads = probe::time("roads");
                     self.ground.copy_from_slice(&self.terrain);
                     for (view, tile) in self.visible.iter().zip(&self.tiles) {
                         let corners = view.corners;
@@ -434,6 +536,8 @@ impl<'a> Renderer<'a> {
                 self.indexed.copy_from_slice(&self.terrain);
             }
         }
+        #[cfg(test)]
+        let _collect = probe::time("collect");
         let mut fauna = std::collections::BTreeMap::new();
         if let Some((l, _)) = economy {
             for (id, a) in l.wildlife() {
@@ -507,6 +611,26 @@ impl<'a> Renderer<'a> {
                 note_door(at, motion);
             }
         }
+        // Interpolation changes offsets only. Bucket membership and
+        // topology remain the same for every fraction of this scene.
+        if !resample {
+            self.candidates.mark(WORKER, actors.keys().copied());
+            for side in economy
+                .map(|(l, _)| l)
+                .into_iter()
+                .chain(rivals.iter().map(|&(_, l)| l))
+            {
+                self.candidates.mark(
+                    SITE,
+                    std::iter::once(side.depot().position)
+                        .chain(side.buildings().map(|b| b.position)),
+                );
+            }
+        }
+        #[cfg(test)]
+        drop(_collect);
+        #[cfg(test)]
+        let _objects = probe::time("objects");
         let count = if resample {
             self.object_tiles.len()
         } else {
@@ -521,9 +645,10 @@ impl<'a> Renderer<'a> {
                 continue;
             }
             let Vertex { x, y, .. } = corners[0];
+            let bits = self.candidates.at(n);
             let rivals = rivals.as_slice();
             let object = if let Some((net, sprites)) = construction {
-                if let Some((l, workers)) = economy {
+                if let Some((l, workers)) = economy.filter(|_| bits & (SITE | ROAD) != 0) {
                     let mut paint = settlement::Painter {
                         color: 0,
                         node: n,
@@ -570,6 +695,8 @@ impl<'a> Renderer<'a> {
                             paint.headquarters(x, y, l, workers);
                         }
                     } else if let Some(site) = l.building_at(n) {
+                        #[cfg(test)]
+                        let initial = paint.dst.sprites;
                         occupied = true;
                         if let Some(c) = campaign {
                             paint.flags =
@@ -583,6 +710,10 @@ impl<'a> Renderer<'a> {
                             defense(l, site),
                             crossing.contains(&n),
                         );
+                        #[cfg(test)]
+                        if paint.dst.sprites > initial {
+                            probe::site(site.flag);
+                        }
                         if let Some((loads, builder)) =
                             campaign.and_then(|c| c.preparation(site.flag))
                         {
@@ -650,8 +781,10 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                if let Some(id) = net.flag_at(n) {
+                if let Some(id) = (bits & ROAD != 0).then(|| net.flag_at(n)).flatten() {
                     occupied = true;
+                    #[cfg(test)]
+                    let _flags = probe::time("flags");
                     let landing = net.flag(id).unwrap().flag.landing;
                     for shape in sprites.frames(
                         landing,
@@ -677,8 +810,12 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                let local = net.queries().object(n);
-                if crate::world::bones(local) {
+                let local = if bits & OBJECT == 0 {
+                    self.world.object(n)
+                } else {
+                    net.queries().object(n)
+                };
+                if bits & OBJECT == 0 || crate::world::bones(local) {
                     local
                 } else {
                     rivals
@@ -756,7 +893,7 @@ impl<'a> Renderer<'a> {
             // MAPPOS::DrawObjects draws at the projected node after the
             // building helper and before its figures, including wrapped copies.
             if let (Some(ui), Some((run, _))) = (ui, session) {
-                ui.building_labels(&mut self.indexed, self.gfx, run, n, (x, y));
+                ui.building_labels(&mut self.indexed, self.gfx, run, n, grid.pixel((x, y)));
             }
             if let (Some(c), Some((net, flags)), Some((l, art))) = (campaign, construction, economy)
             {
@@ -907,9 +1044,11 @@ impl<'a> Renderer<'a> {
                     }
                 }
             }
-            if let (Some((_, flags)), Some((l, workers)), Some(here)) =
-                (construction, economy, actors.get(&n))
-            {
+            if let (Some((_, flags)), Some((l, workers)), Some(here)) = (
+                construction,
+                economy,
+                (bits & WORKER != 0).then(|| actors.get(&n)).flatten(),
+            ) {
                 let mut paint = settlement::Painter {
                     color: 0,
                     node: n,
@@ -920,6 +1059,8 @@ impl<'a> Renderer<'a> {
                     phase,
                 };
                 for worker in here {
+                    #[cfg(test)]
+                    let initial = paint.dst.sprites;
                     occupied = true;
                     self.interpolating |= worker.motion.is_some();
                     paint.worker(
@@ -930,6 +1071,10 @@ impl<'a> Renderer<'a> {
                         (x, y),
                         self.motion_substep,
                     );
+                    #[cfg(test)]
+                    if paint.dst.sprites > initial {
+                        probe::worker(worker.id);
+                    }
                 }
             }
             if !resample && occupied {
@@ -951,6 +1096,8 @@ impl<'a> Renderer<'a> {
         } else {
             &self.indexed
         };
+        #[cfg(test)]
+        let _palette = probe::time("palette");
         let mut colors = self.gfx.palette;
         colors[240..248].rotate_left(palette_step % 8);
         colors[248..252].rotate_left(palette_step % 4);
@@ -982,17 +1129,23 @@ impl<'a> Renderer<'a> {
         camera: Camera,
         campaign: Option<&crate::logistics::campaign::Campaign>,
     ) {
+        #[cfg(test)]
+        let _project = probe::time("project");
         self.visible.clear();
         let size = self.terrain.size;
-        let origin_x = camera.x - size.w / 2;
-        let origin_y = camera.y - size.h / 2;
+        let ((origin_x, origin_y), grid) = camera.viewport();
+        #[cfg(test)]
+        let _bounds = probe::time("bounds");
+        let (width, height) = grid.extent(size);
         // Project unwrapped nodes so seam-crossing faces stay local.
         let left = origin_x.div_euclid(STEP_X) - 3;
-        let right = (origin_x + size.w).div_euclid(STEP_X) + 2;
+        let right = (origin_x + width).div_euclid(STEP_X) + 2;
         let top = origin_y.div_euclid(STEP_Y) - 3;
         // The Roman harbor flame reaches 115 + 26 pixels above its node.
         const MAX_SPRITE_RISE: i32 = 141;
-        let bottom = (origin_y + size.h + self.max_lift + MAX_SPRITE_RISE).div_euclid(STEP_Y);
+        let bottom = (origin_y + height + self.max_lift + MAX_SPRITE_RISE).div_euclid(STEP_Y);
+        #[cfg(test)]
+        drop(_bounds);
         let world = self.world;
         let grades = &self.grades;
         let vertex = |n| {
@@ -1013,7 +1166,11 @@ impl<'a> Renderer<'a> {
         for y in top..=bottom + 1 {
             for x in left - 1..=right + 1 {
                 let n = Node { x, y };
+                #[cfg(test)]
+                let _sight = probe::time("sight");
                 let seen = campaign.is_none_or(|c| c.seen(world.wrap(n)));
+                #[cfg(test)]
+                drop(_sight);
                 self.projected.push((vertex(n), seen));
             }
         }
@@ -1039,6 +1196,8 @@ impl<'a> Renderer<'a> {
     ) {
         let world = self.world;
         let size = self.terrain.size;
+        #[cfg(test)]
+        let _terrain = probe::time("terrain");
         let mut changed = Vec::new();
         if let Some(old) = self.last_view.filter(|_| terrain_changed) {
             // A reveal can wrap around a large area that was already lit.
@@ -1054,7 +1213,22 @@ impl<'a> Renderer<'a> {
                 if before != after {
                     for corners in [before.corners, after.corners] {
                         let mut rect = Clip::empty(size);
-                        rect.include(corners.map(|v| v.moved(dx, dy)), size);
+                        let grid = old.viewport().1;
+                        // Outward bounds include magnified fringe pixels.
+                        let pad = if old.zoom() == Zoom::ORIGINAL { 0 } else { 3 };
+                        for sign in [-1, 1] {
+                            rect.include(
+                                corners.map(|v| {
+                                    let (x, y) = grid.pixel((v.x, v.y));
+                                    Vertex {
+                                        x: x + dx + sign * pad,
+                                        y: y + dy + sign * pad,
+                                        ..v
+                                    }
+                                }),
+                                size,
+                            );
+                        }
                         for y in rect.top / BAND..(rect.bottom + BAND - 1) / BAND {
                             let strip = &mut changed[y as usize];
                             strip.left = strip.left.min(rect.left);
@@ -1078,14 +1252,22 @@ impl<'a> Renderer<'a> {
             clip.clear(&mut self.terrain);
         }
         // Replay all faces intersecting a damaged rectangle in draw order.
-        let exposed = [horizontal, vertical];
+        let grid = self.terrain.grid;
+        let damage: Vec<_> = [horizontal, vertical]
+            .into_iter()
+            .chain(changed)
+            .filter(|c| c.left < c.right && c.top < c.bottom)
+            .map(|c| (c, c.native(grid)))
+            .collect();
+        #[cfg(test)]
+        let _faces = probe::time("faces");
         let lower = |n| world.get(Layer::Lower, n) & 63;
         let right_tex = |n| world.get(Layer::Right, n) & 63;
         for tile in &self.visible {
             let n = tile.node;
             let [a, b, c, d] = tile.corners;
-            for &clip in exposed.iter().chain(&changed) {
-                if !clip.intersects([a, b, c, d]) {
+            for &(clip, native) in &damage {
+                if !native.intersects([a, b, c, d]) {
                     continue;
                 }
                 let lower_face = [a.moved(0, -1), c.moved(1, 1), d.moved(-1, 1)];
@@ -1247,7 +1429,8 @@ fn blit_color(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 25
     if owner == 0 {
         return;
     }
-    for span in &shape.spans {
+    let (x, y) = dst.grid.pixel((x, y));
+    for span in shape.at_zoom(dst.grid.zoom) {
         let row = y + span.y;
         if !(0..size.h).contains(&row) {
             continue;
@@ -1261,25 +1444,53 @@ fn blit_color(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 25
     }
 }
 fn blit_part(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256], percent: usize) {
+    #[cfg(test)]
+    let _blit = probe::time(
+        if shape.spans.first().is_some_and(|s| s.pixels.is_empty()) {
+            "shadow"
+        } else {
+            "blit"
+        },
+    );
+    let zoom = dst.grid.zoom;
+    let (x, y) = dst.grid.pixel((x, y));
+    if percent == 100 {
+        blit_runs(dst, x, y, shadow, shape.at_zoom(zoom).iter());
+    } else {
+        let (edge, rest) = shape.revealed(zoom, percent);
+        blit_runs(dst, x, y, shadow, edge.iter().chain(rest));
+    }
+}
+
+fn blit_runs<'a>(
+    dst: &mut Surface,
+    x: i32,
+    y: i32,
+    shadow: &[u8; 256],
+    spans: impl Iterator<Item = &'a Span>,
+) {
     let size = dst.size;
     let stride = dst.stride();
-    let first = (shape.height - shape.height * percent / 100) as i32 - shape.hot_y;
+    #[cfg(test)]
+    let mut counted = false;
     for Span {
         x: dx,
         y: dy,
         len,
         pixels,
-    } in &shape.spans
+    } in spans
     {
-        if percent != 100 && *dy < first {
-            continue;
-        }
         let row = y + dy;
         let left = x + dx;
         let start = 0.max(left);
         let end = (left + *len as i32).min(size.w);
         if !(0..size.h).contains(&row) || end <= start {
             continue;
+        }
+        #[cfg(test)]
+        if !counted {
+            dst.sprites += 1;
+            counted = true;
         }
         let offset = row as usize * stride;
         if !pixels.is_empty() {

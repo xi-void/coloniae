@@ -1187,6 +1187,86 @@ mod installed_buildings {
     }
 
     #[test]
+    #[ignore = "requires installed Gold art"]
+    fn zoom_preserves_active_placement_road_and_scaled_button_hits() {
+        use crate::render::{UiScale, Zoom};
+        let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+        let g = Graphics::load(&root, 0).unwrap();
+        let flags = FlagSprites::load(&root, 0).unwrap();
+        let stock = GoldStart::load(&root, Stock::High).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let hq = Node { x: 16, y: 16 };
+        let site = Node { x: 20, y: 16 };
+        let gate = site.adjacent(Direction::SouthEast);
+        let size = Resolution::ALL[5];
+        for z in Zoom::ALL {
+            let mut world = World::new(32, 32).unwrap();
+            let mut run = Replay::with_hq(&mut world, &rules, hq, stock.clone(), 1234).unwrap();
+            run.initialize_reserve();
+            let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &g).unwrap(), size);
+            ui.set_ui_scale(UiScale::Large);
+            let mut c = Camera::at(run.world(), site)
+                .with_resolution(size)
+                .with_zoom(z);
+            assert!(ui.zoom_target(size.center(), &run));
+            assert!(!ui.zoom_target(ui.layout.screen(panel(ui.size, 2).center()), &run));
+            assert_eq!(click(&mut ui, &run, &mut c, &flags, size.center()), None);
+            assert_eq!(ui.selection(), Some(site));
+            let found = Command::Found {
+                player: 0,
+                at: site,
+                kind: Woodcutter,
+            };
+            let p = ui.layout.screen(button(&ui, Action::Issue(found.clone())));
+            assert!(!ui.zoom_target(p, &run));
+            let before = run.checkpoint();
+            c.zoom_at(run.world(), z.step(z != Zoom::ALL[5]), size.center());
+            assert_eq!(
+                ui.layout.screen(button(&ui, Action::Issue(found.clone()))),
+                p
+            );
+            assert_eq!(click(&mut ui, &run, &mut c, &flags, p), Some(found.clone()));
+            assert!(before == run.checkpoint());
+            apply(&mut run, found);
+            let f = run.logistics().unwrap().depot().flag;
+            let at = run.network().flag(f).unwrap().position;
+            c = Camera::at_site(run.world(), run.network(), at)
+                .with_resolution(size)
+                .with_zoom(z);
+            // The host consumes focus after the press and before release.
+            ui.reposition_pointer(|_| true);
+            assert_eq!(
+                ui.input(&run, &mut c, &flags, Some(size.center()), true, false),
+                None
+            );
+            let begin = build(Edit::Begin(f, Kind::Land));
+            let p = ui.layout.screen(button(&ui, Action::Issue(begin.clone())));
+            ui.reposition_pointer(|q| q == p);
+            assert_eq!(ui.world_mouse, Some(p));
+            assert_eq!(ui.input(&run, &mut c, &flags, Some(p), false, false), None);
+            assert_eq!(click(&mut ui, &run, &mut c, &flags, p), Some(begin.clone()));
+            apply(&mut run, begin);
+            let state = run.checkpoint();
+            for next in Zoom::ALL {
+                c.zoom_at(run.world(), next, size.center());
+            }
+            c = c.with_zoom(z);
+            assert!(state == run.checkpoint());
+            let p = c.screen(run.world(), run.network(), gate);
+            let path = Command::RoadTo {
+                player: 0,
+                at: gate,
+            };
+            assert_eq!(
+                ui.input(&run, &mut c, &flags, Some(p), true, false),
+                Some(path.clone())
+            );
+            apply(&mut run, path);
+            assert!(run.network().draft().is_none());
+        }
+    }
+
+    #[test]
     #[ignore = "requires German Gold game files"]
     fn busy_entrance_keeps_gold_specialist_tips_and_one_order_per_release() {
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());

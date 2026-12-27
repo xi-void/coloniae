@@ -10,6 +10,11 @@ to the time a carrier spends walking a road. The engine can change where DOS lim
 timing errors or performance bottlenecks get in the way. We document those decisions in
 [Deviations](docs/DEVIATIONS.md).
 
+**[Camera zoom](docs/M015_6_CAMERA_ZOOM.md)** changes how much of the
+settlement you see. Scroll over the landscape to keep a flag or ship under
+the pointer. **Page Up** and **Page Down** zoom around the middle of the
+screen. **0** returns to 100%. The interface keeps its own size.
+
 **[M015.5](docs/M015_5_INTERFACE.md)** adds English GOG support, corrected
 frame ornaments and proportional menus. Choose **Options** on the main menu
 or press **F12** in a settlement to change language and interface scale.
@@ -192,6 +197,9 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 
 | Control | Action |
 | --- | --- |
+| Wheel up / down over terrain | Zoom in / out at the pointer |
+| Page Up / Page Down | Zoom in / out at the center. Open documents use these keys for paging. |
+| 0 (top row) | Reset the world to 100% |
 | Arrow keys | Pan across the landscape. WASD movement is disabled. |
 | C / S | Toggle building names / status independently in a running settlement |
 | H / B | Go to the HQ / go back to the previous map location |
@@ -206,7 +214,9 @@ at the installation root. Absolute paths also work. Use `--help` for a summary.
 
 Press **L** while playing or click the globe at the bottom left of the
 panel, including while paused. Click a coast or island to center the view
-there. The four orange arrows follow the camera. Drag the title to move
+there. At 100% the four orange arrows follow the camera. Move the pointer
+over the chart to see the viewport outline. At other zoom levels the outline
+stays visible. It wraps at map edges. Drag the title to move
 the window and right-click inside it to close it.
 
 The three red buttons toggle player colors, buildings and roads, in
@@ -323,6 +333,7 @@ edit the existing display section. For example, on a 1080p laptop use
 fullscreen = true
 resolution = "854x480"
 scaling = "sharp"
+camera_zoom = 100  # 25, 50, 75, 100, 150 or 200
 ui_scale = "auto"  # also "original", "75%", "100%", "125%", "150%"
 language = "en"    # "de" for German, omit to follow the installation
 ```
@@ -660,7 +671,7 @@ and how to use two installations.
 ```
 
 `--hq` opens the same desktop. **Space** or the third bottom button toggles
-**Bauhilfe**. The fourth button opens Post. The map icon is still inactive.
+**Bauhilfe**. The fourth button opens Post. The first button opens the Landkarte.
 **V** cycles the [five speeds](#simulation-speed). The clock symbol shows
 accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and diagnostics.
 
@@ -819,7 +830,9 @@ cargo run --release --locked --example baseline
 cargo run --release --locked --example routing
 ```
 
-See [M015.5 verification](docs/M015_5_VERIFICATION.md) for the bilingual checks.
+See [M015.6 verification](docs/M015_6_VERIFICATION.md) for the six camera scales,
+pixel controls and physical frame measurements, and [M015.5 verification](docs/M015_5_VERIFICATION.md)
+for the bilingual checks.
 The historical installation tests expect the German map collection described in the
 [M001 report](docs/M001_VERIFICATION.md). These tests and the viewport benchmark
 also run without a display. The viewport example includes a fully visible
@@ -891,6 +904,11 @@ per-material reservation times, production and a separate matching profile.
 S2_FRAMES=120 S2_CASES=fresh,medium,pan cargo test --release --locked --lib frame_matrix -- --ignored --nocapture
 S2_GL_VERIFY=1 S2_TIMING=1 cargo test --release --locked --lib gl_pixels -- --ignored --nocapture
 ```
+
+The [M015.6 rendering profile](docs/M015_6_RENDERING_PROFILE.md) covers
+all six scales, the two rapid zoom sequences and the 1,049-worker
+overview. Run `S2_RENDER_PROFILE=1 cargo test --release --locked --lib
+rendering_profile -- --ignored --nocapture` for the fixed-tick breakdown.
 
 The [M013 dispatch report](docs/M013_DISPATCH.md) gives the two opening
 command streams, the military tests and the interpretation of their timings.

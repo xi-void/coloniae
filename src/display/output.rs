@@ -59,7 +59,7 @@ impl FrameClock {
 }
 
 pub(super) struct Output {
-    gpu: Option<s2_gl_present::Presenter>,
+    pub(super) gpu: Option<s2_gl_present::Presenter>,
     shared: Option<Shared>,
     clock: FrameClock,
 }

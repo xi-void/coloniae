@@ -14,6 +14,22 @@ drawing caches. Loading a replacement builds its desktop against the new
 local player before swapping sessions. Save version and command ordering
 are unchanged.
 
+### M015.6 · World camera
+
+The [camera](M015_6_CAMERA_ZOOM.md) stores its center in sixths of a native
+map pixel. Input uses the inverse zoom after physical viewport conversion.
+The world raster snaps once to the output grid, shares unrounded native
+vertices between faces and samples into fixed-size indexed surfaces.
+Immutable sprite runs and up to three inactive terrain images survive
+scale changes. Each image needs an exact camera match. Grading and new
+exploration invalidate inactive images. A bounded candidate map avoids
+ordered lookups on unmodified nodes while preserving wrapped drawing
+order. A replacement session creates its own renderer. Independent
+campaign snapshots recheck visibility even when explored counts match.
+See the [cost and invalidation tests](M015_6_RENDERING_PROFILE.md).
+Desktop coverage, the trade map, watch windows and physical presentation
+keep their existing coordinate spaces.
+
 ## Reference hierarchy
 
 1. **German Gold.** Use `/home/anon/Work/settlers2decompiled/sources/`

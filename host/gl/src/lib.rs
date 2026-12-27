@@ -77,6 +77,11 @@ api! { Gl, "libOpenGL.so.0",
     glViewport(i32,i32,i32,i32);
     glDisable(u32);
     glDrawArrays(u32,i32,i32);
+    glGenQueries(i32,*mut u32);
+    glDeleteQueries(i32,*const u32);
+    glBeginQuery(u32,u32);
+    glEndQuery(u32);
+    glGetQueryObjectui64v(u32,u32,*mut u64);
 }
 
 const VERTEX: &CStr = c"#version 330 core
@@ -131,6 +136,8 @@ pub struct Presenter {
     palette: i32,
     storage: (usize, usize, u32),
     renderer: String,
+    timers: Vec<u32>,
+    next_timer: usize,
 }
 
 impl Presenter {
@@ -163,6 +170,8 @@ impl Presenter {
                 palette: -1,
                 storage: (0, 0, 0),
                 renderer: String::new(),
+                timers: Vec::new(),
+                next_timer: 0,
             };
             let e = &out.egl;
             // EGL_WINDOW_BIT, EGL_OPENGL_BIT and an RGB888 visual.
@@ -264,6 +273,40 @@ impl Presenter {
         }
     }
 
+    /// Optional benchmark range. Allocate before measuring, and only read
+    /// after the final swap so that queries cannot serialize individual frames.
+    pub fn time_frames(&mut self, frames: usize) {
+        // Adjacent, nonoverlapping GL_TIME_ELAPSED queries for upload and draw.
+        assert!(self.timers.is_empty() && frames <= i32::MAX as usize / 2);
+        let frames = frames * 2;
+        self.timers.resize(frames, 0);
+        self.next_timer = 0;
+        // SAFETY: this context owns the names and the array has frames entries.
+        unsafe {
+            assert_eq!((self.egl.eglGetCurrentContext)(), self.context);
+            (self.gl.glGenQueries)(frames as i32, self.timers.as_mut_ptr());
+        }
+    }
+
+    pub fn finish_timings(&mut self) -> (Vec<u64>, Vec<u64>) {
+        let mut ns = vec![0; self.next_timer];
+        // SAFETY: only completed query pairs from this context have a result.
+        unsafe {
+            assert_eq!((self.egl.eglGetCurrentContext)(), self.context);
+            for (&id, t) in self.timers.iter().zip(&mut ns) {
+                (self.gl.glGetQueryObjectui64v)(id, 0x8866, t); // GL_QUERY_RESULT
+            }
+            (self.gl.glDeleteQueries)(self.timers.len() as i32, self.timers.as_ptr());
+        }
+        self.timers.clear();
+        self.next_timer = 0;
+        ns.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| (p[0] + p[1], p[0]))
+            .unzip()
+    }
+
     pub fn show(
         &mut self,
         pixels: Pixels<'_>,
@@ -292,6 +335,11 @@ impl Presenter {
             if (self.egl.eglGetCurrentContext)() != self.context {
                 return false;
             }
+            const TIME_ELAPSED: u32 = 0x88bf;
+            let timer = self.timers.get(self.next_timer);
+            if let Some(&id) = timer {
+                (g.glBeginQuery)(TIME_ELAPSED, id);
+            }
             (g.glUniform1i)(self.indexed, i32::from(palette.is_some()));
             if let Some(colors) = palette {
                 (g.glUniform4uiv)(self.palette, 64, colors.as_ptr());
@@ -304,9 +352,17 @@ impl Presenter {
             } else {
                 (g.glTexSubImage2D)(TEXTURE, 0, 0, 0, w as i32, h as i32, format, BYTE, ptr);
             }
+            if timer.is_some() {
+                (g.glEndQuery)(TIME_ELAPSED);
+                (g.glBeginQuery)(TIME_ELAPSED, self.timers[self.next_timer + 1]);
+            }
             (g.glViewport)(0, 0, width, height);
             (g.glUniform4i)(self.view, origin.0, height - origin.1, tw, th);
             (g.glDrawArrays)(4, 0, 3);
+            if timer.is_some() {
+                (g.glEndQuery)(TIME_ELAPSED);
+                self.next_timer += 2;
+            }
             (g.glGetError)() == 0 && (self.egl.eglSwapBuffers)(self.display, self.surface) != 0
         }
     }

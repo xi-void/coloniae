@@ -61,6 +61,7 @@ pub struct Preferences {
     pub fullscreen: bool,
     pub scaling: Scaling,
     pub language: Option<settlers2_rs::assets::Language>,
+    pub camera_zoom: settlers2_rs::render::Zoom,
     pub ui_scale: settlers2_rs::render::UiScale,
 }
 impl Default for Preferences {
@@ -69,6 +70,7 @@ impl Default for Preferences {
             resolution: 2,
             fullscreen: false,
             scaling: Scaling::Sharp,
+            camera_zoom: Default::default(),
             ui_scale: Default::default(),
             language: None,
         }
@@ -241,12 +243,14 @@ fn display_config_accepts_legacy_modes_and_rejects_bad_settings() {
         assert_eq!(prefs.resolution, old);
         assert_eq!(prefs.scaling, Scaling::Sharp);
         assert!(!prefs.fullscreen);
+        assert_eq!(u16::from(prefs.camera_zoom), 100);
     }
     for i in 0..Resolution::ALL.len() {
         let prefs = Preferences {
             resolution: i,
             fullscreen: true,
             scaling: Scaling::Integer,
+            camera_zoom: settlers2_rs::render::Zoom::ALL[i % 6],
             ui_scale: settlers2_rs::render::UiScale::Smaller,
             language: Some(settlers2_rs::assets::Language::En),
         };
@@ -254,6 +258,8 @@ fn display_config_accepts_legacy_modes_and_rejects_bad_settings() {
         assert_eq!(toml::from_str::<Preferences>(&text).unwrap(), prefs);
     }
     for bad in [
+        "camera_zoom = 0",
+        "camera_zoom = 125",
         "resolution = 3",
         "resolution = '640x360'",
         "scaling = 'bilinear'",
@@ -323,4 +329,42 @@ fn incremental_scaling_reconstructs_complete_frames_including_bars_and_resize() 
             assert!(reference.pixels == shared);
         }
     }
+}
+
+// minifb 0.28/X11 counts both ButtonPress and ButtonRelease for buttons
+// 4/5. They can straddle redraws. Coalesce bursts into one step per poll.
+#[derive(Default)]
+pub struct Wheel(f32);
+impl Wheel {
+    pub fn sample(&mut self, delta: f32, over_world: bool) -> Option<bool> {
+        if !over_world || !delta.is_finite() {
+            self.0 = 0.;
+            return None;
+        }
+        if self.0 * delta < 0. {
+            self.0 = 0.;
+        }
+        self.0 += delta / 2.;
+        if self.0.abs() < 1. {
+            return None;
+        }
+        let inward = self.0 > 0.;
+        self.0 = self.0.fract();
+        Some(inward)
+    }
+}
+
+#[test]
+fn wheel_pairs_edges_accumulates_fractions_and_does_not_leak_window_scroll() {
+    let mut wheel = Wheel::default();
+    for _ in 0..7 {
+        assert_eq!(wheel.sample(0.25, true), None);
+    }
+    assert_eq!(wheel.sample(0.25, true), Some(true));
+    assert_eq!(wheel.sample(-20., true), Some(false));
+    assert_eq!(wheel.sample(0., true), None);
+    assert_eq!(wheel.sample(1., true), None);
+    assert_eq!(wheel.sample(1., false), None);
+    assert_eq!(wheel.sample(1., true), None);
+    assert_eq!(wheel.sample(1., true), Some(true));
 }

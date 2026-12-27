@@ -205,6 +205,16 @@ impl Topology {
         index.roads.extend(self.interiors.keys());
     }
 
+    // Read-only candidate sets for the renderer. An entrance is always
+    // at a junction. Building overrides are handled by objects.
+    pub(crate) fn road_nodes(&self) -> impl Iterator<Item = Node> + '_ {
+        self.positions.keys().chain(self.interiors.keys()).copied()
+    }
+
+    pub(crate) fn cleared_nodes(&self) -> impl Iterator<Item = Node> + '_ {
+        self.cleared.iter().copied()
+    }
+
     pub(crate) fn road_byte_inner(&self, n: Node, mut byte: u8) -> u8 {
         if self.objects.get(&n) == Some(&0x4000) {
             return 0x44;

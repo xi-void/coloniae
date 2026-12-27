@@ -349,6 +349,7 @@ fn expand(rows: &Rows, data: &[u8], dy: i32) -> Result<Shape> {
         )?;
     }
     Ok(Shape {
+        scales: Default::default(),
         spans,
         height: rows.offsets.len() / 2,
         hot_y: i32::from(rows.hot),

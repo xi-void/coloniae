@@ -34,6 +34,12 @@ enum Action {
     Message(String),
 }
 
+fn follow_site(camera: &mut Camera, world: &World, run: &Replay<'_>, at: Node) {
+    *camera = Camera::at_site(world, run.network(), at)
+        .with_resolution(camera.resolution())
+        .with_zoom(camera.zoom());
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct DraftAnchor {
     from: FlagId,
@@ -197,7 +203,7 @@ impl Controls {
                 let dir = Direction::ALL[DIRECTIONS.iter().position(|&k| k == key).unwrap()];
                 if net.draft().is_none() {
                     let node = world.neighbour(n, dir);
-                    *camera = Camera::at_site(world, net, node);
+                    follow_site(camera, world, sim, node);
                     return Action::Message(format!("At {},{}", node.x, node.y));
                 }
                 Edit::Step(dir)
@@ -265,7 +271,7 @@ impl Controls {
             let net = sim.network();
             let mut center = |id| {
                 if let Some(flag) = net.flag(id).filter(|_| follow) {
-                    *camera = Camera::at_site(world, net, flag.position);
+                    follow_site(camera, world, sim, flag.position);
                 }
             };
             status = Some(match applied.outcome {
@@ -290,7 +296,7 @@ impl Controls {
                 }
                 Outcome::Build(Ok(Change::Preview(n))) => {
                     if follow {
-                        *camera = Camera::at_site(world, net, n);
+                        follow_site(camera, world, sim, n);
                     }
                     let Some(d) = net.draft() else { continue };
                     format!(
@@ -643,7 +649,10 @@ mod tests {
         let w = mouse.world();
         let wk = keys.world();
         let home = Camera::at(w, Node { x: 33, y: 39 });
-        let (mut cm, mut ck) = (home, home);
+        let overview = home
+            .with_resolution(settlers2_rs::render::Resolution::ALL[3])
+            .with_zoom(settlers2_rs::render::Zoom::ALL[1]);
+        let (mut cm, mut ck) = (home, overview);
         let (mut pointer, mut keyboard) = (Controls::default(), Controls::default());
         let hut = Node { x: 32, y: 40 };
         let mill = Node { x: 35, y: 40 };
@@ -677,6 +686,8 @@ mod tests {
             pointer.tick(&mut mouse, w, &mut cm);
             keyboard.tick(&mut keys, wk, &mut ck);
             assert_eq!(home, cm);
+            assert_eq!(overview.zoom(), ck.zoom());
+            assert_eq!(overview.resolution(), ck.resolution());
             assert!(mouse.checkpoint() == keys.checkpoint(), "after {key:?}");
         }
         assert_eq!(mouse.network().counts(), (3, 2));

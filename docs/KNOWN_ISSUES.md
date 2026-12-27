@@ -5,6 +5,35 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M015.6 · Camera review
+
+The [initial X270 results](M015_6_VERIFICATION.md) and
+[paired follow-up](M015_6_RENDERING_PROFILE.md) separate stationary views,
+scrolling and scale changes. First visits and returns to a different
+position can still require a full terrain redraw. At 25% the busiest
+views can fall below 60 FPS. Thin features retain coverage at the cost
+of some extra thickness. Small neighboring objects and overlapping name
+labels can be hard to distinguish. Zoom in to inspect an individual
+worker. The desktop and its font size stay fixed.
+
+During the [final review](M015_6_VERIFICATION.md#full-hd-review-runs),
+both optimized builds averaged about 35 FPS in the 1,049-worker
+Full HD 25% view under higher CPU pressure. Both kept up with 8×
+simulation. The earlier 57.39 FPS average depends on the test conditions.
+
+The [warm zoom comparison](M015_6_RENDERING_PROFILE.md#rapid-changes)
+shows better response on repeated visits. Cold 200% transitions still
+took up to 75 ms. The Full HD 50% scrolling p99 increased even though
+mean draw CPU fell. Three short 16× conditions ended with one tick due.
+[Long repeats](M015_6_RENDERING_PROFILE.md#debt-interruptions-and-the-earlier-stall)
+ended clear. The earlier multi-second submission stall did not recur.
+
+The footprint uses the selected center node and the extent of the full
+logical view. Small movements inside that node can leave the outline
+unchanged. Terrain relief and windows obscure parts of this rectangle.
+At 100% the idle chart retains the original arrows. The footprint
+appears when the pointer enters the chart.
+
 ## M015.5 · Interface review
 
 See [verification](M015_5_VERIFICATION.md). With one edition installed,
@@ -43,6 +72,13 @@ at 16× with the Main and Goods windows open spent 49.897 seconds in
 submission over 50 frames. The simulation caught up. The full repeat
 and alternating window runs did not reproduce the second-long waits.
 The cause remains unknown.
+
+**M015.6 follow-up.** Long waits also occurred once with the early
+Roman I view at 800 × 600, 25% zoom and 8× speed. A 2,604 ms frame
+included 2,598 ms in submission. The simulation cleared its backlog.
+The [three repeats](M015_6_VERIFICATION.md#presentation-stall) returned
+to roughly 60 FPS. The original stall lacks a synchronized focus trace.
+There is insufficient evidence to tie it to a particular zoom or scene.
 
 Reopen if the long waits recur under repeatable conditions. Use the
 [fullscreen procedure](M015_5_PATHFINDING_AUDIT.md#x270-fullscreen-results)

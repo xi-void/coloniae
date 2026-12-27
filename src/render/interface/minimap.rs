@@ -146,6 +146,40 @@ impl Minimap {
         )
     }
 
+    // Scale each axis independently, like the underlying rectangular node
+    // sheet. A full-period axis has no seam in the middle of the picture.
+    fn footprint(world: &World, area: Rect, center: Node, camera: Camera) -> Rect {
+        use crate::render::camera::{STEP_X, STEP_Y};
+        let (cx, cy) = Self::marker(world, area, center);
+        let axis = |start: i32, pixels: i32, pos: i32, screen: i32, period: i32| {
+            let period = camera.zoom().scale(period);
+            let len = ((pixels * screen + period / 2) / period).clamp(1, pixels);
+            (if len == pixels { start } else { pos - len / 2 }, len)
+        };
+        let (x, w) = axis(area.0, area.2, cx, camera.size.w, world.width() * STEP_X);
+        let (y, h) = axis(area.1, area.3, cy, camera.size.h, world.height() * STEP_Y);
+        Rect(x, y, w, h)
+    }
+
+    pub fn outline(dst: &mut Surface, area: Rect, run: &Replay, camera: Camera, color: u8) {
+        let center = camera.selected(run.world(), run.network());
+        let Rect(x, y, w, h) = Self::footprint(run.world(), area, center, camera);
+        let stride = dst.stride();
+        let mut dot = |x: i32, y: i32| {
+            let px = area.0 + (x - area.0).rem_euclid(area.2);
+            let py = area.1 + (y - area.1).rem_euclid(area.3);
+            dst[py as usize * stride + px as usize] = color;
+        };
+        for u in x..x + w {
+            dot(u, y);
+            dot(u, y + h - 1);
+        }
+        for v in y..y + h {
+            dot(x, v);
+            dot(x + w - 1, v);
+        }
+    }
+
     /// Cache only indexed map pixels. The camera, cursor and palette can
     /// change without resampling terrain or touching the simulation.
     pub fn draw(&self, dst: &mut Surface, area: Rect, run: &Replay, gfx: &Graphics) {
@@ -290,6 +324,32 @@ mod tests {
                     ),
                     (43, 61)
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn viewport_follows_resolution_zoom_seams_and_complete_periods() {
+        use crate::render::Zoom;
+        let area = Rect(43, 61, 192, 96);
+        let w = World::new(192, 96).unwrap();
+        for size in Resolution::ALL {
+            for z in Zoom::ALL {
+                let c = Camera::at(&w, Node::default())
+                    .with_resolution(size)
+                    .with_zoom(z);
+                let r = Minimap::footprint(&w, area, Node::default(), c);
+                let span = |n: i32, step: i32, limit| {
+                    ((n as f64 * 100. / f64::from(u16::from(z)) / f64::from(step)).round() as i32)
+                        .min(limit)
+                };
+                assert_eq!((r.2, r.3), (span(size.w, 56, 192), span(size.h, 28, 96)));
+                assert_eq!(r.0 + r.2 / 2, area.0);
+                assert_eq!(r.1, if r.3 == 96 { area.1 } else { area.1 - r.3 / 2 });
+                let tiny = World::new(8, 8).unwrap();
+                if z == Zoom::ALL[0] {
+                    assert!(Minimap::footprint(&tiny, area, Node::default(), c) == area);
+                }
             }
         }
     }

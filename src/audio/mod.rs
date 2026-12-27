@@ -93,6 +93,12 @@ impl Audio {
         self.config.display.language = Some(language);
         self.save();
     }
+    pub fn set_camera_zoom(&mut self, zoom: settlers2_rs::render::Zoom) {
+        if self.config.display.camera_zoom != zoom {
+            self.config.display.camera_zoom = zoom;
+            self.save();
+        }
+    }
     pub fn set_ui_scale(&mut self, scale: settlers2_rs::render::UiScale) {
         // An unset language follows the installation used at next startup.
         self.config.display.ui_scale = scale;

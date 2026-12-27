@@ -347,6 +347,16 @@ survey reachability, management windows and the five-speed X270 matrix.
 The [intermittent OpenGL stalls](KNOWN_ISSUES.md#intermittent-fullscreen-opengl-stalls)
 remain documented for investigation if they become reproducible.
 
+## M015.6 · Independent camera zoom
+
+[Camera controls and rendering](M015_6_CAMERA_ZOOM.md) cover six map scales,
+cursor anchoring, wrapped selection and the Landkarte footprint. The M015.5
+interface keeps its own reference canvas. See the [verification report](M015_6_VERIFICATION.md)
+and [initial physical runs](M015_6_FRAME_TIMES.csv). The follow-up
+[compares Widelands](M015_6_WIDELANDS_COMPARISON.md), profiles the native
+[renderer](M015_6_RENDERING_PROFILE.md) and records [paired X270 runs](M015_6_RENDERING_BENCHMARKS.csv).
+Manual camera and motion review remains open.
+
 ## Upcoming vanilla work
 
 ### M016 · AI development, economic planning and expansion

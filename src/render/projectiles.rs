@@ -27,7 +27,7 @@ impl Renderer<'_> {
         let w = self.world;
         let width = w.width() * STEP_X;
         let height = w.height() * STEP_Y;
-        let (x, y) = camera.screen(w, net, from);
+        let (x, y) = camera.local(w, net, from);
         let (ox, oy) = art.launch_offsets[dir as usize];
         // Unwrap on the hex grid before applying height and launch offsets.
         // Projecting the endpoints independently can send the stone across
@@ -46,13 +46,13 @@ impl Renderer<'_> {
 
         // Include partial sprites, the arc and the next substep at the
         // edges. Small maps can show more than one copy of the same stone.
-        let size = self.indexed.size;
+        let (view_w, view_h) = self.indexed.grid.extent(self.indexed.size);
         let copies = |at: i32, period: i32, edge: i32, pad: i32| {
             let first = (at + pad).rem_euclid(period) - pad;
             (first..edge + pad).step_by(period as usize)
         };
-        for x in copies(x, width, size.w, STEP_X) {
-            for y in copies(y, height, size.h, RISE + STEP_Y) {
+        for x in copies(x, width, view_w, STEP_X) {
+            for y in copies(y, height, view_h, RISE + STEP_Y) {
                 let mut draw = |slot, y| {
                     if let Some(shape) = self.gfx.shape(slot) {
                         blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);

@@ -412,8 +412,9 @@ impl Interface {
         if current != node {
             self.back = Some(current);
         }
-        *camera =
-            Camera::at_site(run.world(), run.network(), node).with_resolution(self.layout.world);
+        *camera = Camera::at_site(run.world(), run.network(), node)
+            .with_resolution(self.layout.world)
+            .with_zoom(camera.zoom());
         // GAMEWIN::ID_GOTO targets the grid origin. DrawObjects adds a
         // half cell, plus the odd-row offset, when painting the object.
         let shift = (1 + (node.y & 1)) * (super::camera::STEP_X / 2);
@@ -613,6 +614,7 @@ impl Interface {
             4 => {
                 *camera = Camera::at_site(run.world(), run.network(), ship.position())
                     .with_resolution(self.layout.world)
+                    .with_zoom(camera.zoom())
             }
             5..=10 if ship.expedition && !ship.sailing() => {
                 return Some(Command::Campaign(Order::Explore(
@@ -629,6 +631,19 @@ impl Interface {
             _ => {}
         }
         None
+    }
+
+    /// Wheel input belongs to the topmost control, including folded windows.
+    pub fn zoom_target(&self, point: Point, run: &Replay) -> bool {
+        let p = self.layout.point(point);
+        !self.left
+            && !self.right
+            && self.files.is_none()
+            && !self.naming()
+            && !self.show_winner(run)
+            && !self.desktop.modal()
+            && field(self.size, p)
+            && !self.desktop.covers(p)
     }
 
     fn panel_at_mouse(&self) -> Option<i32> {
@@ -695,7 +710,7 @@ impl Interface {
                 if right {
                     if let Some(p) = world_mouse {
                         let (dx, dy) = scroll.motion(p);
-                        camera.pan(run.world(), dx, dy);
+                        camera.pan_screen(run.world(), dx, dy);
                     }
                 }
                 self.mouse = Some(self.layout.point(scroll.anchor));
@@ -849,7 +864,8 @@ impl Interface {
                         // Center the sampled node itself, including odd-row
                         // stagger and live grading, at either map seam.
                         *camera = Camera::at_site(run.world(), run.network(), node)
-                            .with_resolution(self.layout.world);
+                            .with_resolution(self.layout.world)
+                            .with_zoom(camera.zoom());
                     }
                 }
                 return None;
@@ -890,10 +906,11 @@ impl Interface {
             // then check opaque foreground runs in a bounded neighborhood.
             let hit = |node, shape: &crate::assets::Shape| {
                 let (x, y) = camera.screen(world, net, node);
+                let (dx, dy) = camera.relative(world, (p.0 - x, p.1 - y));
                 shape
-                    .spans
+                    .at_zoom(camera.zoom())
                     .iter()
-                    .any(|r| y + r.y == p.1 && (x + r.x..x + r.x + r.len as i32).contains(&p.0))
+                    .any(|r| r.y == dy && (r.x..r.x + r.len as i32).contains(&dx))
             };
             let hq = l.depot().position;
             if net.flag_at(n).is_none()

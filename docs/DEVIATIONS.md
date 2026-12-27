@@ -508,3 +508,22 @@ The corrected ornament positions follow Gold. The built-in theme assigns
 the same art to every nation. No new national appearance, brightness filter,
 terrain lighting rule or gameplay rule is introduced. See [source evidence](ARCHAEOLOGY.md#m0155--edition-and-desktop-evidence),
 [layout](M015_5_INTERFACE.md) and [verification](M015_5_VERIFICATION.md).
+
+## M015.6 · Independent world scale
+
+Players can change the world scale at the pointer or viewport center.
+The default remains 100%. Drag displacement keeps its on-screen response.
+The Landkarte uses a wrapped footprint at changed scales and on chart hover
+at original scale. The trade chart has no such overlay. This is a deliberate
+addition to the [Gold controls](ARCHAEOLOGY.md#m0156--world-view-and-input).
+
+A reduced sprite pixel selects a covered source index with priority for
+owner colors. This can thicken a narrow feature. Terrain and roads use
+map-locked point samples. No simulation object, frame, scheduler or map
+coordinate is simplified. See the [rendering decisions](M015_6_CAMERA_ZOOM.md)
+and [controls and regression checks](M015_6_VERIFICATION.md).
+
+The [follow-up](M015_6_RENDERING_PROFILE.md) changes the cost of those
+steps. A conservative occupancy filter and a bounded cache of indexed
+terrain leave the visible result unchanged in the paired captures.
+They hide no class of object and carry no authoritative state.

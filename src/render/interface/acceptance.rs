@@ -403,3 +403,265 @@ fn warm_management_panels_match_fresh_controls_and_coverage() {
         ui.desktop.stack.clear();
     }
 }
+
+#[test]
+#[ignore = "installed Gold map and sprites, extended replay"]
+fn zoom_scroll_and_restore_match_cold_pixels_and_headless_100k() {
+    use crate::{
+        logistics::{schedule_economy, ECONOMY_MAP},
+        render::Zoom,
+        sim::replay::save::Scenario,
+    };
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut m = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+    let g = Graphics::load(&root, m.set).unwrap();
+    let f = FlagSprites::load(&root, m.set).unwrap();
+    let workers = Workers::load(&root, &g, &f).unwrap();
+    let at = m.start.unwrap();
+    let mut run = Replay::with_hq(
+        &mut m.world,
+        g.rules(),
+        at,
+        GoldStart::load(&root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    schedule_economy(&mut run).unwrap();
+    let snapshot = |r: &Replay| {
+        Save::capture(r, ECONOMY_MAP, Scenario::Economy)
+            .unwrap()
+            .encode()
+            .unwrap()
+    };
+    let mut twin = Save::decode(&snapshot(&run)).unwrap().resume(&run).unwrap();
+    let size = Resolution::ALL[3];
+    let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &g).unwrap(), size);
+    ui.set_ui_scale(UiScale::Large);
+    let mut scene = Renderer::with_resolution(run.world(), &g, size);
+    let mut camera = Camera::at(run.world(), at).with_resolution(size);
+    for tick in 1..=100_000 {
+        assert_eq!(run.step(), twin.step());
+        if tick % 5000 != 0 {
+            continue;
+        }
+        let z = Zoom::ALL[(tick / 5000) % 6];
+        camera.zoom_at(run.world(), z, (407, 207));
+        ui.toggle_aid();
+        for (dx, dy) in [(0, 0), (1, -1), (-7, 13), (591, -479), (-585, 467)] {
+            camera.pan_screen(run.world(), dx, dy);
+            let step = (tick / 5000 + dx.unsigned_abs() as usize) % 16;
+            scene.motion_substep(step as u8);
+            let live = scene.draw_live_indexed(camera, step, &run, (&f, &workers), &ui, || None);
+            let mut cold = Renderer::with_resolution(run.world(), &g, size);
+            cold.motion_substep(step as u8);
+            let fresh = cold.draw_play(camera, step, &run, &f, &workers, &ui);
+            assert!(live.into_rgb() == fresh, "{tick} {z:?} {dx} {dy}");
+        }
+        let bytes = snapshot(&run);
+        assert!(bytes == snapshot(&twin));
+        if tick == 50_000 {
+            run = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+            scene = Renderer::with_resolution(run.world(), &g, size);
+            assert_eq!(scene.recent.bytes(), 0);
+            let mut reference = Renderer::with_resolution(twin.world(), &g, size);
+            for z in [z, z.step(z == Zoom::ALL[0]), z] {
+                let view = camera.with_zoom(z);
+                assert!(
+                    scene.draw_play(view, 2, &run, &f, &workers, &ui)
+                        == reference.draw_play(view, 2, &twin, &f, &workers, &ui)
+                );
+            }
+        }
+    }
+    assert!(twin.checkpoint() == run.checkpoint());
+    eprintln!(
+        "100000 zoom replay CRC32 {:08x}",
+        crc32fast::hash(&snapshot(&run))
+    );
+}
+
+#[test]
+#[ignore = "requires installed German Gold"]
+fn zoom_wrapped_pixels_and_cache_plateau() {
+    use crate::render::Zoom;
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let g = Graphics::load(&root, m.set).unwrap();
+    let size = Resolution::ALL[3];
+    let mut scene = Renderer::with_resolution(&m.world, &g, size);
+    let mut c = Camera::at(&m.world, Node::default()).with_resolution(size);
+    let mut hashes = Vec::new();
+    let mut memory = None;
+    for cycle in 0..5 {
+        let mut current = Vec::new();
+        for z in Zoom::ALL {
+            c.zoom_at(&m.world, z, (701, 209));
+            for (dx, dy) in [(0, 0), (-7, 9), (7, -9)] {
+                c.pan_screen(&m.world, dx, dy);
+                let pixels = scene.draw(c, 3, 7);
+                current.push(crc32fast::hash(bytemuck::cast_slice(pixels)));
+                if cycle == 0 {
+                    let mut cold = Renderer::with_resolution(&m.world, &g, size);
+                    assert!(cold.draw(c, 3, 7) == pixels, "{z:?} {dx} {dy}");
+                }
+            }
+        }
+        c.zoom_at(&m.world, Zoom::ORIGINAL, (701, 209));
+        if cycle == 0 {
+            hashes = current;
+        } else {
+            assert_eq!(hashes, current);
+        }
+        let now = scene.counters();
+        assert_eq!(memory.get_or_insert(now), &now);
+    }
+}
+
+#[test]
+#[ignore = "optional private Roman IV review and installed Roman V frontier"]
+fn zoom_review_series() {
+    use crate::{logistics::campaign::Campaign, render::Zoom, sim::replay::Stamp};
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let size = Resolution::ALL[5];
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let series = |run: &Replay, set, locations: Vec<(&str, Node, Language)>| {
+        let g = Graphics::load(&root, set).unwrap();
+        let flags = FlagSprites::load(&root, set).unwrap();
+        let workers = Workers::load(&root, &g, &flags).unwrap();
+        let mut scene = Renderer::with_resolution(run.world(), &g, size);
+        let before = run.checkpoint();
+        for (name, node, lang) in locations {
+            let mut ui = Interface::with_resolution(
+                InterfaceArt::for_player(&root, &g, lang, run.campaign()).unwrap(),
+                size,
+            );
+            ui.set_ui_scale(UiScale::Auto);
+            let mut camera =
+                Camera::at_site(run.world(), run.network(), node).with_resolution(size);
+            match name {
+                "aid" => ui.toggle_aid(),
+                "windows" => ui.toggle_priorities(),
+                "minimap" => {
+                    ui.map_key(Key::L, false, run, &mut camera);
+                }
+                "trade" => ui.open_trade(run, None, None),
+                _ => {}
+            }
+            ui.fit_ui(false);
+            let reference = ui.size;
+            for z in Zoom::ALL {
+                camera = camera.with_zoom(z);
+                let image = scene.draw_play(camera, 3, run, &flags, &workers, &ui);
+                capture(
+                    lang,
+                    size,
+                    &format!("zoom-{name}-{:03}", u16::from(z)),
+                    image,
+                );
+                assert_eq!(ui.size, reference);
+                assert_eq!(camera.selected(run.world(), run.network()), node);
+                if name == "minimap" {
+                    let area = ui.desktop.minimap.area(ui.desktop.front().unwrap());
+                    let p = (area.0 + area.2 - 2, area.1 + 2);
+                    let dest = minimap::Minimap::node(run.world(), area, p);
+                    click(&mut ui, run, &mut camera, &flags, p);
+                    assert_eq!(camera.selected(run.world(), run.network()), dest);
+                    assert_eq!(camera.zoom(), z);
+                    camera =
+                        Camera::at_site(run.world(), run.network(), node).with_resolution(size);
+                }
+            }
+        }
+        assert!(before == run.checkpoint());
+    };
+    use Language::{De, En};
+    let spec = Mission::load(&root, 5).unwrap();
+    let mut m = Map::load(&root.join(spec.path())).unwrap();
+    let rules = crate::world::WorldRules::load(&root).unwrap();
+    let mut frontier = Campaign::display_frontier(&mut m.world, &rules, spec, stock.clone());
+    let hq = frontier.logistics().unwrap().depot().position;
+    let snapshot = Save::capture(
+        &frontier,
+        "scene.wld",
+        crate::sim::replay::save::Scenario::Settlement,
+    )
+    .unwrap();
+    let mut restored = snapshot.resume(&frontier).unwrap();
+    for _ in 66..87 {
+        assert_eq!(frontier.step(), restored.step());
+    }
+    assert!(restored.checkpoint() == frontier.checkpoint());
+    assert!(frontier
+        .campaign()
+        .unwrap()
+        .projectiles(87)
+        .next()
+        .is_some());
+    series(&frontier, m.set, vec![("siege", hq, De)]);
+    let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let mut run =
+        Replay::with_hq(&mut m.world, &rules, m.start.unwrap(), stock.clone(), 1234).unwrap();
+    let flag = run.logistics().unwrap().depot().flag;
+    for edit in [Edit::Begin(flag, Kind::Land), Edit::Step(Direction::East)] {
+        run.schedule(
+            Stamp {
+                tick: run.simulation().ticks() + 1,
+                sequence: 0,
+            },
+            build(edit),
+        )
+        .unwrap();
+        assert!(matches!(
+            run.step()[0].outcome,
+            crate::sim::replay::Outcome::Build(Ok(_))
+        ));
+    }
+    series(
+        &run,
+        m.set,
+        vec![("road", run.network().draft().unwrap().tip(), En)],
+    );
+    let Some(path) = std::env::var_os("S2_SIEGE_SAVE") else {
+        return;
+    };
+    let save = Save::read(Path::new(&path)).unwrap();
+    let mut m = Map::load(&root.join(save.map())).unwrap();
+    let base = Replay::mission(
+        &mut m.world,
+        &rules,
+        save.mission_base(&root).unwrap().unwrap(),
+        stock,
+        1234,
+    )
+    .unwrap();
+    let run = save.resume(&base).unwrap();
+    let l = run.logistics().unwrap();
+    let home = l.depot().position;
+    let c = run.campaign().unwrap();
+    let ship = c.ships()[0].position();
+    let harbor = l
+        .buildings()
+        .find(|b| b.kind == BuildingKind::Harbor)
+        .unwrap()
+        .position;
+    let w = run.world();
+    let mountain = (0..w.height())
+        .flat_map(|y| (0..w.width()).map(move |x| Node { x, y }))
+        .filter(|&n| c.seen(n))
+        .max_by_key(|&n| w.elevation(n))
+        .unwrap();
+    series(
+        &run,
+        m.set,
+        vec![
+            ("dense", home, De),
+            ("windows", home, En),
+            ("minimap", home, De),
+            ("aid", home, De),
+            ("coast", harbor, De),
+            ("ship", ship, En),
+            ("trade", harbor, En),
+            ("mountain", mountain, De),
+        ],
+    );
+}

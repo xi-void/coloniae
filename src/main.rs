@@ -399,7 +399,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
                 --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720|1920x1080 sets the game framebuffer.\n\
                 DIR defaults to S2_DATA, ~/Games/siedler2 or ~/Games/settlers2. FILE is absolute or relative to DIR.\n\
-                --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
+                --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. Wheel or Page Up/Down zooms, 0 resets. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
                 Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for Shift+F8 ships, harbor for Shift+F9 expedition, destination for Shift+F10 sail, Shift+F11 found after landfall.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
@@ -657,7 +657,8 @@ fn session(
         }
     }
     let mut home = home_camera(&replay, size, start);
-    let mut camera = home;
+    let mut camera = home.with_zoom(audio.display().camera_zoom);
+    let mut wheel = display::Wheel::default();
     let mut scene = Renderer::with_resolution(world, &gfx, size);
     let mut name = path
         .file_name()
@@ -882,7 +883,16 @@ fn session(
                 }
                 Key::Space if hq => paused = !paused,
                 Key::Enter if hq => paused = false,
-                Key::Home => camera = home,
+                Key::Home => camera = home.with_zoom(camera.zoom()),
+                Key::PageUp | Key::PageDown | Key::Key0 => {
+                    let zoom = if key == Key::Key0 {
+                        Default::default()
+                    } else {
+                        camera.zoom().step(key == Key::PageUp)
+                    };
+                    camera = camera.with_zoom(zoom);
+                    audio.set_camera_zoom(zoom);
+                }
                 Key::F3 => overlay = !overlay,
                 Key::F4 if interactive => desktop.as_mut().unwrap().toggle_priorities(),
                 Key::M if interactive => desktop.as_mut().unwrap().toggle_main(),
@@ -998,7 +1008,7 @@ fn session(
         pan_fraction += elapsed.min(Duration::from_millis(100)).as_nanos() * 420;
         let distance = (pan_fraction / 1_000_000_000) as i32;
         pan_fraction %= 1_000_000_000;
-        camera.pan(world, horizontal * distance, vertical * distance);
+        camera.pan_screen(world, horizontal * distance, vertical * distance);
         if let Some(ui) = &mut desktop {
             ui.fit_ui(diary);
             ui.set_rate(speed.factor());
@@ -1011,6 +1021,19 @@ fn session(
         let (left, right) = screen.buttons(mouse.is_some());
         if let Some(pointer) = &mut pointer {
             pointer.set_view(screen.viewport());
+        }
+        let delta = screen.window.get_scroll_wheel().map_or(0., |(_, y)| y);
+        let anchor = mouse.filter(|&p| {
+            !modal
+                && !diary
+                && !block_pointer
+                && !left
+                && !right
+                && desktop.as_ref().is_none_or(|ui| ui.zoom_target(p, &replay))
+        });
+        if let (Some(p), Some(inward)) = (anchor, wheel.sample(delta, anchor.is_some())) {
+            camera.zoom_at(world, camera.zoom().step(inward), p);
+            audio.set_camera_zoom(camera.zoom());
         }
         audio.pointer(left && mouse.is_some());
         if modal {
@@ -1091,7 +1114,7 @@ fn session(
                                     size,
                                     replay.logistics().unwrap().depot().position,
                                 );
-                                camera = home;
+                                camera = home.with_zoom(camera.zoom());
                                 name = candidate
                                     .path
                                     .file_name()
@@ -1225,7 +1248,7 @@ fn session(
             ui.reposition_pointer(|p| pointer.as_ref().is_some_and(|cursor| cursor.move_to(p)));
         } else if left {
             if let (Some((ax, ay)), Some((bx, by))) = (last_mouse, mouse) {
-                camera.pan(world, ax - bx, ay - by);
+                camera.pan_screen(world, ax - bx, ay - by);
             }
             last_mouse = mouse;
         } else {
