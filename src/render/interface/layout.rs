@@ -121,7 +121,28 @@ impl Layout {
         } else {
             layer.ink.clear();
         }
+        // The hand is opaque in the colour mask but transparent to picking.
+        // Distinguish untouched hits from an opaque fill with no asset (0).
+        const THROUGH: u32 = u32::MAX;
+        layer.trace = dst.trace.as_ref().map(|t| {
+            let mut trace = t.blank(layer.len());
+            trace.ids.fill(THROUGH);
+            trace
+        });
         draw(&mut layer);
+        if let (Some(to), Some(from)) = (&mut dst.trace, &layer.trace) {
+            to.hand = from.hand;
+            for (row, &y) in to.ids.chunks_exact_mut(dst.size.w as usize).zip(&self.rows) {
+                let start = y * layer.stride();
+                for (id, &x) in row.iter_mut().zip(&self.columns) {
+                    let hit = from.ids[start + x];
+                    if hit != THROUGH {
+                        *id = hit;
+                    }
+                }
+            }
+        }
+        layer.trace = None;
         // Keep all 256 palette indices available. Skip long transparent
         // intervals without sampling or reducing the underlying world.
         self.copy_layer(dst.stride(), &mut dst.pixels, &layer.pixels, &layer);

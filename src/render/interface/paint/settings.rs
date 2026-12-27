@@ -35,7 +35,10 @@ impl Desk<'_> {
         workers: Option<&crate::assets::Workers>,
     ) {
         let s = &self.ui.desktop;
-        if let Some(key) = win.panel_state(s, active) {
+        if let Some(key) = win
+            .panel_state(s, active)
+            .filter(|_| self.dst.trace.is_none())
+        {
             let Rect(x, y, w, h) = win.area;
             let width = w as usize;
             let stride = self.dst.stride();
@@ -604,6 +607,7 @@ impl Desk<'_> {
     }
     // A ramp base of 128 preserves the sprite's original palette.
     pub(super) fn clipped_sprite(&mut self, shape: &Shape, r: Rect, (x, y): Point, color: u8) {
+        let id = self.dst.shape_id(shape);
         for span in &shape.spans {
             let row = y + span.y;
             for (i, &pixel) in span.pixels.iter().enumerate() {
@@ -616,6 +620,9 @@ impl Desk<'_> {
                     } else {
                         pixel
                     };
+                    if id != 0 {
+                        self.dst.tag(id, offset, 1, false);
+                    }
                 }
             }
         }

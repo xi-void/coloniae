@@ -169,7 +169,7 @@ impl Minimap {
             let px = area.0 + (x - area.0).rem_euclid(area.2);
             let py = area.1 + (y - area.1).rem_euclid(area.3);
             let i = py as usize * stride + px as usize;
-            dst.cover(i, 1);
+            dst.cover_solid(i, 1);
             dst[i] = color;
         };
         for u in x..x + w {
@@ -247,6 +247,9 @@ impl Minimap {
             let offset = (y as usize + row) * stride + x as usize;
             dst.cover(offset, src.len());
             dst[offset..offset + src.len()].copy_from_slice(src);
+            if let Some(t) = &dst.trace {
+                dst.tag(t.ui(), offset, src.len(), false);
+            }
         }
     }
 }

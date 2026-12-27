@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greenland • Cozy field studies</title>
+<style>
+*{box-sizing:border-box}body{background:#161f20;color:#e8eddf;font:15px/1.5 system-ui,sans-serif;margin:0}
+main{width:min(1220px,96%);margin:2rem auto 6rem}h1,h2{font:normal 2.45rem Georgia,serif;letter-spacing:-.03em;color:#ffdfb6;margin:.22em 0}
+h2{font-size:1.75rem;margin-top:1.65em}header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #495551;margin-bottom:16px}
+small,.note{color:#a7beb6}small{font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+a{color:#edcea3}button,select{background:#253234;border:1px solid #405050;border-radius:6px;color:inherit;padding:9px 12px;font:inherit;cursor:pointer}
+button:hover,select:hover{border-color:#f8cc94}button[aria-pressed=true]{color:#1f2723;background:#e8c796}
+nav{margin:14px 0}#modes{display:flex;gap:5px;flex-wrap:wrap}#zoom{margin-left:auto}
+#stage{position:relative;width:min(100%,1025px);overflow:hidden;background:#0e1518;cursor:crosshair;aspect-ratio:854/480}
+#stage img{position:absolute;width:100%;height:100%;image-rendering:pixelated;inset:0}
+#bar{position:absolute;height:100%;border-left:2px solid #fff4d5}
+#split{width:min(270px,48%);accent-color:#e8c796}#viewer{display:grid;grid-template-columns:1fr 240px;gap:16px;margin:12px 0}
+#loupe{width:100%;aspect-ratio:1;background-repeat:no-repeat;image-rendering:pixelated;border:1px solid #425452}
+.legend{display:grid;gap:4px;margin:.7em 0;font-size:14px}.legend b{margin-right:.5em}#sheet{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+#sheet button{padding:0;text-align:left;overflow:hidden}#sheet img{display:block;width:100%;aspect-ratio:2.4;object-fit:cover;image-rendering:pixelated;object-position:50% 70%}
+#sheet span{display:block;padding:7px 10px}#repeat{width:100%;overflow:auto;max-height:70vh}#tiles{image-rendering:pixelated}#repeatBox[hidden]{display:none}
+@media(max-width:850px){#viewer{grid-template-columns:1fr}#loupe{width:200px;float:left;margin-right:12px}#zoom{margin-left:0}h1{font-size:2rem}}
+</style>
+<main>
+<header><div><small>M017.2 &nbsp; / &nbsp; Private visual review</small><h1>Greenland field studies</h1></div>
+<a href="#materials">Browse all 23 materials ↓</a></header>
+<nav><select id="scene" aria-label="View"></select><select id="zoom" aria-label="Camera zoom"></select><div id="modes"></div></nav>
+<div class="row"><label for="against">Compare with</label><select id="against"></select><input id="split" type="range" min="0" max="100" value="0" aria-label="Comparison divider"><a id="raw" target="_blank">Open native frame ↗</a></div>
+<section id="viewer">
+<div id="stage"><img id="right" alt="Selected rendering"><img id="left" alt="Reference"><div id="bar"></div></div>
+<aside><div id="loupe"></div><small>4× &nbsp; / &nbsp; Hover to inspect</small>
+<p id="info"></p>
+<div class="legend"><span><b style="color:#ff43c7">■</b>Gold dependency</span><span><b style="color:#ff922b">■</b>Temporary or unverified</span><span><b style="color:#ff4d48">▦</b>Missing resource</span><span><b style="color:#b4d892">■</b>Independent art stays in colour</span></div>
+</aside>
+</section>
+<div class="note">Keys 1–5 switch profiles. Drag the divider to compare at the same camera. The two diagnostics use the revised pack. The full view includes the installed desktop and actors wherever present.</div>
+<section id="repeatBox" hidden><h2>Repeated field</h2><p id="tileNote" class="note"></p><div id="repeat"><div id="tiles"></div></div></section>
+<h2 id="materials">Material index</h2>
+<p class="note">Choose a field to inspect its native and 50% views. The camera sits at the map wrap. Each swatch uses both triangle orientations and the selected profile.</p>
+<div id="sheet"></div>
+<h2>Encounter reports</h2>
+<div class="row"><a href="session-1.csv">Roman I</a> · <a href="session-4.csv">Roman IV</a> · <a href="session-0.csv">Industry</a></div>
+<p class="note">These CSVs record the six camera scales of each review run. They include decoded resources that never appeared in that run. Keep the installation-derived captures private.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const modes={gold:"Gold",prior:"Previous Cozy",cozy:"Revised Cozy",coverage:"All assets",terrain:"Terrain only"};
+const scenes={
+start:["Roman I · First camp","Headquarters flag (33, 39) · tick 30"],
+alpine:["Roman IV · Snow line","Exposed terrain (52, 14)"],
+pools:["Roman III · Wetlands","Exposed terrain (53, 92)"],
+highland:["Roman III · Mountains","Exposed terrain (71, 86)"],
+upland:["Roman VII · Mountain meadow","Exposed terrain (66, 30)"],
+coast:["Roman IV · Beach","Coast (38, 44) · tick 30"],
+industry:["Industry · Live settlement","Production district (9, 51) · tick 30,000"],
+forest:["Roman IV · Grove","Dense woodland (91, 54) · tick 30"],
+edge:["Roman IV · Clearing","Forest edge (105, 66) · tick 30"],
+tree:["Roman IV · Sakura","Isolated crown (29, 107) · tick 30"],
+junction:["Study · Mixed ground","Flat test sheet across the wrap. Use 50% for the junctions."],
+ridge:["Study · Rolling ground","Matched terrain across elevations 8–14 with varying vertex light."]};
+const names=["Savannah","Bedrock","Alpine snow","Marsh","Desert","Water","Walkable water","Sand","Spring meadow","Lush meadow","Summer meadow","Scree","Slate","Terrace","Steppe","Flower meadow","Lava","Unidentified · temporary","Mountain meadow","Water-like","Basalt lava","Cinder lava","Magma"];
+const key=i=>"id"+i.toString(16).padStart(2,"0").toUpperCase();
+let profile="cozy",x=427,y=240;
+names.forEach((name,i)=>{const k=key(i);scenes[k]=["0x"+k.slice(2)+" · "+name,"Uniform field · both faces · light 64"];const b=document.createElement("button");b.innerHTML='<img loading="lazy" alt=""><span>'+scenes[k][0]+'</span>';b.onclick=()=>{$("scene").value=k;update();window.scrollTo(0,0)};$("sheet").append(b)});
+for(const [id,[name]] of Object.entries(scenes))$("scene").add(new Option(name,id));
+for(const [id,name] of Object.entries(modes)){
+ const b=document.createElement("button");b.textContent=name;b.dataset.mode=id;b.onclick=()=>choose(id);$("modes").append(b);$("against").add(new Option(name,id));
+}
+$("against").value="prior";
+function choose(id){
+ profile=id;
+ for(const b of $("modes").children)b.setAttribute("aria-pressed",b.dataset.mode===id);
+ Array.from($("sheet").children).forEach((b,i)=>b.firstChild.src=path(key(i),100,id));
+ update();
+}
+function path(scene,z,tag){return "frames/"+scene+"-"+z+"-"+tag+".png"}
+function inspect(){
+ const src=x/854*100<Number($("split").value)?$("left"):$("right");
+ $("loupe").style.backgroundImage='url("'+src.src+'")';$("loupe").style.backgroundSize="3416px 1920px";
+ const c=$("loupe").clientWidth/2;$("loupe").style.backgroundPosition=(c-4*x)+"px "+(c-4*y)+"px";
+}
+function wipe(){const v=Number($("split").value);$("left").style.clipPath="inset(0 "+(100-v)+"% 0 0)";$("bar").style.left=v+"%";$("bar").hidden=v===0||v===100;inspect()}
+function update(){
+ const s=$("scene").value,field=s.startsWith("id"),z=Number($("zoom").value)||100;
+ $("zoom").replaceChildren(...(field?[50,100]:[25,50,75,100,150,200]).map(v=>new Option(v+"%",v)));
+ $("zoom").value=field&&z!==50?100:z;
+ $("info").textContent=scenes[s][1];$("right").src=path(s,$("zoom").value,profile);$("left").src=path(s,$("zoom").value,$("against").value);
+ $("raw").href=$("right").src;$("repeatBox").hidden=!field;
+ if(field){
+  const n=parseInt(s.slice(2),16),span=[1,2,2,4,2,1,1,1,2,2,2,2,2,2,1,4,2,1,2,1,1,1,1][n];
+  const w=112*span,h=w/2;
+  $("tileNote").textContent="3 × 3 at 2× nearest-neighbour enlargement. Each cell samples "+w+" × "+h+" pixels of the rendered 50% view, below the diagnostic display.";
+  Object.assign($("tiles").style,{width:w*6+"px",height:h*6+"px",backgroundImage:"none"});
+  const tileSrc=path(s,50,profile);
+  for(const old of Array.from($("tiles").children))old.remove();
+  for(let i=0;i<9;i++){
+   const block=document.createElement("div");
+   Object.assign(block.style,{float:"left",width:w*2+"px",height:h*2+"px",backgroundImage:"url("+tileSrc+")",backgroundSize:"1708px 960px",backgroundPosition:"0 -192px"});
+   $("tiles").append(block);
+  }
+ }
+ wipe();
+}
+$("scene").onchange=$("zoom").onchange=update;
+$("against").onchange=()=>{if($("split").value==="0")$("split").value=50;update()};
+$("split").oninput=wipe;
+$("stage").onpointermove=e=>{const r=$("stage").getBoundingClientRect();x=(e.clientX-r.left)*854/r.width;y=(e.clientY-r.top)*480/r.height;inspect()};
+document.addEventListener("keydown",e=>{if(/^[1-5]$/.test(e.key))choose(Object.keys(modes)[Number(e.key)-1])});
+choose(profile);
+</script>
+</html>

@@ -13,6 +13,10 @@ pub(super) struct Materials<'a> {
     layers: [Option<&'a Texture>; GREENLAND.len()],
     weights: [[i32; 3]; GREENLAND.len()],
     len: usize,
+    ids: [u8; GREENLAND.len()],
+    water: [i32; 3],
+    damp: bool,
+    irregular: bool,
     detail: Option<&'a Texture>,
 }
 impl<'a> Materials<'a> {
@@ -26,6 +30,10 @@ impl<'a> Materials<'a> {
             layers: [None; GREENLAND.len()],
             weights: [[0; 3]; GREENLAND.len()],
             len: 0,
+            ids: [0; GREENLAND.len()],
+            water: [0; 3],
+            damp: false,
+            irregular: false,
             detail: pack.detail(face),
         };
         for (i, n) in nodes.into_iter().enumerate() {
@@ -36,6 +44,9 @@ impl<'a> Materials<'a> {
                 if g == FLOWER_MEADOW && g != face && pack.detail(g).is_none() {
                     continue;
                 }
+                if matches!(g, 5 | 6 | 19) {
+                    result.water[i] += 1;
+                }
                 let Some(t) = pack.base(g) else {
                     continue;
                 };
@@ -45,6 +56,8 @@ impl<'a> Materials<'a> {
                     .unwrap_or(result.len);
                 if k == result.len {
                     result.layers[k] = Some(t);
+                    result.ids[k] = g;
+                    result.irregular |= matches!(g,1..=3|11..=13|16..=22);
                     result.len += 1;
                 }
                 result.weights[k][i] += 1;
@@ -56,6 +69,7 @@ impl<'a> Materials<'a> {
                 w[i] *= 60 / total;
             }
         }
+        result.damp = matches!(face, 3 | 4 | 7) && result.water != [0; 3];
         result
     }
 
@@ -67,18 +81,33 @@ impl<'a> Materials<'a> {
         light: usize,
         shadow: [u8; 4],
         bary: [i32; 3],
+        normalize: &impl Fn(i64) -> usize,
     ) -> u32 {
         let [p, q, r] = bary;
         let mut total = 0;
         let mut color = 0;
         for i in 0..self.len {
             let [a, b, c] = self.weights[i];
-            let weight = p * a + q * b + r * c;
+            let mut weight = p * a + q * b + r * c;
             if weight == 0 {
                 continue;
             }
             let t = self.layers[i].unwrap();
             let next = pattern.sample::<Q>(t, pos.0, pos.1, light, shadow);
+            // Use the material's own painted detail to break up snow lines,
+            // pool edges and rock contacts. Keep old meadow/sand mixes exact.
+            if self.irregular {
+                let red = ((next >> 16) & 255) as i32;
+                let local = match self.ids[i] {
+                    2 => (red - 189) * 3,
+                    3 => (149 - red) * 2,
+                    1 | 11..=13 | 18 => red - 145,
+                    _ => 0,
+                };
+                let share = normalize(i64::from(weight)) as i32;
+                weight *= (90 + share * 3 + local).clamp(32, 384);
+            }
+            let next = pattern.annotate(t, next);
             total += weight;
             if total == weight {
                 color = next;
@@ -87,6 +116,11 @@ impl<'a> Materials<'a> {
                     ((i64::from(weight) * 255 + i64::from(total) / 2) / i64::from(total)) as u32;
                 color = scale(next, m) + scale(color, 255 - m);
             }
+        }
+        if self.damp {
+            let [a, b, c] = self.water;
+            let amount = normalize(i64::from((p * a + q * b + r * c) * 10)) as u32;
+            color = (color & 0xff000000) | (scale(color, 255 - amount) & 0xffffff);
         }
         color
     }
@@ -102,6 +136,8 @@ pub(super) struct Pattern {
     pub level: usize,
     pub scale: (i32, i32),
     pub fringe: bool,
+    pub highlight: bool,
+    pub damp_strip: bool,
 }
 impl Pattern {
     pub fn new(world: &crate::world::World, camera: super::Camera) -> Self {
@@ -117,8 +153,19 @@ impl Pattern {
             level: grid.zoom.level(),
             scale: (16 / period(world.width()), 16 / period(world.height())),
             fringe: false,
+            highlight: false,
+            damp_strip: false,
         }
     }
+    #[inline]
+    fn annotate(self, t: &Texture, color: u32) -> u32 {
+        if self.highlight {
+            super::coverage::highlight(t.origin, color, 0)
+        } else {
+            color
+        }
+    }
+
     #[inline]
     fn sample<const Q: i32>(
         self,
@@ -230,6 +277,9 @@ impl Clip {
             let range = row + self.left as usize..row + self.right as usize;
             dst[range.clone()].fill(0);
             if !dst.ink.is_empty() {
+                if let Some(t) = &mut dst.trace {
+                    t.ids[range.clone()].fill(0);
+                }
                 dst.ink[range].fill(0);
             }
         }
@@ -380,10 +430,26 @@ fn sampled<const Q: i32, const ART: bool>(
                     if ART {
                         let pos = (x0 + i as i32, y);
                         dst.ink[start + i] = texture.map_or(0, |(t, pattern, mix)| {
-                            let sample =
-                                |tex| pattern.sample::<Q>(tex, pos.0, pos.1, light, dst.shadow);
-                            let base = if let Some(m) = mix.filter(|m| m.len > 1) {
-                                m.sample::<Q>(pattern, pos, light, dst.shadow, [p, q, r])
+                            let sample = |tex| {
+                                pattern.annotate(
+                                    tex,
+                                    pattern.sample::<Q>(tex, pos.0, pos.1, light, dst.shadow),
+                                )
+                            };
+                            let base = if let Some(m) = mix.filter(|m| m.len > 1 || m.damp) {
+                                m.sample::<Q>(
+                                    pattern,
+                                    pos,
+                                    light,
+                                    dst.shadow,
+                                    [p, q, r],
+                                    &normalize,
+                                )
+                            } else if pattern.damp_strip {
+                                // Continue the average three-water corner level
+                                // across the installed boundary silhouette.
+                                let c = sample(t);
+                                (c & 0xff000000) | (scale(c, 225) & 0xffffff)
                             } else {
                                 sample(t)
                             };
@@ -392,6 +458,14 @@ fn sampled<const Q: i32, const ART: bool>(
                                 None => base,
                             }
                         });
+                        if let Some(t) = &mut dst.trace {
+                            t.raster(
+                                start + i,
+                                &mut dst.ink[start + i],
+                                texture.is_some(),
+                                transparent,
+                            );
+                        }
                     }
                     *pixel = gfx.shades[light * 256 + usize::from(index)];
                 }

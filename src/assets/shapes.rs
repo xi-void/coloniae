@@ -24,7 +24,7 @@ pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
 
 /// National map sprites. Building and flag numbers share the same list.
 pub struct FlagSprites {
-    slots: Vec<Option<Shape>>,
+    pub(crate) slots: Vec<Option<Shape>>,
     pub(crate) nation: usize,
     pub(crate) set: u8,
 }

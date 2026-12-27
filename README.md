@@ -29,6 +29,12 @@ and select Original, then Cozy in the launcher to reload. Use
 `--visual-pack DIR` to point Cozy at another copy. This flag alone never
 activates a pack.
 
+For [Greenland terrain and developer coverage](docs/M017_2_GREENLAND.md),
+add `--asset-coverage` or `--asset-filter terrain`. Shift+F3 toggles
+the overlay in play. Shift+F4 advances the category. The [artist
+guide](docs/M017_1_COZY_PROFILE.md#coverage-and-inspection) covers
+inspection and CSV reports.
+
 **[Camera zoom](docs/M015_6_CAMERA_ZOOM.md)** changes how much of the
 settlement you see. Scroll over the landscape to keep a flag or ship under
 the pointer. **Page Up** and **Page Down** zoom around the middle of the
@@ -839,7 +845,8 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See [M017.1 verification](docs/M017_1_VERIFICATION.md) for private
+See the [Greenland checks](docs/M017_2_GREENLAND.md) and
+[M017.1 verification](docs/M017_1_VERIFICATION.md) for private
 side-by-side captures, paired 100,000-tick continuations, physical
 rendering measurements and the [artist workflow](docs/M017_1_COZY_PROFILE.md).
 The default renderer requires no visual pack. With the installation set
@@ -997,6 +1004,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M015.6](docs/M015_6_VERIFICATION.md) | Independent camera zoom and indexed rendering |
 | [M016.1 · complete](docs/M016_1_VERIFICATION.md) | AI investigation and baseline |
 | [M017.1](docs/M017_1_VERIFICATION.md) | [Visual profiles](docs/M017_1_VISUAL_ARCHITECTURE.md) and opt-in Cozy artwork |
+| [M017.2](docs/M017_2_GREENLAND.md) | Greenland land materials, matched captures and asset inventory |
 | [M017.2–M017.5](docs/MILESTONES.md#visual-overhaul) | Terrain, environment, buildings, workers and national interface themes |
 | [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |
 | [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |

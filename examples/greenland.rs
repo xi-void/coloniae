@@ -1,5 +1,7 @@
 //! Periodic, double-density Greenland studies.
-//! Usage: greenland <new-file.png> <spring|lush|summer|flowers|grass|margin|sand>
+//! Usage: greenland <new-file.png> <study> (see docs/M017_1_COZY_PROFILE.md)
+#[path = "greenland/land.rs"]
+mod land;
 #[path = "greenland/meadows.rs"]
 mod meadows;
 use std::{env, fs::File, io::BufWriter};
@@ -16,7 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "grass" => [135., 155., 92.],
         "margin" => [165., 168., 100.],
         "sand" => [227., 171., 127.],
-        _ => return Err("unknown study".into()),
+        _ => return land::write(output.as_ref(), &kind),
     };
     let mut seed = 173u32;
     let mut roll = |n: usize| {

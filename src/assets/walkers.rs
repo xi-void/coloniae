@@ -87,6 +87,40 @@ pub(crate) struct Pose {
 }
 
 impl Workers {
+    pub(crate) fn artwork(&self, mut visit: impl FnMut(&str, usize, usize, bool, &Shape)) {
+        let military: std::collections::BTreeSet<_> = self.fights.pictures().collect();
+        for (slot, s) in self.work.iter().enumerate() {
+            if let Some(s) = s {
+                visit("ROM_BOBS", 0, slot, military.contains(&slot), s);
+            }
+        }
+        let uniforms = |body| {
+            self.professions
+                .iter()
+                .any(|row| Job::RANKS.iter().any(|&job| row[job as usize].0 == body))
+        };
+        for (name, id, frames, soldier) in self
+            .jobs
+            .iter()
+            .map(|(&id, frames)| ("JOBS", id, frames, uniforms(id)))
+            .chain(
+                self.loads
+                    .iter()
+                    .enumerate()
+                    .map(|(id, frames)| ("CARRIER", id, frames, false)),
+            )
+        {
+            for (i, p) in frames.iter().enumerate() {
+                visit(name, id, 2 * i, soldier, &p.back);
+                visit(name, id, 2 * i + 1, soldier, &p.body);
+            }
+        }
+    }
+
+    pub(crate) fn nations(&self) -> &[FlagSprites] {
+        &self.nations
+    }
+
     pub(crate) fn fight(
         &self,
         cast: u8,

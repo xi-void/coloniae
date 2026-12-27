@@ -369,7 +369,7 @@ remaining dependencies. Numbered historical reports keep their original scope.
 |---|---|
 | M017.1 · Visual extension infrastructure and Cozy presentation profile | [Schema 1](M017_1_VISUAL_ARCHITECTURE.md), [artist workflow](M017_1_COZY_PROFILE.md), selectable Greenland meadow and blossom tree, [comparisons and verification](M017_1_VERIFICATION.md). |
 | M017.1b · Full-color layers and high-density artwork | [Premultiplied rendering](M017_1_VISUAL_ARCHITECTURE.md), [animation sheets, masks and four illustrated meadows](M017_1_COZY_PROFILE.md), [terrain identity audit](M017_1_VERIFICATION.md#greenland-material-audit), [fixed-input comparisons and X270 results](M017_1_VERIFICATION.md#m0171b--full-color-follow-up). |
-| M017.2 · Terrain, palettes, lighting and ground textures | Expand material coverage, transitions and shade ramps. Test seams, relief, fog and cycling against fixed views. |
+| M017.2 · Terrain, palettes, lighting and ground textures | [Greenland land studies, 23-ID audit and developer coverage](M017_2_GREENLAND.md). Review the temporary 11 treatment, lava cycling, slopes, shore edges and remaining zoom costs. Animated water remains separate. |
 | M017.3 · Vegetation, granite, environmental decorations and water | Cover state variants, independent shadows and environmental motion. Check depletion, growth and felling ticks. |
 | M017.4 · Buildings, workers, professions and animations | Bind cosmetic frames to authoritative events. Check doors, progress, carried loads, player masks, military cues and occlusion. |
 | M017.5 · Civilization-specific interface themes | Extend the existing theme roles for the existing nations. Check both languages, UI scale, picking and Gold fallback. |

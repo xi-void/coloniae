@@ -1,8 +1,8 @@
 # M017.1 · What still requires an installation
 
 **Cozy still requires a verified German Gold or English GOG 1.51
-installation.** The active independent inputs are a manifest, seven full-color
-terrain images and three RGBA vegetation sheets. The original three
+installation.** The active independent inputs are a manifest, twenty full-color
+terrain images (one temporary) and three RGBA vegetation sheets. The original three
 prototype PNGs remain available for schema 1 packs. All source masters,
 installed comparisons, recordings and private saves stay outside the
 repository. The runtime has no connection to an image generator. Both profiles construct the full installed adapter first.
@@ -17,6 +17,58 @@ pixels, coordinates or palette data were sampled from that image or from
 an installed texture. The 0x0F PNG contains the transparent flowers and
 contact shadows. The manifest supplies their sage underlay separately.
 Neither layer provides objects, site rules or a distribution map.
+
+## Coverage reports
+
+The [Greenland mapping](M017_2_GREENLAND.md) accounts for 23 selectors.
+Nineteen have independent land art, one has provisional art and three
+still draw installed water. The oak has 16 mature, three growing and
+eight falling cells. These numbers do not estimate project completion.
+
+Use the [artist commands](M017_1_COZY_PROFILE.md#coverage-and-inspection)
+to regenerate the two CSV views. Both use a stable traversal of resolved
+bindings. Each `summary` row gives `known` and `seen` within one texture
+set and category. A `resource` row gives the logical ID, source, status,
+remaining Gold dependency and a Boolean encounter flag. Set 0 is
+Greenland, 1 Wasteland and 2 Winterland. National IDs carry the nation
+prefix. Installed sequences use their physical slot, including shadow
+slots. JOBS and CARRIER include the body or material index, pose and
+layer. External strips include variant and frame, both zero-based.
+No filenames from the host, image data or executable records are exported.
+
+* **Known** covers nonempty decoded play bindings in that adapter,
+  including the fallback pictures still available behind overrides.
+  It includes national lists, combat and work pictures, poses, map
+  and mission objects, road surfaces, ground, edge masks, interface,
+  icons and fonts. A shape shared among many objects is counted by
+  binding. The same source can occur in multiple sets. Skip empty or
+  unsupported archive records. The headless inventory loads all three
+  sets with the default play interface. Its encounter flags are false.
+* **Encountered** means the renderer submitted at least one covered
+  sample after clipping while tracking was enabled. Occlusion by a
+  later draw does not erase history. The HUD instead counts surviving
+  IDs. Ground IDs denote the authored face. Tinting follows actual
+  contributions, including an underlay, partially transparent terrain
+  and narrow installed strips. The inspector does not list every
+  blended neighbor, and the ledger does not count a neighbor solely
+  because it affected a corner weight.
+* **Limits.** This is a play renderer inventory. Launcher-only screens,
+  raw archive holes, nonvisual dependencies and individual procedural
+  drawing operations are outside the counts. Categories describe the
+  source role. The Roman I tent and its shadow appear under Buildings
+  because the mission explicitly assigns them to the headquarters.
+  Their source is still MIS0BOBS. A shared worker shadow can appear
+  beneath a soldier. A script-driven construction reveal reuses its picture
+  slot across percentages. Inspect the active scene to find the frame
+  and masks that actually draw. Diagnose an unbound runtime picture
+  as missing before treating it as a new independent asset.
+
+To add a replacement, register its logical role in the bounded loader,
+retain the file origin, enumerate every frame in the coverage catalog
+and tag the actual draw at the clipping boundary. Register masks,
+external underlays and still-installed components separately. Test a
+partial override and a Gold-only scene. A recolor, cache hit or resized
+copy keeps its source. Preserve existing fail-closed file checks.
 
 ## Read-only inputs and replacement work
 

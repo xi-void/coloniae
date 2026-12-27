@@ -63,7 +63,15 @@ impl Interface {
 
         let mut desk = Desk { dst, gfx, ui: self };
 
-        desk.sprite(&self.mask, (0, 0));
+        // The layout creates a fresh resized frame when the scale changes.
+        // Its installed source is stable even when its spans move.
+        if desk.dst.trace.is_some() {
+            let src = &self.art.theme.image(frame_source(self.size)).shape;
+            let id = desk.dst.shape_id(src);
+            super::super::blit_runs(desk.dst, id, 0, 0, &gfx.shadow, self.mask.spans.iter());
+        } else {
+            desk.sprite(&self.mask, (0, 0));
+        }
         for role in [O::UpperLeft, O::UpperRight, O::LowerLeft, O::LowerRight] {
             desk.ornament(role);
         }
@@ -386,21 +394,24 @@ impl Desk<'_> {
             if dy >= rows {
                 let previous = start - rows * stride;
                 self.dst.copy_within(previous..previous + width, start);
-                continue;
+            } else {
+                let source = ((dy + oy) % rows) * tile.w;
+                let pattern = &tile.pixels[source..source + tile.w];
+                let line = &mut self.dst[start..start + width];
+                line[..first].copy_from_slice(&pattern[col..col + first]);
+                for span in line[first..].chunks_mut(tile.w) {
+                    span.copy_from_slice(&pattern[..span.len()]);
+                }
             }
-            let source = ((dy + oy) % rows) * tile.w;
-            let pattern = &tile.pixels[source..source + tile.w];
-            let line = &mut self.dst[start..start + width];
-            line[..first].copy_from_slice(&pattern[col..col + first]);
-            for span in line[first..].chunks_mut(tile.w) {
-                span.copy_from_slice(&pattern[..span.len()]);
+            if let Some(t) = &self.dst.trace {
+                self.dst.tag(t.tile(name), start, width, false);
             }
         }
     }
     fn black(&mut self, Rect(x, y, w, h): Rect) {
         for dy in y..y + h {
             let start = dy as usize * self.dst.stride() + x as usize;
-            self.dst.cover(start, w as usize);
+            self.dst.cover_solid(start, w as usize);
             self.dst[start..start + w as usize].fill(252);
         }
     }
@@ -672,14 +683,16 @@ pub(super) fn anchor(size: Resolution, role: O, width: i32, height: i32) -> Poin
     }
 }
 
-pub(super) fn desktop_mask(art: &InterfaceArt, size: Resolution) -> Shape {
-    use crate::assets::Span;
-    let name = match (size.w, size.h) {
+fn frame_source(size: Resolution) -> O {
+    match (size.w, size.h) {
         (800, 600) => O::Frame800,
         (1024, 768) => O::Frame1024,
         _ => O::Frame640,
-    };
-    let image = art.theme.image(name);
+    }
+}
+pub(super) fn desktop_mask(art: &InterfaceArt, size: Resolution) -> Shape {
+    use crate::assets::Span;
+    let image = art.theme.image(frame_source(size));
     let original = &image.shape;
     // Preserve 128px at both ends, repeating the interior of the VGA frame.
     fn runs(source: i32, dest: i32) -> Vec<(i32, i32, i32)> {

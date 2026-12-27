@@ -1,6 +1,8 @@
 //! Terrain is cached by camera. Only presentation
 //! receives a frame phase. Rendering never receives mutable simulation state.
 mod camera;
+mod coverage;
+pub use coverage::Coverage;
 mod resolution;
 pub use resolution::Resolution;
 use resolution::Surface;
@@ -118,6 +120,8 @@ impl<'a> IndexedFrame<'a> {
 }
 
 pub struct Renderer<'a> {
+    catalog: Option<std::rc::Rc<coverage::Catalog>>,
+    probe_mouse: Option<(i32, i32)>,
     world: &'a World,
     gfx: &'a Graphics,
     last_view: Option<Camera>,
@@ -156,6 +160,8 @@ impl<'a> Renderer<'a> {
             .max()
             .unwrap_or(0);
         Self {
+            catalog: None,
+            probe_mouse: None,
             grades: Default::default(),
             world,
             gfx,
@@ -343,7 +349,12 @@ impl<'a> Renderer<'a> {
         if run.logistics().is_some() {
             #[cfg(test)]
             let _interface = probe::time("interface");
-            ui.draw(dst, self.gfx, camera, run, (flags, Some(workers)), sample);
+            self.probe_mouse = ui.world_mouse;
+            ui.draw(dst, self.gfx, camera, run, (flags, Some(workers)), || {
+                let p = sample();
+                self.probe_mouse = p.or(self.probe_mouse);
+                p
+            });
         }
         self.frame(palette_step, !stream)
     }
@@ -905,6 +916,13 @@ impl<'a> Renderer<'a> {
                     blit_art(&mut self.indexed, art, grid.pixel((x, y)), dye);
                 } else if let Some(shape) = image {
                     blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
+                } else {
+                    let category = match object & 0xfc00 {
+                        0xc400 | 0xd000 => Coverage::Vegetation,
+                        0xcc00 => Coverage::Granite,
+                        _ => Coverage::Scenery,
+                    };
+                    self.indexed.missing(category, (x, y));
                 }
             }
             if let Some((l, art)) = economy {
@@ -1146,10 +1164,13 @@ impl<'a> Renderer<'a> {
 
     fn frame(&mut self, palette_step: usize, with_desktop: bool) -> IndexedFrame<'_> {
         let indexed = if with_desktop {
-            &self.desktop
+            &mut self.desktop
         } else {
-            &self.indexed
+            &mut self.indexed
         };
+        if let Some(t) = &indexed.trace {
+            t.hud(&mut indexed.ink, indexed.size, self.probe_mouse);
+        }
         #[cfg(test)]
         let _palette = probe::time("palette");
         let mut colors = self.gfx.palette;
@@ -1174,7 +1195,14 @@ impl<'a> Renderer<'a> {
                 .copied()
                 .unwrap_or_else(|| self.world.elevation(n))
         });
-        overlay::draw(&mut self.pixels, self.indexed.size, node, tick, fps);
+        overlay::draw(
+            &mut self.pixels,
+            self.indexed.size,
+            node,
+            tick,
+            fps,
+            self.indexed.trace.is_some(),
+        );
         overlay::status(&mut self.pixels, self.indexed.size, status);
         &self.pixels
     }
@@ -1339,7 +1367,8 @@ impl<'a> Renderer<'a> {
                                 mut mat: crate::assets::Material,
                                 nodes: Option<[Node; 3]>,
                                 seen: u8,
-                                ground: u8| {
+                                ground: u8,
+                                edge: Option<(usize, bool)>| {
                     if seen == 0 {
                         return;
                     }
@@ -1363,6 +1392,9 @@ impl<'a> Renderer<'a> {
                     let mix = texture.and(nodes).map(|points| {
                         raster::Materials::new(world, gfx.pack.as_ref().unwrap(), points, ground)
                     });
+                    if let Some(t) = &mut dst.trace {
+                        t.ground(ground, edge.map(|(strip, _)| strip));
+                    }
                     raster::paint(
                         dst,
                         gfx,
@@ -1375,6 +1407,9 @@ impl<'a> Renderer<'a> {
                                 t,
                                 raster::Pattern {
                                     fringe: seen < 3,
+                                    highlight: dst.trace.as_ref().is_some_and(|t| t.terrain()),
+                                    damp_strip: matches!(edge, Some((_, true)))
+                                        && matches!(ground, 3 | 4 | 7),
                                     ..pattern
                                 },
                                 mix.as_ref(),
@@ -1388,6 +1423,7 @@ impl<'a> Renderer<'a> {
                     Some([n, n.adjacent(SouthEast), n.adjacent(SouthWest)]),
                     lower_seen,
                     lo,
+                    None,
                 );
                 draw(
                     right_face,
@@ -1395,17 +1431,25 @@ impl<'a> Renderer<'a> {
                     Some([n, n.adjacent(East), n.adjacent(SouthEast)]),
                     right_seen,
                     rt,
+                    None,
                 );
                 let mut blend = |v: [Vertex; 3], center, ground, neighbors: [u8; 3], seen| {
                     for (i, other) in neighbors.into_iter().enumerate() {
                         let edge = [v[i], v[(i + 1) % 3], center];
-                        if let Some(mat) = gfx.blend(ground, other) {
+                        if let Some((mat, strip)) = gfx.blend(ground, other) {
                             if gfx.pack.as_ref().is_some_and(|p| {
                                 p.ground(ground).is_some() && p.ground(other).is_some()
                             }) {
                                 continue;
                             }
-                            draw(edge, mat, None, seen, other)
+                            draw(
+                                edge,
+                                mat,
+                                None,
+                                seen,
+                                other,
+                                Some((strip, matches!(ground, 5 | 6 | 19))),
+                            )
                         }
                     }
                 };
@@ -1441,6 +1485,9 @@ fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2]
     if dx.abs() >= full.right || dy.abs() >= full.bottom {
         terrain.fill(0);
         terrain.ink.fill(0);
+        if let Some(t) = &mut terrain.trace {
+            t.ids.fill(0);
+        }
         return [full, Clip { right: 0, ..full }];
     }
     let left = dx.max(0);
@@ -1458,6 +1505,9 @@ fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2]
         let range = src..src + (right - left) as usize;
         terrain.copy_within(range.clone(), dst);
         if !terrain.ink.is_empty() {
+            if let Some(t) = &mut terrain.trace {
+                t.ids.copy_within(range.clone(), dst);
+            }
             terrain.ink.copy_within(range, dst);
         }
     }
@@ -1563,13 +1613,14 @@ fn blit_part(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256
             "blit"
         },
     );
+    let id = dst.shape_id(shape);
     let zoom = dst.grid.zoom;
     let (x, y) = dst.grid.pixel((x, y));
     if percent == 100 {
-        blit_runs(dst, x, y, shadow, shape.at_zoom(zoom).iter());
+        blit_runs(dst, id, x, y, shadow, shape.at_zoom(zoom).iter());
     } else {
         let (edge, rest) = shape.revealed(zoom, percent);
-        blit_runs(dst, x, y, shadow, edge.iter().chain(rest));
+        blit_runs(dst, id, x, y, shadow, edge.iter().chain(rest));
     }
 }
 
@@ -1580,6 +1631,7 @@ fn blit_art(
     dye: Option<u32>,
 ) {
     use crate::assets::visual::over;
+    let id = dst.trace.as_ref().map_or(0, |t| t.sprite(art));
     let [ax, ay] = art.anchor;
     let (left, top) = (x - ax, y - ay);
     let stride = dst.stride();
@@ -1603,11 +1655,19 @@ fn blit_art(
             if c == 0 {
                 continue;
             }
+            let index = start + x0 as usize + i;
+            let provenance = dst
+                .trace
+                .as_mut()
+                .and_then(|trace| trace.mark(id, index, 1));
             let color = if let Some(rgb) = dye {
-                art.tinted(src + i, rgb)
+                // Coverage of the installed team swatch was filtered with
+                // the source. Keep unmarked petals and cutouts intact.
+                art.tinted(src + i, if provenance.is_some() { 0xff00d8 } else { rgb })
             } else {
                 c
             };
+            let color = provenance.map_or(color, |o| coverage::highlight(o, color, index));
             *out = if color >> 24 == 255 {
                 color
             } else {
@@ -1619,6 +1679,7 @@ fn blit_art(
 
 fn blit_runs<'a>(
     dst: &mut Surface,
+    id: u32,
     x: i32,
     y: i32,
     shadow: &[u8; 256],
@@ -1649,6 +1710,8 @@ fn blit_runs<'a>(
         }
         let offset = row as usize * stride;
         let range = offset + start as usize..offset + end as usize;
+        let first = range.start;
+        let width = range.len();
         if pixels.is_empty() {
             dst.shade_ink(range.start, range.len());
             for out in &mut dst[range] {
@@ -1658,6 +1721,9 @@ fn blit_runs<'a>(
             let source = &pixels[(start - left) as usize..(end - left) as usize];
             dst.cover(range.start, range.len());
             dst[range].copy_from_slice(source);
+        }
+        if id != 0 {
+            dst.tag(id, first, width, pixels.is_empty());
         }
     }
 }

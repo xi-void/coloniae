@@ -114,7 +114,7 @@ impl Tables {
 }
 
 pub struct Graphics {
-    set: u8,
+    pub(crate) set: u8,
     pub(crate) pack: Option<std::sync::Arc<super::visual::Pack>>,
     tables: Tables,
     pub(crate) page: Vec<u8>,
@@ -125,9 +125,9 @@ pub struct Graphics {
     pub(crate) fire_smoke: [u8; 256],
     pub(crate) highlight: [u8; 256],
     pub(crate) panel_shade: [u8; 256],
-    shapes: Vec<Option<Shape>>,
+    pub(crate) shapes: Vec<Option<Shape>>,
     pub(crate) carry: [usize; 31],
-    missions: Vec<Vec<Option<Shape>>>,
+    pub(crate) missions: Vec<Vec<Option<Shape>>>,
     pub(crate) boats: Vec<Option<Shape>>,
 }
 
@@ -252,17 +252,20 @@ impl Graphics {
         }
     }
 
-    pub(crate) fn blend(&self, current: u8, adjacent: u8) -> Option<Material> {
+    pub(crate) fn blend(&self, current: u8, adjacent: u8) -> Option<(Material, usize)> {
         let kind = |texture: u8| self.tables.rules.grounds[usize::from(texture)] as usize;
         let b = self.tables.ground[usize::from(adjacent)];
         if current == adjacent || !self.tables.blends[kind(current)][kind(adjacent)] {
             return None;
         }
         let v = (176 + 16 * i32::from(b.edge)) << 8;
-        Some(Material {
-            uv: [[192 << 8, v], [255 << 8, v], [224 << 8, v + (15 << 8)]],
-            flat: b.edge == 4,
-        })
+        Some((
+            Material {
+                uv: [[192 << 8, v], [255 << 8, v], [224 << 8, v + (15 << 8)]],
+                flat: b.edge == 4,
+            },
+            usize::from(b.edge),
+        ))
     }
 
     pub fn decoration(&self, object: u16) -> Option<Decoration> {

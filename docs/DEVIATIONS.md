@@ -560,3 +560,22 @@ input rules, occupancy, timing, event or save fields change. Compare the
 [paired continuations and images](M017_1_VERIFICATION.md). The [DOS
 review](ARCHAEOLOGY.md#m0171--color-and-placement-at-the-roman-camp)
 does not motivate a palette correction for Gold.
+
+## M017.2 · Greenland materials and developer inspection
+
+**Intentional presentation difference.** Cozy now separates the two
+sand IDs, paints the mountain variants and mountain meadow separately,
+and adds wetlands, snow and volcanic terrain. The wetland pools and
+small plants have no object identity. The 10 hex lava tile covers the
+installed cycling colors with static artwork. The three unused lava
+regions have original interpretations and unidentified 11 has a
+temporary image. Installed water, edge masks, lighting inputs and
+minimap swatches remain dependencies. The [mapping and review
+record](M017_2_GREENLAND.md) distinguish this work from Gold behavior.
+
+**Developer diagnostic.** Optional source tints, hover IDs and counts
+are available only through explicit flags and shifted keys. They can
+obscure animation and add frame cost while enabled. Switching modes
+invalidates cached pictures. The diagnostic has no simulation, save
+or persistent preference field. Compare matched Gold renders and
+exercise enable, filter and disable in both profiles.

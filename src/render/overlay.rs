@@ -7,6 +7,10 @@ const INK: u32 = 0xfffcf0;
 
 fn glyph(c: char) -> [u8; 7] {
     match c {
+        '.' => [0, 0, 0, 0, 0, 6, 6],
+        '_' => [0, 0, 0, 0, 0, 0, 31],
+        '/' => [1, 1, 2, 4, 8, 16, 16],
+        'Z' => [31, 1, 2, 4, 8, 16, 31],
         '0' => [14, 17, 19, 21, 25, 17, 14],
         '1' => [4, 12, 4, 4, 4, 4, 14],
         '2' => [14, 17, 1, 2, 4, 8, 31],
@@ -46,14 +50,22 @@ fn glyph(c: char) -> [u8; 7] {
     }
 }
 
-pub(super) fn draw(dst: &mut [u32], size: Resolution, node: Node, tick: u64, fps: u32) {
+pub(super) fn draw(
+    dst: &mut [u32],
+    size: Resolution,
+    node: Node,
+    tick: u64,
+    fps: u32,
+    coverage: bool,
+) {
     let (width, height) = size.size();
     let line = format!(
         "FPS {fps:>3}  TICK {tick:>5}  X {:>3}  Y {:>3}",
         node.x, node.y
     );
     let end = (36 + 12 * line.len()).min(width - 14);
-    for y in 14..48 {
+    let top = if coverage { 52 } else { 14 };
+    for y in top..top + 34 {
         for x in 14..end {
             let px = &mut dst[y * width + x];
             *px = if x < 17 {
@@ -70,7 +82,7 @@ pub(super) fn draw(dst: &mut [u32], size: Resolution, node: Node, tick: u64, fps
                 if bits & (16 >> bit) == 0 {
                     continue;
                 }
-                let pos = (24 + row * 2) * width + 27 + i * 12 + bit * 2;
+                let pos = (top + 10 + row * 2) * width + 27 + i * 12 + bit * 2;
                 dst[pos..pos + 2].fill(color);
                 dst[pos + width..pos + width + 2].fill(color);
             }
@@ -124,4 +136,55 @@ pub(super) fn status(dst: &mut [u32], size: Resolution, line: &str) {
             }
         }
     }
+}
+
+pub(super) fn coverage(dst: &mut [u32], size: Resolution, summary: &str, detail: &str) {
+    let (w, h) = size.size();
+    if w < 480 || h < 60 {
+        return;
+    }
+    let width = 440;
+    let x = (w - width) / 2;
+    for y in 14..45 {
+        dst[y * w + x..y * w + x + width].fill(0xff171627);
+    }
+    for (row, line) in [summary, detail].iter().enumerate() {
+        let mut ink = if row == 0 { 0xffffe8be } else { 0xffb8d7dc };
+        let mut col = 0;
+        for word in line.split(' ') {
+            ink = match word {
+                "ART" => 0xffbde78e,
+                "GOLD" => 0xffff5add,
+                "TEMP" => 0xffffa244,
+                "MISSING" => 0xffff6565,
+                _ => ink,
+            };
+            for c in word.chars() {
+                if col >= 70 {
+                    break;
+                }
+                for (j, bits) in glyph(c.to_ascii_uppercase()).into_iter().enumerate() {
+                    for k in 0..5 {
+                        if bits & (16 >> k) != 0 {
+                            dst[(20 + row * 12 + j) * w + x + 10 + col * 6 + k] = ink;
+                        }
+                    }
+                }
+                col += 1;
+            }
+            col += 1;
+        }
+    }
+}
+
+#[test]
+fn fps_preserves_coverage_readout() {
+    let size = Resolution::VGA;
+    let (w, h) = size.size();
+    let mut dst = vec![0; w * h];
+    coverage(&mut dst, size, "ALL", "TERRAIN");
+    let header = dst[..45 * w].to_vec();
+    draw(&mut dst, size, Node { x: 1, y: 1 }, 42, 60, true);
+    assert!(dst[..45 * w] == header);
+    assert!(dst[45 * w..90 * w].contains(&GOLD));
 }

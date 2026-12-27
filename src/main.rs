@@ -3,7 +3,7 @@
 #![deny(unsafe_code, unsafe_op_in_unsafe_fn)]
 mod audio;
 use audio::Audio;
-use settlers2_rs::render::HostRequest;
+use settlers2_rs::render::{Coverage, HostRequest};
 mod construction;
 mod files;
 mod missions;
@@ -87,6 +87,7 @@ impl InputCallback for KeyEvents {
             let alt = self.held.contains(&Key::LeftAlt) || self.held.contains(&Key::RightAlt);
             let shift = self.held.contains(&Key::LeftShift) || self.held.contains(&Key::RightShift);
             let event = match (key, ctrl) {
+                (Key::F3 | Key::F4, false) if shift && !alt => Press::Diagnostic(key),
                 (Key::F12, _) if shift => Press::ReloadAudio,
                 (Key::C | Key::M | Key::B, false) if shift && !alt => Press::Diagnostic(key),
                 (Key::F8 | Key::F9 | Key::F10 | Key::F11, _) if shift => Press::Campaign(key),
@@ -174,7 +175,7 @@ fn arrows_pan_while_letters_keep_their_desktop_bindings() {
     assert_eq!(pan_axes(|k| matches!(k, Key::Up | Key::Right)), (1, -1));
     assert_eq!(pan_axes(|k| matches!(k, Key::Down | Key::Left)), (-1, 1));
     keys.set_key_state(Key::LeftShift, true);
-    for key in [Key::C, Key::B, Key::M] {
+    for key in [Key::C, Key::B, Key::M, Key::F3, Key::F4] {
         keys.set_key_state(key, true);
         assert_eq!(
             keys.presses.borrow_mut().pop(),
@@ -319,6 +320,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut chapter = None;
     let mut silent = false;
     let mut display = display::Options::default();
+    let mut inventory: Option<PathBuf> = None;
     let mut profile = settlers2_rs::assets::VisualProfile::default();
     let mut roads = false;
     let mut hq = false;
@@ -342,6 +344,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .and_then(|s| s.into_string().ok())
                     .ok_or("expected gold or cozy")?
                     .parse()?;
+            }
+            Some("--asset-coverage") => display.coverage = Coverage::All,
+            Some("--asset-filter") => {
+                display.coverage = args
+                    .next()
+                    .and_then(|v| v.into_string().ok())
+                    .ok_or("missing asset category")?
+                    .parse()?
+            }
+            Some("--asset-inventory") => {
+                inventory = Some(args.next().ok_or("expected an unused CSV path")?.into())
+            }
+            Some("--asset-report") => {
+                display.asset_report =
+                    Some(args.next().ok_or("expected an unused CSV path")?.into())
             }
             Some("--visual-pack") => {
                 display.pack = Some(args.next().ok_or("expected a pack directory")?.into())
@@ -405,13 +422,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--visual-profile gold|cozy] [--visual-pack DIR] [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
+                println!("settlers2-rs [--visual-profile gold|cozy] [--visual-pack DIR] [--asset-coverage | --asset-filter CATEGORY] [--asset-inventory CSV | --asset-report CSV] [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
                 With no mode, open the Gold menu. --viewer or a map alone opens the terrain viewer.\n\
                 --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
                 --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720|1920x1080 sets the game framebuffer.\n\
                 DIR defaults to S2_DATA, ~/Games/siedler2 or ~/Games/settlers2. FILE is absolute or relative to DIR.\n\
                 --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. Wheel or Page Up/Down zooms, 0 resets. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
                 Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for Shift+F8 ships, harbor for Shift+F9 expedition, destination for Shift+F10 sail, Shift+F11 found after landfall.\n\
+                --asset-inventory writes known resources across texture sets and exits. --asset-report records encounters in the first session and enables coverage. Both need a new CSV path.\n\
                 --inspect prints a wrapped node and local site checks without opening a window.\n\
                 --roads assigns unclaimed land to player 0 in memory for construction tests.\n\
                 --timber opens the MISS200 timber chain. Enter starts, Space pauses, Tab toggles 16x playback.\n\
@@ -426,7 +444,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Cancelling while paused queues the cancellation until you resume. In play with F3 enabled, Shift+C/M start a woodcutter/sawmill and Shift+B requests a board.\n\
                 F place/finish, R land, F6 water, 1..6 move/extend E SE SW W NW NE.\n\
                 Backspace undo, X cancel, Delete remove, T walk or G ware between two flags.\n\
-                Pan with arrow keys (left drag outside --play/--hq). Home returns to the start. In play, C toggles names, S toggles building status, H goes to HQ, B goes back. F3 toggles diagnostics. Escape exits.");
+                Pan with arrow keys (left drag outside --play/--hq). Home returns to the start. In play, C toggles names, S toggles building status, H goes to HQ, B goes back. F3 toggles diagnostics. Shift+F3 toggles asset coverage. Shift+F4 cycles coverage filters. Escape exits.");
                 return Ok(());
             }
             _ => {
@@ -472,7 +490,29 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if chapter.is_some() && map_file.is_some() {
         return Err("campaign chooses its own map".into());
     }
+    if inventory.is_some()
+        && (modes > 0
+            || map_file.is_some()
+            || display.asset_report.is_some()
+            || display.coverage != Coverage::Off)
+    {
+        return Err("--asset-inventory runs alone without a map, session, filter or report".into());
+    }
+    if inspect.is_some() && (display.asset_report.is_some() || display.coverage != Coverage::Off) {
+        return Err("--inspect does not render a session for asset coverage".into());
+    }
     display.select(profile)?;
+    if let Some(path) = inventory {
+        let mut csv = Vec::new();
+        Renderer::inventory(&root, &display.visuals, &mut csv)?;
+        return Ok(std::io::Write::write_all(
+            &mut std::fs::File::create_new(path)?,
+            &csv,
+        )?);
+    }
+    if display.asset_report.is_some() && display.coverage == Coverage::Off {
+        display.coverage = Coverage::All;
+    }
     if modes == 0 && map_file.is_none() {
         let mut audio = Audio::new(&root, silent);
         let mut video = Video::new(audio.display(), display);
@@ -687,6 +727,14 @@ fn session(
     if let Some(host) = launcher {
         host.leave(video)?;
     }
+    let mut filter = video.overrides.coverage;
+    let mut report = video
+        .overrides
+        .asset_report
+        .take()
+        .map(std::fs::File::create_new)
+        .transpose()?
+        .map(std::io::BufWriter::new);
     let screen = video.open(&title, size, !interactive)?;
     let mut pointer = if interactive {
         pointer::Pointer::connect(&screen.window, screen.viewport())
@@ -711,6 +759,16 @@ fn session(
     if let Some(ui) = &mut desktop {
         ui.set_audio(audio.controls());
         ui.set_ui_scale(audio.display().ui_scale);
+    }
+    let mut save_report = |scene: &Renderer<'_>| -> std::io::Result<()> {
+        if let Some(mut out) = report.take() {
+            scene.write_coverage(&mut out)?;
+            std::io::Write::flush(&mut out)?;
+        }
+        Ok(())
+    };
+    if filter != Coverage::Off {
+        scene.set_coverage(filter, sprites.as_ref(), workers.as_ref(), desktop.as_ref());
     }
     audio.reset(&replay, load_path.is_some());
     let mut started = Instant::now();
@@ -781,6 +839,24 @@ fn session(
                 }
             }
             let key = match press {
+                Press::Diagnostic(key @ (Key::F3 | Key::F4)) => {
+                    if key == Key::F4 && filter != Coverage::Off {
+                        filter = scene.cycle_coverage_filter();
+                        continue;
+                    }
+                    if filter == Coverage::Off {
+                        filter = Coverage::All;
+                    } else {
+                        filter = Coverage::Off;
+                    }
+                    scene.set_coverage(
+                        filter,
+                        sprites.as_ref(),
+                        workers.as_ref(),
+                        desktop.as_ref(),
+                    );
+                    continue;
+                }
                 Press::Text(_) => continue,
                 Press::Files(mode) => {
                     if let Some(ui) = &mut desktop {
@@ -1109,6 +1185,9 @@ fn session(
                                 d.message = "save.load_error".into();
                             }
                             Ok(candidate) => {
+                                if let Err(err) = save_report(&scene) {
+                                    eprintln!("Asset report failed: {err}");
+                                }
                                 // No further I/O or fallible validation after this
                                 // point. The renderer only borrows validated inputs.
                                 replacement = candidate.prepared;
@@ -1120,6 +1199,14 @@ fn session(
                                 sprites = Some(candidate.sprites);
                                 workers = Some(candidate.workers);
                                 desktop = Some(candidate.desktop);
+                                if filter != Coverage::Off {
+                                    scene.set_coverage(
+                                        filter,
+                                        sprites.as_ref(),
+                                        workers.as_ref(),
+                                        desktop.as_ref(),
+                                    );
+                                }
                                 desktop.as_mut().unwrap().set_audio(audio.controls());
                                 economy = candidate.economy;
                                 home = home_camera(
@@ -1245,6 +1332,9 @@ fn session(
                         Ok(art) => {
                             ui.change_language(art);
                             scene.invalidate_language();
+                            if filter != Coverage::Off {
+                                scene.set_coverage(filter, Some(flags), workers.as_ref(), Some(ui));
+                            }
                             audio.set_language(ui.language());
                         }
                         Err(e) => eprintln!("Cannot switch language: {e}"),
@@ -1254,7 +1344,10 @@ fn session(
                     ui.set_ui_scale(ui.ui_scale().next());
                     audio.set_ui_scale(ui.ui_scale());
                 }
-                Some(HostRequest::Leave) => return Ok(Exit::Menu),
+                Some(HostRequest::Leave) => {
+                    save_report(&scene)?;
+                    return Ok(Exit::Menu);
+                }
                 _ => {}
             }
             ui.fit_ui(diary);
@@ -1354,6 +1447,9 @@ fn session(
         }
         // Two presentation-only color cycles, one step per nine nominal IRQs.
         let cycle = ((now - started).as_millis() / 150) as usize;
+        if desktop.is_none() && filter != Coverage::Off {
+            scene.coverage_cursor(mouse);
+        }
         scene.motion_substep(pacer.substep());
         let sim = replay.simulation();
         let rgb = if let (Some(sprites), Some(art)) = (&sprites, &workers) {
@@ -1387,6 +1483,7 @@ fn session(
         audio.poses(scene.cues(), paused || diary || lost);
         frames += 1;
     }
+    save_report(&scene)?;
     let center = camera.selected(world, replay.network());
     println!(
         "{name}  ticks={}  fps={fps}  center=({}, {})",

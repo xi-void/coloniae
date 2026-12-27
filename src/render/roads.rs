@@ -27,6 +27,9 @@ pub(super) fn paint(
             continue;
         }
         let texture = if mountain { 11 } else { surface };
+        if let Some(t) = &mut dst.trace {
+            t.road(texture);
+        }
         let vertices = match field {
             0 => [
                 a.moved(-3, 3),

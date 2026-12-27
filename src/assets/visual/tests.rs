@@ -20,16 +20,20 @@ fn visual_installed_artwork() {
     let pack = pack.for_set(0).unwrap();
     let node = Node::default();
     for g in 0..23 {
-        assert_eq!(
-            pack.ground(g).is_some(),
-            matches!(g, 0 | 4 | 7..=10 | 14 | 15)
-        );
+        assert_eq!(pack.ground(g).is_some(), !matches!(g, 5 | 6 | 0x13));
     }
     let mut terrain = BTreeSet::new();
     for (_, raw) in GREENLAND {
         let t = pack.ground(raw).unwrap();
-        // The two dry materials deliberately share one image in Cozy.
-        assert_eq!(terrain.insert(&t.levels[3].pixels), raw != 7);
+        assert_eq!(
+            t.origin,
+            if raw == 17 {
+                Origin::Placeholder
+            } else {
+                Origin::Independent
+            }
+        );
+        assert!(terrain.insert(&t.levels[3].pixels));
         if raw == FLOWER_MEADOW {
             assert!(std::ptr::eq(
                 pack.base(raw).unwrap(),
@@ -396,7 +400,9 @@ fn raw_materials_are_independent_within_their_biome() {
                 assert!(load(&format!("{def}{bad}")).is_err());
             }
             let single = load(&def).unwrap().for_set(0).unwrap();
-            assert!(single.ground(8).is_some());
+            assert_eq!(single.ground(8).unwrap().origin, Origin::Unverified);
+            assert!(load(&format!("{def}origin='gold'\n[[resource]]\nid='greenland.slate'\nimage='meadow.png'\norigin='independent'")).is_err());
+            assert!(load(&format!("{def}origin='unknown'")).is_err());
             for other in [9, 10, 15] {
                 assert!(single.ground(other).is_none());
             }

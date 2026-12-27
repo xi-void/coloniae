@@ -4,6 +4,7 @@ shadow = [63, 48, 96, 93]
 
 [[resource]]
 id = "greenland.meadow1"
+origin = "independent"
 image = "terrain/spring.png"
 density = 2
 span = 2
@@ -12,6 +13,7 @@ light = [32, 27, 15]
 
 [[resource]]
 id = "greenland.meadow2"
+origin = "independent"
 image = "terrain/lush.png"
 density = 2
 span = 2
@@ -20,6 +22,7 @@ light = [32, 27, 15]
 
 [[resource]]
 id = "greenland.meadow3"
+origin = "independent"
 image = "terrain/summer.png"
 density = 2
 span = 2
@@ -28,6 +31,7 @@ light = [32, 27, 15]
 
 [[resource]]
 id = "greenland.flower_meadow"
+origin = "independent"
 image = "terrain/flowers.png"
 density = 2
 underlay = "greenland.meadow1"
@@ -37,6 +41,7 @@ light = [32, 27, 15]
 
 [[resource]]
 id = "greenland.savannah"
+origin = "independent"
 image = "terrain/grass.png"
 density = 2
 variants = 2
@@ -44,6 +49,7 @@ light = [32, 27, 15]
 
 [[resource]]
 id = "greenland.steppe"
+origin = "independent"
 image = "terrain/margin.png"
 density = 2
 variants = 2
@@ -51,20 +57,106 @@ light = [31, 25, 16]
 
 [[resource]]
 id = "greenland.desert"
-image = "terrain/sand.png"
-density = 2
-variants = 2
+origin = "independent"
+image = "terrain/desert.png"
+span = 2
 light = [23, 24, 21]
 
 [[resource]]
 id = "greenland.sand"
+origin = "independent"
 image = "terrain/sand.png"
 density = 2
 variants = 2
 light = [23, 24, 21]
 
 [[resource]]
+id = "greenland.bedrock"
+origin = "independent"
+image = "terrain/bedrock.png"
+span = 2
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.snow"
+origin = "independent"
+image = "terrain/snow.png"
+span = 2
+light = [20, 23, 26]
+
+[[resource]]
+id = "greenland.marsh"
+origin = "independent"
+image = "terrain/marsh.png"
+span = 4
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.scree"
+origin = "independent"
+image = "terrain/scree.png"
+span = 2
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.slate"
+origin = "independent"
+image = "terrain/slate.png"
+span = 2
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.terrace"
+origin = "independent"
+image = "terrain/terrace.png"
+span = 2
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.lava"
+origin = "independent"
+image = "terrain/lava.png"
+span = 2
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.void"
+image = "terrain/void.png"
+span = 1
+light = [32, 29, 22]
+origin = "placeholder"
+
+[[resource]]
+id = "greenland.upland"
+origin = "independent"
+image = "terrain/upland.png"
+span = 2
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.basalt"
+origin = "independent"
+image = "terrain/basalt.png"
+span = 1
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.cinder"
+origin = "independent"
+image = "terrain/cinder.png"
+span = 1
+light = [32, 29, 22]
+
+[[resource]]
+id = "greenland.magma"
+origin = "independent"
+image = "terrain/magma.png"
+span = 1
+light = [32, 29, 22]
+
+[[resource]]
 id = "greenland.oak.mature"
+origin = "independent"
 image = "vegetation/blossom.png"
 anchor = [31, 55]
 density = 4
@@ -74,6 +166,7 @@ embedded_shadow = true
 
 [[resource]]
 id = "greenland.oak.growing"
+origin = "independent"
 image = "vegetation/sapling.png"
 anchor = [31, 55]
 density = 4
@@ -82,6 +175,7 @@ embedded_shadow = true
 
 [[resource]]
 id = "greenland.oak.falling"
+origin = "independent"
 image = "vegetation/felling.png"
 anchor = [31, 55]
 density = 4

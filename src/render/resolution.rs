@@ -49,6 +49,7 @@ pub(super) struct Surface {
     pub ink: Vec<u32>,
     pub shadow: [u8; 4],
     pub coverage: Vec<u8>,
+    pub trace: Option<Box<super::coverage::Trace>>,
 }
 impl Surface {
     pub fn new(size: Resolution, color: u8) -> Self {
@@ -58,6 +59,7 @@ impl Surface {
             sprites: 0,
             grid: Default::default(),
             coverage: Vec::new(),
+            trace: None,
             ink: Vec::new(),
             shadow: crate::assets::visual::shadow(),
             pixels: vec![color; (size.w * size.h) as usize],
@@ -74,6 +76,10 @@ impl Surface {
     pub fn restore(&mut self, src: &Self) {
         self.pixels.copy_from_slice(&src.pixels);
         self.ink.copy_from_slice(&src.ink);
+        if let (Some(dst), Some(src)) = (&mut self.trace, &src.trace) {
+            dst.hand = src.hand;
+            dst.ids.copy_from_slice(&src.ids);
+        }
     }
     pub fn shade_ink(&mut self, start: usize, len: usize) {
         if !self.ink.is_empty() {
@@ -88,6 +94,13 @@ impl Surface {
         let mut s = Self::new(size, 0);
         s.coverage.resize(s.len(), 0);
         s
+    }
+    // A generated solid fill occludes the previous asset without supplying one.
+    pub fn cover_solid(&mut self, start: usize, width: usize) {
+        self.cover(start, width);
+        if let Some(t) = &mut self.trace {
+            t.ids[start..start + width].fill(0);
+        }
     }
     pub fn cover(&mut self, start: usize, width: usize) {
         if !self.ink.is_empty() {

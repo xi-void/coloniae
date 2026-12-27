@@ -7,8 +7,10 @@ reports lacked an exact tick, command trace or saved game. The newer
 
 ## M017.1 · Opt-in visuals and Gold texture alignment
 
-[Cozy](M017_1_COZY_PROFILE.md) covers four Greenland meadows, savannah, steppe, sand
-and the growth, mature and fall states of one oak family. The minimap,
+[Cozy](M017_1_COZY_PROFILE.md) covers [Greenland land](M017_2_GREENLAND.md)
+and one oak family from growth through falling. The unnamed 0x11
+is provisional. The new 0x10 lava is static. The coverage ledger
+counts decoded play bindings and excludes launcher-only screens. The minimap,
 water, stump, other terrain sets, units and interface still use installed
 art. Mixed edges can show their original strip shape. Terrain variation
 repeats, especially over large open fields at low zoom. Individual
@@ -21,6 +23,11 @@ moved away from its project layout needs an explicit pack directory.
 track wide-zoom and first-view costs on the X270. Full-color composition
 adds memory and bandwidth. The two revised Full HD 100% pan samples
 returned 27.8 and 30.4 FPS. The 854 × 480 sample returned 59.4.
+The [Greenland comparison](M017_2_GREENLAND.md#physical-x270-results)
+shows longer first zoom changes on uncached full-color terrain. The
+first Full HD change took about 264 ms in both revised runs. Cached
+changes averaged 22 ms in the repeat. Budget for roughly 41 MiB more
+resident memory with the expanded pack.
 A magnified logical desktop cannot add detail
 beyond its selected camera resolution.
 

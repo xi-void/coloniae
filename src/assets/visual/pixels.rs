@@ -20,6 +20,8 @@ impl Level {
 }
 
 pub(crate) struct Texture {
+    pub origin: super::Origin,
+    pub image: String,
     pub span: usize,
     pub levels: Vec<Level>,
     pub light: [u8; 3],
@@ -214,6 +216,8 @@ impl Image {
             }
         }
         Ok(Strip {
+            image: r.image.clone(),
+            origin: r.origin,
             frames: r.frames,
             variants: r.variants,
             embedded_shadow: r.embedded_shadow,
@@ -261,6 +265,8 @@ impl Image {
             levels.push(level);
         }
         Ok(Texture {
+            image: r.image.clone(),
+            origin: r.origin,
             span,
             levels,
             light,

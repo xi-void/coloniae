@@ -326,6 +326,8 @@ impl Painter<'_> {
             }
         } else if let Some(Some(s)) = art.work.get(usize::from(step.picture)) {
             super::blit_color(self.dst, s, at.0, at.1, &self.gfx.shadow, self.color);
+        } else {
+            self.dst.missing(super::Coverage::Workers, at);
         }
     }
     pub(super) fn figure(

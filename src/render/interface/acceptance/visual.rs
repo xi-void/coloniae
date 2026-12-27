@@ -439,3 +439,98 @@ fn visual_flower_faces_above_and_left_of_hq() {
         plain.plane_mut(layer)[index] = raw;
     }
 }
+
+#[test]
+#[ignore = "installed German campaign and Cozy"]
+fn visual_coverage_filters_are_reversible() {
+    use crate::render::Coverage;
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let rules = crate::world::WorldRules::load(&root).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let spec = Mission::load(&root, 1).unwrap();
+    let mut m = Map::load(&root.join(spec.path())).unwrap();
+    let mut run = Replay::mission(&mut m.world, &rules, spec, stock, 1234).unwrap();
+    for tick in 1..=30 {
+        if run.campaign().unwrap().diary().is_some() {
+            run.schedule(
+                Stamp { tick, sequence: 0 },
+                Command::Campaign(Order::Continue),
+            )
+            .unwrap();
+        }
+        run.step();
+    }
+    let before = run.checkpoint();
+    let size = Resolution::ALL[3];
+    for visuals in [Visuals::default(), cozy()] {
+        let gfx = Graphics::load(&root, 0).unwrap().with_visuals(&visuals);
+        let flags = FlagSprites::load(&root, 0).unwrap();
+        let workers = Workers::load(&root, &gfx, &flags).unwrap();
+        let mut ui = Interface::with_resolution(
+            InterfaceArt::for_player(&root, &gfx, Language::De, run.campaign()).unwrap(),
+            size,
+        );
+        let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+        let camera = Camera::at_site(run.world(), run.network(), Node { x: 33, y: 39 })
+            .with_resolution(size);
+        let draw = |scene: &mut Renderer, cam, ui: &Interface| {
+            let pixels = scene.draw_live(cam, 0, &run, (&flags, &workers), ui, || Some((417, 200)));
+            crc32fast::hash(bytemuck::cast_slice(pixels))
+        };
+        let plain = draw(&mut scene, camera, &ui);
+        scene.set_coverage(Coverage::All, Some(&flags), Some(&workers), Some(&ui));
+        let all = draw(&mut scene, camera, &ui);
+        assert_ne!(all, plain);
+        assert_eq!(all, draw(&mut scene, camera, &ui));
+        assert_eq!(scene.cycle_coverage_filter(), Coverage::Terrain);
+        let terrain = draw(&mut scene, camera, &ui);
+        assert!(terrain != all && terrain != plain);
+        for z in Zoom::ALL {
+            let mut cam = camera.with_zoom(z);
+            draw(&mut scene, cam, &ui);
+            cam.pan_screen(run.world(), 7, -3);
+            let mut cold = Renderer::with_resolution(run.world(), &gfx, size);
+            cold.set_coverage(Coverage::Terrain, Some(&flags), Some(&workers), Some(&ui));
+            assert_eq!(
+                draw(&mut scene, cam, &ui),
+                draw(&mut cold, cam, &ui),
+                "{z:?}"
+            );
+        }
+        ui.set_ui_scale(UiScale::Large);
+        scene.set_coverage(Coverage::All, Some(&flags), Some(&workers), Some(&ui));
+        scene.draw_live(camera, 0, &run, (&flags, &workers), &ui, || None);
+        let hits = scene.desktop.trace.as_ref().unwrap().ids.clone();
+        let scaled = draw(&mut scene, camera, &ui);
+        assert!(hits == scene.desktop.trace.as_ref().unwrap().ids);
+        assert_eq!(scaled, draw(&mut scene, camera, &ui));
+        ui.set_ui_scale(UiScale::Auto);
+        scene.set_coverage(Coverage::Off, None, None, None);
+        assert_eq!(plain, draw(&mut scene, camera, &ui));
+        let mut report = vec![];
+        scene.write_coverage(&mut report).unwrap();
+        let report = String::from_utf8(report).unwrap();
+        assert!(report.lines().all(|l| l.split(',').count() == 10));
+        assert!(report.contains("summary,0,Terrain,"));
+        for id in ["mis0.6", "mis0.7.shadow"] {
+            assert!(report.contains(&format!(
+                "Buildings,{id},MIS0BOBS.LST,Gold,MIS0BOBS.LST,true,,"
+            )));
+        }
+        assert!(report
+            .lines()
+            .any(|l| l.contains(",Cursors,") && l.ends_with(",true,,")));
+        assert!(
+            !report.contains(",Missing,"),
+            "{:?}",
+            report.lines().find(|l| l.contains(",Missing,"))
+        );
+        if visuals.profile() == VisualProfile::Cozy {
+            assert!(report.contains("greenland.void.11,terrain/void.png,Placeholder,,false"));
+            assert!(report
+                .lines()
+                .any(|l| l.contains("oak.mature") && l.ends_with(",true,,")));
+        }
+        assert!(before == run.checkpoint());
+    }
+}

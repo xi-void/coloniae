@@ -397,6 +397,14 @@ impl Fights {
         }
         Ok(Self { table, sequences })
     }
+    pub(super) fn pictures(&self) -> impl Iterator<Item = usize> + '_ {
+        self.sequences
+            .values()
+            .flatten()
+            .filter(|s| !s.figure)
+            .map(|s| usize::from(s.picture))
+    }
+
     pub(super) fn step(
         &self,
         nation: usize,

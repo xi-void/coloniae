@@ -28,10 +28,12 @@ impl TerrainCache {
         let hit = entry.as_ref().is_some_and(|(c, _)| *c == new);
         let mut pixels = entry.map_or_else(
             || {
-                Surface::world(
+                let mut s = Surface::world(
                     active.size,
                     (!active.ink.is_empty()).then_some(active.shadow),
-                )
+                );
+                s.trace = active.trace.as_ref().map(|t| t.blank(s.len()));
+                s
             },
             |(_, s)| s,
         );

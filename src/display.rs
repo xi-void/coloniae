@@ -81,6 +81,8 @@ impl Default for Preferences {
 pub struct Options {
     pub visuals: settlers2_rs::assets::Visuals,
     pub pack: Option<std::path::PathBuf>,
+    pub coverage: settlers2_rs::render::Coverage,
+    pub asset_report: Option<std::path::PathBuf>,
     pub fullscreen: Option<bool>,
     pub resolution: Option<usize>,
     pub scaling: Option<Scaling>,

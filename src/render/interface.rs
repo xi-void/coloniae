@@ -173,10 +173,10 @@ pub(super) struct MapOverlays {
 /// Interface state has no tick, RNG, or authority to edit the map.
 pub struct Interface {
     layout: layout::Layout,
-    world_mouse: Option<Point>,
+    pub(super) world_mouse: Option<Point>,
     size: Resolution,
     mask: crate::assets::Shape,
-    art: InterfaceArt,
+    pub(super) art: InterfaceArt,
     aid: bool,
     house_names: bool,
     house_status: bool,

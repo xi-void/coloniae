@@ -69,7 +69,7 @@ pub(crate) enum Ornament {
     Wait,
 }
 impl Ornament {
-    const GOLD: &'static [(Self, &'static str)] = &[
+    pub(crate) const GOLD: &'static [(Self, &'static str)] = &[
         (Self::Frame640, "msk_6_1"),
         (Self::Frame800, "msk_8_1"),
         (Self::Frame1024, "msk10_1"),
@@ -118,7 +118,7 @@ pub(crate) enum Panel {
     Light,
 }
 impl Panel {
-    const GOLD: &'static [(Self, &'static str)] = &[
+    pub(crate) const GOLD: &'static [(Self, &'static str)] = &[
         (Self::ActiveTitle, "titleact"),
         (Self::LeftCap, "leftbord"),
         (Self::RightCap, "rghtbord"),

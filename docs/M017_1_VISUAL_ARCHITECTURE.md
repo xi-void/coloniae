@@ -130,9 +130,10 @@ the Gold cache protocol.
 Full HD active buffers including RGB fallback take 16,588,800 bytes
 in Gold and 49,766,400 in active Cozy. Up to three inactive terrain
 images add 6,220,800 or 31,104,000 respectively. A scaled UI adds
-four bytes per reference pixel in Cozy. In this pack the six levels
-contain 1,160,640 sprite pixels plus 6,319,040 terrain pixels, 29,918,720
-bytes before vector headers. Artist masks, when declared, add four
+four bytes per reference pixel in Cozy. The M017.1b pack’s six levels
+contained 1,160,640 sprite pixels plus 6,319,040 terrain pixels, 29,918,720
+bytes before vector headers. See [current memory use](#m0172--land-transitions-and-resource-tracing)
+for the expanded pack. Artist masks, when declared, add four
 bytes per compiled sprite pixel. Each filtered pixel stores the team
 coverage and the premultiplied RGB contribution from unmarked samples.
 Applying the owner's color after lookup then preserves unmarked edges.
@@ -197,9 +198,49 @@ the decoder's internal limit per image. Reject APNG, dimensions above
 bindings and masks. Identical terrain definitions are charged once.
 Reject zero or excessive counts, incompatible mask dimensions, empty
 sprite cells at native zoom, out-of-bounds anchors and malformed formats.
-The twelve roles, bounded spans, four variant rows, finite pose counts, logical cell
+The twenty-four roles, bounded spans, four variant rows, finite pose counts, logical cell
 limits and six zoom levels bound the cache even when a small image is
 magnified. See the [authoring contract](M017_1_COZY_PROFILE.md#authoring-contract).
+
+## M017.2 · Land transitions and resource tracing
+
+The [land pass](M017_2_GREENLAND.md) uses 23 addressable face slots and
+20 paintable roles. A separate raw ID accompanies each distinct
+substrate in the corner mix. At junctions with stone, marsh, snow or
+volcanic ground, increase the weight of large shares. Modulate these
+weights locally using the painted red channel. Cream snow projects
+further over the rock, darker pools into turf and exposed stone out
+of soil. The hue calculation precedes diagnostic tinting. The earlier
+grass and beach weighting stays intact away from these contacts.
+A second corner count records water incidence for damp sand and
+wetland fringes. The shore strip continues the damp tint. Masks,
+quads and water animation still use the installed infrastructure.
+Composition occurs in the existing damaged terrain strips.
+
+The active pack reads 8,206,336 source pixels within the unchanged
+8,388,608 limit. The compiled terrain uses 16,918,720 pixels across
+six levels. With 1,160,640 sprite pixels that is 72,317,440 bytes
+before headers. The smaller native-grid studies control this cost.
+The earlier measurements above describe M017.1b.
+
+[Coverage](../src/render/coverage.rs) is opt-in. The catalog pairs
+immutable span and level allocations with named source records when
+the diagnostic is enabled. Keys are process-local lookup identities.
+Reports use deterministic logical names. The selection binds the
+installed adapter, national and worker sheets and current desktop.
+Rebind on language or replay changes. Filter cycling reuses the loaded
+catalog and its encounter history. A resized desktop mask resolves
+the same underlying frame role. Bypass the indexed settings cache
+while tracing. Carry tags through region copies, scrolls, zoom images,
+scaled UI and nested watch views. Selection changes discard live,
+terrain, road and zoom caches. Ordinary frames allocate no ID planes.
+Active tracing costs four bytes per logical pixel per tagged surface
+plus any required RGBA planes on indexed-only views. The diagnostic
+scans a frame for surviving IDs and uses the existing display path.
+The hand retains the hit beneath it. On a scaled desktop, hit testing
+distinguishes transparent space, a generated solid fill and a picture
+independently of the cursor's visible pixels. The scene and pack remain
+outside replay, saved commands and RNG state.
 
 ## Next steps
 

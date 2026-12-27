@@ -71,11 +71,27 @@ struct Manifest {
     shadow: [u8; 4],
 }
 
+/// Artist attestations apply to external files only. Installed sources
+/// and edge masks always retain their own origin.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Origin {
+    #[default]
+    Unverified,
+    Independent,
+    Placeholder,
+    Gold,
+    #[serde(skip)]
+    Missing,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Resource {
     id: String,
     image: String,
+    #[serde(default)]
+    origin: Origin,
     anchor: Option<[i32; 2]>,
     #[serde(default = "one")]
     frames: usize,
@@ -107,7 +123,19 @@ pub(crate) fn shadow() -> [u8; 4] {
 // A resource addresses a raw face in the selected texture set. The
 // gameplay Ground and the installed texture index are both many-to-one.
 pub(crate) const FLOWER_MEADOW: u8 = 0x0f;
-pub(crate) const GREENLAND: [(&str, u8); 8] = [
+pub(crate) const GREENLAND: [(&str, u8); 20] = [
+    ("greenland.bedrock", 0x01),
+    ("greenland.snow", 0x02),
+    ("greenland.marsh", 0x03),
+    ("greenland.scree", 0x0b),
+    ("greenland.slate", 0x0c),
+    ("greenland.terrace", 0x0d),
+    ("greenland.lava", 0x10),
+    ("greenland.void", 0x11),
+    ("greenland.upland", 0x12),
+    ("greenland.basalt", 0x14),
+    ("greenland.cinder", 0x15),
+    ("greenland.magma", 0x16),
     ("greenland.savannah", 0x00),
     ("greenland.desert", 0x04),
     ("greenland.sand", 0x07),
@@ -133,8 +161,8 @@ fn terrain_id(name: &str) -> Option<u8> {
 #[derive(Default)]
 pub(crate) struct Pack {
     pub shadow: [u8; 4],
-    terrain: [Option<Arc<Texture>>; 16],
-    underlays: [Option<u8>; 16],
+    terrain: [Option<Arc<Texture>>; 23],
+    underlays: [Option<u8>; 23],
     mature: Option<Strip>,
     growing: Option<Strip>,
     falling: Option<Strip>,
@@ -146,6 +174,8 @@ pub(crate) struct Pack {
 type Tiles<'a> = BTreeMap<(&'a str, usize, usize, [u8; 3], usize), Arc<Texture>>;
 
 struct Strip {
+    origin: Origin,
+    image: String,
     frames: usize,
     variants: usize,
     embedded_shadow: bool,
@@ -153,6 +183,32 @@ struct Strip {
 }
 
 impl Pack {
+    pub(crate) fn sprite_frames(
+        &self,
+        mut register: impl FnMut(&str, &str, Origin, usize, usize, bool, &[Level]),
+    ) {
+        for (role, strip) in [
+            ("oak.mature", &self.mature),
+            ("oak.growing", &self.growing),
+            ("oak.falling", &self.falling),
+            ("granite.spire", &self.granite),
+        ] {
+            if let Some(strip) = strip {
+                for (i, levels) in strip.cells.iter().enumerate() {
+                    register(
+                        role,
+                        &strip.image,
+                        strip.origin,
+                        i / strip.frames,
+                        i % strip.frames,
+                        strip.embedded_shadow,
+                        levels,
+                    );
+                }
+            }
+        }
+    }
+
     fn empty(&self) -> bool {
         self.terrain.iter().all(Option::is_none)
             && self.mature.is_none()
@@ -228,6 +284,7 @@ impl Pack {
                 "unsupported manifest version or id, expected schema 1 and id cozy",
             ));
         }
+        let mut origins = BTreeMap::new();
         let mut ids = BTreeSet::new();
         let mut tiles = Tiles::new();
         let mut budget = MAX_PIXELS;
@@ -236,6 +293,14 @@ impl Pack {
             ..Default::default()
         };
         for r in &manifest.resource {
+            for file in std::iter::once(&r.image).chain(&r.player_mask) {
+                if origins
+                    .insert(file, r.origin)
+                    .is_some_and(|prev| prev != r.origin)
+                {
+                    return Err(invalid(format!("conflicting origins for {file}")));
+                }
+            }
             if !ids.insert(&r.id) {
                 return Err(invalid(format!("conflicting resource {}", r.id)));
             }

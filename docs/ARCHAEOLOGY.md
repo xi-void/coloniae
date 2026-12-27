@@ -2234,3 +2234,32 @@ keys for those faces, with full-color art over an optional grass base.
 Keep the installed lookup of each plane on the other two sets. The
 flowers are terrain detail, independent of plantable trees, decoration
 words and resource deposits.
+
+## M017.2 · Greenland face identity and installed pictures
+
+**Verified original behavior.** The material and edge tables in
+`game/groundtab.cpp`, the face selectors in `include/map.hpp` and the
+terrain queries in `game/sites.cpp` distinguish 23 raw IDs after
+masking the high bits. A walkable mountain meadow shares a gameplay
+class with a walkable water surface. Their pictures differ. Conversely,
+desert and unnamed 07 share one UV record. A replacement must key on
+the actual face before either lookup loses information.
+
+**Observed installed data.** The [two-plane census and texture
+audit](M017_2_GREENLAND.md#terrain-audit) found 19 IDs in 35 German
+Greenland maps with ordinary headers. Native fields for the four absent
+IDs, 11 and 14–16 hex, sample pink in the installed Greenland page.
+The three latter entries have a lava classification.
+
+**Verified original behavior.** The `CMD_GLOBAL_SET_HQ_BOBS` handler
+in `game/missions.cpp` sets the headquarters picture, shadow and door.
+The installed `MIS_0000.RTX` selects mission sheet 0 and slots 6 and
+7 for the Roman I tent and shadow, with no door. The coverage catalog
+therefore groups these two pictures with Buildings while retaining
+their mission source and slot identities.
+
+**Unresolved uncertainty.** The grouping of 11 with hostile terrain in
+`game/terrain.cpp` does not identify a surface. Its provisional artwork
+is marked in both diagnostics. We have no direct DOS observation of
+those fields. Neither the new images nor any visual classification
+feeds the six-face terrain queries.

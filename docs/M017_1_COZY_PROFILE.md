@@ -44,6 +44,50 @@ previous selection survives and the terminal reports the error. No file
 watcher or live mutation of a running renderer. For fast validation without
 a display, replace `--campaign 1` with `--inspect 33 38`.
 
+## Coverage and inspection
+
+In a running game or map viewer **Shift+F3** switches asset coverage
+on or off. **Shift+F4** advances the filter. From All, one step selects
+Terrain, which includes water and shore strips. Plain F3 and F4 retain
+their game bindings. The launcher does not draw the diagnostic. Start
+a new game to use the command-line selection again. No preference or
+save field stores these controls.
+
+```sh
+app=target/release/settlers2-rs
+"$app" --visual-profile cozy --campaign 1 --asset-coverage
+"$app" --visual-profile cozy --campaign 1 --asset-filter terrain
+out=$(mktemp -d)
+"$app" --visual-profile cozy --asset-inventory "$out/known.csv"
+"$app" --visual-profile cozy --campaign 1 --asset-report "$out/roman.csv"
+```
+
+Run the headless inventory separately from a map, game mode, coverage
+filter or session report. The second CSV command enables coverage and
+records the first played scene until exit, return to menu or loading a
+different save. Use an unused filename and close normally to flush.
+Toggling off suspends collection. Changing filters retains encounter
+history. The report includes all categories regardless of the visible
+filter. See [inventory semantics](M017_1_ASSET_INDEPENDENCE.md#coverage-reports).
+
+Filter names are `all`, `terrain`, `water`, `vegetation`, `granite`,
+`scenery`, `buildings`, `workers`, `soldiers`, `animals`, `ships`,
+`infrastructure`, `effects`, `interface`, `fonts`, `icons` and `cursors`.
+The HUD counts distinct visible top-layer IDs for the current filter.
+Hover in play or in the viewer to read the category, ID, origin and source
+under the pointer. The small label can truncate a long source. Use the CSV for
+the full name. A marker or shadow drawn above a figure can win the hit.
+
+| Appearance | Meaning |
+|---|---|
+| Original color | Independent artwork or outside the active filter |
+| Magenta | Gold image, mask, palette contribution or explicitly Gold-derived file |
+| Orange | Temporary or unverified file |
+| Red checks | Unresolved runtime picture or unregistered binding |
+
+A misspelled declaration or missing file still fails validation. To
+review a partial pack, omit an entire binding to expose Gold.
+
 ## Authoring contract
 
 Start with [profile.toml](../visuals/cozy/profile.toml). The complete
@@ -56,6 +100,7 @@ shadow = [63, 48, 96, 93]
 
 [[resource]]
 id = "greenland.oak.mature"
+origin = "independent"
 image = "vegetation/blossom.png"
 anchor = [31, 55]
 density = 4
@@ -77,17 +122,34 @@ color key or common palette. See [bounds](M017_1_VISUAL_ARCHITECTURE.md#admissio
 | Role | Frames per row | Sample content |
 | --- | ---: | --- |
 | `greenland.savannah` | 1 | 0x00 · original quieter `grass.png` study. |
-| `greenland.desert` | 1 | 0x04 · honey-peach sand, explicitly shared in the sample. |
+| `greenland.bedrock` | 1 | 0x01 · warm ledges and cracks. |
+| `greenland.snow` | 1 | 0x02 · cream and periwinkle drifts. |
+| `greenland.marsh` | 1 | 0x03 · moss, still pools, reeds and lilies. |
+| `greenland.desert` | 1 | 0x04 · windblown apricot sand. |
 | `greenland.sand` | 1 | 0x07 · the unnamed sandy material, independently replaceable. |
 | `greenland.meadow1` | 1 | 0x08 · Frühlingswiese. Warm sage ground, low broken strokes and occasional tufts. |
 | `greenland.meadow2` | 1 | 0x09 · Saftige Wiese. Cooler foliage, thicker leaves and small clover. |
 | `greenland.meadow3` | 1 | 0x0A · Sommerwiese. More open olive-yellow grass with gold tips. |
+| `greenland.scree`, `greenland.slate`, `greenland.terrace` | 1 each | 0x0B–0x0D · rubble, cool bedding and ochre outcrops. |
 | `greenland.steppe` | 1 | 0x0E · warmer, drier margin. |
 | `greenland.flower_meadow` | 1 | 0x0F · Blumenwiese. Painted RGBA groups over spring grass. |
+| `greenland.lava` | 1 | 0x10 · hot rock. |
+| `greenland.void` | 1 | 0x11 · unresolved identity, explicitly temporary. |
+| `greenland.upland` | 1 | 0x12 · mountain meadow. |
+| `greenland.basalt`, `greenland.cinder`, `greenland.magma` | 1 each | 0x14–0x16 · three distinct lava studies. |
 | `greenland.oak.mature` | 1–8 | Standing animation. Use eight for the full loop. |
 | `greenland.oak.growing` | 3 | First growth stage through last sapling. |
 | `greenland.oak.falling` | 4 | Four events of the existing chopping program, in order. |
 | `greenland.granite.spire` | 6 | Optional. Remaining units one through six, left to right. |
+
+**Register provenance.** Set `origin = "independent"` only after
+checking authorship of the entire sheet, including every frame and
+mask. Set `"placeholder"` for temporary artwork and `"gold"` for an
+installed derivative in a private study. Omission means unverified.
+The loader rejects conflicting claims for the same path. Split a mixed
+sheet into separate bindings where supported. Until then use the least
+independent status for the sheet. Keep external source notes with your
+work. An origin declaration records the artist’s attestation. Verify authorship separately.
 
 **Terrain.** Each row covers 224 × 112 logical pixels multiplied on
 both axes by `span` (1, 2 or 4). Multiply both dimensions again by
@@ -100,6 +162,7 @@ mixes each pair in broad patches on a 448 × 224 surface.
 ```toml
 [[resource]]
 id = "greenland.flower_meadow"
+origin = "independent"
 image = "terrain/flowers.png"
 underlay = "greenland.meadow1"
 density = 2
@@ -250,7 +313,8 @@ are optional. Artists can paint the declared PNGs directly.
 
 ```sh
 cargo run --release --locked --example sakura -- "$master" "$work/sheets"
-for study in grass margin sand spring lush summer flowers
+for study in grass margin sand spring lush summer flowers \
+    bedrock snow marsh desert scree slate terrace upland lava void basalt cinder magma
 do
     cargo run --release --locked --example greenland -- "$work/$study.png" "$study"
 done
@@ -260,7 +324,13 @@ Keep the soft sage meadow, warm soil, honey beach and dusty lavender
 shadows. Further work can introduce mossy mauve-grey granite, layered
 foliage, bamboo, mushrooms and muted turquoise water
 while retaining the miniature scale and small deliberate strokes.
-Current coverage is limited to the roles in the manifest.
+The [land brushes](../examples/greenland/land.rs) work at native
+density, using wrapped marks and separate colors for lit lips, cracks
+and shadows. The four supplied terrain illustrations guided spacing
+and hue. The generator reads no reference pixels. Judge the fields at
+100% first and use [matched scenes](M017_2_GREENLAND.md#reproduce-the-review)
+to check repetition, contact with water, isolated material identity
+and slopes. Keep all botanical details inside the terrain PNG.
 
 <details>
 <summary>Original tree prompt</summary>

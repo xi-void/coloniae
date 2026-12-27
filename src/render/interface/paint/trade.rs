@@ -561,7 +561,7 @@ impl Desk<'_> {
                 if self.dst.size.contains((col, y)) {
                     let i = y as usize * self.dst.stride() + col as usize;
                     self.dst[i] = 1;
-                    self.dst.cover(i, 1);
+                    self.dst.cover_solid(i, 1);
                 }
             }
             win.buttons(art, |part, r, _, _| {

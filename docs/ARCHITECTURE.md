@@ -962,6 +962,11 @@ Only the graphics adapter sees the selected roles. New renderers start
 with empty caches and use the same pack after a save load. Native
 fingerprints and command streams exclude the profile.
 
+[M017.2](M017_2_GREENLAND.md) adds opt-in runtime resource inspection
+and reproducible inventory exports. The [coverage design](M017_1_VISUAL_ARCHITECTURE.md#m0172--land-transitions-and-resource-tracing)
+keeps source identity attached to clipped draws and preserves the
+existing terrain cache, UI and replay boundary.
+
 Complete [M017.2–M017.5](MILESTONES.md#visual-overhaul) before resuming
 M016.2–M016.9. The [M018–M021 proposal](MODDING_ARCHITECTURE.md) covers
 general packages, gameplay extensions, maps and scenarios, then evaluation

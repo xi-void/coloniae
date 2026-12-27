@@ -211,6 +211,9 @@ impl<'a> Desk<'a> {
                         crate::render::Renderer::with_resolution(run.world(), self.gfx, size);
                     let camera =
                         Camera::at_site(run.world(), run.network(), m.node).with_resolution(size);
+                    if let Some(t) = &self.dst.trace {
+                        view.watch(t);
+                    }
                     view.draw_settlement(camera, 0, run, roman, workers);
                     let stride = self.dst.stride();
                     for dy in 0..area.3 {
@@ -220,6 +223,11 @@ impl<'a> Desk<'a> {
                             let at = dest + dx as usize;
                             let src = ((dy / scale) * size.w + dx / scale) as usize;
                             self.dst[at] = view.indexed[src];
+                            if let (Some(to), Some(from)) =
+                                (&mut self.dst.trace, &view.indexed.trace)
+                            {
+                                to.ids[at] = from.ids[src];
+                            }
                             if !self.dst.ink.is_empty() {
                                 self.dst.ink[at] = view.indexed.ink[src];
                             }
