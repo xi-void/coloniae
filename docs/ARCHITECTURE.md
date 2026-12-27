@@ -30,6 +30,22 @@ See the [cost and invalidation tests](M015_6_RENDERING_PROFILE.md).
 Desktop coverage, the trade map, watch windows and physical presentation
 keep their existing coordinate spaces.
 
+### M017.4b.1 · Small scenery
+
+The [public catalogue](../src/world/scenery.rs) identifies eleven static
+decorations by class and low byte. It exposes the map word, family and
+texture-set independent name. Gold resolves its installed DECOR record
+as before. In a selected pack the [adapter](../src/assets/visual.rs)
+looks up one frame and uses the existing wrapped-node hash for variant
+rows. The same catalogue drives the inventory and the offline packer.
+Coverage registers each active picture and suppresses an installed mask
+only when the replacement carries its own shadow.
+
+Both a placed C803 and a catapult miss resolve to the single
+`stone.chips` cell. There is no origin flag. Shooting, damage, dust,
+object lifetime, worker access and serialization have no visual inputs.
+The [private review](M017_4B_1_SCENERY.md) checks those boundaries.
+
 ### M017.4b · Surface granite
 
 [Granite](M017_4B_GRANITE.md) uses the existing projected scenery pass.

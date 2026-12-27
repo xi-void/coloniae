@@ -552,6 +552,7 @@ dependencies = [
  "rustix",
  "s2-gl-present",
  "serde",
+ "serde_json",
  "toml",
  "x11rb",
 ]

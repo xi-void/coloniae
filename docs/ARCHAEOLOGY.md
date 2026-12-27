@@ -2369,3 +2369,43 @@ under DOSBox Staging 0.83.0 offered “Granit” in “Landschaft”.
 Painting it produced mixed low formations and peaked outcrops.
 This checks placement and appearance. The [recorded extraction
 sequences](M017_4B_GRANITE.md) use the Rust replay and renderer.
+
+## M017.4b.1 · Kiesel, Steine and Gerippe
+
+**Verified original behavior.** The German labels in
+`DATA/TXT3/ONGAME.GER` match the object picker in
+`editor/toolwins.cpp`. Compare `game/terrain.cpp:127–184,1071–1105,1368–1376`
+with S2EDIT.EXE file offsets 0xe36d0 (object brushes) and 0xe37c0
+(scatter sets). Brush 0 places granite. The next eight brushes use
+one of nine eligible low bytes. In Greenland, Steine picks 2–4,
+Kiesel 37–39 and Gerippe 7–8. Desert scatter additionally includes
+11. Neither 35 nor 36 is a named brush choice. Both occur in installed
+Greenland maps, including MISS202. The [identity audit](M017_4B_1_SCENERY.md)
+uses descriptive names for those two pictures.
+
+**Verified file evidence.** The class mask and low byte in
+`include/map.hpp:260–286`, the decoration records in
+`game/owner.cpp:47–104` and German S2.EXE at file offset 0x1cc4cc
+agree with the native `Graphics::decoration` adapter. For these eleven
+words, `game/objpics.cpp:63–71,124–131` selects map slots relative to
+500. Picture 507 measures 73 × 21, picture 508 measures 30 × 15.
+Record 35 names shadow 651 but MAP_0_Z.LST leaves that slot empty.
+The static draw path projects the vertex and uses separate hotspots for
+shadow and image. Only kind 11 blocks among these eleven. Kinds 4, 7,
+8 and 11 are removable. See `game/sites.cpp:259` and
+`game/owner.cpp:130–136`. The presentation catalogue owns neither flag.
+
+**Observed original behavior.** On a disposable German installation,
+DOSBox Staging 0.83.0 showed separate Steine, Kiesel and Gerippe
+brushes in Landschaft. Painting each on a new Greenland map gave
+distinct stone and pebble clusters and both sizes of skeleton.
+The brush labels alone cannot distinguish the individual numeric IDs.
+
+**Verified original behavior.** `game/shots.cpp:49–90` resolves a
+building first, otherwise placing decoration 3 at an empty landing.
+The impact state is separate. Compare `Campaign::siege_impact` and
+`world::SMALL_STONES`. Soldier bones in `game/army.cpp:659` and
+`game/owner.cpp:380–381,1668–1671` use fading pictures 47 and 48.
+Hunted animals carry a figure flag in `game/animals.cpp:113–115` and
+`game/mapdraw.cpp:884`. Neither case selects static kind 7 or 8.
+Mission ribs (C821) and the skull heap (C832) have their own lists.

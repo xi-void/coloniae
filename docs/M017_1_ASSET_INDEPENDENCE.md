@@ -2,7 +2,9 @@
 
 **Cozy still requires a verified German Gold or English GOG 1.51
 installation.** The active independent inputs are a manifest, twenty full-color
-terrain images (one temporary) and [51 RGBA vegetation sheets](M017_4_VEGETATION.md). The original three
+terrain images (one temporary), [51 RGBA vegetation sheets](M017_4_VEGETATION.md),
+[two granite strips](M017_4B_GRANITE.md) and
+[eleven small scenery strips](M017_4B_1_SCENERY.md). The original three
 prototype PNGs remain available for schema 1 packs. All source masters,
 installed comparisons, recordings and private saves stay outside the
 repository. The runtime has no connection to an image generator. Both profiles construct the full installed adapter first.
@@ -47,7 +49,9 @@ No filenames from the host, image data or executable records are exported.
 
 * **Known** covers nonempty decoded play bindings in that adapter,
   including fallback pictures still available behind overrides. The
-  Greenland vegetation inventory counts only active bindings. An
+  vegetation, granite and small scenery overrides count only active
+  bindings. In the supplied Greenland pack, 16 independent scenery
+  cells replace 11 pictures and 10 nonempty shadow records. An
   omitted strip exposes the original frames. An embedded shadow
   suppresses the installed shadow. The Vegetation summary includes
   its family totals, with one detail row per binding under its family.

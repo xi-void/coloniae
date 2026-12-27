@@ -21,7 +21,9 @@ or launch the first Roman chapter directly.
 Dismiss the opening diary to see the oaks west of the camp and the
 wildflowers above it. Look southeast for [Cozy Greenland granite](docs/M017_4B_GRANITE.md).
 Both the single and twin peaks give way to low boulders as the stonemason
-works. [Cozy Greenland vegetation](docs/M017_4_VEGETATION.md)
+works. The [small scenery](docs/M017_4B_1_SCENERY.md) includes the
+coastal rocks beside the wreck, the pebbles on mountain slopes and
+two sizes of animal skeleton. [Cozy Greenland vegetation](docs/M017_4_VEGETATION.md)
 uses the pink sakura only for cherry trees. The wind continues during pause.
 Pan west for the [Cozy shoreline](docs/M017_3_SHORELINE.md).
 The surf keeps moving when you press P to pause. To watch
@@ -854,7 +856,8 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [granite comparisons and quarry runs](docs/M017_4B_GRANITE.md),
+See the [small scenery gallery and catapult replay](docs/M017_4B_1_SCENERY.md),
+[granite comparisons and quarry runs](docs/M017_4B_GRANITE.md),
 [vegetation review](docs/M017_4_VEGETATION.md), [Greenland checks](docs/M017_2_GREENLAND.md) and
 [M017.1 verification](docs/M017_1_VERIFICATION.md) for private
 side-by-side captures, paired 100,000-tick continuations, physical

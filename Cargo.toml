@@ -25,3 +25,4 @@ oplon = "=1.0.0"
 
 [dev-dependencies]
 rustix = { version = "1", features = ["time"] }
+serde_json = "1"

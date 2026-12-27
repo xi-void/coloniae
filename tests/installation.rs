@@ -2896,3 +2896,65 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
         }
     }
 }
+
+#[test]
+#[ignore = "German Gold and Cozy small scenery"]
+fn visual_scenery_coverage_tracks_active_shadows_and_fallbacks() {
+    use settlers2_rs::{
+        assets::{VisualProfile, Visuals},
+        render::Coverage,
+        world::scenery::DECOR,
+    };
+    use std::{fs, path::Path};
+    let root = root();
+    let map = Map::load(&root.join("DATA/MAPS/MISS203.WLD")).unwrap();
+    let report = |pack: &Visuals| {
+        let gfx = Graphics::load(&root, 0).unwrap().with_visuals(pack);
+        let mut scene = Renderer::new(&map.world, &gfx);
+        scene.set_coverage(Coverage::Scenery, None, None, None);
+        scene.draw(Camera::at(&map.world, Node { x: 19, y: 18 }), 0, 0);
+        let mut out = vec![];
+        scene.write_coverage(&mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    let full = Visuals::load(VisualProfile::Cozy, Path::new("visuals/cozy")).unwrap();
+    let csv = report(&full);
+    let active = csv
+        .lines()
+        .filter(|l| l.contains(",scenery/"))
+        .collect::<Vec<_>>();
+    assert_eq!(active.len(), 16);
+    assert!(active.iter().all(|l| l.contains(",Independent,,")));
+    assert!(active
+        .iter()
+        .any(|l| l.contains("stone.chips.v0.f0,") && l.ends_with(",true,,")));
+    for d in DECOR {
+        assert!(!csv.contains(&format!("Scenery,{}.f0", d.role)));
+    }
+    for id in ["map.547", "map.548", "mis1.30", "mis4.0"] {
+        assert!(csv.contains(&format!("Scenery,{id},")));
+    }
+    // A picture by itself leaves Gold 603 active. Neighbours still fall
+    // back to both installed layers. Slot 651 is absent in MAP_0_Z.
+    let dir = std::env::temp_dir().join(format!("s2-scenery-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::copy(
+        "visuals/cozy/scenery/stone-chips.png",
+        dir.join("chips.png"),
+    )
+    .unwrap();
+    fs::write(dir.join("profile.toml"),"schema=1\nid='cozy'\n[[resource]]\nid='greenland.stone.chips'\nimage='chips.png'\ndensity=4\nanchor=[6,6]\n").unwrap();
+    let pack = Visuals::load(VisualProfile::Cozy, &dir);
+    fs::remove_dir_all(dir).unwrap();
+    let csv = report(&pack.unwrap());
+    for name in [
+        "stone.chips.f0.shadow",
+        "stone.small.f0",
+        "stone.small.f0.shadow",
+        "stone.moss.f0",
+    ] {
+        assert!(csv.contains(&format!("Scenery,{name},MAP_0_Z.LST,Gold,")));
+    }
+    assert!(!csv.contains("Scenery,stone.chips.f0,"));
+    assert!(!csv.contains("Scenery,stone.moss.f0.shadow,"));
+}

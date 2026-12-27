@@ -268,6 +268,41 @@ fn drift_spends_one_stone_and_preserves_both_allies() {
 }
 
 #[test]
+fn drift_leaves_fixed_decoration_through_impact_save_and_continuation() {
+    synthetic(|net, l, c| {
+        let f = setup(net, l, c);
+        volley(c, net, l, &mut GameplayRng::new(100), 0);
+        let at = c.siege.0[&(0, f)].landing;
+        assert_ne!(at, POST);
+        assert!(l.manage(0, Manage::Production(f, false)));
+        let mut run = Replay::prepared(Network::from_queries(net.queries()), l.clone(), 42)
+            .with_test_campaign(c.clone());
+        for _ in 1..IMPACT {
+            run.step();
+            assert_eq!(run.network().queries().object(at), 0);
+        }
+        run.step();
+        assert_eq!(run.network().queries().object(at), 0xc803);
+        let mut restored = resume(&run, "synthetic.WLD");
+        for tick in IMPACT..=IMPACT + 512 {
+            let campaign = restored.campaign().unwrap();
+            assert_eq!(
+                campaign.projectiles(tick).count(),
+                usize::from(tick < CLEAR)
+            );
+            assert_eq!(campaign.casualties(1), Some(0));
+            assert_eq!(restored.network().queries().object(at), 0xc803);
+            assert_eq!(
+                restored.logistics().unwrap().production_stats().used[STONE],
+                1
+            );
+            assert_eq!(run.step(), restored.step());
+        }
+        assert!(run.checkpoint() == restored.checkpoint());
+    });
+}
+
+#[test]
 fn two_hits_on_one_post_cannot_kill_twice_or_damage_a_new_owner() {
     for capture in [false, true] {
         synthetic(|net, l, c| {

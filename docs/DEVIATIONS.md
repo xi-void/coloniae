@@ -627,3 +627,15 @@ installed shadow. CC06 retains one peak, CD06 two. Both lose the
 summit on the first cut. The [quarry checks](M017_4B_GRANITE.md)
 cover physical output and mid-depletion saves. No placement, amount,
 extraction rule or worker timing changes.
+
+## M017.4b.1 · Cozy Greenland small scenery
+
+**Intentional presentation difference.** At the installed ground
+anchors, Cozy uses the supplied [atlas artwork](M017_4B_1_SCENERY.md).
+Pebbles and skeletons have two stable arrangements each. Each stone
+has one. Shadows follow the supplied silhouettes, including a contact
+shadow for C823 where the installed list has no mask. The asymmetric
+skeletons retain their original registration even when the head points
+the other way. The same fixed C803 follows a miss or map placement.
+The Roman IV replay compares restored frames and save bytes. No change
+to projectile timing, construction, removal or quarry work is implied.

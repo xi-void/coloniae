@@ -112,7 +112,8 @@ fn visual_installed_artwork() {
     assert_eq!(pack.plants[&0xc5c8].image, "vegetation/felling.png");
     assert_eq!(pack.plants[&0xc4b0].image, "vegetation/oak-mature.png");
     for obj in [
-        0xc540, 0xc578, 0xc670, 0xc815, 0xc803, 0xc825, 0xcc00, 0xcd07, 0xce06, 0xcf06, 0,
+        0xc540, 0xc578, 0xc670, 0xc815, 0xc821, 0xc832, 0xd42f, 0xd7b0, 0xcc00, 0xcd07, 0xce06,
+        0xcf06, 0,
     ] {
         assert!(pack.sprite(obj, 0, node, 3).is_none());
     }
@@ -337,6 +338,9 @@ fn reject_invalid_and_escaping_packs() {
     }
     assert!(read(&File::open(&dir).unwrap(), "outside/alpha.png", 1024).is_err());
     for (id, extra, msg) in [
+        ("greenland.stone.chips", "variants=2", "one fixed variant"),
+        ("greenland.skeleton.small", "frames=2", "frames"),
+        ("winterland.stone.unknown", "", "unknown visual resource"),
         ("greenland.granite.spire", "", "frames"),
         ("greenland.granite.single", "frames=5", "frames"),
         ("wasteland.oak.mature", "", "unknown visual resource"),
@@ -387,9 +391,15 @@ fn reject_invalid_and_escaping_packs() {
     ] {
         manifest.push_str(&format!("[[resource]]\nid='{set}.granite.{family}'\nimage='stones.png'\nframes=6\nanchor=[0,0]\n"));
     }
+    manifest
+        .push_str("[[resource]]\nid='winterland.stone.coastal'\nimage='alpha.png'\nanchor=[0,0]\n");
     let packs = load(&manifest).unwrap();
     for set in 0..3 {
         let pack = packs.for_set(set).unwrap();
+        assert_eq!(
+            pack.sprite(0xc80b, 0, Node::default(), 3).is_some(),
+            set == 2
+        );
         for (word, _) in GRANITE {
             for amount in 1..=6 {
                 assert_eq!(
@@ -614,4 +624,114 @@ fn vegetation_roles_roundtrip_and_reject_enlargement_over_budget() {
     let err = image.frames(&r, Some(&image), &mut budget).err().unwrap();
     assert!(err.to_string().contains("compiled sprite budget"));
     assert!(budget < 96 * 96);
+}
+
+#[test]
+#[ignore = "German Gold, editor and Cozy Greenland scenery"]
+fn visual_scenery_matches_editor_slots_hotspots_and_independent_shadows() {
+    use crate::{assets::Graphics, world::scenery::Group};
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let editor = fs::read(root.join("S2EDIT.EXE")).unwrap();
+    // The tenth entry of each brush is outside the inclusive Chance(8).
+    for (brush, group) in [
+        (2, Group::Stones),
+        (4, Group::Pebbles),
+        (7, Group::Skeletons),
+    ] {
+        let start = 0xe36d0 + 10 * (brush - 1);
+        let ids = editor[start..start + 9]
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let expected = scenery::DECOR
+            .iter()
+            .filter(|d| d.group == group && !matches!(d.word, 0xc80b | 0xc823 | 0xc824))
+            .map(|d| d.word as u8)
+            .collect();
+        assert_eq!(ids, expected);
+    }
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let pack = Visuals::load(VisualProfile::Cozy, Path::new("visuals/cozy"))
+        .unwrap()
+        .for_set(0)
+        .unwrap();
+    let mut sprites = BTreeSet::new();
+    let mut shadows = BTreeSet::new();
+    for d in scenery::DECOR {
+        let word = d.word;
+        let slot = 500 + usize::from(word as u8) + if word >= 0xc823 { 16 } else { 0 };
+        let gold = gfx.decoration(word).unwrap();
+        assert_eq!(
+            (gold.mission, gold.image, gold.shadow),
+            (None, slot, slot + 100)
+        );
+        let (shadow, pic) = gfx.scenery(word, 0).unwrap();
+        assert_eq!(shadow.is_some(), word != 0xc823);
+        let pic = pic.unwrap();
+        let left = pic.spans.iter().map(|s| s.x).min().unwrap();
+        let strip = &pack.scenery[&word];
+        let count = if d.group == Group::Stones { 1 } else { 2 };
+        assert_eq!(
+            (strip.frames, strip.variants, strip.origin),
+            (1, count, Origin::Independent)
+        );
+        for (row, levels) in strip.cells.iter().enumerate() {
+            let at = Node {
+                x: 15 + row as i32,
+                y: 16,
+            };
+            assert_eq!(levels[3].anchor, [2 - left, 2 + pic.hot_y], "{word:04x}");
+            for (zoom, expected) in levels.iter().enumerate() {
+                for phase in [0, 255] {
+                    let (level, own) = pack.sprite(word, phase, at, zoom).unwrap();
+                    assert!(own && std::ptr::eq(level, expected));
+                    assert!(level.pixels.iter().any(|&p| p >> 24 != 0));
+                }
+            }
+            // Probe between adjacent ribs, including the projected mask.
+            // At 100% a narrow gap may share one pixel with the bone edge.
+            let gaps = match (word, row) {
+                (0xc807, 0) => Some([(32, 12), (36, 12), (40, 12), (44, 12)]),
+                (0xc807, 1) => Some([(35, 12), (39, 12), (44, 12), (49, 12)]),
+                (0xc808, 0) => Some([(14, 13), (16, 11), (19, 11), (20, 11)]),
+                (0xc808, 1) => Some([(16, 13), (19, 13), (21, 13), (22, 13)]),
+                _ => None,
+            };
+            for (x, y) in gaps.into_iter().flatten() {
+                let one = &levels[3];
+                let two = &levels[5];
+                assert!(one.pixels[y * one.w + x] >> 24 < 60);
+                assert!((0..2)
+                    .any(|dy| (0..2).any(|dx| two.pixels[(2 * y + dy) * two.w + 2 * x + dx] == 0)));
+            }
+            let level = &levels[5];
+            assert!(sprites.insert(&level.pixels));
+            let mask = level
+                .pixels
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &pixel)| {
+                    let a = pixel >> 24;
+                    ((1..=114).contains(&a) && pixel & 0xffffff == scale(0x37264e, a))
+                        .then_some((i, a))
+                })
+                .collect::<Vec<_>>();
+            assert!(
+                !mask.is_empty() && shadows.insert(mask),
+                "{word:04x} row {row}"
+            );
+        }
+    }
+    assert_eq!((sprites.len(), shadows.len()), (16, 16));
+    let fixed = &pack.scenery[&SMALL_STONES].cells[0][3];
+    for at in [
+        Node::default(),
+        Node { x: 89, y: 33 },
+        Node { x: 19, y: 18 },
+    ] {
+        assert!(std::ptr::eq(
+            pack.sprite(0xc803, 73, at, 3).unwrap().0,
+            fixed
+        ));
+    }
 }

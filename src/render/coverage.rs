@@ -352,6 +352,10 @@ impl Catalog {
                 }
                 groups.insert(name.into(), C::Granite);
             }
+            for d in crate::world::scenery::DECOR {
+                bind(C::Scenery, d.role, 0, d.word);
+                groups.insert(d.role.into(), C::Scenery);
+            }
             pack.sprite_frames(|role, image, origin, row, frame, embedded, levels| {
                 let mut deps = Vec::new();
                 if origin == Origin::Gold {

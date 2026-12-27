@@ -704,3 +704,103 @@ density = 2
 frames = 6
 variants = 4
 embedded_shadow = true
+
+# Greenland small scenery. One fixed stone.chips cell also covers misses.
+[[resource]]
+id = "greenland.pebbles.large"
+image = "scenery/pebbles-large.png"
+origin = "independent"
+anchor = [16, 10]
+density = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.pebbles.medium"
+image = "scenery/pebbles-medium.png"
+origin = "independent"
+anchor = [11, 7]
+density = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.pebbles.small"
+image = "scenery/pebbles-small.png"
+origin = "independent"
+anchor = [10, 6]
+density = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stone.small"
+image = "scenery/stone-small.png"
+origin = "independent"
+anchor = [5, 3]
+density = 4
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stone.chips"
+image = "scenery/stone-chips.png"
+origin = "independent"
+anchor = [6, 6]
+density = 4
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stone.pair"
+image = "scenery/stone-pair.png"
+origin = "independent"
+anchor = [9, 9]
+density = 4
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stone.moss"
+image = "scenery/stone-moss.png"
+origin = "independent"
+anchor = [8, 6]
+density = 4
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stone.flowers"
+image = "scenery/stone-flowers.png"
+origin = "independent"
+anchor = [11, 9]
+density = 4
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stone.coastal"
+image = "scenery/stone-coastal.png"
+origin = "independent"
+anchor = [33, 23]
+density = 4
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.skeleton.large"
+image = "scenery/skeleton-large.png"
+origin = "independent"
+anchor = [53, 20]
+density = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.skeleton.small"
+image = "scenery/skeleton-small.png"
+origin = "independent"
+anchor = [9, 14]
+density = 4
+variants = 2
+embedded_shadow = true

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Small scenery · Cozy Greenland</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 20px 60px;max-width:1020px;background:#f6f3eb;color:#203e38;font:16px/1.5 system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #c5cfc4;padding-bottom:20px}
+h1,h2{font:normal 36px/1.2 Georgia,serif;margin:4px 0}
+h2{font-size:26px;margin:26px 0 8px}
+small,.eyebrow{font-size:12px;letter-spacing:1.5px;font-weight:650;text-transform:uppercase;color:#7a513a}
+p{margin:10px 0 18px;font-size:15px;max-width:80ch}
+button,select{cursor:pointer;background:#fffdf9;border:1px solid #b7c3b9;color:inherit;padding:8px 12px;font:inherit;border-radius:6px}
+button:hover,select:hover{border-color:#203e38}
+[aria-pressed=true]{color:white;background:#22584b;border-color:#22584b}
+nav,.choices{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.choices{margin:16px 0;gap:12px}
+a{color:#215849;text-underline-offset:3px}
+code{font:13px monospace;color:#6b594b}
+.scroll{overflow:auto}
+table{width:100%;border-spacing:0 4px;table-layout:fixed;min-width:880px}
+th,td{font-size:14px;text-align:center;padding:0}
+thead th{font-weight:500;color:#53675d;padding-bottom:3px}
+td,tbody th{background:#fffcf6}
+th:first-child{text-align:left;padding-left:14px;width:175px}
+td:last-child,th:last-child{width:185px}
+td img{vertical-align:middle}
+td.crop{width:240px;height:112px}
+td.crop img{display:block;width:240px;margin:auto}
+td+td.crop{border-left:2px solid #f6f3eb}
+td.mask{background-color:#ecebe2;background-image:conic-gradient(#dbddd4 25%,transparent 0 50%,#dbddd4 0 75%,transparent 0);background-size:18px 18px}
+.mask img{width:auto;max-width:100%;object-fit:contain}
+.mask div{margin:auto;overflow:hidden}
+small{display:block;font-size:11px}
+figure{margin:12px 0}
+#frame{position:relative;width:min(100%,854px);aspect-ratio:854/480;background:#e4e6dc;--cut:40%;overflow:hidden}
+#frame img{display:block;width:100%;position:absolute;inset:0}
+#left{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#frame:after{content:"";position:absolute;top:0;bottom:0;left:var(--cut);border-left:2px solid #fff9ec;box-shadow:0 0 4px #203e3880;pointer-events:none}
+#frame input{opacity:0;width:100%;height:100%;position:absolute;inset:0;cursor:ew-resize;margin:0}
+#frame:focus-within{outline:3px solid #a85824;outline-offset:3px}
+figcaption{display:flex;justify-content:space-between;max-width:854px;font-size:14px;margin:6px 0}
+#tick[hidden],section[hidden]{display:none}
+input{accent-color:#22584b}
+footer{margin-top:32px;padding-top:12px;border-top:1px solid #c5cfc4;font-size:14px}
+@media(max-width:700px){body{padding:18px 10px}h1{font-size:30px}}
+</style>
+<header>
+<div><div class="eyebrow">M017.4b.1 · Cozy Greenland</div><h1>Small scenery</h1></div>
+<nav aria-label="Review"><button data-mode="gallery">Sprites</button><button data-mode="world">Roman IV</button><button data-mode="siege">Catapult miss</button></nav>
+</header>
+<section id="gallery">
+<p>Each row shows the same map node at two native camera scales. The last column isolates its contact shadow at 200%. Select Original to compare the installed pictures at those nodes.</p>
+<div class="choices"><label>Pictures <select id="style"><option value="cozy">Cozy</option><option value="gold">Original</option></select></label>
+<label>Family <select id="family"><option>All</option><option>Kiesel</option><option>Steine</option><option>Gerippe</option></select></label></div>
+<div id="plates"></div>
+</section>
+<section id="views" hidden>
+<h2 id="heading"></h2>
+<div class="choices">
+<label id="location">Camera <select id="scene"></select></label>
+<label id="tick">Tick <select id="moment"></select></label>
+<label>Zoom <select id="zoom"><option value="100">100%</option><option value="200" selected>200%</option></select></label>
+<label id="control">Compare with <select id="base"><option value="before/cozy">Previous Cozy</option><option value="after/gold">Original</option></select></label>
+</div>
+<p id="note"></p>
+<figure>
+<div id="frame">
+<img id="right" alt="Current Cozy">
+<img id="left" alt="Reference">
+<input type="range" min="0" max="100" value="40" aria-label="Comparison divider">
+</div>
+<figcaption><a id="openLeft" target="_blank"></a><a id="openRight" target="_blank">Cozy · full frame ↗</a></figcaption>
+</figure>
+<p>Drag the divider, or focus it and use the arrow keys. Home and End show each full frame. Open either image for the 854 × 480 capture.</p>
+</section>
+<footer>Private review · <a href="after/cozy/coverage.csv">Cozy coverage</a> · <a href="after/gold/coverage.csv">Original coverage</a></footer>
+<script>
+const $ = id => document.getElementById(id);
+const groups = {
+  Kiesel: [
+    ['c825','pebbles-large','K1 Shingle arc','K4 Scattered flakes'],
+    ['c826','pebbles-medium','K2 Shallow crescent','K5 Four pebbles'],
+    ['c827','pebbles-small','K3 Three grains','K6 A pair']
+  ],
+  Steine: [
+    ['c802','stone-small','S1 Split stone'],['c803','stone-chips','S2 Impact chips'],
+    ['c804','stone-pair','S3 Resting pair'],['c823','stone-moss','S4 Moss cap'],
+    ['c824','stone-flowers','S5 Flowered cleft'],['c80b','stone-coastal','S6 Tide stone']
+  ],
+  Gerippe: [
+    ['c807','skeleton-large','G1 Long spine','G2 Broken tail'],
+    ['c808','skeleton-small','G3 Partial ribs','G4 Horned skull']
+  ]
+};
+function gallery() {
+  $('plates').replaceChildren();
+  const profile = $('style').value;
+  for (const [family, entries] of Object.entries(groups)) {
+    if (!['All',family].includes($('family').value)) continue;
+    const block = document.createElement('div');
+    block.innerHTML = '<h2>'+family+'</h2><div class="scroll"><table><thead><tr><th>Object</th><th>100%</th><th>200%</th><th>Cozy shadow</th></tr></thead><tbody></tbody></table></div>';
+    const body = block.querySelector('tbody');
+    for (const [word, role, ...keys] of entries) keys.forEach((key,row) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<th scope="row"><small>'+key.slice(0,2)+' · '+word.toUpperCase()+'</small>'+key.slice(3)+'<br><code>'+role.replace("-",".")+'</code></th>';
+      for (const zoom of [100,200]) {
+        const path = 'after/'+profile+'/'+word+'-'+row+'-'+zoom+'.png';
+        const cell = tr.insertCell();
+        cell.className = 'crop';
+        cell.innerHTML = '<a href="'+path+'" target="_blank"><img src="'+path+'" alt="'+key+' at '+zoom+'%"></a>';
+      }
+      const cell=tr.insertCell();
+      cell.className='mask';
+      const box = document.createElement('div');
+      const img = new Image();
+      img.alt=key+' shadow';
+      img.onload=()=>{
+        const h=img.naturalHeight/(keys.length*2);
+        box.style.cssText='width:'+img.naturalWidth/2+'px;height:'+h+'px';
+        img.style.transform='translateY('+(-row*h)+'px)';
+      };
+      img.src='art/shadows/'+role+'.png';
+      box.append(img);
+      cell.append(box);
+      body.append(tr);
+    });
+    $('plates').append(block);
+  }
+}
+const scenes = {
+  coast:'Coast · 78, 106', mountain:'Mountain · 30, 13', ribs:'Skeletons · 36, 48',
+  dense:'Dense stones · 112, 100', transition:'Forest margin · 97, 68',
+  rocks:'Coastal rocks · 71, 99', stress:'Synthetic meadow · 16, 16'
+};
+for (const [name,text] of Object.entries(scenes)) $('scene').add(new Option(text,name));
+for (const [tick,text] of [[112673,'Approach'],[112674,'Impact'],[112675,'Dust 2'],[112676,'Dust 3'],[112677,'Dust 4'],[112678,'Clear'],[112720,'After restore']]) {
+  $('moment').add(new Option(tick+' · '+text,'miss-'+tick));
+}
+$('moment').value='miss-112720';
+let mode;
+function compare() {
+  const shot=mode==='siege';
+  const base=shot?'after/gold':$('base').value;
+  const name=shot?$('moment').value:$('scene').value;
+  const file='/'+name+'-'+$('zoom').value+'.png';
+  $('right').src=$('openRight').href='after/cozy'+file;
+  $('left').src=$('openLeft').href=base+file;
+  $('openLeft').textContent=(base==='after/gold'?'Original':'Previous Cozy')+' · full frame ↗';
+  $('note').textContent=shot?'The shot lands at (89, 33) on tick 112674, just above the pennant. Each checkpoint was saved and restored in both profiles. The chips use the same picture as a placed C803.':
+    name==='stress'?'Controlled 32 × 32 meadow with a decoration at every node. The close spacing exposes overlaps.':'Roman IV · MISS203. Fully revealed map, original placements, phase and palette step zero.';
+}
+function show(next) {
+  mode=next;
+  document.querySelectorAll('button[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+  $('gallery').hidden=mode!=='gallery';
+  $('views').hidden=mode==='gallery';
+  $('tick').hidden=mode!=='siege';
+  $('location').hidden=mode==='siege';
+  $('control').hidden=mode==='siege'||$('base').options.length===1;
+  $('heading').textContent=mode==='siege'?'Roman IV · Catapult miss':'Matched cameras';
+  if(mode==='gallery')gallery();else compare();
+}
+document.querySelectorAll('button[data-mode]').forEach(b=>b.onclick=()=>show(b.dataset.mode));
+document.querySelectorAll('select').forEach(el=>el.onchange=()=>mode==='gallery'?gallery():compare());
+$('frame').querySelector('input').oninput=e=>$('frame').style.setProperty('--cut',e.target.value+'%');
+// A fresh checkout can reproduce the map views without a historical
+// profile or a private save. Expose comparisons only when available.
+function optional(path,unavailable) {
+  const img = new Image();
+  img.onerror = unavailable;
+  img.src = path;
+}
+optional('before/cozy/coast-100.png',()=>{
+  $('base').value='after/gold';
+  $('control').hidden=true;
+  $('base').options[0].remove();
+  if(mode==='world')compare();
+});
+optional('after/cozy/miss-112720-100.png',()=>{
+  document.querySelector('[data-mode="siege"]').hidden=true;
+  if(mode==='siege')show('world');
+});
+const start=location.hash.slice(1);
+show(['world','siege'].includes(start)?start:'gallery');
+</script>
+</html>

@@ -175,6 +175,15 @@ color key or common palette. See [bounds](M017_1_VISUAL_ARCHITECTURE.md#admissio
 | `greenland.cherry.falling` | 4 | Four events of the existing chopping program, in order. |
 | `greenland.granite.single` | 6 | CC01–06. Low boulders through one full peak. |
 | `greenland.granite.spire` | 6 | CD01–06. Low boulders through twin peaks. |
+| `greenland.pebbles.{large,medium,small}` | 1 each | Two rows per type. |
+| `greenland.stone.{small,chips,pair,moss,flowers,coastal}` | 1 each | One row per stone. |
+| `greenland.skeleton.{large,small}` | 1 each | Two rows per static skeleton. |
+
+For [small scenery](M017_4B_1_SCENERY.md) choose one suffix from the
+braces. The `stone.chips` role requires exactly one row. Map placement
+and a missed shot select the same cell. The `scenery` coverage filter
+identifies the active role and row. The same suffixes are available
+independently under `wasteland.` and `winterland.`.
 
 Granite columns run from one remaining stone to six, left to right.
 Use a common anchor and keep the surviving stones in the same position

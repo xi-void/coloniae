@@ -1,7 +1,7 @@
 //! Schema 1 resolves *only* artwork. No script, rule, map or save access.
 //! The private adapter translates Gold object states into named art roles.
 use super::{invalid, Result};
-use crate::world::Node;
+use crate::world::{scenery, Node, SMALL_STONES};
 mod pixels;
 pub(crate) mod vegetation;
 use pixels::Image;
@@ -209,6 +209,7 @@ pub(crate) struct Pack {
     underlays: [Option<u8>; 23],
     plants: BTreeMap<u16, Strip>,
     granite: BTreeMap<u16, Strip>,
+    scenery: BTreeMap<u16, Strip>,
 }
 
 // Equivalent terrain declarations share both the six cached levels and
@@ -236,6 +237,11 @@ impl Pack {
                     .into_iter()
                     .filter_map(|(word, name)| self.granite.get(&word).map(|s| (name.into(), s))),
             )
+            .chain(
+                scenery::DECOR
+                    .into_iter()
+                    .filter_map(|d| self.scenery.get(&d.word).map(|s| (d.role.into(), s))),
+            )
         {
             for (i, levels) in strip.cells.iter().enumerate() {
                 register(
@@ -262,6 +268,7 @@ impl Pack {
             && self.terrain.iter().all(Option::is_none)
             && self.plants.is_empty()
             && self.granite.is_empty()
+            && self.scenery.is_empty()
     }
     pub fn ground(&self, ground: u8) -> Option<&Texture> {
         self.terrain.get(usize::from(ground))?.as_deref()
@@ -298,6 +305,8 @@ impl Pack {
                 self.granite.get(&(object & 0xff00))?,
                 usize::from(amount - 1),
             )
+        } else if let Some(d) = scenery::decode(object) {
+            (self.scenery.get(&d.word)?, 0)
         } else {
             let (word, frame) = vegetation::cell(object, phase, hash)?;
             let s = self.plants.get(&word)?;
@@ -337,7 +346,7 @@ impl Pack {
         let mut tiles = Tiles::new();
         let mut budget = MAX_PIXELS;
         let mut sprite_budget = MAX_SPRITE_SAMPLES;
-        // Only granite has roles outside Greenland. All sets share the
+        // Granite and small scenery are set-specific. All sets share the
         // manifest's path, provenance and allocation limits.
         let mut packs: [Self; 3] = std::array::from_fn(|_| Self {
             shadow: manifest.shadow,
@@ -390,9 +399,12 @@ impl Pack {
     ) -> Result<()> {
         let id = r.id.as_str();
         let terrain = terrain_id(id);
-        let granite = id
-            .split_once('.')
-            .and_then(|(_, role)| GRANITE.into_iter().find(|&(_, name)| name == role));
+        let role = id.split_once('.').map_or("", |(_, role)| role);
+        let granite = GRANITE.into_iter().find(|&(_, name)| name == role);
+        let decor = scenery::DECOR.into_iter().find(|d| d.role == role);
+        if decor.is_some_and(|d| d.word == SMALL_STONES) && r.variants != 1 {
+            return Err(invalid("stone.chips requires one fixed variant"));
+        }
         let plant = id
             .strip_prefix("greenland.")
             .and_then(|name| vegetation::roles().find(|role| role.name == name));
@@ -402,6 +414,7 @@ impl Pack {
             Some(role) => role.count,
             None if terrain.is_some() => 0,
             None if granite.is_some() => 6,
+            None if decor.is_some() => 1,
             None => return Err(invalid("unknown visual resource")),
         };
         if !(1..=4).contains(&r.variants) || r.frames != expected.max(1) {
@@ -462,6 +475,8 @@ impl Pack {
                 self.plants.insert(role.word, strip);
             } else if let Some((word, _)) = granite {
                 self.granite.insert(word, strip);
+            } else if let Some(d) = decor {
+                self.scenery.insert(d.word, strip);
             }
         }
         Ok(())
