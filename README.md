@@ -18,8 +18,9 @@ or launch the first Roman chapter directly.
 ./target/release/settlers2-rs --visual-profile cozy --campaign 1
 ```
 
-Dismiss the opening diary to see the animated sakura trees and the
-wildflower patches above and left of the Roman headquarters.
+Dismiss the opening diary to see the oaks west of the camp and the
+wildflowers above it. [Cozy Greenland vegetation](docs/M017_4_VEGETATION.md)
+uses the pink sakura only for cherry trees. The wind continues during pause.
 Pan west for the [Cozy shoreline](docs/M017_3_SHORELINE.md).
 The surf keeps moving when you press P to pause. To watch
 [Cozy lava](docs/M017_3_LAVA.md), choose **Freies Spiel →
@@ -851,7 +852,7 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [Greenland checks](docs/M017_2_GREENLAND.md) and
+See the [vegetation review](docs/M017_4_VEGETATION.md), [Greenland checks](docs/M017_2_GREENLAND.md) and
 [M017.1 verification](docs/M017_1_VERIFICATION.md) for private
 side-by-side captures, paired 100,000-tick continuations, physical
 rendering measurements and the [artist workflow](docs/M017_1_COZY_PROFILE.md).
@@ -1013,7 +1014,8 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M017.2](docs/M017_2_GREENLAND.md) | Greenland land materials, matched captures and asset inventory |
 | [M017.3 · shoreline](docs/M017_3_SHORELINE.md) | Rounded Greenland coasts and ambient surf in Cozy |
 | [M017.3 · lava](docs/M017_3_LAVA.md) | Cozy Greenland downhill currents, basalt ledges and [matched rendering times](docs/M017_3_LAVA_PERFORMANCE.md) |
-| [M017.3–M017.5](docs/MILESTONES.md#visual-overhaul) | Terrain, environment, buildings, workers and national interface themes |
+| [M017.4](docs/M017_4_VEGETATION.md) | Cozy Greenland vegetation, harvest stages and coverage |
+| [M017.4b–M017.5](docs/MILESTONES.md#visual-overhaul) | Remaining environment, buildings, workers and national interface themes |
 | [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |
 | [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |
 | [M019 · proposed](docs/MILESTONES.md#future-extension-work) | Economy, gameplay and presentation extensions |

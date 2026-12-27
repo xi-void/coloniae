@@ -82,7 +82,7 @@ impl Image {
         }
         *budget = budget
             .checked_sub(w * h)
-            .ok_or_else(|| invalid("pack exceeds 8M pixel budget"))?;
+            .ok_or_else(|| invalid("pack exceeds 16M pixel budget"))?;
         let stride = match reader.output_color_type() {
             (png::ColorType::Rgb, png::BitDepth::Eight) => 3,
             (png::ColorType::Rgba, png::BitDepth::Eight) => 4,
@@ -162,7 +162,7 @@ impl Image {
         level
     }
 
-    pub fn frames(&self, r: &Resource, mask: Option<&Self>) -> Result<Strip> {
+    pub fn frames(&self, r: &Resource, mask: Option<&Self>, budget: &mut usize) -> Result<Strip> {
         if !self.w.is_multiple_of(r.frames) || !self.h.is_multiple_of(r.variants) {
             return Err(invalid("expected equally sized frames and variants"));
         }
@@ -202,6 +202,10 @@ impl Image {
                 for zoom in Zoom::ALL {
                     let scale = |v: i32| (v * i32::from(u16::from(zoom)) + 50).div_euclid(100);
                     let size = [w, h].map(|v| scale(v as i32).max(1) as usize);
+                    let samples = size[0] * size[1] * if mask.is_some() { 2 } else { 1 };
+                    *budget = budget
+                        .checked_sub(samples)
+                        .ok_or_else(|| invalid("pack exceeds compiled sprite budget"))?;
                     levels.push(self.level(
                         [frame * sw, row * sh, sw, sh],
                         size,

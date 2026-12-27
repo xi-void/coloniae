@@ -195,13 +195,14 @@ unavailable. The Gold path does not need this system call.
 
 Budget 16 KiB for the manifest, 16 MiB per encoded PNG and 48 MiB for
 the decoder's internal limit per image. Reject APNG, dimensions above
-16,384 × 8,192, and more than 8,388,608 decoded source pixels across
+16,384 × 8,192, and more than 16,777,216 decoded source pixels across
 bindings and masks. Identical terrain definitions are charged once.
 Reject zero or excessive counts, incompatible mask dimensions, empty
 sprite cells at native zoom, out-of-bounds anchors and malformed formats.
-The twenty-four roles, bounded spans, four variant rows, finite pose counts, logical cell
-limits and six zoom levels bound the cache even when a small image is
-magnified. See the [authoring contract](M017_1_COZY_PROFILE.md#authoring-contract).
+Since [M017.4](M017_4_VEGETATION.md) the sprite cache has a second
+limit of 16,777,216 four-byte samples including team planes and all six
+levels, checked before each allocation. Terrain retains its fixed roles,
+span, density and variant limits. See the [authoring contract](M017_1_COZY_PROFILE.md#authoring-contract).
 
 ## M017.2 · Land transitions and resource tracing
 
@@ -238,7 +239,7 @@ sprites and desktop. Only the coast needs the map distance grids.
 The [magnified lava measurements](M017_3_LAVA_PERFORMANCE.md) cover
 the shared heat table, repeated samples and frame equivalence.
 
-The active pack reads 8,206,336 source pixels within the unchanged
+The M017.2 pack read 8,206,336 source pixels within the unchanged
 8,388,608 limit. The compiled terrain uses 16,918,720 pixels across
 six levels. With 1,160,640 sprite pixels that is 72,317,440 bytes
 before headers. The smaller native-grid studies control this cost.
@@ -266,7 +267,7 @@ outside replay, saved commands and RNG state.
 ## Next steps
 
 Review repetition at low zoom, fog and the cost of rebuilding coastal
-views. M017.3 still covers remaining vegetation and deposits. M017.4 needs
+views. [M017.4](M017_4_VEGETATION.md) covers Greenland vegetation. Deposits follow in M017.4b. M017.4c needs
 a semantic pose/event boundary, profession and carried-ware masks,
 entrances and team cues. M017.5 extends civilization-specific themes.
 

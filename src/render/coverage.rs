@@ -4,7 +4,7 @@
 use super::{FlagSprites, Graphics, Interface, Renderer, Shape, Surface, Workers};
 use crate::assets::{
     theme::{Ornament, Panel},
-    visual::{Level, Origin, GREENLAND},
+    visual::{vegetation, Level, Origin, GREENLAND},
 };
 use std::{
     cell::Cell,
@@ -21,6 +21,15 @@ pub enum Coverage {
     Terrain,
     Water,
     Vegetation,
+    Trees,
+    Fungi,
+    Deadwood,
+    Flowers,
+    Bushes,
+    Cacti,
+    Reeds,
+    Grasses,
+    Grain,
     Granite,
     Scenery,
     Buildings,
@@ -37,12 +46,38 @@ pub enum Coverage {
 }
 use Coverage as C;
 
+impl From<crate::world::vegetation::Group> for Coverage {
+    fn from(group: crate::world::vegetation::Group) -> Self {
+        use crate::world::vegetation::Group;
+        match group {
+            Group::Trees => C::Trees,
+            Group::Fungi => C::Fungi,
+            Group::Deadwood => C::Deadwood,
+            Group::Flowers => C::Flowers,
+            Group::Bushes => C::Bushes,
+            Group::Cacti => C::Cacti,
+            Group::Reeds => C::Reeds,
+            Group::Grasses => C::Grasses,
+            Group::Grain => C::Grain,
+        }
+    }
+}
+
 impl Coverage {
     const FILTERS: &[Self] = &[
         C::All,
         C::Terrain,
         C::Water,
         C::Vegetation,
+        C::Trees,
+        C::Fungi,
+        C::Deadwood,
+        C::Flowers,
+        C::Bushes,
+        C::Cacti,
+        C::Reeds,
+        C::Grasses,
+        C::Grain,
         C::Granite,
         C::Scenery,
         C::Buildings,
@@ -64,7 +99,22 @@ impl Coverage {
             .map_or(C::All, |i| Self::FILTERS[(i + 1) % Self::FILTERS.len()])
     }
     fn matches(self, category: C) -> bool {
-        self == C::All || self == category || (self == C::Terrain && category == C::Water)
+        self == C::All
+            || self == category
+            || (self == C::Vegetation
+                && matches!(
+                    category,
+                    C::Trees
+                        | C::Fungi
+                        | C::Deadwood
+                        | C::Flowers
+                        | C::Bushes
+                        | C::Cacti
+                        | C::Reeds
+                        | C::Grasses
+                        | C::Grain
+                ))
+            || (self == C::Terrain && category == C::Water)
     }
 }
 impl std::str::FromStr for Coverage {
@@ -262,6 +312,36 @@ impl Catalog {
         for i in [1, 2, 3, 11] {
             a.roads[i] = a.gold(C::Infrastructure, format!("road.{i}"), &page);
         }
+        // Resolve eligible fallback pictures by the same adapter used at draw time.
+        // Include mission decoration lists. Suppressed Gold cells are reserves,
+        // not missing artwork, and should not count against the active profile.
+        let mut vegetation_shapes = BTreeMap::new();
+        let mut groups = BTreeMap::new();
+        if gfx.set == 0 {
+            for role in vegetation::roles() {
+                let category = C::from(role.group);
+                for (i, word) in role.objects().enumerate() {
+                    let replacement = gfx
+                        .pack
+                        .as_ref()
+                        .and_then(|p| p.sprite(word, 0, Default::default(), 3));
+                    if let Some((shadow, image)) = gfx.scenery(word, 0) {
+                        for (shape, hidden) in [
+                            (shadow, replacement.is_some_and(|(_, own)| own)),
+                            (image, replacement.is_some()),
+                        ] {
+                            if let Some(shape) = shape {
+                                vegetation_shapes.insert(
+                                    shape.spans.as_ptr() as usize,
+                                    (!hidden).then(|| (category, format!("{}.f{i}", role.name))),
+                                );
+                            }
+                        }
+                    }
+                }
+                groups.insert(role.name, category);
+            }
+        }
         if let Some(pack) = &gfx.pack {
             pack.sprite_frames(|role, image, origin, row, frame, embedded, levels| {
                 let mut deps = Vec::new();
@@ -274,11 +354,7 @@ impl Catalog {
                 if !levels[0].mask.is_empty() {
                     deps.push("team palette");
                 }
-                let category = if role.starts_with("oak") {
-                    C::Vegetation
-                } else {
-                    C::Granite
-                };
+                let category = groups.get(role).copied().unwrap_or(C::Granite);
                 let id = a.add(
                     category,
                     format!("{role}.v{row}.f{frame}"),
@@ -291,11 +367,18 @@ impl Catalog {
                 }
             });
         }
+        let register = |a: &mut Self, c, source: &str, id, s: &Shape| match vegetation_shapes
+            .get(&(s.spans.as_ptr() as usize))
+        {
+            Some(Some((category, name))) => a.shape(*category, source, name.clone(), s),
+            Some(None) => {}
+            None => a.shape(c, source, id, s),
+        };
         let map = format!("MAP_{}_Z.LST", gfx.set);
         for (i, s) in gfx.shapes.iter().enumerate() {
             let c = match i {
                 20..=67 => C::Icons,
-                200..=499 | 532..=551 | 632..=651 => C::Vegetation,
+                200..=499 | 532..=551 | 632..=651 if gfx.set != 0 => C::Vegetation,
                 516..=527 | 616..=627 => C::Granite,
                 680..=699 | 2200..=2330 => C::Infrastructure,
                 700..=747 | 2500..=2545 | 3100..=3105 => C::Effects,
@@ -305,7 +388,7 @@ impl Catalog {
                 _ => C::Scenery,
             };
             if let Some(s) = s {
-                a.shape(c, &map, format!("map.{i}"), s);
+                register(&mut a, c, &map, format!("map.{i}"), s);
             }
         }
         for (file, list) in gfx.missions.iter().enumerate() {
@@ -317,7 +400,8 @@ impl Catalog {
                     } else {
                         C::Scenery
                     };
-                    a.shape(
+                    register(
+                        &mut a,
                         category,
                         &format!("MIS{file}BOBS.LST"),
                         format!("mis{file}.{i}"),
@@ -439,7 +523,9 @@ impl Catalog {
         for &category in &C::FILTERS[1..] {
             let group = || {
                 self.entries.iter().skip(1).filter(|e| {
-                    e.category == category && (e.origin != Origin::Missing || e.seen.get())
+                    (e.category == category
+                        || (category == C::Vegetation && category.matches(e.category)))
+                        && (e.origin != Origin::Missing || e.seen.get())
                 })
             };
             let total = group().count();
@@ -449,7 +535,9 @@ impl Catalog {
                 "summary,{},{category:?},,,,,,{total},{encountered}",
                 self.set
             )?;
-            for e in group() {
+            // The vegetation summary includes all subgroups, with one
+            // resource row per binding under its most specific category.
+            for e in group().filter(|e| e.category == category) {
                 writeln!(
                     out,
                     "resource,{},{category:?},{},{},{:?},{},{},,",

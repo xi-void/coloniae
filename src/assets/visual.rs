@@ -3,6 +3,7 @@
 use super::{invalid, Result};
 use crate::world::Node;
 mod pixels;
+pub(crate) mod vegetation;
 use pixels::Image;
 pub(crate) use pixels::{over, scale, shade, Level, Texture};
 use rustix::fs::{openat2, Mode, OFlags, ResolveFlags};
@@ -149,7 +150,9 @@ fn one() -> usize {
 pub(crate) const WIDTH: usize = 224;
 pub(crate) const HEIGHT: usize = 112;
 const MAX_INPUT: usize = 16 * 1024 * 1024;
-const MAX_PIXELS: usize = 8 * 1024 * 1024;
+const MAX_PIXELS: usize = 16 * 1024 * 1024;
+// Independently bound size= enlargement and optional team planes at all zooms.
+const MAX_SPRITE_SAMPLES: usize = 16 * 1024 * 1024;
 
 pub(crate) fn shadow() -> [u8; 4] {
     [58, 49, 88, 98]
@@ -200,9 +203,7 @@ pub(crate) struct Pack {
     pub shadow: [u8; 4],
     terrain: [Option<Arc<Texture>>; 23],
     underlays: [Option<u8>; 23],
-    mature: Option<Strip>,
-    growing: Option<Strip>,
-    falling: Option<Strip>,
+    plants: BTreeMap<u16, Strip>,
     granite: Option<Strip>,
 }
 
@@ -224,34 +225,34 @@ impl Pack {
         &self,
         mut register: impl FnMut(&str, &str, Origin, usize, usize, bool, &[Level]),
     ) {
-        for (role, strip) in [
-            ("oak.mature", &self.mature),
-            ("oak.growing", &self.growing),
-            ("oak.falling", &self.falling),
-            ("granite.spire", &self.granite),
-        ] {
-            if let Some(strip) = strip {
-                for (i, levels) in strip.cells.iter().enumerate() {
-                    register(
-                        role,
-                        &strip.image,
-                        strip.origin,
-                        i / strip.frames,
-                        i % strip.frames,
-                        strip.embedded_shadow,
-                        levels,
-                    );
-                }
+        for (role, strip) in vegetation::roles()
+            .filter_map(|r| self.plants.get(&r.word).map(|s| (r.name, s)))
+            .chain(self.granite.as_ref().map(|s| ("granite.spire".into(), s)))
+        {
+            for (i, levels) in strip.cells.iter().enumerate() {
+                register(
+                    &role,
+                    &strip.image,
+                    strip.origin,
+                    i / strip.frames,
+                    i % strip.frames,
+                    strip.embedded_shadow,
+                    levels,
+                );
             }
         }
+    }
+
+    pub fn animated_trees(&self) -> bool {
+        self.plants
+            .iter()
+            .any(|(&id, s)| id & 0xfc38 == 0xc430 && s.frames > 1)
     }
 
     fn empty(&self) -> bool {
         self.coast.is_none()
             && self.terrain.iter().all(Option::is_none)
-            && self.mature.is_none()
-            && self.growing.is_none()
-            && self.falling.is_none()
+            && self.plants.is_empty()
             && self.granite.is_none()
     }
     pub fn ground(&self, ground: u8) -> Option<&Texture> {
@@ -280,25 +281,23 @@ impl Pack {
     ) -> Option<(&Level, bool)> {
         let hash =
             (node.x as u32).wrapping_mul(0x9e3779b9) ^ (node.y as u32).wrapping_mul(0x85ebca6b);
-        let (strip, frame) = if object & 0xffc0 == 0xc480 {
-            let stage = usize::from((object >> 4) & 3);
-            if object & 8 != 0 {
-                (self.falling.as_ref()?, stage)
-            } else if stage < 3 {
-                (self.growing.as_ref()?, stage)
-            } else {
-                let s = self.mature.as_ref()?;
-                let pose = (usize::from(object) + usize::from(phase) + (hash >> 24) as usize) & 7;
-                (s, pose * s.frames / 8)
-            }
-        } else if object & 0xff00 == 0xcd00 {
+        let (strip, frame) = if object & 0xff00 == 0xcd00 {
             let amount = object & 7;
             if !(1..=6).contains(&amount) {
                 return None;
             }
             (self.granite.as_ref()?, usize::from(amount - 1))
         } else {
-            return None;
+            let (word, frame) = vegetation::cell(object, phase, hash)?;
+            let s = self.plants.get(&word)?;
+            (
+                s,
+                if word & 0xfc38 == 0xc430 {
+                    frame * s.frames / 8
+                } else {
+                    frame
+                },
+            )
         };
         let row = (hash >> 12) as usize % strip.variants;
         Some((
@@ -326,6 +325,7 @@ impl Pack {
         let mut ids = BTreeSet::new();
         let mut tiles = Tiles::new();
         let mut budget = MAX_PIXELS;
+        let mut sprite_budget = MAX_SPRITE_SAMPLES;
         let mut pack = Self {
             shadow: manifest.shadow,
             coast: manifest.coast,
@@ -344,7 +344,7 @@ impl Pack {
             if !ids.insert(&r.id) {
                 return Err(invalid(format!("conflicting resource {}", r.id)));
             }
-            pack.install(&root, r, &mut budget, &mut tiles)
+            pack.install(&root, r, &mut budget, &mut sprite_budget, &mut tiles)
                 .map_err(|e| invalid(format!("{} ({}): {e}", r.id, r.image)))?;
         }
         for id in pack.underlays.iter().flatten() {
@@ -364,18 +364,21 @@ impl Pack {
         root: &File,
         r: &'a Resource,
         budget: &mut usize,
+        sprite_budget: &mut usize,
         tiles: &mut Tiles<'a>,
     ) -> Result<()> {
         let id = r.id.as_str();
         let terrain = terrain_id(id);
-        let expected = match id {
-            _ if terrain.is_some() => 0,
-            "greenland.oak.mature" if (1..=8).contains(&r.frames) => r.frames,
-            "greenland.oak.mature" => return Err(invalid("expected 1–8 mature frames")),
-            "greenland.oak.growing" => 3,
-            "greenland.oak.falling" => 4,
-            "greenland.granite.spire" => 6,
-            _ => return Err(invalid("unknown visual resource")),
+        let plant = id
+            .strip_prefix("greenland.")
+            .and_then(|name| vegetation::roles().find(|role| role.name == name));
+        let expected = match &plant {
+            Some(role) if role.animated() && (1..=8).contains(&r.frames) => r.frames,
+            Some(role) if role.animated() => return Err(invalid("expected 1–8 mature frames")),
+            Some(role) => role.count,
+            None if terrain.is_some() => 0,
+            None if id == "greenland.granite.spire" => 6,
+            None => return Err(invalid("unknown visual resource")),
         };
         if !(1..=4).contains(&r.variants) || r.frames != expected.max(1) {
             return Err(invalid(format!(
@@ -430,12 +433,11 @@ impl Pack {
                 .as_ref()
                 .map(|name| Image::open(root, name, budget))
                 .transpose()?;
-            let strip = source.frames(r, mask.as_ref())?;
-            match r.id.as_str() {
-                "greenland.oak.mature" => self.mature = Some(strip),
-                "greenland.oak.growing" => self.growing = Some(strip),
-                "greenland.oak.falling" => self.falling = Some(strip),
-                _ => self.granite = Some(strip),
+            let strip = source.frames(r, mask.as_ref(), sprite_budget)?;
+            if let Some(role) = plant {
+                self.plants.insert(role.word, strip);
+            } else {
+                self.granite = Some(strip);
             }
         }
         Ok(())

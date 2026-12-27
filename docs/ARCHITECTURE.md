@@ -30,6 +30,20 @@ See the [cost and invalidation tests](M015_6_RENDERING_PROFILE.md).
 Desktop coverage, the trade map, watch windows and physical presentation
 keep their existing coordinate spaces.
 
+### M017.4 · Greenland vegetation
+
+[World identities](../src/world/vegetation.rs) expose named plants, category,
+base word and decoded stage to read-only map tools. The [visual adapter](../src/assets/visual/vegetation.rs)
+groups those stages into named strips. Neither registry contains pixels,
+worker eligibility or scheduling logic. The opt-in pack resolves only set
+zero. A missing strip keeps the installed picture and shadow.
+
+The host samples standing foliage every eight ambient frames. An inland
+wind change reuses the prepared ground and repaints objects in projected
+order. Watch windows inherit the same timestamp. The simulation owns
+growth, felling, yield and decay. [Coverage and cache limits](M017_4_VEGETATION.md)
+apply to diagnostics and compiled pictures independently of saves.
+
 ### M017.3 · Opt-in coast
 
 The [Greenland coast](M017_3_SHORELINE.md) belongs to the renderer.

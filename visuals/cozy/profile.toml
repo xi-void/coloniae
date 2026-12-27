@@ -176,7 +176,7 @@ span = 1
 light = [32, 29, 22]
 
 [[resource]]
-id = "greenland.oak.mature"
+id = "greenland.cherry.mature"
 origin = "independent"
 image = "vegetation/blossom.png"
 anchor = [31, 55]
@@ -186,7 +186,7 @@ variants = 2
 embedded_shadow = true
 
 [[resource]]
-id = "greenland.oak.growing"
+id = "greenland.cherry.growing"
 origin = "independent"
 image = "vegetation/sapling.png"
 anchor = [31, 55]
@@ -195,11 +195,491 @@ frames = 3
 embedded_shadow = true
 
 [[resource]]
-id = "greenland.oak.falling"
+id = "greenland.cherry.falling"
 origin = "independent"
 image = "vegetation/felling.png"
 anchor = [31, 55]
 density = 4
 frames = 4
 variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.pine.mature"
+origin = "independent"
+image = "vegetation/pine-mature.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.pine.growing"
+origin = "independent"
+image = "vegetation/pine-growing.png"
+anchor = [33, 70]
+density = 2
+frames = 3
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.pine.falling"
+origin = "independent"
+image = "vegetation/pine-falling.png"
+anchor = [29, 70]
+density = 2
+frames = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.birch.mature"
+origin = "independent"
+image = "vegetation/birch-mature.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.birch.growing"
+origin = "independent"
+image = "vegetation/birch-growing.png"
+anchor = [33, 70]
+density = 2
+frames = 3
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.birch.falling"
+origin = "independent"
+image = "vegetation/birch-falling.png"
+anchor = [29, 70]
+density = 2
+frames = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.oak.mature"
+origin = "independent"
+image = "vegetation/oak-mature.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.oak.growing"
+origin = "independent"
+image = "vegetation/oak-growing.png"
+anchor = [33, 70]
+density = 2
+frames = 3
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.oak.falling"
+origin = "independent"
+image = "vegetation/oak-falling.png"
+anchor = [29, 70]
+density = 2
+frames = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.palm1.mature"
+origin = "independent"
+image = "vegetation/palm1-mature.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.palm1.growing"
+origin = "independent"
+image = "vegetation/palm1-growing.png"
+anchor = [33, 70]
+density = 2
+frames = 3
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.palm1.falling"
+origin = "independent"
+image = "vegetation/palm1-falling.png"
+anchor = [29, 70]
+density = 2
+frames = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.palm2.mature"
+origin = "independent"
+image = "vegetation/palm2-mature.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.palm2.growing"
+origin = "independent"
+image = "vegetation/palm2-growing.png"
+anchor = [33, 70]
+density = 2
+frames = 3
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.palm2.falling"
+origin = "independent"
+image = "vegetation/palm2-falling.png"
+anchor = [29, 70]
+density = 2
+frames = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.pineapple.mature"
+origin = "independent"
+image = "vegetation/pineapple-mature.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.cypress.mature"
+origin = "independent"
+image = "vegetation/cypress-mature.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.cypress.growing"
+origin = "independent"
+image = "vegetation/cypress-growing.png"
+anchor = [33, 70]
+density = 2
+frames = 3
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.cypress.falling"
+origin = "independent"
+image = "vegetation/cypress-falling.png"
+anchor = [29, 70]
+density = 2
+frames = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.fir.mature"
+origin = "independent"
+image = "vegetation/fir-mature.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.fir.growing"
+origin = "independent"
+image = "vegetation/fir-growing.png"
+anchor = [33, 70]
+density = 2
+frames = 3
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.fir.falling"
+origin = "independent"
+image = "vegetation/fir-falling.png"
+anchor = [29, 70]
+density = 2
+frames = 4
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.porcini"
+origin = "independent"
+image = "vegetation/porcini.png"
+anchor = [11, 10]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.toadstool"
+origin = "independent"
+image = "vegetation/toadstool.png"
+anchor = [12, 12]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.log"
+origin = "independent"
+image = "vegetation/log.png"
+anchor = [24, 20]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.snag"
+origin = "independent"
+image = "vegetation/snag.png"
+anchor = [25, 46]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.wildflowers"
+origin = "independent"
+image = "vegetation/wildflowers.png"
+anchor = [16, 17]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.bush"
+origin = "independent"
+image = "vegetation/bush.png"
+anchor = [23, 26]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.cactus"
+origin = "independent"
+image = "vegetation/cactus.png"
+anchor = [19, 43]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.prickly_pear"
+origin = "independent"
+image = "vegetation/prickly_pear.png"
+anchor = [20, 32]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.cattails"
+origin = "independent"
+image = "vegetation/cattails.png"
+anchor = [18, 25]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.grass"
+origin = "independent"
+image = "vegetation/grass.png"
+anchor = [17, 18]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.berry_bush"
+origin = "independent"
+image = "vegetation/berry_bush.png"
+anchor = [21, 23]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.flowering_bush"
+origin = "independent"
+image = "vegetation/flowering_bush.png"
+anchor = [18, 18]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.small_bush"
+origin = "independent"
+image = "vegetation/small_bush.png"
+anchor = [14, 13]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.reeds"
+origin = "independent"
+image = "vegetation/reeds.png"
+anchor = [14, 20]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.short_reeds"
+origin = "independent"
+image = "vegetation/short_reeds.png"
+anchor = [12, 16]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.dead_tree"
+origin = "independent"
+image = "vegetation/dead_tree.png"
+anchor = [29, 54]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.twisted_tree"
+origin = "independent"
+image = "vegetation/twisted_tree.png"
+anchor = [24, 36]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.brown_caps"
+origin = "independent"
+image = "vegetation/brown_caps.png"
+anchor = [11, 9]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.alpine_grass"
+origin = "independent"
+image = "vegetation/alpine_grass.png"
+anchor = [17, 15]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.blue_flowers"
+origin = "independent"
+image = "vegetation/blue_flowers.png"
+anchor = [15, 12]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.dry_grass"
+origin = "independent"
+image = "vegetation/dry_grass.png"
+anchor = [15, 11]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stump"
+origin = "independent"
+image = "vegetation/stump.png"
+anchor = [17, 16]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.grain1"
+origin = "independent"
+image = "vegetation/grain1.png"
+anchor = [38, 33]
+density = 2
+frames = 4
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stubble1"
+origin = "independent"
+image = "vegetation/stubble1.png"
+anchor = [38, 33]
+density = 2
+frames = 1
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.grain2"
+origin = "independent"
+image = "vegetation/grain2.png"
+anchor = [38, 33]
+density = 2
+frames = 4
+variants = 1
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.stubble2"
+origin = "independent"
+image = "vegetation/stubble2.png"
+anchor = [38, 33]
+density = 2
+frames = 1
+variants = 1
 embedded_shadow = true

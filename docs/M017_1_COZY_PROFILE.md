@@ -3,10 +3,10 @@
 Cozy is an optional presentation for the same settlement. The first Roman
 camp is the main review scene. The supplied Sakura Meadow Strategy Outpost
 concept guides the broad pools of green, sandy margins, blossom clusters
-and quiet space around the tent. The frame, tent, granite, remaining trees,
-roads and workers still come from the installation. There are no
-added map objects. The two pink trees west of the camp occupy real mature
-tree positions. A worker can cut either down.
+and quiet space around the tent. The frame, tent, granite, roads and workers still come from the
+installation. [M017.4](M017_4_VEGETATION.md) gives the two oaks west of
+the tent green crowns. The existing pink art belongs to kind 7, cherry.
+All replacements use the existing world objects.
 
 ## Launch and review
 
@@ -102,6 +102,9 @@ filter. See [inventory semantics](M017_1_ASSET_INDEPENDENCE.md#coverage-reports)
 Filter names are `all`, `terrain`, `water`, `vegetation`, `granite`,
 `scenery`, `buildings`, `workers`, `soldiers`, `animals`, `ships`,
 `infrastructure`, `effects`, `interface`, `fonts`, `icons` and `cursors`.
+Within `vegetation`, choose `trees`, `fungi`, `deadwood`, `flowers`, `bushes`,
+`cacti`, `reeds`, `grasses` or `grain` for one family. The CSV vegetation
+summary includes the subgroups. Each resource has one detail row.
 The HUD counts distinct visible top-layer IDs for the current filter.
 Hover in play or in the viewer to read the category, ID, origin and source
 under the pointer. The small label can truncate a long source. Use the CSV for
@@ -128,7 +131,7 @@ id = "cozy"
 shadow = [63, 48, 96, 93]
 
 [[resource]]
-id = "greenland.oak.mature"
+id = "greenland.cherry.mature"
 origin = "independent"
 image = "vegetation/blossom.png"
 anchor = [31, 55]
@@ -166,10 +169,16 @@ color key or common palette. See [bounds](M017_1_VISUAL_ARCHITECTURE.md#admissio
 | `greenland.void` | 1 | 0x11 · unresolved identity, explicitly temporary. |
 | `greenland.upland` | 1 | 0x12 · mountain meadow. |
 | `greenland.basalt`, `greenland.cinder`, `greenland.magma` | 1 each | 0x14–0x16 · three distinct lava studies. |
-| `greenland.oak.mature` | 1–8 | Standing animation. Use eight for the full loop. |
-| `greenland.oak.growing` | 3 | First growth stage through last sapling. |
-| `greenland.oak.falling` | 4 | Four events of the existing chopping program, in order. |
+| `greenland.cherry.mature` | 1–8 | Standing animation. Use eight for the full loop. |
+| `greenland.cherry.growing` | 3 | First growth stage through last sapling. |
+| `greenland.cherry.falling` | 4 | Four events of the existing chopping program, in order. |
 | `greenland.granite.spire` | 6 | Optional. Remaining units one through six, left to right. |
+
+The same tree suffixes apply to `pine`, `birch`, `oak`, `palm1`, `palm2`,
+`cypress` and `fir`. Only `pineapple.mature` exists for kind 5. Use one
+frame for each decoration, stump or stubble role and four for each
+grain strip. The [registry and inventory](M017_4_VEGETATION.md) explain
+how to find every ID. Missing roles fall back independently.
 
 **Register provenance.** Set `origin = "independent"` only after
 checking authorship of the entire sheet, including every frame and
@@ -235,8 +244,8 @@ moving carrier to be legible. These images are guides, separate from the
 independently authored source artwork.
 
 * **Spring.** Break short blade groups with longer runs of plain grass.
-  Use paired cream buds sparingly. Check the area between the cherry
-  trees and the tent.
+  Use paired cream buds sparingly. Check the area between the oaks
+  and the tent.
 * **Lush.** Round each clover leaflet with a cool lower corner and a
   pale upper rim. Use different spreads for mature and small leaves.
   Only a few clumps carry a pink head.
@@ -262,7 +271,7 @@ Give the per-cell signed hotspot in logical pixels from
 the top left, positive right and down. This point lands on the existing
 node. Equal horizontal cells represent successive frames. Equal vertical
 rows represent one to four appearance variants. Keep the same anchor and
-logical size throughout a sheet. The oak art retains a 54 × 57 logical
+logical size throughout a sheet. The cherry art retains a 54 × 57 logical
 drawing with transparent space for motion, petals and shadow. The standing
 cell is 64 × 72 at (31,55). Its 4× source cell is 256 × 288. The active
 sheet measures 2048 × 576. The falling sheet uses 96 × 72 logical cells
@@ -295,7 +304,7 @@ row suffices.
   details. Unowned scenery keeps its normal colors. The sample trees
   do not use team dye.
 * The mature pose is floor(phase × frames / 8). The phase combines the
-  simulation's existing animation sample, tree phase and stable node
+  host clock at 30 Hz divided by eight, tree phase and stable node
   offset. Use 1, 2, 4 or 8 cells for even cadence. Growth and falling
   use explicit stages. The painter never advances an animation clock.
 
@@ -350,8 +359,7 @@ done
 ```
 
 Keep the soft sage meadow, warm soil, honey beach and dusty lavender
-shadows. Further work can introduce mossy mauve-grey granite, layered
-foliage, bamboo, mushrooms and muted turquoise water
+shadows. Further work can introduce mossy mauve-grey granite
 while retaining the miniature scale and small deliberate strokes.
 The [land brushes](../examples/greenland/land.rs) work at native
 density, using wrapped marks and separate colors for lit lips, cracks

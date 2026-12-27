@@ -2319,3 +2319,25 @@ neighbouring heights at (72,71), (73,72) and (72,73) are 10, 13
 and 12. These give opposing slopes within a single visible pool.
 The [Cozy current](M017_3_DOWNHILL.md) is an intentional rendering
 deviation. The verified Gold palette cycle supplies no flow vectors.
+
+## M017.4 · Greenland vegetation
+
+**Verified original behavior.** The installed German S2EDIT.EXE tree tool
+records begin at file offset 0xe35a4. Compare the nine-byte entries with
+`game/terrain.cpp` toolTrees and the placement handler around 1355–1359.
+The fourth and fifth entries bind io308 to kind 3 and io302 to kind 4.
+**Observed original behavior.** On a disposable German copy in DOSBox
+Staging 0.83.0 the fourth icon in the top row and the first in the second
+row both selected “Palme”. EDITIO and MAP_0_Z have corresponding distinct
+profiles. Neither label establishes a botanical species.
+
+**Verified original behavior.** `game/owner.cpp` SetTree, FellTree, SetField
+and Harvest, `game/objpics.cpp` ObjPic and ObjShadow and the two
+`game/mapview.cpp` DrawObjects paths distinguish static decoration,
+standing phase, stage, fall bit and fading picture. Compare S2.EXE
+0x1cc26c and 0x1cc4cc with `game/gametabs.cpp` treeKinds and
+`game/owner.cpp` decors. Cross-check `game/aimer.cpp` around 315–324 and
+425 against `assets/scripts.rs`, `logistics/fields.rs` and
+`logistics/forestry.rs`. The [inventory](M017_4_VEGETATION.md) separates
+file evidence and presentation choices. Placement, permitted work,
+random draws and native save words remain untouched.

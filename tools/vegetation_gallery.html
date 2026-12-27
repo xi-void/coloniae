@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greenland • Cozy field guide</title>
+<style>
+:root{--ink:#223c33;--paper:#f6f3e7;--line:#c8caba;--leaf:#376446;--light:#e7ecd7;--honey:#f6cf73;--blush:#ffd9c9}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+header{background:#193e34;color:white;border-bottom:4px solid #deb261}
+main,.inner{width:min(1150px,94%);margin:auto}
+header .inner,.row,.tabs{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header .inner{padding:18px 0;justify-content:space-between}
+header b,small,.tag{font:bold 12px/1.5 monospace;text-transform:uppercase;letter-spacing:1.6px}
+header b{color:var(--honey)}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-family:Georgia,serif;font-weight:normal;line-height:1.15}
+h1{font-size:clamp(36px,5vw,62px);letter-spacing:-1.6px}h2{font-size:34px}h3{font-size:23px}
+p{max-width:76ch;color:#495c50}h1+p,h2+p,h3+p{margin-top:8px}
+small,.tag{color:var(--leaf)}.tabs{gap:4px}
+button,select,a{font:inherit;color:inherit}button,select{cursor:pointer;background:transparent;border:1px solid var(--line);border-radius:8px;padding:8px 13px;font-size:14px;font-weight:600}
+button:hover,select:hover{background:#e2ead7;color:var(--ink)}
+button.active{background:var(--ink);color:white;border-color:var(--ink)}
+nav button{border:0;color:#e5efdc}nav button.active{background:var(--honey);color:var(--ink)}
+section{padding:29px 0 42px}.spread{justify-content:space-between;margin:18px 0}
+video,img{max-width:100%;display:block;image-rendering:pixelated}
+video{width:100%;background:#21392e}figure{margin:0;overflow:hidden;border-radius:12px;background:#1a3b33;color:#fff}
+figcaption{padding:12px 17px;font-size:14px}
+.lead{display:grid;grid-template-columns: minmax(0,854px) 1fr;gap:25px;align-items:center}
+aside{padding:8px 4px}aside h3{margin:10px 0}aside p{font-size:15px}
+.rule{margin:18px 0;border-top:1px solid var(--line)}
+.list{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:7px;margin:17px 0}
+.species{padding:9px 0;background:#edf0db;display:grid;justify-items:center;gap:3px}
+.species canvas{width:100%;max-width:122px}
+.species code{font-size:12px}
+canvas{image-rendering:pixelated;max-width:100%;display:block}
+.preview{display:flex;align-items:center;gap:30px;background:var(--light);margin:18px 0;padding:16px 26px;border-radius:12px;flex-wrap:wrap}
+.preview>div{flex:1;min-width:215px}
+.strip{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));margin:10px 0 26px}
+.pose{display:grid;justify-items:center;background:#e9e9d8;border:1px solid transparent;padding:8px 0}
+.pose:hover,.species:hover{background:#dce7c1;border-color:#789659}
+.pose canvas{width:100%;max-width:195px}
+code,.mono{font:13px/1.6 ui-monospace,monospace}
+#specimen{scroll-margin:20px}
+.pair{position:relative;max-width:100%;cursor:ew-resize;touch-action:pan-y}
+.pair img{width:100%}.pair>img+img{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+.pair i{position:absolute;top:0;bottom:0;background:#fff;width:2px;left:50%;box-shadow:0 0 5px #2127}
+.pair i:after{content:"↔";position:absolute;top:50%;background:white;color:var(--ink);padding:4px 8px;transform:translate(-50%,-50%);border-radius:20px}
+input[type=range]{width:100%;accent-color:var(--leaf);margin:10px 0;cursor:ew-resize}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line)}
+th{background:#e3e7d2}td:first-child{font-weight:bold}
+.scroller{overflow-x:auto;margin:16px 0}
+footer{padding:18px 0 29px;color:#516456;font-size:13px;border-top:1px solid var(--line)}
+[hidden]{display:none!important}
+@media(max-width:930px){.list{grid-template-columns:repeat(5,1fr)}.lead{grid-template-columns:1fr}.tabs button{padding:7px 8px}}
+@media(max-width:580px){.list{grid-template-columns:repeat(3,1fr)}.strip{grid-template-columns:repeat(3,1fr)}.preview{padding:10px;justify-content:center;gap:9px}.pose code,.pose span{font-size:11px}}
+</style>
+<header><div class="inner"><b>Cozy &nbsp; / &nbsp; Greenland &nbsp; • &nbsp; M017.4</b><nav class="tabs" id="nav"></nav></div></header>
+<main>
+<section id="grove">
+<div class="row spread"><h1>Greenland in bloom</h1><div id="scenes" class="tabs"></div></div>
+<div class="lead">
+<figure><video id="land" controls muted loop autoplay playsinline></video><figcaption id="caption"></figcaption></figure>
+<aside><small>Field notes</small><h3 id="sceneName"></h3><p id="notes"></p><div class="rule"></div><p>Choose a tree below to inspect its roots, growth and motion at pixel scale.</p></aside>
+</div>
+<div class="row spread"><h3>The nine trees</h3><small>Editor order · base object words</small></div>
+<div class="list" id="lineup"></div>
+</section>
+<section id="guide" hidden>
+<h2>Tree portraits</h2><p>Select a species and then any frame. The root stays at the same point in each preview. Use Play to return to the wind loop.</p>
+<div class="list" id="picker"></div>
+<div class="preview" id="specimen"><canvas width="336" height="270" id="large"></canvas><div><small id="kind"></small><h2 id="species"></h2><p id="description"></p><div class="rule"></div><div class="row"><button id="play">Pause</button><button id="variant">Variant 1 / 2</button><span id="pose" class="mono"></span></div></div></div>
+<div id="allFrames"></div>
+</section>
+<section id="plants" hidden>
+<h2>From the forest floor to the fields</h2><p>The object words below identify existing placements. Berries and blossoms distinguish bush artwork. They supply no new resources.</p>
+<div class="rule"></div><div id="botany"></div>
+</section>
+<section id="compare" hidden>
+<div class="row spread"><h2>Matched cameras</h2><div class="tabs" id="places"></div></div>
+<div class="lead"><div><figure><div class="pair" id="pair"><img id="after" alt="M017.4"><img id="before" alt="Previous profile"><i id="line"></i></div><figcaption class="row" style="justify-content:space-between"><span id="previous"></span><span>M017.4 Cozy →</span></figcaption></figure><input aria-label="Before and after divider" type="range" id="divider" value="50"></div>
+<aside><small id="location"></small><h3 id="place"></h3><p id="context"></p><div class="rule"></div><p>Drag across the picture or move the slider. Choose the left side below.</p><div class="tabs" id="versions" style="margin-top:12px"></div></aside></div>
+</section>
+<section id="work" hidden>
+<div class="row spread"><h2>A season of work</h2><div class="tabs" id="jobs"></div></div>
+<div class="lead"><figure><video id="worker" controls muted playsinline></video><figcaption id="workerNote"></figcaption></figure>
+<aside><small>Native replay · seed 1234</small><h3 id="task"></h3><p>On an initially empty meadow, workers choose their own sites. The camera centres on the first harvest. Long waits are compressed. Every stage change is retained.</p><div class="rule"></div><p>Choose an event to seek to its first frame.</p></aside></div>
+<div id="events" class="row" style="margin:15px 0"></div>
+</section>
+<section id="coverage" hidden>
+<div class="row spread"><h2>Asset coverage</h2><a href="vegetation.csv" download>Download the vegetation CSV</a></div>
+<p id="summary"></p><div class="scroller"><table><thead><tr><th>Family</th><th>Cells</th><th>Independent</th><th>Gold dependencies</th><th>Encountered</th></tr></thead><tbody id="counts"></tbody></table></div>
+<p>Each variant and pose counts once. Encountered cells were drawn in the Roman I, Roman IV or industry camera runs at any tested zoom. An unseen cell can still be fully bound. Select a family to check the individual stages.</p>
+<div class="row spread"><select id="group" aria-label="Asset family"></select><label><input type="checkbox" id="fallback"> Show dependencies or gaps only</label></div>
+<div class="scroller"><table><thead><tr><th>Binding</th><th>Sheet</th><th>Origin</th><th>Gold dependency</th><th>Encountered</th></tr></thead><tbody id="bindings"></tbody></table></div>
+</section>
+<footer>Local review · 854 × 480 native captures · 100% world zoom unless marked · Silent video · No installation data bundled with the project</footer>
+</main>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id);
+const labels={palm1:'Palm 1',palm2:'Palm 2',grain1:'Grain 1',grain2:'Grain 2',stubble1:'Stubble 1',stubble2:'Stubble 2'};
+const title=n=>labels[n]||n[0].toUpperCase()+n.slice(1).replaceAll('_',' ');
+const hex=n=>'0x'+n.toString(16).toUpperCase();
+const word=name=>parseInt(data.registry[name][0],16);
+const images={};
+for(const [k,s] of Object.entries(data.sheets)){
+ const im=new Image();
+ im.onload=()=>{if(k===current+'.'+part)preview()};
+ im.src='media/'+s.image;images[k]=im;
+}
+function tabs(id,choices,action){
+ const el=$(id);
+ for(const [key,text] of Object.entries(choices)){
+  const b=document.createElement('button');b.textContent=text;b.dataset.key=key;
+  b.onclick=()=>{for(const t of el.children)t.classList.toggle('active',b===t);action(key)};
+  el.append(b);
+ }
+ return key=>el.querySelector('[data-key="'+key+'"]').click();
+}
+const go=tabs('nav',{grove:'Woodland',guide:'Trees',plants:'Understory & grain',compare:'Before & after',work:'Workers',coverage:'Coverage'},key=>{
+ for(const section of document.querySelectorAll('section'))section.hidden=section.id!==key;
+ for(const v of document.querySelectorAll('video'))if(v.closest('section').hidden)v.pause();
+ if(key==='grove')$('land').play().catch(()=>{});
+});
+const scenes={
+ mixed:['Mixed woodland','Nine trees, one clearing','A controlled meadow with all nine kinds and the 21 vegetation decorations. No changes were made to campaign maps.'],
+ forest:['Dense forest','Overlapping crowns','Roman IV at (91,54). Watch the dark gaps under the branches and the stable trunks where tree rows overlap.'],
+ palms:['Coastal palms','Two kinds of palm','Roman IV at (45,99). The feather palm curves over its roots. The second palm has a shorter, patterned trunk and broad fan leaves.']
+};
+const chooseScene=tabs('scenes',Object.fromEntries(Object.entries(scenes).map(([k,v])=>[k,v[0]])),k=>{
+ const [label,name,notes]=scenes[k];$('sceneName').textContent=name;$('notes').textContent=notes;
+ $('caption').textContent=label+' · 100% · presentation clock';
+ $('land').poster='media/'+k+'.png';$('land').src='media/'+k+'.webm';
+ $('land').play().catch(()=>{});
+});chooseScene('mixed');
+function draw(canvas,key,frame=0,variant=0){
+ const img=images[key],s=data.sheets[key];
+ const ctx=canvas.getContext('2d'),scale=canvas.height/90;
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ if(!img?.complete||!img.naturalWidth)return;
+ const w=img.width/(s.frames||1),h=img.height/(s.variants||1);
+ const [dw,dh]=s.size||[w/(s.density||1),h/(s.density||1)];
+ ctx.imageSmoothingEnabled=scale*dw<w||scale*dh<h;
+ const x=(canvas.id==='large'?40:key.endsWith('falling')?31:51)-s.anchor[0],y=71-s.anchor[1];
+ ctx.drawImage(img,w*frame,h*(variant%(s.variants||1)),w,h,Math.round(x*scale),Math.round(y*scale),dw*scale,dh*scale);
+}
+let current='cherry',variant=0,looping=true,part='mature',phase=0;
+function portrait(host,role,i,name,id){
+ host.innerHTML='<canvas width="204" height="180"></canvas><span></span><code></code>';
+ host.querySelector('span').textContent=name;
+ host.querySelector('code').textContent=hex(id);
+ const img=images[role],paint=()=>draw(host.firstChild,role,i,variant);
+ if(!img)host.firstChild.replaceWith('Gold fallback');
+ else if(img.complete)paint();
+ else img.addEventListener('load',paint,{once:true});
+}
+function cell(host,role,i,name,id,click){
+ const e=document.createElement(click?'button':'div');e.className='pose';
+ portrait(e,role,i,name,id);
+ if(click)e.onclick=click;host.append(e);
+}
+const notes=[
+ 'Wind-shaped pine with stepped islands of needles and a winding trunk.',
+ 'A pale, marked trunk under hanging sprays of yellow-green leaves.',
+ 'The two familiar oaks west of the first Roman camp now have broad green crowns.',
+ 'The fourth editor icon, io308. Its feather-like fronds arch over a curved trunk.',
+ 'The fifth editor icon, io302. Its fan leaves open above a stockier trunk.',
+ 'Gold supplies eight standing poses only. Foresters never plant it and woodcutters leave it alone.',
+ 'Upright, narrow foliage with overlapping, pointed tips.',
+ 'The approved pink crown, blossom highlights, falling petals and saplings now belong to cherry.',
+ 'Tiered, silvery branches shade a short section of warm trunk.'
+];
+function preview(){
+ const role=current+'.'+part;
+ draw($('large'),role,phase,variant);
+ $('pose').textContent=images[role]?title(part)+' '+(phase+1):'Gold fallback';
+ $('play').disabled=!images[current+'.mature'];
+ $('play').textContent=looping?'Pause':'Play';
+}
+function selectTree(key,keepPose=false){
+ current=key;
+ if(!keepPose){looping=!!images[key+'.mature'];part='mature';phase=0}
+ const index=data.names.indexOf(key),base=word(key);
+ $('species').textContent=title(key);
+ $('kind').textContent='Kind '+index+' · '+hex(base)+' · mature '+hex(base+48)+'–'+hex(base+55);
+ $('description').textContent=notes[index]+(index===3||index===4?' Harvestable. No forester planting.':'');
+ const variants=Math.max(...['mature','growing','falling'].map(stage=>data.sheets[key+'.'+stage]?.variants||1));
+ variant%=variants;
+ $('variant').textContent='Variant '+(variant+1)+' / '+variants;
+ $('variant').disabled=variants===1;
+ $('variant').onclick=()=>{variant=(variant+1)%variants;selectTree(current,true)};
+ $('allFrames').replaceChildren();
+ for(const [stage,start,step,label] of [['growing',0,16,'Growth'],['mature',48,1,'Standing loop'],['falling',8,16,'Felling']]){
+  if(key==='pineapple'&&stage!=='mature')continue;
+  const role=key+'.'+stage,s=data.sheets[role];
+  const h=document.createElement('h3');h.textContent=label;
+  if(!s){h.textContent+=' · Gold fallback';$('allFrames').append(h);continue}
+  const strip=document.createElement('div');strip.className='strip';
+  $('allFrames').append(h,strip);
+  for(let i=0;i<(s.frames||1);i++)cell(strip,role,i,'Frame '+(i+1),base+start+step*i,()=>{
+    looping=false;phase=i;part=stage;preview();$('specimen').scrollIntoView({block:'nearest'});
+  });
+ }
+ for(const b of $('picker').children)b.classList.toggle('active',b.dataset.name===key);
+ preview();
+}
+for(const host of ['lineup','picker'])data.names.forEach((name,i)=>{
+ const b=document.createElement('button');b.className='species';b.dataset.name=name;
+ portrait(b,name+'.mature',0,i+' · '+title(name),word(name));
+ b.onclick=()=>{go('guide');selectTree(name);window.scrollTo(0,0)};$(host).append(b);
+});
+$('play').onclick=()=>{looping=!looping;if(looping){phase=0;part='mature'}preview()};
+selectTree(current);
+setInterval(()=>{
+ if(!($('guide').hidden&&$('grove').hidden)){
+  for(const b of document.querySelectorAll('.species')){
+   const role=b.dataset.name+'.mature',frames=data.sheets[role]?.frames||1;
+   if(b.offsetWidth&&frames>1)draw(b.firstChild,role,(Math.floor(performance.now()/267)+data.names.indexOf(b.dataset.name)*3)%frames,variant);
+  }
+  if(looping){phase=(phase+1)%(data.sheets[current+'.mature'].frames||1);preview()}
+ }
+},267);
+for(const category of data.categories.slice(1)){
+ const heading=document.createElement('h3');heading.textContent=category;
+ const group=document.createElement('div');group.className='strip';$('botany').append(heading,group);
+ for(const [key,[id,cat]] of Object.entries(data.registry)){
+  if(category!==cat)continue;
+  const frames=data.sheets[key]?.frames||(key==='grain1'||key==='grain2'?4:1);
+  for(let i=0;i<frames;i++)cell(group,key,i,title(key)+(frames>1?' · '+(i+1):''),word(key)+i);
+ }
+}
+const places={start:['Roman I','Headquarters · 33,39','The original oak placements stay beside the tent. Tick 30, opening diary dismissed.'],forest:['Roman IV','Grove · 91,54','Dense woodland on MISS203. Compare spacing, shadows and the different crowns at tick 30.'],edge:['Roman IV edge','Clearing · 105,66','Inspect the silhouettes along the forest margin at tick 30.'],industry:['Agriculture','Industry · 9,51','AKARTE07 at tick 30,000. The road network and worker positions match across profiles.']};
+let locationKey='start',left='before';
+function pair(){
+ const [name,location,context]=places[locationKey];$('location').textContent=location;$('place').textContent=name;$('context').textContent=context;
+ $('previous').textContent=left==='before'?'← M017.3 Cozy':'← German Gold';
+ $('before').src='media/'+locationKey+'-'+left+'.png';$('after').src='media/'+locationKey+'-after.png';
+}
+tabs('places',Object.fromEntries(Object.entries(places).map(([k,v])=>[k,v[0]])),k=>{locationKey=k;pair()})('start');
+tabs('versions',{before:'M017.3 Cozy',gold:'Gold'},k=>{left=k;pair()})('before');
+$('divider').oninput=()=>{const v=$('divider').value;$('line').style.left=v+'%';$('before').style.clipPath='inset(0 '+(100-v)+'% 0 0)'};
+function drag(event){const r=$('pair').getBoundingClientRect();$('divider').value=100*(event.clientX-r.left)/r.width;$('divider').oninput()}
+$('pair').onpointerdown=e=>{$('pair').setPointerCapture(e.pointerId);drag(e)};
+$('pair').onpointermove=e=>{if($('pair').hasPointerCapture(e.pointerId))drag(e)};
+tabs('jobs',{forestry:'Forestry',harvest:'Grain'},k=>{
+ const v=$('worker');v.poster='media/'+k+'.png';v.src='media/'+k+'.webm';
+ $('task').textContent=k==='forestry'?'From seedling to stump':'From sowing to stubble';
+ $('workerNote').textContent='200% · 16 fps · 8 Hz simulation · long waits accelerated';
+ $('events').replaceChildren();
+ for(const [i,t,w] of data[k]){
+   const value=Number(w),level=(value>>4)&3;
+   const label=k==='harvest'
+    ? ((value&0xfc00)===0xd400?'Stubble':['Sown','Sprouting','Heading','Ripe'][value&3])
+    : ((value&0xfc00)===0xd400?'Stump':(value&8)?'Felling '+(level+1):['Planted','Sapling','Young pine','Mature'][level]);
+   const b=document.createElement('button');b.textContent=label+' · tick '+t+' · '+w;b.onclick=()=>{v.pause();v.currentTime=(i+.25)/16};$('events').append(b);
+ }
+})('forestry');
+const rows=data.rows,dep=r=>r.gold_dependencies||r.status!=='Independent';
+const sheetCount=Object.keys(data.sheets).length;
+$('summary').textContent=sheetCount+' vegetation sheet'+(sheetCount===1?'':'s')+' · '+rows.length+' Greenland bindings · '+rows.filter(dep).length+' with dependencies or gaps.';
+for(const cat of data.categories){
+ const a=rows.filter(r=>r.category===cat);
+ $('counts').insertAdjacentHTML('beforeend','<tr>'+[cat,a.length,a.filter(r=>r.status==='Independent').length,a.filter(dep).length,a.filter(r=>r.encountered).length].map(x=>'<td>'+x+'</td>').join('')+'</tr>');
+ $('group').add(new Option(cat,cat));
+}
+function report(){
+ $('bindings').replaceChildren();
+ for(const r of rows.filter(r=>r.category===$('group').value&&(!$('fallback').checked||dep(r)))){
+  const tr=$('bindings').insertRow();
+  for(const x of [r.logical_id,r.source,r.status,r.gold_dependencies||'—',r.encountered?'Yes':'No'])tr.insertCell().textContent=x;
+ }
+ if(!$('bindings').children.length)$('bindings').insertRow().insertCell().textContent='No dependencies or gaps in this family.';
+}
+$('fallback').onchange=$('group').onchange=report;report();
+document.querySelector('nav button').classList.add('active');
+</script>
+</html>

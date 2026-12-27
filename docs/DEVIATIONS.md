@@ -604,3 +604,15 @@ terrain, stores no fluid volume and creates no simulation events.
 The [magnification optimization](M017_3_LAVA_PERFORMANCE.md) keeps
 the same phases, sampling precision and visual clock. See the
 [map controls and limitations](M017_3_LAVA.md).
+
+## M017.4 · Cozy Greenland vegetation
+
+**Intentional engineering deviation.** Only the opt-in Greenland pack
+samples standing foliage on the ambient presentation clock with a stable
+node offset. The installed phase still drives Gold and fallback pictures.
+Independent silhouettes, fruit, blossoms, violet contact shadows and
+variant rows have no economic meaning. Correcting the earlier pink oak
+moves the same sheets to cherry. Existing saves therefore display their
+original object kind with the current profile. No migration occurs.
+See the [audit and verification](M017_4_VEGETATION.md) for editor identities,
+coverage and worker recordings.

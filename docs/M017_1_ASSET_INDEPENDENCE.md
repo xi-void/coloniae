@@ -2,7 +2,7 @@
 
 **Cozy still requires a verified German Gold or English GOG 1.51
 installation.** The active independent inputs are a manifest, twenty full-color
-terrain images (one temporary) and three RGBA vegetation sheets. The original three
+terrain images (one temporary) and [51 RGBA vegetation sheets](M017_4_VEGETATION.md). The original three
 prototype PNGs remain available for schema 1 packs. All source masters,
 installed comparisons, recordings and private saves stay outside the
 repository. The runtime has no connection to an image generator. Both profiles construct the full installed adapter first.
@@ -29,8 +29,9 @@ from those colors. There are no frame files to count. The installed
 page, masks and palette remain in the adapter for fallback. The four volcanic
 roles retain their PNGs and name the additional `profile.toml [lava]`
 source when the [molten effect](M017_3_LAVA.md) is active. The flow
-uses no extra image files. The oak has 16 mature, three growing and
-eight falling cells. These numbers do not estimate project completion.
+uses no extra image files. Cherry has 16 mature, three growing and
+eight falling cells. Oak has two rows for all three states. These
+numbers do not estimate project completion.
 
 Use the [artist commands](M017_1_COZY_PROFILE.md#coverage-and-inspection)
 to regenerate the two CSV views. Both use a stable traversal of resolved
@@ -38,14 +39,19 @@ bindings. Each `summary` row gives `known` and `seen` within one texture
 set and category. A `resource` row gives the logical ID, source, status,
 remaining Gold dependency and a Boolean encounter flag. Set 0 is
 Greenland, 1 Wasteland and 2 Winterland. National IDs carry the nation
-prefix. Installed sequences use their physical slot, including shadow
-slots. JOBS and CARRIER include the body or material index, pose and
+prefix. Installed sequences generally use their physical slot. Greenland
+vegetation uses its role and frame, adding `.shadow` for a shadow.
+JOBS and CARRIER include the body or material index, pose and
 layer. External strips include variant and frame, both zero-based.
 No filenames from the host, image data or executable records are exported.
 
 * **Known** covers nonempty decoded play bindings in that adapter,
-  including the fallback pictures still available behind overrides.
-  It includes national lists, combat and work pictures, poses, map
+  including fallback pictures still available behind overrides. The
+  Greenland vegetation inventory counts only active bindings. An
+  omitted strip exposes the original frames. An embedded shadow
+  suppresses the installed shadow. The Vegetation summary includes
+  its family totals, with one detail row per binding under its family.
+  The inventory includes national lists, combat and work pictures, poses, map
   and mission objects, road surfaces, ground, edge masks, interface,
   icons and fonts. A shape shared among many objects is counted by
   binding. The same source can occur in multiple sets. Skip empty or
@@ -119,8 +125,8 @@ the limited set of fields the visual loader is allowed to supply.
   `forestry.rs` checks the tree, reserves work and advances the chop
   program. Its four fall events update the object. Completion produces
   the stump and log, releases the claim and assigns a physical haul.
-  The pack supplies all growth and fall cells for the one oak family.
-  The resulting stump and forester animations still use the installation.
+  All eight timber species have independent growth and fall cells.
+  The stump has independent art. The forester still uses installed poses.
   Alpha, masks, sheet density, cropped levels, node variation and petals
   are display resources. None enters native fingerprints, saves or replays.
 * **Tasks, production and building.** In `assets/scripts.rs`, call,
@@ -144,7 +150,7 @@ phase and optional felling events. Many of these fields are serialized
 into the installed rules identity. Sound is skipped and some later tracks
 have separate fixed-length checks. Replacing the decoded program or
 recalculating its length from the replacement strip would risk timing
-and save compatibility. Schema 1 cannot do either. In M017.4 expose a
+and save compatibility. Schema 1 cannot do either. In M017.4c expose a
 read-only task, normalized event position, direction and load to the
 art adapter. Resample only the cosmetic pose between authoritative
 events. Preserve the existing installation fingerprint for existing

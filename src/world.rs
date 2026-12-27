@@ -2,6 +2,7 @@
 //! Coordinates can be unwrapped while drawing. Only data access wraps.
 
 mod query;
+pub mod vegetation;
 pub use query::{Edge, Flag, Ground, Queries, Road, Site, Size, Terrain, WorldRules};
 
 /// Gold OBJ_DECOR | 3. Inert scenery, including stones left after a miss.

@@ -330,6 +330,7 @@ impl<'a> Renderer<'a> {
             overlays: ui.map_overlays(run.network()),
             substep: self.motion_substep,
         };
+        let wind = self.gfx.pack.as_ref().is_some_and(|p| p.animated_trees());
         let same_scene = (self.terrain.surf.is_empty() || self.ambient == self.last_ambient)
             && self.live.is_some_and(|last| {
                 PlayFrame {
@@ -340,7 +341,8 @@ impl<'a> Renderer<'a> {
         // While scrolling, the next frame will need different roads and
         // overlay positions. Compose once, without two full RGBA copies.
         let stream = self.streaming(camera);
-        if !same_scene || (self.interpolating && self.live != Some(frame)) {
+        let leaves = wind && self.ambient / 8 != self.last_ambient / 8;
+        if !same_scene || leaves || (self.interpolating && self.live != Some(frame)) {
             self.paint_world(
                 camera,
                 run.simulation().animation(),
@@ -368,7 +370,8 @@ impl<'a> Renderer<'a> {
             #[cfg(test)]
             let _interface = probe::time("interface");
             self.probe_mouse = ui.world_mouse;
-            dst.watch = (!self.terrain.surf.is_empty()).then(|| (self.shore.clone(), self.ambient));
+            dst.watch =
+                (wind || !self.terrain.surf.is_empty()).then(|| (self.shore.clone(), self.ambient));
             ui.draw(dst, self.gfx, camera, run, (flags, Some(workers)), || {
                 let p = sample();
                 self.probe_mouse = p.or(self.probe_mouse);
@@ -434,7 +437,7 @@ impl<'a> Renderer<'a> {
             self.object_tiles.clear();
             let colors = ambient::Colors::from_pack(self.gfx.pack.as_deref());
             let moving = colors.active() && self.last_ambient != self.ambient;
-            self.last_ambient = self.ambient;
+
             let grades = construction.map(|(net, _)| net.grades());
             let graded = grades.map_or(!self.grades.is_empty(), |new| new != &self.grades);
             if graded {
@@ -634,6 +637,7 @@ impl<'a> Renderer<'a> {
                 }
             }
         }
+        self.last_ambient = self.ambient;
         #[cfg(test)]
         let _collect = probe::time("collect");
         let mut fauna = std::collections::BTreeMap::new();
@@ -952,7 +956,7 @@ impl<'a> Renderer<'a> {
                     .gfx
                     .pack
                     .as_ref()
-                    .and_then(|p| p.sprite(object, phase, n, level));
+                    .and_then(|p| p.sprite(object, (self.ambient / 8) as u8, n, level));
                 if let Some(mask) = shadow.filter(|_| !art.is_some_and(|(_, own)| own)) {
                     blit(&mut self.indexed, mask, x, y, &self.gfx.shadow);
                 }

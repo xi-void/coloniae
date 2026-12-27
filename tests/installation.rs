@@ -96,6 +96,95 @@ fn installed_maps_and_terrain_pages() {
 }
 
 #[test]
+#[ignore = "requires German Gold and the Cozy oak sheet"]
+fn visual_tree_only_pack_invalidates_paused_frames_and_names_fallbacks() {
+    use settlers2_rs::{
+        assets::{InterfaceArt, Language, VisualProfile, Visuals, Workers},
+        logistics::{GoldStart, Stock},
+        render::{Coverage, Interface, Resolution},
+    };
+    use std::{fs, time::Duration};
+
+    // Even completely dry maps can have a terrain animation buffer. Omit
+    // coast and lava from the pack so only the canopy can trigger a repaint.
+    let dir = std::env::temp_dir().join(format!("s2-oak-only-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::copy(
+        "visuals/cozy/vegetation/oak-mature.png",
+        dir.join("oak.png"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("profile.toml"),
+        r#"schema = 1
+id = "cozy"
+[[resource]]
+id = "greenland.oak.mature"
+origin = "independent"
+image = "oak.png"
+anchor = [33, 70]
+density = 2
+frames = 8
+variants = 2
+embedded_shadow = true
+"#,
+    )
+    .unwrap();
+    let pack = Visuals::load(VisualProfile::Cozy, &dir);
+    fs::remove_dir_all(dir).unwrap();
+    let root = root();
+    let mut map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&root, map.set)
+        .unwrap()
+        .with_visuals(&pack.unwrap());
+    let flags = FlagSprites::load(&root, map.set).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let size = Resolution::VGA;
+    let ui = Interface::with_resolution(
+        InterfaceArt::for_player(&root, &gfx, Language::De, None).unwrap(),
+        size,
+    );
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let hq = map.start.unwrap();
+    let run = Replay::with_hq(&mut map.world, gfx.rules(), hq, stock, 1234).unwrap();
+    let camera = Camera::at(run.world(), hq).with_resolution(size);
+    let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+    let mut sample = |millis| {
+        scene.ambient_time(Duration::from_millis(millis));
+        scene
+            .draw_live(camera, 0, &run, (&flags, &workers), &ui, || None)
+            .to_vec()
+    };
+    let first = sample(0);
+    assert!(first == sample(266));
+    assert!(first != sample(267));
+    assert!(first == sample(2134));
+
+    scene.set_coverage(Coverage::Vegetation, None, None, None);
+    assert_eq!(scene.cycle_coverage_filter(), Coverage::Trees);
+    let mut csv = Vec::new();
+    scene.write_coverage(&mut csv).unwrap();
+    let report = String::from_utf8(csv).unwrap();
+    // The 16 independent cells replace eight Gold pictures and eight shadows.
+    assert!(report.contains("summary,0,Vegetation,,,,,,320,0"));
+    let oak = |line: &&str| line.starts_with("resource,0,Trees,oak.mature.");
+    assert_eq!(report.lines().filter(oak).count(), 16);
+    assert!(report
+        .lines()
+        .filter(oak)
+        .all(|s| s.contains(",oak.png,Independent,,")));
+    for role in [
+        "Trees,oak.growing.f2",
+        "Trees,oak.falling.f3",
+        "Grain,stubble2.f0",
+    ] {
+        for suffix in ["", ".shadow"] {
+            assert!(report.contains(&format!("resource,0,{role}{suffix},MAP_0_Z.LST,Gold,")));
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires German Gold game files"]
 fn redo_and_wrap_reproduce_scene_without_advancing_gameplay() {
     let root = root();

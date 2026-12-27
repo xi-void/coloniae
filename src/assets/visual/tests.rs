@@ -71,18 +71,53 @@ fn visual_installed_artwork() {
             assert_eq!(l.w, WIDTH * t.span * usize::from(u16::from(z)) / 100);
         }
     }
-    for obj in [
-        0xc480, 0xc490, 0xc4a0, 0xc4b0, 0xc488, 0xc498, 0xc4a8, 0xc4b8,
-    ] {
-        assert!(pack.sprite(obj, 0, node, 3).is_some());
+    let mut samples = 0;
+    for role in vegetation::roles() {
+        let strip = &pack.plants[&role.word];
+        assert_eq!(strip.origin, Origin::Independent);
+        assert!(strip.embedded_shadow);
+        assert_eq!(strip.frames, role.count, "{}", role.name);
+        for (i, obj) in role.objects().enumerate() {
+            for (zoom, expected) in strip.cells[i].iter().enumerate() {
+                let (level, own) = pack.sprite(obj, 0, node, zoom).unwrap();
+                assert!(own && std::ptr::eq(level, expected));
+            }
+        }
+        for row in strip.cells.chunks(strip.frames) {
+            let distinct: BTreeSet<_> = row.iter().map(|levels| &levels[3].pixels).collect();
+            assert_eq!(distinct.len(), row.len(), "{}", role.name);
+            if role.animated() {
+                fn root(l: &Level) -> &[u32] {
+                    let i = l.anchor[1] as usize * l.w + l.anchor[0] as usize;
+                    &l.pixels[i - 2..i + 3]
+                }
+                for pair in row.windows(2) {
+                    assert_eq!(root(&pair[0][3]), root(&pair[1][3]), "{}", role.name);
+                }
+            }
+        }
+        samples += strip
+            .cells
+            .iter()
+            .flatten()
+            .map(|l| l.pixels.len() + l.mask.len())
+            .sum::<usize>();
     }
-    for obj in [0xc430, 0xcd05, 0xc815] {
+    eprintln!(
+        "{} vegetation strips, {samples} cached samples",
+        pack.plants.len()
+    );
+    assert_eq!(pack.plants[&0xc5f0].image, "vegetation/blossom.png");
+    assert_eq!(pack.plants[&0xc5c0].image, "vegetation/sapling.png");
+    assert_eq!(pack.plants[&0xc5c8].image, "vegetation/felling.png");
+    assert_eq!(pack.plants[&0xc4b0].image, "vegetation/oak-mature.png");
+    for obj in [0xc540, 0xc578, 0xc670, 0xcd05, 0xc815] {
         assert!(pack.sprite(obj, 0, node, 3).is_none());
     }
     for (i, z) in crate::render::Zoom::ALL.into_iter().enumerate() {
         let mut frames = BTreeSet::new();
         for phase in 0..8 {
-            let (level, embedded) = pack.sprite(0xc4b0, phase, node, i).unwrap();
+            let (level, embedded) = pack.sprite(0xc5f0, phase, node, i).unwrap();
             assert!(embedded);
             let pixels = &level.pixels;
             assert!(pixels.iter().any(|c| (1..255).contains(&(c >> 24))));
@@ -128,13 +163,13 @@ fn signed_anchor_alpha_and_frame_boundaries() {
     };
     let mut r: Resource =
         toml::from_str("id='tree'\nimage='a.png'\nframes=2\nanchor=[-2,3]").unwrap();
-    let frames = image.frames(&r, None).unwrap();
+    let frames = image.frames(&r, None, &mut { MAX_SPRITE_SAMPLES }).unwrap();
     assert_eq!(frames.cells[0][3].anchor, [-2, 3]);
     assert_eq!(frames.cells[0][3].pixels, [0, 0xff000000]);
     assert_eq!(frames.cells[1][3].pixels, [0xff2d3e51, 0]);
     assert_eq!(frames.cells[0][1].pixels, [0x80000000]);
     r.anchor = Some([0, i32::MIN]);
-    assert!(image.frames(&r, None).is_err());
+    assert!(image.frames(&r, None, &mut { MAX_SPRITE_SAMPLES }).is_err());
 }
 
 #[test]
@@ -152,7 +187,10 @@ fn full_color_alpha_mask_and_density() {
     };
     let mut resource: Resource =
         toml::from_str("id='tree'\nimage='a.png'\nsize=[1,1]\nanchor=[0,0]").unwrap();
-    let cells = image.frames(&resource, Some(&mask)).unwrap().cells;
+    let cells = image
+        .frames(&resource, Some(&mask), &mut { MAX_SPRITE_SAMPLES })
+        .unwrap()
+        .cells;
     assert_eq!(cells[0][3].pixels, [0x80000080]);
     assert_eq!(cells[0][3].tinted(0, 0xff0000), 0x80400040);
     assert_eq!(cells[0][5].pixels, [0, 0xff0000ff, 0, 0xff0000ff]);
@@ -165,7 +203,9 @@ fn full_color_alpha_mask_and_density() {
     }
     resource.size = None;
     resource.density = Some(0);
-    assert!(image.frames(&resource, None).is_err());
+    assert!(image
+        .frames(&resource, None, &mut { MAX_SPRITE_SAMPLES })
+        .is_err());
     let image = Image {
         w: 64,
         h: 64,
@@ -173,11 +213,16 @@ fn full_color_alpha_mask_and_density() {
             .map(|i| [(i / 256) as u8, i as u8, 17, 255])
             .collect(),
     };
-    assert!(image.frames(&resource, Some(&mask)).is_err());
+    assert!(image
+        .frames(&resource, Some(&mask), &mut { MAX_SPRITE_SAMPLES })
+        .is_err());
     resource.anchor = Some([0, 8]);
     for d in [1, 2, 4] {
         resource.density = Some(d);
-        let frame = &image.frames(&resource, None).unwrap().cells[0][3];
+        let frame = &image
+            .frames(&resource, None, &mut { MAX_SPRITE_SAMPLES })
+            .unwrap()
+            .cells[0][3];
         assert_eq!(frame.w, 64 / d);
         assert!(frame.pixels.iter().collect::<BTreeSet<_>>().len() > 127);
     }
@@ -309,7 +354,9 @@ fn visual_master_roundtrip() {
         "id='greenland.oak.mature'\nimage='master.png'\nsize=[54,57]\nanchor=[25,53]",
     )
     .unwrap();
-    let strip = master.frames(&r, None).unwrap();
+    let strip = master
+        .frames(&r, None, &mut { MAX_SPRITE_SAMPLES })
+        .unwrap();
     let native = &strip.cells[0][3];
     let detail = &strip.cells[0][5];
     assert_eq!(
@@ -350,7 +397,9 @@ fn downsampling_tints_only_the_marked_source_pixels() {
     };
     let resource: Resource =
         toml::from_str("id='tree'\nimage='a.png'\nsize=[2,1]\nanchor=[0,0]").unwrap();
-    let strip = image.frames(&resource, Some(&mask)).unwrap();
+    let strip = image
+        .frames(&resource, Some(&mask), &mut { MAX_SPRITE_SAMPLES })
+        .unwrap();
     let half = &strip.cells[0][1];
     assert_eq!(half.pixels, [0xff808000]); // Unowned.
     assert_eq!(half.tinted(0, 0x0000ff), 0xff007f80);
@@ -449,4 +498,35 @@ fn raw_materials_are_independent_within_their_biome() {
             .map(|_| u32::from_be_bytes([255, id, 100, 40]));
         assert_eq!(pack.ground(id).map(|t| t.levels[3].pixels[0]), expected);
     }
+}
+
+#[test]
+fn vegetation_roles_roundtrip_and_reject_enlargement_over_budget() {
+    let mut ids = BTreeSet::new();
+    let mut words = BTreeSet::new();
+    for role in vegetation::roles() {
+        assert!(ids.insert(role.name.clone()));
+        for (frame, word) in role.objects().enumerate() {
+            assert!(words.insert(word));
+            assert_eq!(vegetation::cell(word, 0, 0), Some((role.word, frame)));
+            if !role.animated() {
+                assert_eq!(
+                    vegetation::cell(word, 7, u32::MAX),
+                    Some((role.word, frame))
+                );
+            }
+        }
+    }
+    assert_eq!((ids.len(), words.len()), (51, 160));
+    let image = Image {
+        w: 1,
+        h: 1,
+        rgba: vec![[255; 4]],
+    };
+    let r: Resource =
+        toml::from_str("id='greenland.bush'\nimage='a.png'\nsize=[96,96]\nanchor=[48,72]").unwrap();
+    let mut budget = 96 * 96;
+    let err = image.frames(&r, Some(&image), &mut budget).err().unwrap();
+    assert!(err.to_string().contains("compiled sprite budget"));
+    assert!(budget < 96 * 96);
 }

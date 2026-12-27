@@ -8,11 +8,17 @@ reports lacked an exact tick, command trace or saved game. The newer
 ## M017.1 · Opt-in visuals and Gold texture alignment
 
 [Cozy](M017_1_COZY_PROFILE.md) covers [Greenland land](M017_2_GREENLAND.md)
-and one oak family from growth through falling. The unnamed 0x11
+and [Greenland vegetation](M017_4_VEGETATION.md). The unnamed 0x11
 is provisional. The coverage ledger
 counts decoded play bindings and excludes launcher-only screens. The minimap,
-stump, other terrain sets, units and interface still use installed
+granite, other terrain sets, units and interface still use installed
 art. Mixed edges without a replacement can show their original strip shape.
+
+The editor labels both palms “Palme”. Their numeric order is verified.
+Feather and fan forms are Cozy art choices. Adjacent trees can repeat
+a silhouette, especially in densely planted stands. Pineapple has
+standing pictures only. Neither an isolated growth demonstration
+nor a full sprite inventory establishes that a forester can plant a palm.
 
 [Lava currents](M017_3_DOWNHILL.md) follow local slopes. Highlights
 can dissipate where currents meet, and a nearly edge-on slope can

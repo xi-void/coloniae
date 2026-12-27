@@ -632,3 +632,25 @@ fn check_ambient(root: &Path, mut run: Replay<'_>, path: &str, at: Node) {
     assert!(run.checkpoint() == twin.checkpoint());
     assert_eq!(save(&run), save(&twin));
 }
+
+#[test]
+#[ignore = "installed forest and Cozy"]
+fn visual_inland_wind_without_simulation_or_water() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let path = "DATA/MAPS/MISS203.WLD";
+    let rules = crate::world::WorldRules::load(&root).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let mut m = Map::load(&root.join(path)).unwrap();
+    let at = Node { x: 91, y: 54 };
+    // Remove water and lava in this in-memory control so that only the
+    // independent leaf clock can invalidate a stationary live scene.
+    for layer in [crate::world::Layer::Lower, crate::world::Layer::Right] {
+        for v in m.world.plane_mut(layer) {
+            if matches!(*v & 63, 5 | 6 | 16 | 19..=22) {
+                *v = 8
+            }
+        }
+    }
+    let run = Replay::with_hq(&mut m.world, &rules, m.start.unwrap(), stock, 1234).unwrap();
+    check_ambient(&root, run, path, at);
+}
