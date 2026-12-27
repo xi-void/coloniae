@@ -355,3 +355,51 @@ fn presentation_continuation() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires installed interface artwork"]
+fn warm_management_panels_match_fresh_controls_and_coverage() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&root, map.set).unwrap();
+    let flags = FlagSprites::load(&root, map.set).unwrap();
+    let run = Replay::with_hq(
+        &mut map.world,
+        gfx.rules(),
+        map.start.unwrap(),
+        GoldStart::load(&root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let size = Resolution::ALL[3];
+    let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+    for view in [View::Main, View::Goods, View::Tools, View::Military] {
+        ui.desktop.toggle(view, &ui.art);
+        let mut camera = Camera::at(run.world(), map.start.unwrap()).with_resolution(size);
+        let area = ui.desktop.front().unwrap().area;
+        let over = (area.0 + 25, area.1 + 34);
+        for (point, down) in [
+            (None, false),
+            (Some(over), false),
+            (Some(over), true),
+            (None, false),
+        ] {
+            ui.input(&run, &mut camera, &flags, point, down, false);
+            let win = ui.desktop.front().unwrap();
+            let render = || {
+                let mut layer = Surface::layer(size);
+                ui.draw(&mut layer, &gfx, camera, &run, (&flags, None), || None);
+                layer
+            };
+            let first = render();
+            let warm = render();
+            assert!(win.panel.take().is_some());
+            let fresh = render();
+            for frame in [first, warm] {
+                assert!(frame[..] == fresh[..], "{view:?} pixels");
+                assert!(frame.coverage == fresh.coverage, "{view:?} coverage");
+            }
+        }
+        ui.desktop.stack.clear();
+    }
+}

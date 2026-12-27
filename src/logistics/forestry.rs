@@ -16,6 +16,8 @@ pub(super) const MAX_WALK: usize = 60;
 pub(super) fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Direction>> {
     #[cfg(test)]
     let _timing = crate::profile::time("terrain_goal");
+    #[cfg(test)]
+    let audit = crate::profile::search("trail", (from, to));
     // The target may be closed (e.g. fish in water). Every walk longer
     // than one step must enter it from a passable neighbour. The start
     // itself can be closed, so allow both zero and one step from there.
@@ -23,12 +25,20 @@ pub(super) fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Dire
     if from != to
         && !Direction::ALL.into_iter().any(|d| {
             let n = net.base.world.neighbour(to, d);
-            n == from || q.can_pass(n)
+            n == from || q.can_approach(from, n)
         })
     {
         return None;
     }
-    trail_to(net, from, Some(MAX_WALK), |n| (n == to).then_some(())).map(|(_, path)| path)
+    search_trail(
+        net,
+        from,
+        Some(MAX_WALK),
+        #[cfg(test)]
+        audit,
+        |n| (n == to).then_some(()),
+    )
+    .map(|(_, path)| path)
 }
 
 /// Reuse passability and directional ties for returning workers. A single
@@ -37,6 +47,23 @@ pub(super) fn trail_to<T>(
     net: &Network,
     from: Node,
     limit: Option<usize>,
+    destination: impl FnMut(Node) -> Option<T>,
+) -> Option<(T, VecDeque<Direction>)> {
+    search_trail(
+        net,
+        from,
+        limit,
+        #[cfg(test)]
+        crate::profile::search("rescue", (from, limit)),
+        destination,
+    )
+}
+
+fn search_trail<T>(
+    net: &Network,
+    from: Node,
+    limit: Option<usize>,
+    #[cfg(test)] mut audit: Option<crate::profile::Search>,
     mut destination: impl FnMut(Node) -> Option<T>,
 ) -> Option<(T, VecDeque<Direction>)> {
     #[cfg(test)]
@@ -95,6 +122,11 @@ pub(super) fn trail_to<T>(
     if let Some(t) = timing.as_mut() {
         t.expanded(expanded);
     }
+    #[cfg(test)]
+    if let Some(a) = &mut audit {
+        a.hit = result.is_some();
+        a.nodes = expanded;
+    }
     SCRATCH.set(work);
     result
 }
@@ -114,8 +146,12 @@ impl Logistics {
         let world = net.base.world;
         let gate = net.flag(f).unwrap().position;
         let b = self.works.buildings.get_mut(&f).unwrap();
+        #[cfg(test)]
+        let _role = crate::profile::role(Job::Woodcutter);
         let mut p = b.position;
         let land = world.get(Layer::Continent, p);
+        #[cfg(test)]
+        let mut audit = crate::profile::search("resource", b.position);
         let mut trees = Vec::new();
         let mut busy = false;
         'search: for radius in 1..=6 {
@@ -123,6 +159,10 @@ impl Logistics {
             for d in Direction::ALL {
                 for _ in 0..radius {
                     p = world.neighbour(p, d);
+                    #[cfg(test)]
+                    if let Some(a) = &mut audit {
+                        a.nodes += 1;
+                    }
                     if world.get(Layer::Continent, p) != land
                         || !harvestable(net.queries().object(p))
                     {
@@ -148,6 +188,10 @@ impl Logistics {
             return;
         }
         let tree = trees[usize::from(rng.draw()) % trees.len()];
+        #[cfg(test)]
+        if let Some(mut a) = audit {
+            a.hit = true;
+        }
         let Some(path) = trail(net, gate, tree) else {
             b.blocked = Some(Blocker::NoPath);
             return;
@@ -217,14 +261,15 @@ impl Logistics {
         }
     }
     pub(super) fn offroad(&mut self, net: &Network, w: &mut Worker, to: Node) -> bool {
+        #[cfg(test)]
+        let _role = crate::profile::role(w.job);
         if w.node == to {
             return true;
         }
-        if w.path.front().is_none_or(|&d| {
-            !net.queries()
-                .site(net.base.world.neighbour(w.node, d))
-                .can_pass
-        }) {
+        if w.path
+            .front()
+            .is_none_or(|&d| !net.queries().can_pass(net.base.world.neighbour(w.node, d)))
+        {
             let Some(path) = trail(net, w.node, to) else {
                 w.waiting = Some(Wait::Disconnected);
                 return false;

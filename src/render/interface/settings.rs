@@ -62,7 +62,21 @@ pub(super) enum Part {
 }
 use Part::*;
 
+// These four views have fully opaque frames and fixed controls. Save
+// only that layer. Live bars, values, tips and the hand are painted later.
+#[derive(PartialEq, Eq)]
+pub(super) struct PanelState {
+    view: View,
+    area: Rect,
+    page: usize,
+    active: bool,
+    pressed: Option<(View, Part)>,
+    hover: Option<(View, Part)>,
+    passive: bool,
+}
+
 pub(super) struct Window {
+    pub panel: std::cell::RefCell<Option<(PanelState, Vec<u8>)>>,
     pub view: View,
     pub page: usize,
     pub area: Rect,
@@ -73,6 +87,20 @@ pub(super) struct Window {
 }
 
 impl Window {
+    pub fn panel_state(&self, desktop: &Desktop, active: bool) -> Option<PanelState> {
+        (!self.folded && matches!(self.view, Main | Goods | Tools | Military)).then_some(
+            PanelState {
+                view: self.view,
+                area: self.area,
+                page: self.page,
+                active,
+                pressed: desktop.pressed,
+                hover: desktop.hover,
+                passive: desktop.passive,
+            },
+        )
+    }
+
     pub fn group(&self) -> PriorityGroup {
         if self.view == Tools {
             PriorityGroup::Tools
@@ -657,6 +685,7 @@ impl Desktop {
             },
         ));
         self.stack.push(Pane::Settings(Window {
+            panel: Default::default(),
             view,
             page: if view == Transport { 4 } else { 0 },
             area: Rect(
@@ -876,6 +905,7 @@ fn hit_order_folding_and_confirmation_are_local_to_each_desktop() {
         let mut desktop = Desktop::new(size);
         let make = |view, x| {
             Pane::Settings(Window {
+                panel: Default::default(),
                 view,
                 page: 0,
                 area: Rect(x, 20, 200, 200),

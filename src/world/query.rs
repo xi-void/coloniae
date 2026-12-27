@@ -108,6 +108,54 @@ impl Terrain {
     }
 }
 
+/// Connected components ignoring all removable obstacles. Shared by every
+/// player on this sheet. Gold continent IDs need not follow walkable shores.
+pub(super) struct WalkRegions {
+    grounds: [Ground; 23],
+    labels: Vec<u32>,
+}
+
+impl World {
+    /// Build once after placing the starting depots, outside the tick loop.
+    pub(crate) fn prepare_walk_regions(&mut self, rules: &WorldRules) {
+        const OPEN: u32 = u32::MAX;
+        let q = Queries::new(self, rules);
+        let width = self.width();
+        let mut labels: Vec<_> = (0..self.height())
+            .flat_map(|y| (0..width).map(move |x| Node { x, y }))
+            .map(|n| if q.terrain(n).excluded() { 0 } else { OPEN })
+            .collect();
+        let mut stack = Vec::new();
+        for start in 0..labels.len() {
+            if labels[start] != OPEN {
+                continue;
+            }
+            // A sheet contains at most 256 × 256 nodes. Reserve zero for
+            // excluded terrain, including deep water.
+            let label = start as u32 + 1;
+            labels[start] = label;
+            stack.push(Node {
+                x: start as i32 % width,
+                y: start as i32 / width,
+            });
+            while let Some(at) = stack.pop() {
+                for d in Direction::ALL {
+                    let n = self.neighbour(at, d);
+                    let next = &mut labels[(n.y * width + n.x) as usize];
+                    if *next == OPEN {
+                        *next = label;
+                        stack.push(n);
+                    }
+                }
+            }
+        }
+        self.walk_regions = Some(WalkRegions {
+            grounds: rules.grounds,
+            labels,
+        });
+    }
+}
+
 /// A mine is a separate category. Flag permission is independent of house size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -308,6 +356,13 @@ impl<'a> Queries<'a> {
         if terrain.excluded() {
             return Occupancy::Closed;
         }
+        match self.obstacles(n) {
+            Occupancy::Clear if self.border(n) => Occupancy::PassOnly,
+            other => other,
+        }
+    }
+
+    fn obstacles(self, n: Node) -> Occupancy {
         let object = self.object(n);
         let class = object & 0xfc00;
         // Ashes permit passage, but the site is released only at clearance.
@@ -327,8 +382,6 @@ impl<'a> Queries<'a> {
             || self.marked(n)
         {
             Occupancy::Closed
-        } else if self.border(n) {
-            Occupancy::PassOnly
         } else {
             Occupancy::Clear
         }
@@ -355,13 +408,59 @@ impl<'a> Queries<'a> {
         self.occupancy(n, self.terrain(n)) == Occupancy::Clear && !self.near_flag(n)
     }
 
-    /// Same occupancy decision as Site::can_pass. A walker has no need
-    /// for the surrounding construction footprint or entrance checks.
-    pub(crate) fn can_pass(self, n: Node) -> bool {
-        self.occupancy(n, self.terrain(n)) != Occupancy::Closed
+    fn walk_region(self, n: Node) -> Option<u32> {
+        let regions = self.world.walk_regions.as_ref()?;
+        if regions.grounds != self.rules.grounds {
+            return None;
+        }
+        let p = self.world.wrap(n);
+        Some(regions.labels[(p.y * self.world.width() + p.x) as usize])
     }
 
-    /// Recompute from local facts rather than trusting the editor's cached size.
+    /// Same decision as Site::can_pass. Borders restrict building, never
+    /// passage. All object, flag and footprint checks remain live.
+    pub(crate) fn can_pass(self, n: Node) -> bool {
+        let excluded = self
+            .walk_region(n)
+            .map_or_else(|| self.terrain(n).excluded(), |id| id == 0);
+        !excluded && self.obstacles(n) != Occupancy::Closed
+    }
+
+    /// A walk may leave a closed start. In that case, or without a matching
+    /// index, let the ordinary search decide. Only reject proven disconnections.
+    pub(crate) fn can_approach(self, from: Node, via: Node) -> bool {
+        if let (Some(start), Some(end)) = (self.walk_region(from), self.walk_region(via)) {
+            return end != 0
+                && (start == 0 || start == end)
+                && self.obstacles(via) != Occupancy::Closed;
+        }
+        self.can_pass(via)
+    }
+
+    /// Planting needs the same clear neighbourhood as a building site,
+    /// but no entrance, flag spacing, levelling or house-size calculation.
+    pub(crate) fn can_grow(self, n: Node) -> bool {
+        let terrain = self.terrain(n);
+        terrain.fertile()
+            && self.occupancy(n, terrain) == Occupancy::Clear
+            && !self.has_road(n)
+            && self.nearby_trees(n).is_some()
+    }
+
+    // None means a neighbouring building or object prevents both planting
+    // and construction. A tree only limits the size of a future building.
+    fn nearby_trees(self, n: Node) -> Option<bool> {
+        let mut tree = false;
+        for d in Direction::ALL {
+            let o = self.object(self.world.neighbour(n, d));
+            if o & 0xc000 == 0x4000 || matches!(o & 0xfc00, 0xcc00 | 0xd000 | 0xdc00 | 0xe000) {
+                return None;
+            }
+            tree |= o & 0xfc00 == 0xc400;
+        }
+        Some(tree)
+    }
+
     pub fn site(self, n: Node) -> Site {
         let w = self.world;
         let terrain = self.terrain(n);
@@ -382,14 +481,9 @@ impl<'a> Queries<'a> {
         if site.road_blocked {
             return site;
         }
-        let mut tree = false;
-        for d in Direction::ALL {
-            let o = self.object(w.neighbour(n, d));
-            if o & 0xc000 == 0x4000 || matches!(o & 0xfc00, 0xcc00 | 0xd000 | 0xdc00 | 0xe000) {
-                return site;
-            }
-            tree |= o & 0xfc00 == 0xc400;
-        }
+        let Some(tree) = self.nearby_trees(n) else {
+            return site;
+        };
         site.can_grow = terrain.fertile();
         let entrance = w.neighbour(n, Direction::SouthEast);
         if !self.entrance(entrance) {

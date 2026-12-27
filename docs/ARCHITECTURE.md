@@ -309,6 +309,22 @@ Use fixed original map identifiers, terrain sets, camera paths, animation phases
 | x11rb (X11 protocol) | M006 added pointer positioning. The host now also handles window management, presentation capability queries and optional shared X11 images on the existing window. No system development headers are required. |
 | OpenGL presentation | The [M013 measurements](M013_PERFORMANCE.md#xfce-results) justify offloading final scaling on the HD 520. The indexed software renderer remains authoritative. EGL and GL are optional at runtime. |
 
+Fullscreen entry requests EGL swap interval one. Leaving requests zero.
+With synchronized swaps the host gives the driver up to three intervals
+of lead before it throttles submissions to 60 Hz. Apply any residual
+delay immediately before the GL upload. Input polling and painting can use
+the remaining time. A late start discards unused display deadlines.
+Windowed presentation, the shared image path and input-only drains wait
+before polling. The 8 Hz accumulator always receives actual elapsed time
+while running, including waits. See the [timing audit](M015_5_PATHFINDING_AUDIT.md).
+
+The main, distribution, tools and military windows cache their opaque
+indexed backgrounds and controls per open window. The key covers view,
+page, rectangle, focus, press, hover and passive state. Folding bypasses
+the cache and replacing interface art drops it. Restore coverage as well
+as indices on a scaled layer. Values, bars, contextual text and the
+pointer remain live. A palette change only changes the final lookup.
+
 Keep indexed pixels through lighting, sprites, shadow remapping and palette cycles. Expand to RGB at the display boundary. Restrict traversal to the viewport plus a margin for elevation and sprite extents. Palette and sprite updates reuse indexed terrain. During a pan, move the overlapping rectangle, rasterize only newly exposed strips and composite the visible sprites again. A headless regression test compares these frames to independent full redraws. Input polling and rendering cadence do not control simulation frequency.
 
 The viewport shares projected vertices between adjacent faces. On a
@@ -826,6 +842,10 @@ visited slots, with a full clear on wrap. Heap order is cost then the same
 recycled discovery slot as M003. A strict improvement keeps its slot,
 and a stale heap record can neither score nor release that slot. The
 predecessor includes the actual road, including for parallel roads.
+Staffed freight queries read the first leg and cost when the sender is
+settled in the reverse scan. Later legs will be chosen against live
+loads at the next flag. Walkers and public route queries can still request
+the full chain.
 One reverse scan tests eligible suppliers and finishes the winning cost
 band for the lowest persistent flag ID. The busy-door check still follows
 selection. The producer's forward search, its ten-customer limit and
@@ -838,6 +858,27 @@ search clears the active area. Passability uses the same occupancy and
 terrain rules without the separate checks for placing construction.
 This does not change automatic road construction or its RNG. See the
 [engineering comparison](M014_WIDELANDS_COMPARISON.md) for the cost model.
+
+**Outdoor worker paths.** Once starting depots are in place, the world
+labels connected regions of potentially passable terrain. The six wrapped
+neighbors and the terrain exclusion predicate are shared with normal
+movement. Objects, footprints, flags and ownership do not split these
+regions. A single-target walk can reject an approach in another region
+before exploring the worker's entire shore. Unknown or excluded starts
+use the existing search. The check uses neighbors of the target because
+a fisher can finish beside a closed water tile. The search checks every
+intermediate step. Direct and zero-step walks remain legal. Multi-target
+rescues use the original traversal. Scouts and geologists must enter the
+target, so they check the target itself before including it in the set of
+pending survey goals. Military and naval travel retain their own edge and
+occupancy policies. A growth query skips house sizing. A hunter can prove
+there is no prey from the current sparse species index. An inconclusive
+probe falls through to the complete ring. See the [audit](M015_5_PATHFINDING_AUDIT.md).
+
+All settlements share the derived labels. Editing either triangle plane
+clears the index. Queries with a different ground table bypass it. It costs
+four bytes per node plus the ground table, with a temporary stack at setup.
+Neither labels nor stack enter commands, checkpoints or save data.
 
 **Freight.** Before an edit, capture the affected road IDs from the
 flag's exits or the road being cut or split. Process actual retirements in

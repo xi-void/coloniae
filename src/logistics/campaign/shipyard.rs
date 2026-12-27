@@ -51,7 +51,7 @@ fn launch_water(net: &Network, shore: Node) -> Option<Node> {
 
 fn available(net: &Network, shore: Node) -> bool {
     let q = net.queries();
-    q.flag(shore).is_none() && q.site(shore).can_pass && launch_water(net, shore).is_some()
+    q.flag(shore).is_none() && q.can_pass(shore) && launch_water(net, shore).is_some()
 }
 
 impl Campaign {
@@ -118,6 +118,8 @@ impl Fleet {
         rng: &mut GameplayRng,
     ) -> Option<Node> {
         let w = net.base.world;
+        #[cfg(test)]
+        let _role = crate::profile::role(Job::Shipwright);
         let continent = w.get(Layer::Continent, yard);
         let candidates: Vec<_> = fields::nearby(w, yard, 8)
             .filter(|&p| {
@@ -144,6 +146,8 @@ impl Fleet {
         let shore = self.yards[&n].shore;
         let gate = net.flag(f).unwrap().position;
         let started = hull_boards(net.queries().object(shore)).is_some();
+        #[cfg(test)]
+        let _role = crate::profile::role(Job::Shipwright);
         let route = if started || available(net, shore) {
             forestry::trail(net, gate, shore)
         } else {
@@ -230,7 +234,7 @@ impl Fleet {
             if y.legacy_boards > 0 {
                 // The old hull was a visual overlay. Do not overwrite a later
                 // building, flag or fire while migrating it into the map.
-                if !net.queries().site(y.shore).can_pass || net.queries().flag(y.shore).is_some() {
+                if !net.queries().can_pass(y.shore) || net.queries().flag(y.shore).is_some() {
                     return Err("occupied legacy hull");
                 }
                 net.set_object(y.shore, hull(std::mem::take(&mut y.legacy_boards)));

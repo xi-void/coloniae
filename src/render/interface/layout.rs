@@ -163,6 +163,7 @@ impl Interface {
         self.art = art;
         for pane in &mut self.desktop.stack {
             if let Pane::Settings(w) = pane {
+                w.panel.take();
                 match w.view {
                     View::Help(i) => {
                         w.height = (33 + 14 * (self.art.help[i].len() as i32 + 1))

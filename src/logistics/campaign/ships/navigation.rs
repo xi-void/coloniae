@@ -132,6 +132,8 @@ impl Fleet {
     ) -> Option<VecDeque<Node>> {
         #[cfg(test)]
         let _timing = crate::profile::time("sea_route");
+        #[cfg(test)]
+        let mut audit = crate::profile::search("sea", (from, port));
         let w = net.base.world;
         let chart = self.seas(net);
         let sea = chart.components[index(w, from)];
@@ -146,11 +148,19 @@ impl Fleet {
         let mut parent = vec![None; chart.components.len()];
         parent[index(w, from)] = Some(from);
         while let Some(mut n) = queue.pop_front() {
+            #[cfg(test)]
+            if let Some(a) = &mut audit {
+                a.nodes += 1;
+            }
             if destinations.contains(&n) {
                 let mut route = VecDeque::new();
                 while n != from {
                     route.push_front(n);
                     n = parent[index(w, n)]?;
+                }
+                #[cfg(test)]
+                if let Some(a) = &mut audit {
+                    a.hit = true;
                 }
                 return Some(route);
             }

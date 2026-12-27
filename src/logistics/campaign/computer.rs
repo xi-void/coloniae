@@ -87,8 +87,14 @@ impl Planner {
             .filter_map(|(_, p)| p.hq)
             .collect();
         let anchor = centers[self.attempts as usize % centers.len()];
+        #[cfg(test)]
+        let mut audit = crate::profile::search("ai_sites", (owner, anchor, kind));
         let mut sites = Vec::new();
         for n in fields::nearby(w, anchor, 9) {
+            #[cfg(test)]
+            if let Some(a) = &mut audit {
+                a.nodes += 1;
+            }
             if spec
                 .barriers
                 .iter()
@@ -109,6 +115,10 @@ impl Planner {
                 distance(w, n, anchor)
             };
             sites.push((score, n, to));
+        }
+        #[cfg(test)]
+        if let Some(mut a) = audit {
+            a.hit = !sites.is_empty();
         }
         sites.sort_by_key(|s| s.0);
         for (_, n, to) in sites.into_iter().take(16) {
@@ -161,6 +171,8 @@ fn link(
     None
 }
 fn road(net: &Network, l: &Logistics, to: Node, house: Node) -> Option<(FlagId, Vec<Direction>)> {
+    #[cfg(test)]
+    let mut audit = crate::profile::search("ai_road", (l.depot.owner, to, house));
     let q = net.queries();
     let w = net.base.world;
     let owner = l.depot.owner;
@@ -179,6 +191,10 @@ fn road(net: &Network, l: &Logistics, to: Node, house: Node) -> Option<(FlagId, 
         }
     }
     while let Some((id, n, path)) = queue.pop_front() {
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.nodes += 1;
+        }
         for d in Direction::ALL {
             let next = w.neighbour(n, d);
             if next == house
@@ -191,6 +207,10 @@ fn road(net: &Network, l: &Logistics, to: Node, house: Node) -> Option<(FlagId, 
             let mut steps = path.clone();
             steps.push(d);
             if next == to {
+                #[cfg(test)]
+                if let Some(a) = &mut audit {
+                    a.hit = true;
+                }
                 return Some((id, steps));
             }
             if net.flag_at(next).is_none() {

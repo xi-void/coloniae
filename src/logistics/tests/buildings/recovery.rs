@@ -647,3 +647,210 @@ fn outdoor_trails_match_fifo_even_at_closed_endpoints_and_seams() {
     net.set_object(adjacent, 0);
     assert!(forestry::trail(&net, world.neighbour(adjacent, West), isolated).is_some());
 }
+
+#[test]
+fn outdoor_walk_regions_reject_only_disconnected_approaches() {
+    // Two coasts with identical WLD continent bytes. Either endpoint may
+    // be in deep water. Neither the target nor the start must be passable.
+    let mut world = World::new(18, 8).unwrap();
+    let mut rules = WorldRules::uniform_fixture(Ground::Meadow);
+    rules.grounds[1] = Ground::Water;
+    for side in [Layer::Lower, Layer::Right] {
+        for (i, face) in world.plane_mut(side).iter_mut().enumerate() {
+            *face = u8::from(i % 9 >= 2);
+        }
+    }
+    world.prepare_walk_regions(&rules);
+    let from = Node { x: 0, y: 0 };
+    let shore = Node { x: 9, y: 0 };
+    let mut net = Network::new(&world, &rules);
+    assert!(net.queries().can_pass(shore));
+    assert!(!net.queries().can_approach(from, shore));
+    let fish = world.neighbour(shore, West);
+    assert!(!net.queries().can_pass(fish));
+    assert!(forestry::trail(&net, from, fish).is_none());
+    assert_eq!(forestry::trail(&net, fish, shore).unwrap(), [East]);
+    let seam = world.neighbour(from, West);
+    assert_eq!(forestry::trail(&net, from, seam).unwrap(), [West]);
+    net.set_object(Node { x: 1, y: 2 }, 0xcc00);
+    for y in 0..2 {
+        for x in 0..world.width() {
+            let start = Node { x, y };
+            for y in 0..world.height() {
+                for x in 0..world.width() {
+                    let end = Node { x, y };
+                    let expected = forestry::trail_to(&net, start, Some(forestry::MAX_WALK), |n| {
+                        (n == end).then_some(())
+                    })
+                    .map(|(_, p)| p);
+                    assert_eq!(
+                        forestry::trail(&net, start, end),
+                        expected,
+                        "{start:?} to {end:?}"
+                    );
+                }
+            }
+        }
+    }
+    // Reinterpreting or editing the terrain must never reuse stale labels.
+    let dry = WorldRules::uniform_fixture(Ground::Meadow);
+    assert!(forestry::trail(&Network::new(&world, &dry), from, fish).is_some());
+    world.plane_mut(Layer::Lower).fill(0);
+    assert!(forestry::trail(&Network::new(&world, &rules), from, fish).is_some());
+}
+
+#[test]
+fn outdoor_selection_keeps_the_chosen_resource_even_across_water() {
+    // All continent bytes agree. Split both sides of the torus, leaving a
+    // desirable target inside the normal search ring but on the other coast.
+    use crate::sim::GameplayRng;
+    for kind in [Woodcutter, Quarry, Fishery, Hunter, Farm, Forester] {
+        let (mut world, mut rules) = flat();
+        rules.grounds[1] = Ground::Water;
+        for plane in [Layer::Right, Layer::Lower] {
+            for (i, t) in world.plane_mut(plane).iter_mut().enumerate() {
+                *t = u8::from(matches!(i%32, 1..=5 | 24..=27));
+            }
+        }
+        let far = Node { x: 28, y: 16 };
+        match kind {
+            Woodcutter => set(&mut world, far, 0xc430),
+            Quarry => set(&mut world, far, 0xcc04),
+            Fishery => {
+                for x in 26..=27 {
+                    world.plane_mut(Layer::Resources)[16 * 32 + x] = 0x87;
+                }
+            }
+            _ => {}
+        }
+        let mut run = single(&mut world, &rules, supplied(kind), kind);
+        until(&mut run, |l| {
+            l.building_at(SITE).is_some_and(|b| b.staffed() && b.home)
+        });
+        let net = run.network();
+        let mut l = run.logistics().unwrap().clone();
+        let b = l.building_at(SITE).unwrap();
+        let (f, worker) = (b.flag, b.assigned.unwrap());
+        let no_field = matches!(kind, Farm | Forester);
+        if no_field {
+            l.works
+                .claims
+                .extend(fields::nearby(net.base.world, SITE, 6));
+        } else if kind == Hunter {
+            // Freeze wildlife for these independent selection calls.
+            l.works.animals.clear();
+            let mut probe = GameplayRng::new(73);
+            for ducks in [0, 1, 21, 22] {
+                l.works.animals.insert(far, vec![6; ducks]);
+                l.start_outside(net, f, worker, &mut probe);
+                assert_eq!(l.building(f).unwrap().blocked, Some(Blocker::NoGame));
+            }
+            assert_eq!(probe.draw(), GameplayRng::new(73).draw());
+            // A huntable animal beyond the cheap probe still participates.
+            l.works.animals.get_mut(&far).unwrap().push(1);
+        }
+        let mut rng = GameplayRng::new(73);
+        let mut expected = GameplayRng::new(73);
+        for _ in 0..8 {
+            if kind == Woodcutter {
+                l.start_chop(net, f, worker, &mut rng);
+            } else {
+                l.start_outside(net, f, worker, &mut rng);
+            }
+            if !no_field {
+                expected.draw();
+            }
+            assert_eq!(
+                l.building(f).unwrap().blocked,
+                Some(if no_field {
+                    Blocker::NoField
+                } else {
+                    Blocker::NoPath
+                }),
+                "{kind:?}"
+            );
+            assert!(l.workers[&worker].path.is_empty());
+            assert!(l.building(f).unwrap().home);
+        }
+        assert_eq!(rng.draw(), expected.draw(), "{kind:?}");
+    }
+}
+
+#[test]
+fn growth_and_passage_match_the_full_site_through_live_edits() {
+    let (mut w, mut r) = flat();
+    r.grounds[1] = Ground::Water;
+    r.grounds[2] = Ground::Mountain1;
+    for side in [Layer::Lower, Layer::Right] {
+        for (i, t) in w.plane_mut(side).iter_mut().enumerate() {
+            *t = match i % 32 {
+                3..=10 => 1,
+                18..=20 => 2,
+                _ => 0,
+            };
+        }
+    }
+    w.prepare_walk_regions(&r);
+    let mut net = Network::new(&w, &r);
+    let check = |net: &Network| {
+        let q = net.queries();
+        for y in -1..=w.height() {
+            for x in -1..=w.width() {
+                let n = Node { x, y };
+                let full = q.site(n);
+                assert_eq!(
+                    (q.can_pass(n), q.can_grow(n)),
+                    (full.can_pass, full.can_grow),
+                    "{n:?}"
+                );
+            }
+        }
+    };
+    check(&net);
+    for y in 0..w.height() {
+        for x in 0..w.width() {
+            if (x + y) % 3 == 0 {
+                net.set_object(
+                    Node { x, y },
+                    [0x4000, 0xcc01, 0xdc00, 0xc430, 0xe000, 0xd003][(x + 2 * y) as usize % 6],
+                );
+            }
+        }
+    }
+    check(&net);
+    for y in 0..w.height() {
+        for x in 0..w.width() {
+            net.set_object(Node { x, y }, 0);
+        }
+    }
+    check(&net);
+}
+
+#[test]
+fn simultaneous_disconnected_trails_leave_no_marks_for_later_walkers() {
+    let mut w = World::new(128, 128).unwrap();
+    let mut rules = WorldRules::uniform_fixture(Ground::Meadow);
+    rules.grounds[1] = Ground::Water;
+    for side in [Layer::Lower, Layer::Right] {
+        for (i, t) in w.plane_mut(side).iter_mut().enumerate() {
+            *t = u8::from(i % 16 >= 8);
+        }
+    }
+    w.prepare_walk_regions(&rules);
+    let net = Network::new(&w, &rules);
+    for i in 0..10_000 {
+        let n = Node {
+            x: (i / 128 % 8) * 16 + 6,
+            y: i % 128,
+        };
+        let goal = w.wrap(Node {
+            x: n.x + 10,
+            y: n.y,
+        });
+        assert!(forestry::trail(&net, n, goal).is_none());
+        assert_eq!(
+            forestry::trail(&net, n, w.neighbour(n, East)).unwrap(),
+            [East]
+        );
+    }
+}

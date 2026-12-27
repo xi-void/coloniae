@@ -6,6 +6,10 @@
 from world resolution. The final physical scaling policies still apply to
 the completed framebuffer. Full HD is a supported game mode. See the
 [bilingual matrix, palette comparison and timing runs](M015_5_VERIFICATION.md).
+The [fullscreen follow-up](M015_5_FRAME_PACING.md) repeats the matrix with
+the optimized compositor and checks the change to synchronized swaps.
+The [management window follow-up](M015_5_PATHFINDING_AUDIT.md) includes
+per-frame and per-tick measurements with the later submission guard.
 The original report below describes the earlier display implementation.
 
 ## Original display checks

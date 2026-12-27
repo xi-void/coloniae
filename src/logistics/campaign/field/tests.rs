@@ -615,3 +615,29 @@ fn geologist_replaces_small_stones_and_sign_expiry_leaves_bare_ground() {
         assert_eq!(net.queries().object(at), 0);
     })
 }
+
+#[test]
+fn survey_on_opposite_shores_preserves_the_near_path_and_start() {
+    let mut w = World::new(64, 64).unwrap();
+    let mut r = WorldRules::uniform_fixture(Ground::Meadow);
+    r.grounds[1] = Ground::Water;
+    for side in [Layer::Lower, Layer::Right] {
+        for (i, t) in w.plane_mut(side).iter_mut().enumerate() {
+            *t = u8::from(matches!(i%64, 10..=15|40..=45));
+        }
+    }
+    let start = Node { x: 7, y: 0 };
+    let close = Node { x: 5, y: 62 };
+    let distant = Node { x: 18, y: 0 };
+    let candidates = [start, close, distant];
+    let full = reachable(&Network::new(&w, &r), start, &candidates);
+    assert!(!full.contains_key(&distant));
+    w.prepare_walk_regions(&r);
+    let net = Network::new(&w, &r);
+    let nearby = reachable(&net, start, &candidates);
+    assert_eq!(trace(&full, close), trace(&nearby, close));
+    assert!(trace(&nearby, start).is_empty());
+    assert!(!nearby.contains_key(&distant));
+    assert!(nearby.len() < full.len());
+    assert_eq!(reachable(&net, start, &[distant]).len(), 1);
+}

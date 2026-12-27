@@ -68,6 +68,9 @@ impl Logistics {
         }
         match w.duty {
             Duty::Expedition => self.release(w),
+            // Production and construction advance these phases separately.
+            // Avoid looking up both the building and gate on each idle tick.
+            Duty::Workplace(_, Task::Inside | Task::Builder) => {}
             Duty::Workplace(f, task) => self.workplace(net, w, f, task, rng),
             Duty::Transfer(to) => {
                 self.release(w);
@@ -226,6 +229,8 @@ impl Logistics {
     }
 
     pub(super) fn travel_to(&mut self, net: &mut Network, w: &mut Worker, destination: FlagId) {
+        #[cfg(test)]
+        let _role = crate::profile::role(w.job);
         if let Some(f) = net.flag_at(w.node) {
             // Enlist and the first physical step occur on separate idle passes.
             if w.walk
@@ -316,8 +321,14 @@ impl Logistics {
             return;
         }
         let road = net.road(r).unwrap();
-        let pos = net.offset(r, w.node).unwrap();
         let len = road.steps.len();
+        // Empty carriers rest in the middle. Confirm the actual node on
+        // the current segment, including after any split or reconstruction.
+        let pos = if road.nodes[len / 2] == w.node {
+            len / 2
+        } else {
+            net.offset(r, w.node).unwrap()
+        };
         let target;
         if let Some(id) = w.cargo {
             let f = w.goal.unwrap();

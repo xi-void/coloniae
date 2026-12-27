@@ -263,6 +263,7 @@ impl Logistics {
         let position = world.wrap(node);
         let owner = 0;
         let land = depot::occupy(world, rules, position, owner)?;
+        world.prepare_walk_regions(rules);
         Ok(Self::at_headquarters(
             world, rules, position, owner, land, start,
         ))

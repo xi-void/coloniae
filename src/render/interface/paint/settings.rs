@@ -34,10 +34,48 @@ impl Desk<'_> {
         flags: &FlagSprites,
         workers: Option<&crate::assets::Workers>,
     ) {
+        let s = &self.ui.desktop;
+        if let Some(key) = win.panel_state(s, active) {
+            let Rect(x, y, w, h) = win.area;
+            let width = w as usize;
+            let stride = self.dst.stride();
+            let start = y as usize * stride + x as usize;
+            let mut panel = win.panel.borrow_mut();
+            if let Some((_, pixels)) = panel.as_ref().filter(|(state, _)| *state == key) {
+                for (i, line) in pixels.chunks_exact(width).enumerate() {
+                    let offset = start + i * stride;
+                    self.dst.cover(offset, width);
+                    self.dst[offset..offset + width].copy_from_slice(line);
+                }
+            } else {
+                if !self.settings_base(win, run, active) {
+                    return;
+                }
+                let mut pixels = panel.take().map(|(_, pixels)| pixels).unwrap_or_default();
+                pixels.clear();
+                pixels.reserve(width * h as usize);
+                for i in 0..h as usize {
+                    let offset = start + i * stride;
+                    pixels.extend_from_slice(&self.dst[offset..offset + width]);
+                }
+                *panel = Some((key, pixels));
+            }
+        } else if !self.settings_base(win, run, active) {
+            return;
+        }
+        self.settings_content(win, run, flags, workers);
+    }
+
+    // Returns whether the view still has content above its controls.
+    fn settings_base(
+        &mut self,
+        win: &super::super::settings::Window,
+        run: &Replay,
+        active: bool,
+    ) -> bool {
         let l = run.logistics().expect("game desktop");
         let s = &self.ui.desktop;
         let art = &self.ui.art;
-
         let w = win.area.2;
         let rect = |x, y, w, h| win.rect(x, y, w, h);
         self.frame(
@@ -93,14 +131,14 @@ impl Desk<'_> {
             );
         }
         if win.folded {
-            return;
+            return false;
         }
         if let Some(editor) = &win.trade {
             self.trade(win, editor, run);
-            return;
+            return false;
         }
         if self.statistics(win, run) {
-            return;
+            return false;
         }
         let order = (win.view == View::Transport).then(|| l.transport_order());
         let vessel = run.campaign().and_then(|c| c.ships().get(win.page));
@@ -175,6 +213,22 @@ impl Desk<'_> {
                 self.tint(r, &self.gfx.panel_shade)
             }
         });
+        true
+    }
+
+    fn settings_content(
+        &mut self,
+        win: &super::super::settings::Window,
+        run: &Replay,
+        flags: &FlagSprites,
+        workers: Option<&crate::assets::Workers>,
+    ) {
+        let l = run.logistics().expect("game desktop");
+        let s = &self.ui.desktop;
+        let art = &self.ui.art;
+
+        let rect = |x, y, w, h| win.rect(x, y, w, h);
+        let vessel = run.campaign().and_then(|c| c.ships().get(win.page));
         match win.view {
             View::Post => self.draw_post(win, run, flags, workers),
             View::Mission => self.mission_hint(win, run),

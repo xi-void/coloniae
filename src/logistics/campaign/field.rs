@@ -21,6 +21,8 @@ pub(super) fn path_avoiding(
 ) -> Option<VecDeque<Node>> {
     #[cfg(test)]
     let _timing = crate::profile::time("field");
+    #[cfg(test)]
+    let mut audit = crate::profile::search(if sea { "swim" } else { "field" }, (from, to, limit));
     let w = net.base.world;
     if w.wrap(to) != to || w.wrap(from) != from {
         return None;
@@ -29,12 +31,20 @@ pub(super) fn path_avoiding(
     let mut parent = BTreeMap::from([(from, from)]);
     let q = net.queries();
     while let Some((n, len)) = visit.pop_front() {
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.nodes += 1;
+        }
         if n == to {
             let mut steps = VecDeque::new();
             let mut at = n;
             while at != from {
                 steps.push_front(at);
                 at = parent[&at]
+            }
+            #[cfg(test)]
+            if let Some(a) = &mut audit {
+                a.hit = true;
             }
             return Some(steps);
         }
@@ -508,14 +518,27 @@ fn sign_site(net: &Network, n: Node) -> bool {
 // detours, and stop once the requested targets are accounted for.
 const FIELD_LIMIT: usize = 48;
 fn reachable(net: &Network, start: Node, destinations: &[Node]) -> BTreeMap<Node, Node> {
-    let mut pending: BTreeSet<_> = destinations.iter().copied().collect();
+    #[cfg(test)]
+    let mut audit = crate::profile::search("survey", (start, destinations));
+    // Unlike a logger's final step, every survey step, including the
+    // target, must pass the occupancy check. A disconnected candidate
+    // must not force a full traversal after all reachable ones were found.
+    let q = net.queries();
+    let mut pending: BTreeSet<_> = destinations
+        .iter()
+        .copied()
+        .filter(|&n| n != start && q.can_approach(start, n))
+        .collect();
     let mut parents = BTreeMap::from([(start, start)]);
     let mut queue = VecDeque::from([(start, 0)]);
-    pending.remove(&start);
     while !pending.is_empty() {
         let Some((n, dist)) = queue.pop_front() else {
             break;
         };
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.nodes += 1;
+        }
         if dist == FIELD_LIMIT {
             break;
         }
@@ -528,6 +551,10 @@ fn reachable(net: &Network, start: Node, destinations: &[Node]) -> BTreeMap<Node
             pending.remove(&next);
             queue.push_back((next, dist + 1));
         }
+    }
+    #[cfg(test)]
+    if let Some(a) = &mut audit {
+        a.hit = destinations.iter().any(|n| parents.contains_key(n));
     }
     parents
 }
@@ -646,6 +673,8 @@ impl Logistics {
         rng: &mut GameplayRng,
     ) -> bool {
         let world = net.base.world;
+        #[cfg(test)]
+        let _role = crate::profile::role(w.job);
         let center = net.flag(a.flag).unwrap().position;
         let at = w.node;
         if a.phase == Phase::Outbound {

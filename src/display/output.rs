@@ -19,10 +19,49 @@ use x11rb::{
 
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
+#[derive(Default)]
+struct FrameClock {
+    next: Option<Instant>,
+    vsync: bool,
+}
+
+impl FrameClock {
+    fn delay(&self, now: Instant) -> Duration {
+        let remaining = self.next.unwrap_or(now).saturating_duration_since(now);
+        if self.vsync {
+            // Allow the driver to fill its swap queue. Forcing a sleep before
+            // each poll here would compete with the wait at swap. Still cap
+            // sustained throughput on fast displays and nonblocking drivers.
+            remaining.saturating_sub(FRAME * 3)
+        } else {
+            remaining
+        }
+    }
+
+    fn wait(&mut self) {
+        let delay = self.delay(Instant::now());
+        if !delay.is_zero() {
+            std::thread::sleep(delay);
+        }
+        self.started(Instant::now());
+    }
+
+    fn started(&mut self, now: Instant) {
+        // Retain the cadence when a synchronized swap returns early. Never
+        // accumulate missed display intervals across a stall or a pause.
+        let base = if self.vsync {
+            now.max(self.next.unwrap_or(now))
+        } else {
+            now
+        };
+        self.next = Some(base + FRAME);
+    }
+}
+
 pub(super) struct Output {
     gpu: Option<s2_gl_present::Presenter>,
     shared: Option<Shared>,
-    previous: Option<Instant>,
+    clock: FrameClock,
 }
 
 impl Output {
@@ -59,7 +98,7 @@ impl Output {
             }
         }
         // minifb normally queries the pointer after XPutImage and then sleeps.
-        // On either direct path we can wait *before* polling instead.
+        // Direct outputs have their own clock and must not also sleep here.
         window.set_target_fps(if gpu.is_some() || shared.is_some() {
             0
         } else {
@@ -68,7 +107,21 @@ impl Output {
         Self {
             gpu,
             shared,
-            previous: None,
+            clock: FrameClock::default(),
+        }
+    }
+
+    pub(super) fn set_fullscreen(&mut self, enabled: bool) {
+        let accepted = self.gpu.as_mut().is_some_and(|gl| gl.set_vsync(enabled));
+        self.clock = FrameClock {
+            next: None,
+            vsync: enabled && accepted,
+        };
+        if self.gpu.is_some() && std::env::var_os("S2_TIMING").is_some() {
+            eprintln!(
+                "EGL swap interval {} accepted={accepted}",
+                u8::from(enabled)
+            );
         }
     }
 
@@ -101,11 +154,18 @@ impl Output {
         let Some(gl) = &mut self.gpu else {
             return false;
         };
+        // Cap synchronized submissions, not the start of CPU work. A slow
+        // poll or paint can use the time left before the submission deadline.
+        // Swap backpressure still counts toward the next interval.
+        if self.clock.vsync {
+            self.clock.wait();
+        }
         if gl.show(frame, view.source, view.window, view.origin, view.extent) {
             return true;
         }
         eprintln!("OpenGL presentation failed, using CPU scaling");
         self.gpu = None;
+        self.clock = FrameClock::default();
         if self.shared.is_none() {
             window.set_target_fps(60);
         }
@@ -114,12 +174,9 @@ impl Output {
 
     pub(super) fn begin(&mut self, window: &mut Window) {
         if self.gpu.is_some() || self.shared.is_some() {
-            if let Some(last) = self.previous {
-                if let Some(delay) = FRAME.checked_sub(last.elapsed()) {
-                    std::thread::sleep(delay);
-                }
+            if !self.clock.vsync {
+                self.clock.wait();
             }
-            self.previous = Some(Instant::now());
             window.update();
         }
     }
@@ -128,10 +185,9 @@ impl Output {
     // when it is no longer presenting. Both paths remain rate limited.
     pub(super) fn drain(&mut self, window: &mut Window) {
         if self.gpu.is_some() || self.shared.is_some() {
-            self.begin(window);
-        } else {
-            window.update();
+            self.clock.wait();
         }
+        window.update();
     }
 
     pub(super) fn submit(
@@ -154,6 +210,44 @@ impl Output {
         }
         window.update_with_buffer(frame.pixels, w, h)
     }
+}
+
+#[test]
+fn swap_pacing_does_not_add_a_second_refresh_wait() {
+    let start = Instant::now();
+    let mut clock = FrameClock {
+        vsync: true,
+        next: None,
+    };
+    for i in 0..180 {
+        let now = start + FRAME * i;
+        assert!(clock.delay(now).is_zero());
+        clock.started(now);
+    }
+    // A long interruption discards display deadlines, independent of
+    // elapsed simulation time. It cannot grant an unbounded burst.
+    let stalled = start + Duration::from_secs(60);
+    for i in 0u32..120 {
+        let ready = stalled + FRAME * i.saturating_sub(3);
+        assert!(clock.delay(ready).is_zero());
+        clock.started(ready);
+        if i >= 3 {
+            assert_eq!(clock.delay(ready), FRAME);
+        }
+    }
+}
+
+#[test]
+fn host_pacing_waits_before_polling_and_restarts_after_a_stall() {
+    let start = Instant::now();
+    let mut clock = FrameClock::default();
+    assert!(clock.delay(start).is_zero());
+    clock.started(start);
+    assert_eq!(clock.delay(start + FRAME / 2), FRAME / 2);
+    let late = start + FRAME * 10;
+    assert!(clock.delay(late).is_zero());
+    clock.started(late);
+    assert_eq!(clock.delay(late), FRAME);
 }
 
 struct Shared {

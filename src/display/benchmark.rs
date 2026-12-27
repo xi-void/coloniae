@@ -67,6 +67,7 @@ fn quantile(v: &[u128], p: usize) -> f64 {
 fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut Window) {
     let size = scene_size();
     let mut output = output::Output::new(window);
+    output.set_fullscreen(true);
     let gfx = Graphics::load(root, set).unwrap();
     let flags = FlagSprites::load(root, set).unwrap();
     let workers = Workers::load(root, &gfx, &flags).unwrap();
@@ -529,6 +530,7 @@ fn gl_pixels() {
             wm.resize(size).unwrap();
         } else {
             wm.toggle().unwrap();
+            output.set_fullscreen(wm.fullscreen);
         }
         for _ in 0..12 {
             output.begin(&mut window);

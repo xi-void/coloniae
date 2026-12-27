@@ -264,6 +264,7 @@ impl Campaign {
                 world.animals.push((at, kind));
             }
         }
+        world.prepare_walk_regions(rules);
         let mut teams = Vec::new();
         let mut failures = 0;
         for (i, p) in spec.actors.iter().enumerate() {

@@ -321,7 +321,7 @@ impl Logistics {
         }
         let next = net
             .freight(flag, v.target, &self.load)
-            .and_then(|route| route.roads.first().copied());
+            .and_then(|route| route.road);
         if next.is_none() && v.to_building {
             self.recall(id);
         } else if next != v.next {
@@ -441,7 +441,7 @@ impl Logistics {
                 None
             } else if let Some(road) = net
                 .freight(flag, to, &self.load)
-                .and_then(|route| route.roads.first().copied())
+                .and_then(|route| route.road)
             {
                 Some(road)
             } else {
@@ -650,6 +650,8 @@ impl Logistics {
     }
 
     pub(super) fn return_depot(&self, net: &Network, f: FlagId, job: Job) -> Option<FlagId> {
+        #[cfg(test)]
+        let _role = crate::profile::role(job);
         self.nearest(net, f, |d| self.admits(d.flag, job))
     }
 }
@@ -664,6 +666,8 @@ impl Logistics {
         timer: u8,
         rng: &mut crate::sim::GameplayRng,
     ) -> bool {
+        #[cfg(test)]
+        let _role = crate::profile::role(w.job);
         let remaining = match timer {
             0 if Job::RANKS.contains(&w.job) => 254,
             0 => 30 + (rng.draw() % 101) as u8,
@@ -718,6 +722,8 @@ impl Logistics {
     // network. Do not send indoor porter tokens out as road carriers.
     fn overflow_path(&self, net: &Network, w: &Worker, id: WareId) -> Option<VecDeque<Direction>> {
         let target = self.wares[&id].target;
+        #[cfg(test)]
+        let _role = crate::profile::role(w.job);
         let route = net.walk_from(w.home, |f| {
             !self.full(f)
                 && (target == FlagId::UNASSIGNED
@@ -739,6 +745,8 @@ impl Logistics {
 
     /// Returns false only once this actor has physically passed a door.
     pub(super) fn walk_home(&mut self, net: &mut Network, w: &mut Worker) -> bool {
+        #[cfg(test)]
+        let _role = crate::profile::role(w.job);
         if net.flag_at(w.node) == Some(w.home) {
             self.release(w);
         }

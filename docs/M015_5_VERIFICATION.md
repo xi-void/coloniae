@@ -5,12 +5,15 @@
 See [how it works](M015_5_INTERFACE.md), [language profiles](LOCALIZATION.md),
 [source evidence](ARCHAEOLOGY.md#m0155--edition-and-desktop-evidence) and
 [deliberate differences](DEVIATIONS.md#m0155--interface-size-and-translation).
-The native release binary is `target/release/settlers2-rs`. User acceptance
-remains open. The next AI milestone is outside this review.
+The native release binary is `target/release/settlers2-rs`. See the
+[final M015.5 review](M015_5_PATHFINDING_AUDIT.md#acceptance-review) for
+the subsequent worker and fullscreen checks. The next AI milestone is
+outside this review.
 
 The local x86-64 Linux release is 7,817,256 bytes, SHA-256
 `0346a34ef44b322af194e1482b2519a439fa1aa66011d0731c2caa741e5e851b`.
-This identifies the tested binary on this machine. Rebuilding in a different
+This identifies the build before the [fullscreen follow-up](M015_5_FRAME_PACING.md).
+Rebuilding in a different
 directory or with a different compiler can change that value.
 
 ```sh
@@ -455,4 +458,5 @@ at Full HD fell from 1.755 to 0.374 ms. Both modes use the direct path at
 854 × 480, where the small differences illustrate measurement noise.
 Absolute drawing times varied even on the Original path. The 45 fullscreen
 samples above predate this change. We did not repeat the Intel OpenGL
-matrix after review, so the effect on long frames remains unverified.
+matrix in this run. The [fullscreen follow-up](M015_5_FRAME_PACING.md)
+measures the optimized compositor and subsequent pacing changes separately.

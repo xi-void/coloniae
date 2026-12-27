@@ -17,10 +17,38 @@ dialogs remain open. No alternate national theme ships.
 
 On the X270, the [paired HQ test](M015_5_VERIFICATION.md#drawing-cost-after-review)
 measured 0.374 ms of extra drawing CPU time per frame for Full HD Automatic
-after review, down from 1.755 ms. The earlier [45 fullscreen runs](M015_5_VERIFICATION.md#comparison-with-earlier-builds)
-finished without outstanding ticks, but siege frame p95 increased even at
-854 × 480 where no extra UI composition occurs. The effect of the revised
-compositor on fullscreen frame pacing remains unverified.
+after review, down from 1.755 ms. In the [fullscreen follow-up](M015_5_FRAME_PACING.md)
+the optimized compositor was present in both builds. With synchronized
+swaps and faster rejection of unreachable jobs, the Full HD p95 fell
+from 24.57 to 23.20 ms. Frame times still vary under desktop load,
+especially at 854 × 480. The measurements cover client swaps. Physical
+scanout and input latency remain unmeasured.
+
+The [worker and display audit](M015_5_PATHFINDING_AUDIT.md) moves the
+fullscreen pacing wait to GL submission and reuses opaque controls on
+four management panels. In the 854 × 480 alternating comparison, frames
+over 25 ms fell from 34 to 16 per 2,400. Occasional hitches remain.
+Total client CPU varies by run.
+
+The terrain index only proves exclusions. A temporary wall of occupied
+sites can still force a complete bounded walk search. Recovery may
+legitimately explore an entire connected region. A new search can be
+necessary even when its origin is unchanged.
+
+### Intermittent fullscreen OpenGL stalls
+
+**Deferred pending reproduction.** On the X270 with Intel HD 520 and X11,
+one [1920 × 1080 run](M015_5_PATHFINDING_AUDIT.md#full-hd-interruption)
+at 16× with the Main and Goods windows open spent 49.897 seconds in
+submission over 50 frames. The simulation caught up. The full repeat
+and alternating window runs did not reproduce the second-long waits.
+The cause remains unknown.
+
+Reopen if the long waits recur under repeatable conditions. Use the
+[fullscreen procedure](M015_5_PATHFINDING_AUDIT.md#x270-fullscreen-results)
+and record focus, visibility, power and display changes alongside the
+frame and tick traces. Compare with `after_initial`, case `windows`,
+rate 16, frames 165–214 in the [original trace](M015_5_AUDIT_FRAMES.csv).
 
 ## M015 · Apparently disappearing stones
 
@@ -109,8 +137,10 @@ and timing of the original cuts remain unverified.
   cover all four nations. Partly obscured bases and triangle visibility
   at fog boundaries remain open.
 * **Measured.** The previous X11 path sampled the hand before sleeping.
-  OpenGL and MIT-SHM sample after waiting. A slow step, synchronous save,
-  expensive frame or X server stall can delay the next sample. The
+  In M013, OpenGL and MIT-SHM sampled after waiting. In M015.5,
+  synchronized fullscreen OpenGL [waits at submission](M015_5_PATHFINDING_AUDIT.md#rendering-and-presentation).
+  A slow step, synchronous save, expensive frame or X server stall can
+  delay the next sample. The
   minifb fallback retains the old polling order. See [frame and input results](M013_PERFORMANCE.md)
   for the limits of the desktop and virtual measurements. Intel GL
   reduced submission time but a scrolling frame still reached 84.46 ms.

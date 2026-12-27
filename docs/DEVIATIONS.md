@@ -480,6 +480,17 @@ deadline and ownership guard. Do not infer missing misses or create stock.
 
 ## M015.5 · Interface size and translation
 
+**D79 follow-up.** Fullscreen OpenGL requests synchronized swaps. While
+the driver paces frames, the host enforces only a sustained 60 Hz ceiling.
+The request can add input latency through the driver's swap queue. The hand
+still uses the latest pointer sample in software. The [timing report](M015_5_FRAME_PACING.md)
+measures completed host submissions. The [worker and display audit](M015_5_PATHFINDING_AUDIT.md)
+moves the remaining synchronized wait to submission. It can add time
+between sampling a pointer and displaying it. Physical input latency
+remains unmeasured. The panel cache, terrain checks and first-leg freight
+queries are native implementation choices. They introduce no new worker
+priority, route limit, acceptance rule or retry interval.
+
 **Intentional presentation changes.** Automatic sizing uses a 480-line
 reference desktop instead of shrinking the controls at higher game
 resolutions. Optional relative factors, fixed size and language selection

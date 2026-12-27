@@ -150,3 +150,36 @@ fn supplier_grid() {
         );
     });
 }
+
+#[test]
+fn freight_leg_agrees_with_full_backward_route_on_equal_and_busy_paths() {
+    with_grid(4, 0, |run, _| {
+        let net = run.network();
+        let mut load = crate::roads::Load::default();
+        for pressure in [0, 1, 2] {
+            for (i, (road, _)) in net.segments().enumerate() {
+                load.busy(
+                    road,
+                    match pressure {
+                        0 => 0,
+                        1 => (i % 6) as u8,
+                        _ => 255,
+                    },
+                );
+            }
+            for (i, (f, _)) in net.junctions().enumerate() {
+                load.waiting(f, if pressure == 0 { 0 } else { (i % 9) as u8 })
+                    .unwrap();
+            }
+            for (from, _) in net.junctions() {
+                for (to, _) in net.junctions() {
+                    let expected = net
+                        .full_freight(from, to, &load)
+                        .map(|p| (p.cost, p.roads.first().copied()));
+                    let actual = net.freight(from, to, &load).map(|leg| (leg.cost, leg.road));
+                    assert_eq!(actual, expected, "{from:?} to {to:?} at {pressure}");
+                }
+            }
+        }
+    });
+}

@@ -39,14 +39,32 @@ pub(super) fn extract(net: &mut Network, at: Node, k: BuildingKind, rng: &mut Ga
         _ => return false,
     };
     let q = net.queries();
+    #[cfg(test)]
+    let _role = crate::profile::role(k.job());
+    #[cfg(test)]
+    let mut audit = crate::profile::search("extract", (at, k));
     let matches = |n: Node| {
         let v = q.resource(n);
         v & 0xf8 == deposit && v & 7 != 0
     };
     let center = matches(at);
-    let other = nearby(net.base.world, at, 2).find(|&n| matches(n));
+    #[cfg(test)]
+    if let Some(a) = &mut audit {
+        a.nodes = 1;
+    }
+    let other = nearby(net.base.world, at, 2).find(|&n| {
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.nodes += 1;
+        }
+        matches(n)
+    });
     if !center && other.is_none() {
         return false;
+    }
+    #[cfg(test)]
+    if let Some(mut a) = audit {
+        a.hit = true;
     }
     let roll = rng.draw();
     let n = if center && (other.is_none() || roll.is_multiple_of(2)) {
@@ -203,6 +221,8 @@ impl Logistics {
         let q = net.queries();
         let same_land =
             |p| world.get(Layer::Continent, p) == world.get(Layer::Continent, b.position);
+        #[cfg(test)]
+        let _role = crate::profile::role(b.kind.job());
         let (mut work, radius, limit) = match b.kind {
             BuildingKind::Forester => (Plant, 6, 8),
             BuildingKind::Quarry => (Quarry, 8, 2),
@@ -211,15 +231,36 @@ impl Logistics {
             BuildingKind::Farm => (Harvest, 2, 3),
             _ => unreachable!(),
         };
+        #[cfg(test)]
+        let mut audit = crate::profile::search("resource", b.position);
+        // A hunter with no possible prey would visit all 1,386 positions.
+        // Probe the live species index only while it is sparse. If the
+        // probe cannot prove absence, use the complete ordered ring search.
+        if matches!(work, Shoot(_)) && self.works.animals.len() <= radius {
+            let mut kinds = self.works.animals.values().flatten();
+            if !kinds
+                .by_ref()
+                .take(radius)
+                .any(|&v| self.works.scripts.huntable(v))
+                && kinds.next().is_none()
+            {
+                b.blocked = Some(Blocker::NoGame);
+                return;
+            }
+        }
         let mut candidates: Vec<_> = nearby(world, b.position, radius)
             .filter(|&p| {
+                #[cfg(test)]
+                if let Some(a) = &mut audit {
+                    a.nodes += 1;
+                }
                 if matches!(work, Fish(_)) {
                     let v = q.resource(p);
                     return v & 0x18 == 0 && v & 7 != 0 && q.terrain(p).0 == [Ground::Water; 6];
                 }
                 same_land(p)
                     && match work {
-                        Plant => q.site(p).can_grow,
+                        Plant => q.can_grow(p),
                         Quarry => stone(q.object(p)),
                         Shoot(_) => self
                             .works
@@ -249,7 +290,13 @@ impl Logistics {
                     work = Sow;
                     candidates.extend(
                         nearby(world, b.position, 2)
-                            .filter(|&n| same_land(n) && q.site(n).can_grow)
+                            .filter(|&n| {
+                                #[cfg(test)]
+                                if let Some(a) = &mut audit {
+                                    a.nodes += 1;
+                                }
+                                same_land(n) && q.can_grow(n)
+                            })
                             .take(4),
                     );
                 }
@@ -262,6 +309,10 @@ impl Logistics {
             return;
         }
         let target = candidates[usize::from(rng.draw()) % candidates.len()];
+        #[cfg(test)]
+        if let Some(mut a) = audit {
+            a.hit = true;
+        }
         let Some(mut path) = super::forestry::trail(net, gate, target) else {
             b.blocked = Some(Blocker::NoPath);
             return;
@@ -326,7 +377,7 @@ impl Logistics {
         if step == 0 {
             let q = net.queries();
             let valid = match work {
-                Outdoor::Plant | Outdoor::Sow => q.site(target).can_grow,
+                Outdoor::Plant | Outdoor::Sow => q.can_grow(target),
                 Outdoor::Quarry => stone(q.object(target)),
                 Outdoor::Shoot(_) | Outdoor::Dress => self
                     .works
@@ -386,7 +437,7 @@ impl Logistics {
                         winner = Some(kind)
                     }
                 }
-                if let Some(kind) = winner.filter(|_| net.queries().site(target).can_grow) {
+                if let Some(kind) = winner.filter(|_| net.queries().can_grow(target)) {
                     net.set_object(target, 0xc400 | (kind << 6) | (rng.draw() & 7));
                     self.works.schedule_tree(target, self.tick);
                     self.works.production.trees_planted += 1;
@@ -420,7 +471,7 @@ impl Logistics {
             }
             Outdoor::Shoot(_) => unreachable!(),
             Outdoor::Sow => {
-                if net.queries().site(target).can_grow {
+                if net.queries().can_grow(target) {
                     net.set_object(target, 0xd000 | ((rng.draw() & 1) << 8));
                     self.works.production.planted += 1;
                     self.works

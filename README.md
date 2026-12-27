@@ -297,6 +297,12 @@ or minifb. Set `S2_TIMING=1` to see which path was selected. For comparison
 `S2_PRESENT=cpu` skips OpenGL and `S2_PRESENT=gl` also allows a software
 GL driver. These process-only diagnostics leave display settings intact.
 
+In fullscreen the game asks OpenGL to synchronize swaps with the display.
+The host limits sustained presentation to 60 FPS even when the driver
+returns immediately. The simulation keeps its independent 8 Hz clock.
+See the [fullscreen measurements](docs/M015_5_FRAME_PACING.md) and the
+[management window and worker audit](docs/M015_5_PATHFINDING_AUDIT.md).
+
 ```sh
 ./target/release/settlers2-rs --fullscreen --resolution 854x480 --scaling sharp
 ./target/release/settlers2-rs --fullscreen --resolution 960x540 --scaling integer

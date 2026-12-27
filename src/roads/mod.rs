@@ -209,15 +209,10 @@ impl Topology {
         if self.objects.get(&n) == Some(&0x4000) {
             return 0x44;
         }
-        if self
-            .positions
-            .get(&n)
-            .copied()
-            .is_some_and(|id| self.entrances.contains(&id))
-        {
-            byte |= 1 << 6;
-        }
-        if self.home.is_some_and(|id| self.flags[&id].position == n) {
+        // A projected tile needs a single position lookup for both
+        // entrance styling and the outgoing road edges.
+        let flag = self.positions.get(&n).copied();
+        if flag.is_some_and(|id| self.home == Some(id) || self.entrances.contains(&id)) {
             byte |= 1 << 6;
         }
         let mut latest = None;
@@ -235,7 +230,7 @@ impl Topology {
                 byte |= code << (2 * d as u8);
             }
         };
-        if let Some(id) = self.positions.get(&n).copied() {
+        if let Some(id) = flag {
             for (d, exit) in Direction::ALL.into_iter().zip(self.flags[&id].exits) {
                 if let Some(r) = exit {
                     add(d, r);

@@ -81,7 +81,7 @@ impl Aid {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Rect(i32, i32, i32, i32);
 impl Rect {
     fn contains(self, (x, y): Point) -> bool {

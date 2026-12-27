@@ -336,8 +336,16 @@ are open. Civilian capture and inventory transfers remain outside vanilla.
 desktop for painting and input. Both [German and English](LOCALIZATION.md)
 installations are supported. Language, scale and theme stay outside the
 simulation. See [verification](M015_5_VERIFICATION.md) for private fixtures,
-measurements and remaining manual acceptance. No new national artwork or
+measurements and remaining DOS comparisons. No new national artwork or
 theme loader is enabled.
+
+The [fullscreen follow-up](M015_5_FRAME_PACING.md) measures synchronized
+OpenGL presentation and the cost of unsuccessful walks across water
+during Roman IV production updates. The [worker and display audit](M015_5_PATHFINDING_AUDIT.md)
+covers the 30 native professions, freight reconstruction, sparse wildlife,
+survey reachability, management windows and the five-speed X270 matrix.
+The [intermittent OpenGL stalls](KNOWN_ISSUES.md#intermittent-fullscreen-opengl-stalls)
+remain documented for investigation if they become reproducible.
 
 ## Upcoming vanilla work
 

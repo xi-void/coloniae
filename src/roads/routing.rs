@@ -33,6 +33,12 @@ impl Water {
 
 pub const FIND_LIMIT: u32 = 250;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Leg {
+    pub cost: u32,
+    pub road: Option<RoadId>,
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Walk,
@@ -170,14 +176,74 @@ impl Network<'_> {
     /// Test a reservation without congestion costs. The walking cost
     /// metric counts steps, while Water::Staffed admits active crossings.
     pub(crate) fn freight_connected(&self, from: FlagId, to: FlagId, load: &Load) -> bool {
-        self.traverse(from, to, Mode::Walk, FIND_LIMIT, load, Water::Staffed)
-            .is_ok_and(|s| s.route.is_some())
+        self.shipment(from, to, Mode::Walk, load).is_some()
     }
 
-    pub(crate) fn freight(&self, from: FlagId, to: FlagId, load: &Load) -> Option<Route> {
+    pub(crate) fn freight(&self, from: FlagId, to: FlagId, load: &Load) -> Option<Leg> {
+        self.shipment(from, to, Mode::Ware, load)
+    }
+
+    // Freight is rerouted at the next flag. At the instant the sender
+    // leaves the backward search queue its parent is already the chosen
+    // first road. Do not build and discard two vectors of later legs.
+    fn shipment(&self, from: FlagId, to: FlagId, mode: Mode, load: &Load) -> Option<Leg> {
+        #[cfg(test)]
+        let mut audit = crate::profile::search(
+            if mode == Mode::Walk {
+                "reservation"
+            } else {
+                "freight"
+            },
+            (from, to, FIND_LIMIT),
+        );
+        if !self.connected(from, to, Water::Staffed, load).ok()? {
+            return None;
+        }
+        let mut leg = None;
+        self.scan(
+            to,
+            mode,
+            FIND_LIMIT,
+            load,
+            Water::Staffed,
+            |f, cost, road| {
+                #[cfg(test)]
+                if let Some(a) = &mut audit {
+                    a.nodes += 1;
+                }
+                if f == from {
+                    leg = Some(Leg { cost, road });
+                    Decision::Finish
+                } else {
+                    Decision::Continue
+                }
+            },
+        );
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.hit = leg.is_some();
+        }
+        leg
+    }
+
+    #[cfg(test)]
+    pub(crate) fn full_freight(&self, from: FlagId, to: FlagId, load: &Load) -> Option<Route> {
         self.traverse(from, to, Mode::Ware, FIND_LIMIT, load, Water::Staffed)
             .ok()?
             .route
+    }
+
+    fn connected(
+        &self,
+        from: FlagId,
+        to: FlagId,
+        water: Water,
+        load: &Load,
+    ) -> Result<bool, Error> {
+        let owner = self.flag(from).ok_or(Error::MissingFlag)?.flag.owner;
+        self.owned(owner, to)?;
+        let g = self.state.graph();
+        Ok(g.component(from, water, load) == g.component(to, water, load))
     }
 
     fn traverse(
@@ -189,23 +255,38 @@ impl Network<'_> {
         load: &Load,
         water: Water,
     ) -> Result<Search, Error> {
-        let owner = self.flag(from).ok_or(Error::MissingFlag)?.flag.owner;
-        self.owned(owner, to)?;
-        let g = self.state.graph();
-        if g.component(from, water, load) != g.component(to, water, load) {
+        #[cfg(test)]
+        let mut audit = crate::profile::search(
+            if mode == Mode::Walk {
+                "walk"
+            } else {
+                "planned"
+            },
+            (from, to, limit),
+        );
+        if !self.connected(from, to, water, load)? {
             return Ok(Search {
                 revision: self.revision(),
                 route: None,
                 stats: Stats::default(),
             });
         }
-        Ok(self.scan(to, mode, limit, load, water, |f, _| {
+        let result = self.scan(to, mode, limit, load, water, |f, _, _| {
+            #[cfg(test)]
+            if let Some(a) = &mut audit {
+                a.nodes += 1;
+            }
             if f == from {
                 Decision::Route
             } else {
                 Decision::Continue
             }
-        }))
+        });
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.hit = result.route.is_some();
+        }
+        Ok(result)
     }
 
     /// Return the first qualifying walk back to the origin in range order.
@@ -214,22 +295,32 @@ impl Network<'_> {
         origin: FlagId,
         accept: impl Fn(FlagId) -> bool,
     ) -> Option<Route> {
+        #[cfg(test)]
+        let mut audit = crate::profile::search("overflow", origin);
         self.flag(origin)?;
-        self.scan(
+        let result = self.scan(
             origin,
             Mode::Walk,
             FIND_LIMIT,
             &Load::default(),
             Water::Exclude,
-            |f, _| {
+            |f, _, _| {
+                #[cfg(test)]
+                if let Some(a) = &mut audit {
+                    a.nodes += 1;
+                }
                 if accept(f) {
                     Decision::Route
                 } else {
                     Decision::Continue
                 }
             },
-        )
-        .route
+        );
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.hit = result.route.is_some();
+        }
+        result.route
     }
 
     /// For known settlement flags only. Compare within one graph revision.
@@ -253,6 +344,15 @@ impl Network<'_> {
         load: &Load,
         candidates: impl Iterator<Item = FlagId>,
     ) -> Option<FlagId> {
+        #[cfg(test)]
+        let mut audit = crate::profile::search(
+            if mode == Mode::Walk {
+                "staff"
+            } else {
+                "supply"
+            },
+            to,
+        );
         let owner = self.flag(to)?.flag.owner;
         let g = self.state.graph();
         let water = Water::for_service(mode);
@@ -264,7 +364,11 @@ impl Network<'_> {
         let mut others: Vec<_> = sources.collect();
         others.sort_unstable();
         let mut best: Option<(u32, FlagId)> = None;
-        self.scan(to, mode, FIND_LIMIT, load, water, |f, cost| {
+        self.scan(to, mode, FIND_LIMIT, load, water, |f, cost, _| {
+            #[cfg(test)]
+            if let Some(a) = &mut audit {
+                a.nodes += 1;
+            }
             if best.is_some_and(|(c, _)| cost > c) {
                 return Decision::Finish;
             }
@@ -276,6 +380,10 @@ impl Network<'_> {
             }
             Decision::Continue
         });
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.hit = best.is_some();
+        }
         best.map(|(_, f)| f)
     }
 
@@ -287,25 +395,42 @@ impl Network<'_> {
         load: &Load,
         mut priority: impl FnMut(FlagId) -> u32,
     ) -> Option<FlagId> {
+        #[cfg(test)]
+        let mut audit = crate::profile::search("customer", source);
         let mut best = None;
         let mut score = 0;
         let mut tries = 0;
-        self.scan(source, Mode::Ware, 245, load, Water::Staffed, |f, cost| {
-            let raw = priority(f);
-            if raw != 0 {
-                let adjusted = raw.saturating_sub(cost / 10).max(1);
-                if adjusted > score {
-                    best = Some(f);
-                    score = adjusted;
+        self.scan(
+            source,
+            Mode::Ware,
+            245,
+            load,
+            Water::Staffed,
+            |f, cost, _| {
+                #[cfg(test)]
+                if let Some(a) = &mut audit {
+                    a.nodes += 1;
                 }
-                tries += 1;
-            }
-            if tries == 10 {
-                Decision::Finish
-            } else {
-                Decision::Continue
-            }
-        });
+                let raw = priority(f);
+                if raw != 0 {
+                    let adjusted = raw.saturating_sub(cost / 10).max(1);
+                    if adjusted > score {
+                        best = Some(f);
+                        score = adjusted;
+                    }
+                    tries += 1;
+                }
+                if tries == 10 {
+                    Decision::Finish
+                } else {
+                    Decision::Continue
+                }
+            },
+        );
+        #[cfg(test)]
+        if let Some(a) = &mut audit {
+            a.hit = best.is_some();
+        }
         best
     }
 
@@ -316,7 +441,7 @@ impl Network<'_> {
         limit: u32,
         load: &Load,
         water: Water,
-        mut stop: impl FnMut(FlagId, u32) -> Decision,
+        mut stop: impl FnMut(FlagId, u32, Option<RoadId>) -> Decision,
     ) -> Search {
         #[cfg(test)]
         let mut timing = crate::profile::time("road_search");
@@ -354,7 +479,7 @@ impl Network<'_> {
                 continue;
             }
             let node = &graph.nodes[i];
-            match stop(node.flag, cost) {
+            match stop(node.flag, cost, visits[i].via.map(|(_, road)| road)) {
                 Decision::Finish => break,
                 Decision::Route => {
                     let mut path = Route {

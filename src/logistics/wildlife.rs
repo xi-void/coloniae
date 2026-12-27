@@ -203,7 +203,7 @@ impl Logistics {
                         continue;
                     }
                 } else {
-                    if !edge.walk || !q.site(to).can_pass {
+                    if !edge.walk || !q.can_pass(to) {
                         continue;
                     }
                     if !q.terrain(to).meadow()

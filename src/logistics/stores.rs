@@ -93,6 +93,8 @@ impl Logistics {
         net: &Network,
         road: &crate::roads::Segment,
     ) -> Result<(FlagId, Option<FlagId>), HireError> {
+        #[cfg(test)]
+        let _role = crate::profile::role(Job::Helper);
         let eligible = |d: &Depot| d.stock.helpers() > 0 && self.stock_left(d, Material::Boat) > 0;
         for end in [road.from, road.to] {
             if let Some(source) = self.nearest(net, end, eligible) {
@@ -112,6 +114,8 @@ impl Logistics {
     // An occupied exit can delay a real recruit even while another
     // depot is open. Only report a broken route if no candidate can walk.
     pub(super) fn hiring(&self, net: &Network, to: FlagId, job: Job) -> Result<FlagId, HireError> {
+        #[cfg(test)]
+        let _role = crate::profile::role(job);
         let eligible = |d: &Depot| self.can_hire(d, job);
         // RANGE::FindFigure ranks stocked sources before SendFigure
         // tests the chosen exit. A busy door cannot lengthen a route.

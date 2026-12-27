@@ -150,6 +150,7 @@ pub struct World {
     width: i32,
     height: i32,
     planes: [Vec<u8>; LAYERS],
+    walk_regions: Option<query::WalkRegions>,
     pub(crate) animals: Vec<(Node, u8)>,
 }
 
@@ -165,6 +166,7 @@ impl World {
             width: width.into(),
             height: height.into(),
             planes,
+            walk_regions: None,
             animals: Vec::new(),
         })
     }
@@ -208,6 +210,9 @@ impl World {
         &self.planes[layer as usize]
     }
     pub(crate) fn plane_mut(&mut self, layer: Layer) -> &mut [u8] {
+        if matches!(layer, Layer::Lower | Layer::Right) {
+            self.walk_regions = None;
+        }
         &mut self.planes[layer as usize]
     }
     pub fn get(&self, layer: Layer, node: Node) -> u8 {

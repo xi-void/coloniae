@@ -2008,3 +2008,43 @@ the opaque pixels of all four figures matched this placement within one
 RGB level. The two supplied gameplay images show different scenes.
 No synchronized DOS/native campaign
 replay or full DOS dialog corpus is claimed. See [verification](M015_5_VERIFICATION.md).
+
+### M015.5 fullscreen timing and failed walks
+
+**Verified original behavior.** The host loop in `game/main.cpp:310–340`
+polls the desktop, input and sound before dispatching simulation work.
+`game/gamefile.cpp:235–249` separates phase updates from repeated transport
+steps. These handlers provide no specification for X11 swap timing.
+
+`game/buildings.cpp:1960–1981` selects fish before asking for a worker.
+Finding no fish and failing to start a walk have distinct consequences.
+`game/mapaimer.cpp:50–86` starts the search at the building flag, passes
+the selected target to the free-path search, uses a specific endpoint
+option for fishers and releases temporary records on failure.
+`include/figure.hpp:79` gives the 60-step bound.
+
+**Native engineering choice.** Rejecting an impossible last approach
+preserves the selected resource and the failed attempt. No additional
+random choice, exhaustion message or delay follows from that check.
+[The comparison](M015_5_FRAME_PACING.md) tests equivalence with the native
+FIFO traversal. Exact DOS tie-breaking remains a separate question.
+
+### M015.5 worker and management window audit
+
+**Verified original behavior.** The occupation handlers in
+`game/buildings.cpp:1759–2006` distinguish resource choice from starting
+the actual job. `Find` at 2008–2056 walks rings, filters candidates and
+uses a random choice after gathering matches. The mine entry at 2117
+uses deposits. `game/mapaimer.cpp:438,478` checks growth at work time.
+`game/range.cpp:149–253,316–366,466–495` distinguishes the road search
+from the customer, worker and store callbacks. `game/figures.cpp:483`
+advances figures separately. The terrain and object passes in
+`game/mapview.cpp:285,350,1069,1266` precede the overlay pass at 1519.
+
+**Intentional engineering deviation.** The host can reuse opaque indexed
+controls while painting the live values and hand. A sparse wildlife probe
+can prove failure without visiting the whole ring. A backward road search
+can return the selected road without materializing unused successors.
+The [audit](M015_5_PATHFINDING_AUDIT.md) compares these choices with native
+paths, saves and pixel output. Exact DOS frame cadence and input-to-photon
+latency remain unresolved.

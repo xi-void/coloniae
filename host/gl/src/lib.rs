@@ -201,8 +201,7 @@ impl Presenter {
             {
                 return Err("OpenGL 3.3 context unavailable".into());
             }
-            // The common host pacer sleeps before sampling input. Avoid
-            // requesting another full refresh wait from the driver.
+            // Start windowed. The host enables swap pacing on fullscreen entry.
             (e.eglSwapInterval)(display, 0);
             let g = &out.gl;
             let driver = (g.glGetString)(0x1f01);
@@ -252,6 +251,17 @@ impl Presenter {
 
     pub fn renderer(&self) -> &str {
         &self.renderer
+    }
+
+    /// Ask the current window surface to pace swaps at display refresh.
+    /// Drivers can accept this request without blocking on every swap.
+    pub fn set_vsync(&mut self, enabled: bool) -> bool {
+        // SAFETY: this presenter owns the display and context for its lifetime.
+        // Change the interval only while our context is current on this thread.
+        unsafe {
+            (self.egl.eglGetCurrentContext)() == self.context
+                && (self.egl.eglSwapInterval)(self.display, i32::from(enabled)) != 0
+        }
     }
 
     pub fn show(

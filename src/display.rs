@@ -113,7 +113,7 @@ impl Video {
             let events = KeyEvents::default();
             let presses = Rc::clone(&events.presses);
             window.set_input_callback(Box::new(events));
-            let output = output::Output::new(&mut window);
+            let mut output = output::Output::new(&mut window);
             let mut wm = wm::Manager::new(&window)?;
             if self
                 .overrides
@@ -121,6 +121,7 @@ impl Video {
                 .unwrap_or(self.settings.fullscreen)
             {
                 wm.toggle()?;
+                output.set_fullscreen(wm.fullscreen);
             }
             self.screen = Some(Screen {
                 window,
@@ -182,6 +183,7 @@ impl Screen {
     }
     pub fn toggle(&mut self, audio: &mut super::Audio) -> Result<()> {
         self.wm.toggle()?;
+        self.output.set_fullscreen(self.wm.fullscreen);
         if self.persist_fullscreen {
             audio.set_fullscreen(self.wm.fullscreen)
         }

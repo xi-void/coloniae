@@ -310,7 +310,7 @@ fn one_boat_walks_to_the_only_reachable_end_then_delivers_over_water() {
         assert_eq!(l.workers[&id].node, NEAR);
         assert_eq!(
             run.network()
-                .freight(home, far, &l.load)
+                .full_freight(home, far, &l.load)
                 .unwrap()
                 .roads
                 .last(),
@@ -649,7 +649,8 @@ fn freight_uses_the_land_detour_until_deployment_and_after_demolition() {
         r.network()
             .freight(near, far, r.logistics().unwrap().load())
             .unwrap()
-            .roads[0]
+            .road
+            .unwrap()
     };
     assert_eq!(hop(&run), detour);
     until(&mut run, |l| l.load.staffed(water));
