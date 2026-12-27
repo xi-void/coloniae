@@ -1,11 +1,13 @@
 # Modding architecture
 
-**Proposal only.** No mod loader or scripting runtime exists. Complete and
-verify the [vanilla milestones M010–M013](MILESTONES.md#vanilla-gold-edition),
-[M014 movement and logistics](PATHFINDING_AND_MOVEMENT.md),
-[M015 siege warfare and M016 AI](MILESTONES.md#upcoming-vanilla-work) first.
-Startup, options, original controls and fidelity fixes have no
-dependency on package discovery, external catalogs or scripting.
+[M017.1](M017_1_VISUAL_ARCHITECTURE.md) implements a single selected
+cosmetic TOML pack. The general package model below remains a proposal.
+After M016.1, finish [visual work through M017.5](MILESTONES.md#visual-overhaul),
+resume [M016.2–M016.9](MILESTONES.md#upcoming-vanilla-work), then start M018.
+The former M017–M020 general stages become M018–M021. Gold never requires
+pack discovery. Selecting Cozy loads validated pixels into the host and
+binds them to new scenes, including reloaded saves. No rules catalog,
+script engine, dependency solver or save identity is involved.
 
 ## Extension milestones
 
@@ -15,16 +17,16 @@ presentation and persistence in every profile.
 
 | Planned stage | Design to exercise |
 |---|---|
-| M017 · Modding infrastructure and profiles | Compare TOML and RON. Resolve [versioned manifests, namespaces, load order and conflicts](#package-identity-order-and-conflicts) into immutable catalogs for an explicit profile. |
-| M018 · Economy, gameplay and presentation extensions | Use the [content contracts](#content-contracts) for custom resources, professions, buildings, recipes and policies. Bind graphics, animation, terrain sets and interface assets separately. |
-| M019 · Maps and scenarios | Extend [maps and scenarios](#graphics-maps-and-scenarios) with larger native worlds, objectives, ordered custom events and campaign progression. Resume from a save without repeating an event or losing an unlock. |
-| M020 · Optional scripting evaluation | Only for a demonstrated gap in declarative events, [evaluate bounded Lua and WebAssembly](#formats-and-optional-scripting). A decision to defer both remains valid. |
+| M018 · Modding infrastructure and profiles | Compare TOML and RON. Resolve [versioned manifests, namespaces, load order and conflicts](#package-identity-order-and-conflicts) into immutable catalogs for an explicit profile. |
+| M019 · Economy, gameplay and presentation extensions | Use the [content contracts](#content-contracts) for custom resources, professions, buildings, recipes and policies. Bind graphics, animation, terrain sets and interface assets separately. |
+| M020 · Maps and scenarios | Extend [maps and scenarios](#graphics-maps-and-scenarios) with larger native worlds, objectives, ordered custom events and campaign progression. Resume from a save without repeating an event or losing an unlock. |
+| M021 · Optional scripting evaluation | Only for a demonstrated gap in declarative events, [evaluate bounded Lua and WebAssembly](#formats-and-optional-scripting). A decision to defer both remains valid. |
 
 Use M014's versioned vanilla scenarios, timing and route comparisons as
-controls for M017 profile isolation and M018 content experiments. Cosmetic
+controls for M018 profile isolation and M019 content experiments. Cosmetic
 bindings must preserve movement timing and leave interpolation out of save
 identity. Re-run the M014 seam, invalidation, reachability and scale cases
-on M019's expanded maps. M020 may expose only deterministic simulation
+on M020's expanded maps. M021 may expose only deterministic simulation
 queries to scripts, never presentation phase, cache contents or wall time.
 These dependencies select no catalog format, runtime or pathfinder.
 
@@ -72,7 +74,7 @@ sprite slots and map-layer numbers remain private to the engine or adapters.
 ## Package identity, order and conflicts
 
 An illustrative manifest for a synthetic test pack follows. These fields and
-versions are proposals. There is no supported manifest syntax yet.
+versions are proposals. Only the separate [visual schema](M017_1_COZY_PROFILE.md) is supported today.
 
 ```toml
 schema = 1
@@ -195,7 +197,7 @@ use v1 and campaigns use v2. A future stamped `RoadTo` requires v3 while
 pending. Keep all three readable and preserve their existing vanilla write
 rules. Profile metadata is a future, independently versioned extension.
 Never infer a mod selection from an existing vanilla file. Test earlier
-vanilla saves alongside modded fixtures from M017 onward.
+vanilla saves alongside modded fixtures from M018 onward.
 
 A future save or replay header should distinguish a vanilla run from a modded
 run and include the following information.
@@ -248,7 +250,7 @@ wall time cannot drive script decisions.
 | [Sandboxed Lua](https://www.lua.org/manual/5.4/manual.html) | Short event handlers may be easy for scenario authors to write. | Evaluate restricted libraries, integer semantics, allocation limits, instruction hooks and state serialization. [Table traversal order](https://www.lua.org/manual/5.4/manual.html#pdf-next) cannot define game order. |
 | [WebAssembly](https://webassembly.org/docs/security/) | Isolated modules with declared imports allow multiple authoring languages. | Measure runtime size, startup, ABI overhead, memory limits and metering. Examine [determinism constraints](https://docs.wasmtime.dev/examples-deterministic-wasm-execution.html) including host imports, floating point, relaxed SIMD and memory growth. |
 
-Try TOML first in the M017 schema experiment. Compare the same nested recipe
+Try TOML first in the M018 schema experiment. Compare the same nested recipe
 and event in RON before deciding whether another syntax earns its maintenance
 cost. Use one validated internal model. **No scripting runtime is selected.**
 Require a concrete behavior that declarative events cannot express before

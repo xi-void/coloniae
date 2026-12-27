@@ -193,8 +193,22 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
     host.menu.set_resolution(video.mode);
     host.progress();
     loop {
+        let current = video.overrides.visuals.profile();
+        host.menu.set_visual_profile(current);
         host.menu.configure(audio.display().ui_scale);
         let action = host.next(audio, video)?;
+        if action == StartAction::VisualStyle {
+            use settlers2_rs::assets::VisualProfile::*;
+            let next = match current {
+                Gold => Cozy,
+                Cozy => Gold,
+            };
+            if let Err(e) = video.overrides.select(next) {
+                eprintln!("Cannot switch visual style: {e}");
+                host.menu.failed();
+            }
+            continue;
+        }
         if action == StartAction::Scale {
             audio.set_ui_scale(audio.display().ui_scale.next());
             continue;

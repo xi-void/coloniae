@@ -1,0 +1,441 @@
+//! Opt-in profile regressions. Use the same private capture convention as
+//! the Gold matrix. No approved Gold image or digest is updated here.
+use super::*;
+use crate::{
+    assets::{VisualProfile, Visuals},
+    logistics::{
+        campaign::{FreeConfig, Order},
+        schedule_economy, schedule_timber, ECONOMY_MAP,
+    },
+    render::{StartAction, Zoom},
+    sim::replay::{save::Scenario, Command, Stamp},
+};
+
+fn cozy() -> Visuals {
+    Visuals::load(VisualProfile::Cozy, Path::new("visuals/cozy")).unwrap()
+}
+
+fn gallery(root: &Path, run: &Replay, set: u8, at: Node, name: &str, size: Resolution) {
+    let before = run.checkpoint();
+    let mut hashes = vec![];
+    for (profile, visuals) in [("gold", Visuals::default()), ("cozy", cozy())] {
+        let gfx = Graphics::load(root, set).unwrap().with_visuals(&visuals);
+        let flags = FlagSprites::load(root, set).unwrap();
+        let workers = Workers::load(root, &gfx, &flags).unwrap();
+        let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+        let cam = Camera::at_site(run.world(), run.network(), at).with_resolution(size);
+        let mut ui = Interface::with_resolution(
+            InterfaceArt::for_player(root, &gfx, Language::De, run.campaign()).unwrap(),
+            size,
+        );
+        ui.set_ui_scale(UiScale::Auto);
+        let image = scene.draw_play(cam, 0, run, &flags, &workers, &ui);
+        capture(Language::De, size, &format!("{name}-{profile}"), image);
+        hashes.push(crc32fast::hash(bytemuck::cast_slice(image)));
+        assert!(run.checkpoint() == before);
+    }
+    eprintln!("gallery {name} {at:?} set={set} {hashes:08x?}");
+    assert_eq!(hashes[0] == hashes[1], set != 0);
+}
+
+#[test]
+#[ignore = "installed German Gold, optional private coast"]
+fn visual_gallery() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let rules = crate::world::WorldRules::load(&root).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let size = Resolution::ALL[3];
+    let spec = Mission::load(&root, 1).unwrap();
+    let mut m = Map::load(&root.join(spec.path())).unwrap();
+    let mut run = Replay::mission(&mut m.world, &rules, spec, stock.clone(), 1234).unwrap();
+    for tick in 1..=30 {
+        if run.campaign().unwrap().diary().is_some() {
+            run.schedule(
+                Stamp { tick, sequence: 0 },
+                Command::Campaign(Order::Continue),
+            )
+            .unwrap();
+        }
+        run.step();
+    }
+    let hq = run.logistics().unwrap().depot().position;
+    for size in [Resolution::VGA, size, Resolution::ALL[5]] {
+        gallery(&root, &run, m.set, hq, "roman", size);
+    }
+    let mut m = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+    let mut run =
+        Replay::with_hq(&mut m.world, &rules, m.start.unwrap(), stock.clone(), 1234).unwrap();
+    schedule_economy(&mut run).unwrap();
+    for _ in 0..30000 {
+        run.step();
+    }
+    let l = run.logistics().unwrap();
+    for (name, kind) in [
+        ("farms", BuildingKind::Farm),
+        ("industry", BuildingKind::Metalworks),
+    ] {
+        let at = l.buildings().find(|b| b.kind == kind).unwrap().position;
+        gallery(&root, &run, m.set, at, name, size);
+    }
+    let w = run.world();
+    let nodes = || (0..w.height()).flat_map(|y| (0..w.width()).map(move |x| Node { x, y }));
+    let trees = nodes()
+        .max_by_key(|n| {
+            (-4..=4)
+                .flat_map(|dy| {
+                    (-4..=4).map(move |dx| Node {
+                        x: n.x + dx,
+                        y: n.y + dy,
+                    })
+                })
+                .filter(|&p| run.network().queries().object(w.wrap(p)) & 0xfc00 == 0xc400)
+                .count()
+        })
+        .unwrap();
+    gallery(&root, &run, m.set, trees, "forest", size);
+    gallery(
+        &root,
+        &run,
+        m.set,
+        Node { x: 28, y: 16 }, // Snow, bare rock and meadow meet below the summit.
+        "mountain",
+        size,
+    );
+    let spec = Mission::load(&root, 5).unwrap();
+    let mut m = Map::load(&root.join(spec.path())).unwrap();
+    let run = crate::logistics::campaign::Campaign::display_frontier(
+        &mut m.world,
+        &rules,
+        spec,
+        stock.clone(),
+    );
+    gallery(
+        &root,
+        &run,
+        m.set,
+        run.logistics().unwrap().depot().position,
+        "frontier",
+        size,
+    );
+    if let Some(path) = std::env::var_os("S2_SIEGE_SAVE") {
+        let save = Save::read(Path::new(&path)).unwrap();
+        let mut m = Map::load(&root.join(save.map())).unwrap();
+        let base = Replay::mission(
+            &mut m.world,
+            &rules,
+            save.mission_base(&root).unwrap().unwrap(),
+            stock,
+            1234,
+        )
+        .unwrap();
+        let mut run = save.resume(&base).unwrap();
+        let mut twin = Save::read(Path::new(&path)).unwrap().resume(&base).unwrap();
+        let port = run
+            .logistics()
+            .unwrap()
+            .buildings()
+            .find(|b| b.kind == BuildingKind::Harbor)
+            .unwrap()
+            .position;
+        gallery(&root, &run, m.set, port, "port", size);
+        let mut launched = None;
+        for _ in 0..1200 {
+            let now = run.simulation().ticks();
+            let c = run.campaign().unwrap();
+            if launched.is_none() {
+                if let Some((from, to, _, _)) = c.projectiles(now).next() {
+                    let at = Node {
+                        x: (from.x + to.x) / 2,
+                        y: (from.y + to.y) / 2,
+                    };
+                    gallery(&root, &run, m.set, at, "siege", size);
+                    launched = Some(now);
+                }
+            }
+            if c.diary().is_some() {
+                for r in [&mut run, &mut twin] {
+                    r.schedule(
+                        Stamp {
+                            tick: now + 1,
+                            sequence: 0,
+                        },
+                        Command::Campaign(Order::Continue),
+                    )
+                    .unwrap();
+                }
+            }
+            assert_eq!(run.step(), twin.step());
+            assert!(run.checkpoint() == twin.checkpoint());
+            if launched.is_some_and(|t| now >= t + 128) {
+                eprintln!("siege launch {launched:?}, matched to {}", now + 1);
+                return;
+            }
+        }
+        panic!("no complete siege flight in fixture");
+    }
+}
+
+#[test]
+#[ignore = "installed Gold map and menus"]
+fn visual_zoom_seams_and_bilingual_options() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&root, map.set)
+        .unwrap()
+        .with_visuals(&cozy());
+    let size = Resolution::ALL[3];
+    let mut scene = Renderer::with_resolution(&map.world, &gfx, size);
+    let mut camera = Camera::at(&map.world, Node::default()).with_resolution(size);
+    for zoom in Zoom::ALL.into_iter().chain(Zoom::ALL.into_iter().rev()) {
+        camera.zoom_at(&map.world, zoom, (313, 130));
+        for (x, y) in [(-7, -3), (7, 3), (0, 0)] {
+            camera.pan_screen(&map.world, x, y);
+            let mut cold = Renderer::with_resolution(&map.world, &gfx, size);
+            assert!(
+                scene.draw(camera, 4, 3) == cold.draw(camera, 4, 3),
+                "{zoom:?} {x} {y}"
+            );
+        }
+        let mut wrapped = camera;
+        wrapped.pan(&map.world, map.world.width() * 56, -map.world.height() * 28);
+        assert_eq!(wrapped, camera);
+    }
+    for lang in [Language::De, Language::En] {
+        let mut menu = Startup::localized(&root, lang).unwrap();
+        menu.options();
+        let before = menu.draw().to_vec();
+        menu.input(Some((320, 240)), true, false);
+        assert_eq!(
+            menu.input(Some((320, 240)), false, false),
+            Some(StartAction::VisualStyle)
+        );
+        menu.set_visual_profile(VisualProfile::Cozy);
+        menu.input(None, false, false);
+        assert_ne!(before, menu.draw());
+        assert_eq!(lang, menu.language());
+        capture(lang, Resolution::VGA, "cozy-options", menu.draw());
+    }
+}
+
+#[test]
+#[ignore = "three paired 100k continuations with installed data"]
+fn visual_cross_profile_100k() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    const TIMBER: &str = "DATA/MAPS/MISS200.WLD";
+    const OAK: Node = Node { x: 28, y: 37 };
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    for (path, scenario) in [
+        (TIMBER, Scenario::Settlement),
+        (ECONOMY_MAP, Scenario::Economy),
+        ("DATA/MAPS4/KARTE01.WLD", Scenario::Settlement),
+    ] {
+        let gold = Graphics::load(&root, 0).unwrap();
+        let pack = Graphics::load(&root, 0).unwrap().with_visuals(&cozy());
+        let mut first = Map::load(&root.join(path)).unwrap();
+        let mut second = Map::load(&root.join(path)).unwrap();
+        assert_eq!(first.set, 0);
+        fn make<'a>(
+            m: &'a mut Map,
+            g: &'a Graphics,
+            root: &Path,
+            path: &str,
+            stock: &GoldStart,
+            scenario: Scenario,
+        ) -> Replay<'a> {
+            if path == TIMBER {
+                // In-memory growth control. Rewind just the stage of an
+                // actual oak, retaining its family, phase and position.
+                let at = (OAK.y * m.world.width() + OAK.x) as usize;
+                m.world.plane_mut(crate::world::Layer::ObjectLow)[at] &= !0x30;
+            }
+            if scenario == Scenario::Economy || path == TIMBER {
+                let mut run = Replay::with_hq(
+                    &mut m.world,
+                    g.rules(),
+                    m.start.unwrap(),
+                    stock.clone(),
+                    1234,
+                )
+                .unwrap();
+                if path == TIMBER {
+                    schedule_timber(&mut run).unwrap();
+                } else {
+                    schedule_economy(&mut run).unwrap();
+                }
+                run
+            } else {
+                let mut f = FreeConfig::default();
+                f.reset_roster(4);
+                f.explore = false;
+                Replay::mission(
+                    &mut m.world,
+                    g.rules(),
+                    f.mission(root, path).unwrap(),
+                    stock.clone(),
+                    1234,
+                )
+                .unwrap()
+            }
+        }
+        let mut a = make(&mut first, &gold, &root, path, &stock, scenario);
+        let mut b = make(&mut second, &pack, &root, path, &stock, scenario);
+        let flags = FlagSprites::load(&root, 0).unwrap();
+        let size = Resolution::ALL[3];
+        let workers = Workers::load(&root, &gold, &flags).unwrap();
+        let mut de = Interface::with_resolution(
+            InterfaceArt::localized(&root, &gold, Language::De).unwrap(),
+            size,
+        );
+        let mut en = Interface::with_resolution(
+            InterfaceArt::localized(&root, &pack, Language::En).unwrap(),
+            size,
+        );
+        let mut left = Renderer::with_resolution(a.world(), &gold, size);
+        let mut right = Renderer::with_resolution(b.world(), &pack, size);
+        let mut cam =
+            Camera::at(a.world(), a.logistics().unwrap().depot().position).with_resolution(size);
+        let save = |r: &Replay| Save::capture(r, path, scenario).unwrap().encode().unwrap();
+        use crate::logistics::campaign::evaluation::DecisionLog;
+        let mut log_a = DecisionLog::new(4);
+        let mut log_b = DecisionLog::new(4);
+        let mut scale = UiScale::Auto;
+        for tick in 1..=100_000 {
+            assert_eq!(log_a.observing(|| a.step()), log_b.observing(|| b.step()));
+            assert_eq!(a.simulation(), b.simulation());
+            assert_eq!(a.network().state.objects, b.network().state.objects);
+            assert_eq!(
+                a.logistics().unwrap().economy(),
+                b.logistics().unwrap().economy()
+            );
+            let economy = a.logistics().unwrap();
+            assert_eq!(
+                economy.production_stats(),
+                b.logistics().unwrap().production_stats()
+            );
+            if path == TIMBER && matches!(tick, 75 | 76 | 588 | 1100) {
+                let stage = match tick {
+                    75 => 0,
+                    76 => 1,
+                    588 => 2,
+                    _ => 3,
+                };
+                assert_eq!(
+                    a.network().queries().object(OAK) & 0xfff8,
+                    0xc480 + 16 * stage
+                );
+            }
+            if tick % 5000 != 0 {
+                continue;
+            }
+            cam = cam.with_zoom(Zoom::ALL[(tick / 5000) % 6]);
+            scale = scale.next();
+            de.set_ui_scale(scale);
+            en.set_ui_scale(scale);
+            for (dx, dy) in [(0, 0), (-11, 9), (11, -9)] {
+                cam.pan_screen(a.world(), dx, dy);
+                let one = left
+                    .draw_live_indexed(cam, 1, &a, (&flags, &workers), &de, || None)
+                    .into_rgb();
+                let two = right
+                    .draw_live_indexed(cam, 1, &b, (&flags, &workers), &en, || None)
+                    .into_rgb();
+                assert!(one != two);
+                let mut cold = Renderer::with_resolution(b.world(), &pack, size);
+                assert!(two == cold.draw_play(cam, 1, &b, &flags, &workers, &en));
+            }
+            let events = log_a.compare(&log_b);
+            assert!(a.checkpoint() == b.checkpoint());
+            let bytes = save(&a);
+            assert!(bytes == save(&b));
+            if tick == 50000 {
+                a = Save::decode(&save(&b)).unwrap().resume(&a).unwrap();
+                b = Save::decode(&bytes).unwrap().resume(&b).unwrap();
+                left = Renderer::with_resolution(a.world(), &gold, size);
+                right = Renderer::with_resolution(b.world(), &pack, size);
+            }
+            if tick == 100000 {
+                let econ = b.logistics().unwrap().economy();
+                eprintln!(
+                    "{path} save CRC32 {:08x} events={events} felled={} sawn={} rival buildings={:?}",
+                    crc32fast::hash(&bytes),
+                    econ.felled,
+                    econ.sawn,
+                    b.campaign()
+                        .into_iter()
+                        .flat_map(|c| c.opponents())
+                        .map(|l| l.buildings().count())
+                        .collect::<Vec<_>>()
+                );
+                if path == TIMBER {
+                    assert!(econ.felled > 0 && econ.sawn > 0);
+                } else if scenario == Scenario::Economy {
+                    assert!(econ.built > 0 && econ.boards_used > 0);
+                } else {
+                    assert!(b
+                        .campaign()
+                        .unwrap()
+                        .opponents()
+                        .any(|l| l.buildings().count() > 1));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "installed Roman I and Cozy reference artwork"]
+fn visual_flower_faces_above_and_left_of_hq() {
+    use crate::world::{Direction, Layer, Queries, WorldRules};
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let path = root.join(Mission::load(&root, 1).unwrap().path());
+    let original = Map::load(&path).unwrap().world;
+    let mut plain = Map::load(&path).unwrap().world;
+    let rules = WorldRules::load(&root).unwrap();
+    let gfx = Graphics::load(&root, 0).unwrap().with_visuals(&cozy());
+    let size = Resolution::ALL[3];
+    let flag = Node { x: 33, y: 39 };
+    let cam = Camera::at(&original, flag).with_resolution(size);
+    let render = |w: &crate::world::World| {
+        let mut scene = Renderer::with_resolution(w, &gfx, size);
+        scene.draw(cam, 0, 0);
+        scene.terrain.ink
+    };
+    let painted = render(&original);
+
+    // In a disposable control only, substitute the first ordinary meadow
+    // on one plane at a time. Leave the opposite face and flag bits alone.
+    for (layer, opposite, node, cx, cy) in [
+        (Layer::Lower, Layer::Right, Node { x: 30, y: 37 }, 259, 190),
+        (Layer::Right, Layer::Lower, Node { x: 32, y: 36 }, 371, 159),
+    ] {
+        let raw = plain.get(layer, node);
+        assert_eq!(raw & 63, 15);
+        assert_eq!(plain.get(opposite, node) & 63, 9);
+        let index = (node.y * plain.width() + node.x) as usize;
+        plain.plane_mut(layer)[index] = (raw & !63) | 8;
+        let control = render(&plain);
+        let mut changes = 0;
+        for (i, (a, b)) in painted.iter().zip(control).enumerate() {
+            if *a != b {
+                let (x, y) = (i as i32 % size.w, i as i32 / size.w);
+                assert!(
+                    (x - cx).abs() <= 30 && (y - cy).abs() <= 30,
+                    "leaked into surroundings at {x},{y}"
+                );
+                changes += 1;
+            }
+        }
+        assert!(changes > 10, "{layer:?} at {node:?} lost its flowers");
+        let a = Queries::new(&original, &rules);
+        let b = Queries::new(&plain, &rules);
+        for n in std::iter::once(node).chain(Direction::ALL.map(|d| original.neighbour(node, d))) {
+            assert_eq!(a.site(n), b.site(n));
+            assert_eq!(a.terrain(n), b.terrain(n));
+            assert_eq!(a.terrain(n).fertile(), b.terrain(n).fertile());
+            for d in Direction::ALL {
+                assert_eq!(a.terrain(n).edge(d), b.terrain(n).edge(d));
+            }
+        }
+        plain.plane_mut(layer)[index] = raw;
+    }
+}

@@ -610,6 +610,7 @@ impl Desk<'_> {
                 let col = x + span.x + i as i32;
                 if r.contains((col, row)) && self.dst.size.contains((col, row)) {
                     let offset = row as usize * self.dst.stride() + col as usize;
+                    self.dst.cover(offset, 1);
                     self.dst[offset] = if (128..=130).contains(&pixel) {
                         color + (pixel - 128)
                     } else {

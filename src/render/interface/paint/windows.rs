@@ -204,8 +204,8 @@ impl<'a> Desk<'a> {
                     let scale = 1 << zoom;
                     let area = m.area.offset(11, 21, w - 22, h - 32);
                     let size = Resolution {
-                        w: area.2 / scale,
-                        h: area.3 / scale,
+                        w: (area.2 + scale - 1) / scale,
+                        h: (area.3 + scale - 1) / scale,
                     };
                     let mut view =
                         crate::render::Renderer::with_resolution(run.world(), self.gfx, size);
@@ -215,9 +215,14 @@ impl<'a> Desk<'a> {
                     let stride = self.dst.stride();
                     for dy in 0..area.3 {
                         let dest = (area.1 + dy) as usize * stride + area.0 as usize;
+                        self.dst.cover(dest, area.2 as usize);
                         for dx in 0..area.2 {
-                            self.dst[dest + dx as usize] =
-                                view.indexed[((dy / scale) * size.w + dx / scale) as usize];
+                            let at = dest + dx as usize;
+                            let src = ((dy / scale) * size.w + dx / scale) as usize;
+                            self.dst[at] = view.indexed[src];
+                            if !self.dst.ink.is_empty() {
+                                self.dst.ink[at] = view.indexed.ink[src];
+                            }
                         }
                     }
                 }

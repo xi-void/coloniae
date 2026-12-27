@@ -4,7 +4,8 @@
 [M014 movement and logistics](M014_VERIFICATION.md) is complete.
 [M013](M013_VERIFICATION.md) campaign acceptance and outstanding presentation
 checks continue independently, including [shipping](M013_SEAFARING_VERIFICATION.md).
-[AI development](#upcoming-vanilla-work) precedes [optional extensions](#future-extension-work).
+[M016.1](M016_1_VERIFICATION.md) is complete. Prioritize the [visual overhaul](#visual-overhaul),
+then [M016.2 through M016.9](#upcoming-vanilla-work), then [general extensions](#future-extension-work).
 
 | Priority | What counts as complete |
 |---|---|
@@ -357,6 +358,22 @@ and [initial physical runs](M015_6_FRAME_TIMES.csv). The follow-up
 [renderer](M015_6_RENDERING_PROFILE.md) and records [paired X270 runs](M015_6_RENDERING_BENCHMARKS.csv).
 Manual camera and motion review remains open.
 
+## Visual overhaul
+
+M017 interrupts the AI sequence after M016.1. Preserve the original
+presentation by default and test the same saves with optional artwork.
+The [installation inventory](M017_1_ASSET_INDEPENDENCE.md) tracks the
+remaining dependencies. Numbered historical reports keep their original scope.
+
+| Stage | Work and evidence |
+|---|---|
+| M017.1 · Visual extension infrastructure and Cozy presentation profile | [Schema 1](M017_1_VISUAL_ARCHITECTURE.md), [artist workflow](M017_1_COZY_PROFILE.md), selectable Greenland meadow and blossom tree, [comparisons and verification](M017_1_VERIFICATION.md). |
+| M017.1b · Full-color layers and high-density artwork | [Premultiplied rendering](M017_1_VISUAL_ARCHITECTURE.md), [animation sheets, masks and four illustrated meadows](M017_1_COZY_PROFILE.md), [terrain identity audit](M017_1_VERIFICATION.md#greenland-material-audit), [fixed-input comparisons and X270 results](M017_1_VERIFICATION.md#m0171b--full-color-follow-up). |
+| M017.2 · Terrain, palettes, lighting and ground textures | Expand material coverage, transitions and shade ramps. Test seams, relief, fog and cycling against fixed views. |
+| M017.3 · Vegetation, granite, environmental decorations and water | Cover state variants, independent shadows and environmental motion. Check depletion, growth and felling ticks. |
+| M017.4 · Buildings, workers, professions and animations | Bind cosmetic frames to authoritative events. Check doors, progress, carried loads, player masks, military cues and occlusion. |
+| M017.5 · Civilization-specific interface themes | Extend the existing theme roles for the existing nations. Check both languages, UI scale, picking and Gold fallback. |
+
 ## Upcoming vanilla work
 
 ### M016 · AI development, economic planning and expansion
@@ -381,7 +398,7 @@ all 16 cases at 25k and 100k on three seeds, selected 250k continuations,
 repeatable non-timing CSV, save/resume equality, legal human secession
 and zero AI treaty changes during allied bombardment and extended play.
 
-#### Planned stages after M016.1
+#### Planned stages after M017.5
 
 These are proposed review gates. No replacement planner has been enabled.
 Keep the order below. Put the smallest common observation, validation and
@@ -392,7 +409,7 @@ may supply a legitimate scenario start to isolate a later stage.
 
 | Stage and prerequisites | Separate exit test |
 |---|---|
-| M016.2 · Siting and expansion, after .1 | On each of the three seeds, the workable timber control must saw new boards by 25k. A blocked site must yield to a second feasible project. On a constrained pass fixture gain staffed usable land without occupying the only viable large plot with a small house. Reject every illegal foundation. Hidden-state twins must issue identical new placement orders. Count visits and bound them per tick. |
+| M016.2 · Siting and expansion, after M017.5 | On each of the three seeds, the workable timber control must saw new boards by 25k. A blocked site must yield to a second feasible project. On a constrained pass fixture gain staffed usable land without occupying the only viable large plot with a small house. Reject every illegal foundation. Hidden-state twins must issue identical new placement orders. Count visits and bound them per tick. |
 | M016.3 · Roads and logistics, after .2 | Replay all 56 corridor cells. Match or beat unsplit bulk completion on each staffed control and report single-load latency and staffing costs. Demonstrate a useful parallel path, depot access without the HQ and recovery after a cut with no lost, duplicated or teleported goods. An unchanged impossible link must not trigger repeated full searches. |
 | M016.4 · Production and capacity, after .3 | Separate a cut route, missing tool, exhausted source and genuine capacity limit in four matched fixtures. Each feasible shortage must return to positive deliveries and output by 100k. A stalled producer must not induce duplicate factories. Show positive board and meal increments in each of the last two 25k windows of a sustainable economy. |
 | M016.5 · Survey and extraction, after .4 | On each viable mining fixture, record a physical survey, sign, legal mine and delivered ore by 100k. After exhaustion deliver from a second discovered deposit by 250k. Hidden ore changes may not change pre-survey orders. An ore-free map must stop repeating failed searches until new evidence appears. |
@@ -409,15 +426,15 @@ seat. The gates are test targets, never gameplay deadlines or bonuses.
 
 ## Future extension work
 
-M017–M020 follow M016 verification. The [modding architecture](MODDING_ARCHITECTURE.md)
+M018–M021 follow M016.9 verification. The former general stages M017–M020 move forward one number. The [modding architecture](MODDING_ARCHITECTURE.md)
 remains a proposal. Each stage preserves the default Gold profile, original
 asset adapters, native save compatibility and independent vanilla regressions.
 
 | Stage | Scope and exit evidence |
 |---|---|
-| M017 · Modding infrastructure and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaced IDs, explicit profiles, dependency resolution, stable load order, explicit patches and configurable content catalogs frozen per session. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
-| M018 · Economy, gameplay and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the existing native save foundation. |
-| M019 · Maps and scenarios | Test larger native worlds, campaign extensions, new scenario definitions, objectives and custom declarative events across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
-| M020 · Optional scripting evaluation | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, deterministic execution, resource limits, save compatibility, replay and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
+| M018 · Modding infrastructure and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaced IDs, explicit profiles, dependency resolution, stable load order, explicit patches and configurable content catalogs frozen per session. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
+| M019 · Economy, gameplay and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the existing native save foundation. |
+| M020 · Maps and scenarios | Test larger native worlds, campaign extensions, new scenario definitions, objectives and custom declarative events across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
+| M021 · Optional scripting evaluation | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, deterministic execution, resource limits, save compatibility, replay and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
 
 Use the [RttR comparison](RTTR_COMPARISON.md) for experiments and bottleneck hypotheses. Keep upstream balance and optional extensions out of the default rule set.

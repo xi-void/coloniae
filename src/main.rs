@@ -319,6 +319,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut chapter = None;
     let mut silent = false;
     let mut display = display::Options::default();
+    let mut profile = settlers2_rs::assets::VisualProfile::default();
     let mut roads = false;
     let mut hq = false;
     let mut demo = false;
@@ -334,6 +335,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         .ok_or("--load requires a native save file")?
                         .into(),
                 )
+            }
+            Some("--visual-profile") => {
+                profile = args
+                    .next()
+                    .and_then(|s| s.into_string().ok())
+                    .ok_or("expected gold or cozy")?
+                    .parse()?;
+            }
+            Some("--visual-pack") => {
+                display.pack = Some(args.next().ok_or("expected a pack directory")?.into())
             }
             Some("--fullscreen") => display.fullscreen = Some(true),
             Some("--windowed") => display.fullscreen = Some(false),
@@ -394,7 +405,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
+                println!("settlers2-rs [--visual-profile gold|cozy] [--visual-pack DIR] [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
                 With no mode, open the Gold menu. --viewer or a map alone opens the terrain viewer.\n\
                 --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
                 --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720|1920x1080 sets the game framebuffer.\n\
@@ -461,6 +472,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if chapter.is_some() && map_file.is_some() {
         return Err("campaign chooses its own map".into());
     }
+    display.select(profile)?;
     if modes == 0 && map_file.is_none() {
         let mut audio = Audio::new(&root, silent);
         let mut video = Video::new(audio.display(), display);
@@ -602,7 +614,8 @@ fn session(
         inspect_node(&path, world, &rules, node);
         return Ok(Exit::Quit);
     }
-    let mut gfx = Graphics::load(root, map.set)?;
+    let visuals = video.overrides.visuals.clone();
+    let mut gfx = Graphics::load(root, map.set)?.with_visuals(&visuals);
     let start = map.start.unwrap_or(Node {
         x: world.width() / 2,
         y: world.height() / 2,
@@ -1101,7 +1114,7 @@ fn session(
                                 replacement = candidate.prepared;
                                 replay = replacement.take().expect("new candidate");
                                 world = replay.world();
-                                gfx = candidate.graphics;
+                                gfx = candidate.graphics.with_visuals(&visuals);
                                 scene = Renderer::with_resolution(world, &gfx, size);
                                 files = candidate.files;
                                 sprites = Some(candidate.sprites);

@@ -113,14 +113,28 @@ impl Layout {
         };
         let mut layer = layer.borrow_mut();
         layer.coverage.fill(0);
+        if !dst.ink.is_empty() {
+            let len = layer.len();
+            layer.shadow = dst.shadow;
+            layer.ink.resize(len, 0);
+            layer.ink.fill(0);
+        } else {
+            layer.ink.clear();
+        }
         draw(&mut layer);
         // Keep all 256 palette indices available. Skip long transparent
         // intervals without sampling or reducing the underlying world.
+        self.copy_layer(dst.stride(), &mut dst.pixels, &layer.pixels, &layer);
+        if !dst.ink.is_empty() {
+            self.copy_layer(dst.stride(), &mut dst.ink, &layer.ink, &layer);
+        }
+    }
+
+    fn copy_layer<T: Copy>(&self, pitch: usize, dest: &mut [T], source: &[T], layer: &Surface) {
         let stride = layer.stride();
-        let pitch = dst.stride();
-        for (row, &y) in dst.chunks_exact_mut(pitch).zip(&self.rows) {
+        for (row, &y) in dest.chunks_exact_mut(pitch).zip(&self.rows) {
             let start = y * stride;
-            let src = &layer[start..start + stride];
+            let src = &source[start..start + stride];
             let mask = &layer.coverage[start..start + stride];
             for (block, edges) in mask.chunks(BLOCK).zip(self.block_edges.windows(2)) {
                 if block == [0; BLOCK] {

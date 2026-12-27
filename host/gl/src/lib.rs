@@ -71,6 +71,7 @@ api! { Gl, "libOpenGL.so.0",
     glBindVertexArray(u32);
     glGenTextures(i32,*mut u32);
     glBindTexture(u32,u32);
+    glActiveTexture(u32);
     glTexParameteri(u32,u32,i32);
     glTexImage2D(u32,i32,i32,i32,i32,i32,u32,u32,*const c_void);
     glTexSubImage2D(u32,i32,i32,i32,i32,i32,u32,u32,*const c_void);
@@ -95,20 +96,27 @@ void main() {
 const FRAGMENT: &CStr = c"#version 330 core
 uniform sampler2D frame;
 uniform ivec4 view;
-uniform bool indexed;
+uniform int indexed;
 uniform uvec4 palette[64];
+uniform sampler2D artist;
 out vec4 color;
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     ivec2 p = ivec2(pixel.x - view.x, view.y - 1 - pixel.y);
     color = vec4(0, 0, 0, 1);
     if (all(greaterThanEqual(p, ivec2(0))) && all(lessThan(p, view.zw))) {
-        ivec2 texel = (2 * p + 1) * textureSize(frame, 0) / (2 * view.zw);
+        ivec2 extent = textureSize(frame, 0);
+        ivec2 texel = (2 * p + 1) * extent / (2 * view.zw);
         vec3 sample_rgb = texelFetch(frame, texel, 0).rgb;
-        if (indexed) {
+        if (indexed != 0) {
             int id = int(sample_rgb.r * 255.0 + 0.5);
             uint rgb = palette[id / 4][id % 4];
-            sample_rgb = vec3((rgb >> 16u) & 255u, (rgb >> 8u) & 255u, rgb & 255u) / 255.0;
+            uvec3 base = uvec3((rgb >> 16u) & 255u, (rgb >> 8u) & 255u, rgb & 255u);
+            if (indexed == 2) {
+                uvec4 ink = uvec4(texelFetch(artist, texel, 0) * 255.0 + 0.5);
+                base = ink.rgb + (base * (255u - ink.a) + 127u) / 255u;
+            }
+            sample_rgb = vec3(base) / 255.0;
         }
         color.rgb = sample_rgb;
     }
@@ -123,6 +131,8 @@ const BYTE: u32 = 0x1401;
 pub enum Pixels<'a> {
     Rgb(&'a [u32]),
     Indexed(&'a [u8], &'a [u32; 256]),
+    /// R8 indices beneath a premultiplied AARRGGBB texture.
+    Layered(&'a [u8], &'a [u32; 256], &'a [u32]),
 }
 
 pub struct Presenter {
@@ -134,6 +144,7 @@ pub struct Presenter {
     view: i32,
     indexed: i32,
     palette: i32,
+    artist_size: (usize, usize),
     storage: (usize, usize, u32),
     renderer: String,
     timers: Vec<u32>,
@@ -168,6 +179,7 @@ impl Presenter {
                 view: -1,
                 indexed: -1,
                 palette: -1,
+                artist_size: (0, 0),
                 storage: (0, 0, 0),
                 renderer: String::new(),
                 timers: Vec::new(),
@@ -239,19 +251,31 @@ impl Presenter {
             out.view = (g.glGetUniformLocation)(program, c"view".as_ptr());
             out.indexed = (g.glGetUniformLocation)(program, c"indexed".as_ptr());
             out.palette = (g.glGetUniformLocation)(program, c"palette[0]".as_ptr());
+            let artist = (g.glGetUniformLocation)(program, c"artist".as_ptr());
+            (g.glUniform1i)(artist, 1);
             // Indexed rows (including 854 pixels) have no trailing padding.
             (g.glPixelStorei)(0x0cf5, 1); // GL_UNPACK_ALIGNMENT
             let mut vao = 0;
             (g.glGenVertexArrays)(1, &mut vao);
             (g.glBindVertexArray)(vao);
-            let mut texture = 0;
-            (g.glGenTextures)(1, &mut texture);
-            (g.glBindTexture)(TEXTURE, texture);
-            for param in [0x2800, 0x2801] {
-                (g.glTexParameteri)(TEXTURE, param, 0x2600); // GL_NEAREST
+            // Immutable unit bindings in this private context. Unit zero is
+            // active on return. No RGBA storage is allocated for Gold.
+            for unit in [1, 0] {
+                (g.glActiveTexture)(0x84c0 + unit);
+                let mut texture = 0;
+                (g.glGenTextures)(1, &mut texture);
+                (g.glBindTexture)(TEXTURE, texture);
+                for param in [0x2800, 0x2801] {
+                    (g.glTexParameteri)(TEXTURE, param, 0x2600);
+                }
             }
             (g.glDisable)(0x0bd0); // GL_DITHER
-            if out.view < 0 || out.indexed < 0 || out.palette < 0 || (g.glGetError)() != 0 {
+            if out.view < 0
+                || out.indexed < 0
+                || out.palette < 0
+                || artist < 0
+                || (g.glGetError)() != 0
+            {
                 return Err("OpenGL presentation setup failed".into());
             }
             Ok(out)
@@ -318,13 +342,18 @@ impl Presenter {
         let (w, h) = source;
         let (len, ptr, storage, format, palette) = match pixels {
             Pixels::Rgb(rgb) => (rgb.len(), rgb.as_ptr().cast(), 0x8058, BGRA, None),
-            Pixels::Indexed(ids, colors) => {
+            Pixels::Indexed(ids, colors) | Pixels::Layered(ids, colors, _) => {
                 (ids.len(), ids.as_ptr().cast(), 0x8229, 0x1903, Some(colors))
             } // R8 / RED
         };
         if w == 0 || h == 0 || w > 16384 || h > 16384 || w * h != len {
             return false;
         }
+        let extra = match pixels {
+            Pixels::Layered(_, _, ink) if ink.len() == len => Some(ink),
+            Pixels::Layered(..) => return false,
+            _ => None,
+        };
         let (width, height) = (window.0 as i32, window.1 as i32);
         let (tw, th) = (extent.0 as i32, extent.1 as i32);
         let g = &self.gl;
@@ -340,9 +369,42 @@ impl Presenter {
             if let Some(&id) = timer {
                 (g.glBeginQuery)(TIME_ELAPSED, id);
             }
-            (g.glUniform1i)(self.indexed, i32::from(palette.is_some()));
+            (g.glUniform1i)(
+                self.indexed,
+                i32::from(palette.is_some()) + i32::from(extra.is_some()),
+            );
             if let Some(colors) = palette {
                 (g.glUniform4uiv)(self.palette, 64, colors.as_ptr());
+            }
+            if let Some(ink) = extra {
+                (g.glActiveTexture)(0x84c1);
+                if self.artist_size != (w, h) {
+                    (g.glTexImage2D)(
+                        TEXTURE,
+                        0,
+                        0x8058,
+                        w as i32,
+                        h as i32,
+                        0,
+                        BGRA,
+                        BYTE,
+                        ink.as_ptr().cast(),
+                    );
+                    self.artist_size = (w, h);
+                } else {
+                    (g.glTexSubImage2D)(
+                        TEXTURE,
+                        0,
+                        0,
+                        0,
+                        w as i32,
+                        h as i32,
+                        BGRA,
+                        BYTE,
+                        ink.as_ptr().cast(),
+                    );
+                }
+                (g.glActiveTexture)(0x84c0);
             }
             if self.storage != (w, h, format) {
                 (g.glTexImage2D)(

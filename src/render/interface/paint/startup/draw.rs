@@ -145,8 +145,8 @@ impl Startup {
                     let (w, h) = crate::render::Resolution::ALL[self.resolution].size();
                     d.label(format!("{w} x {h}").as_bytes(), area, false);
                 }
-                d.label(text(583), Rect(70, 250, 500, 20), false);
-                d.label(b"X11", Rect(170, 275, 300, 20), false);
+                d.label(text(583), Rect(70, 260, 500, 20), false);
+                d.label(b"X11", Rect(170, 285, 300, 20), false);
             }
             Resolution => heading(&mut d, 391, 20),
             Victory {
@@ -204,9 +204,18 @@ impl Startup {
                 continue;
             }
             let title;
-            let name = if matches!(action, Action::Scale | Action::Language) {
+            let name = if matches!(
+                action,
+                Action::Scale | Action::Language | Action::VisualStyle
+            ) {
                 let (label, value) = if action == Action::Language {
                     ("settings.language", art.language.name())
+                } else if action == Action::VisualStyle {
+                    let style: &[u8] = match self.profile {
+                        crate::assets::VisualProfile::Gold => b"Original",
+                        crate::assets::VisualProfile::Cozy => b"Cozy",
+                    };
+                    ("settings.visual_style", style)
                 } else {
                     ("settings.interface_scale", self.scale.label(art))
                 };

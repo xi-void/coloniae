@@ -544,3 +544,19 @@ these consequences and native restore.
 allied, including on rebind of an earlier native save. This can change
 which HQ the planner aims toward. No new command, wire field, reciprocal
 Roman bit or siege rule is introduced.
+
+## M017.1 · Optional Cozy artwork
+
+The revised roadmap authorizes one new launcher option and an explicitly
+selected visual pack. Original stays selected on a fresh launch. Cozy
+paints a repeating projected meadow, steppe and sand, with continuous
+light and independent masked shadows. M017.1b adds transparent colors,
+shared-node material weights, four separately painted Greenland meadows,
+face-local flower details and a new oak family with growth, animated
+blossom, petals, embedded shadows and scripted falling pictures. Variant
+and standing phase offsets depend only on the canonical node. Installed
+pictures remain for the minimap, depletion, stump and omitted roles. No
+input rules, occupancy, timing, event or save fields change. Compare the
+[paired continuations and images](M017_1_VERIFICATION.md). The [DOS
+review](ARCHAEOLOGY.md#m0171--color-and-placement-at-the-roman-camp)
+does not motivate a palette correction for Gold.

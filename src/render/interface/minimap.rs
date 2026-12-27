@@ -168,7 +168,9 @@ impl Minimap {
         let mut dot = |x: i32, y: i32| {
             let px = area.0 + (x - area.0).rem_euclid(area.2);
             let py = area.1 + (y - area.1).rem_euclid(area.3);
-            dst[py as usize * stride + px as usize] = color;
+            let i = py as usize * stride + px as usize;
+            dst.cover(i, 1);
+            dst[i] = color;
         };
         for u in x..x + w {
             dot(u, y);
@@ -243,6 +245,7 @@ impl Minimap {
         let stride = dst.stride();
         for (row, src) in picture.pixels.chunks_exact(w as usize).enumerate() {
             let offset = (y as usize + row) * stride + x as usize;
+            dst.cover(offset, src.len());
             dst[offset..offset + src.len()].copy_from_slice(src);
         }
     }
@@ -394,8 +397,15 @@ mod tests {
         net.survey(Node { x: 31, y: 0 }, 4);
         let run = Replay::prepared(net, economy, 1234);
         let map = Minimap::new(run.world());
-        let mut dst = Surface::new(Resolution::VGA, 0);
+        let mut dst = Surface::world(Resolution::VGA, Some(crate::assets::visual::shadow()));
+        dst.ink.fill(0xff123456);
         map.draw(&mut dst, Rect(0, 0, 144, 144), &run, &gfx);
+        assert_eq!(dst.ink[143 * dst.stride() + 143], 0);
+        assert_eq!(dst.ink[144], 0xff123456);
+        let mut scaled = Surface::layer(Resolution::VGA);
+        map.draw(&mut scaled, Rect(0, 0, 144, 144), &run, &gfx);
+        assert_eq!(scaled.coverage[143 * scaled.stride() + 143], 1);
+        assert_eq!(scaled.coverage[144], 0);
         assert_ne!(gfx.map_color(14, 40, 0), gfx.map_color(14, 64, 0));
         assert_eq!(dst[0], gfx.map_color(14, 40, 0));
     }

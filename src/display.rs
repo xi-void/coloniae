@@ -79,15 +79,39 @@ impl Default for Preferences {
 
 #[derive(Default)]
 pub struct Options {
+    pub visuals: settlers2_rs::assets::Visuals,
+    pub pack: Option<std::path::PathBuf>,
     pub fullscreen: Option<bool>,
     pub resolution: Option<usize>,
     pub scaling: Option<Scaling>,
 }
 
+impl Options {
+    pub fn select(&mut self, profile: settlers2_rs::assets::VisualProfile) -> Result<()> {
+        use settlers2_rs::assets::{VisualProfile, Visuals};
+        if profile == VisualProfile::Gold {
+            self.visuals = Visuals::default();
+            return Ok(());
+        }
+        let directory = if let Some(dir) = &self.pack {
+            dir.clone()
+        } else {
+            // Cargo development layout, independent of the working directory.
+            let exe = std::env::current_exe()?;
+            exe.ancestors()
+                .nth(3)
+                .ok_or("supply --visual-pack DIR")?
+                .join("visuals/cozy")
+        };
+        self.visuals = Visuals::load(profile, &directory)?;
+        Ok(())
+    }
+}
+
 pub struct Video {
     pub mode: usize,
     settings: Preferences,
-    overrides: Options,
+    pub overrides: Options,
     screen: Option<Screen>,
 }
 impl Video {
@@ -216,7 +240,7 @@ impl Screen {
         frame: settlers2_rs::render::IndexedFrame<'_>,
     ) -> minifb::Result<()> {
         let view = self.viewport();
-        let pixels = s2_gl_present::Pixels::Indexed(frame.indices, &frame.palette);
+        let pixels = frame.presentation();
         if self.output.present_gl(&mut self.window, view, pixels) {
             return Ok(());
         }

@@ -1,0 +1,372 @@
+//! Schema 1 resolves *only* artwork. No script, rule, map or save access.
+//! The private adapter translates Gold object states into named art roles.
+use super::{invalid, Result};
+use crate::world::Node;
+mod pixels;
+use pixels::Image;
+pub(crate) use pixels::{over, scale, shade, Level, Texture};
+use rustix::fs::{openat2, Mode, OFlags, ResolveFlags};
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::Read,
+    path::Path,
+    sync::Arc,
+};
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisualProfile {
+    #[default]
+    Gold,
+    Cozy,
+}
+
+impl std::str::FromStr for VisualProfile {
+    type Err = &'static str;
+    fn from_str(name: &str) -> std::result::Result<Self, Self::Err> {
+        match name {
+            "gold" => Ok(Self::Gold),
+            "cozy" => Ok(Self::Cozy),
+            _ => Err("expected --visual-profile gold or cozy"),
+        }
+    }
+}
+
+/// Frozen until the player makes another explicit choice in the launcher.
+#[derive(Clone, Default)]
+pub struct Visuals(Option<Arc<Pack>>);
+
+impl Visuals {
+    pub fn load(profile: VisualProfile, directory: &Path) -> Result<Self> {
+        match profile {
+            VisualProfile::Gold => Ok(Self::default()),
+            VisualProfile::Cozy => Pack::load(directory)
+                .map(|p| Self(Some(Arc::new(p))))
+                .map_err(|e| invalid(format!("Cozy pack {}: {e}", directory.display()))),
+        }
+    }
+
+    pub fn profile(&self) -> VisualProfile {
+        if self.0.is_some() {
+            VisualProfile::Cozy
+        } else {
+            VisualProfile::Gold
+        }
+    }
+
+    pub(super) fn for_set(&self, set: u8) -> Option<Arc<Pack>> {
+        self.0.clone().filter(|p| set == 0 && !p.empty())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    schema: u32,
+    id: String,
+    #[serde(default)]
+    resource: Vec<Resource>,
+    #[serde(default = "shadow")]
+    shadow: [u8; 4],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Resource {
+    id: String,
+    image: String,
+    anchor: Option<[i32; 2]>,
+    #[serde(default = "one")]
+    frames: usize,
+    #[serde(default = "one")]
+    variants: usize,
+    size: Option<[usize; 2]>,
+    density: Option<usize>,
+    span: Option<usize>,
+    underlay: Option<String>,
+    player_mask: Option<String>,
+    #[serde(default)]
+    embedded_shadow: bool,
+    light: Option<[u8; 3]>,
+}
+
+fn one() -> usize {
+    1
+}
+
+pub(crate) const WIDTH: usize = 224;
+pub(crate) const HEIGHT: usize = 112;
+const MAX_INPUT: usize = 16 * 1024 * 1024;
+const MAX_PIXELS: usize = 8 * 1024 * 1024;
+
+pub(crate) fn shadow() -> [u8; 4] {
+    [58, 49, 88, 98]
+}
+
+// A resource addresses a raw face in the selected texture set. The
+// gameplay Ground and the installed texture index are both many-to-one.
+pub(crate) const FLOWER_MEADOW: u8 = 0x0f;
+pub(crate) const GREENLAND: [(&str, u8); 8] = [
+    ("greenland.savannah", 0x00),
+    ("greenland.desert", 0x04),
+    ("greenland.sand", 0x07),
+    ("greenland.meadow1", 0x08),
+    ("greenland.meadow2", 0x09),
+    ("greenland.meadow3", 0x0a),
+    ("greenland.steppe", 0x0e),
+    ("greenland.flower_meadow", FLOWER_MEADOW),
+];
+
+fn terrain_id(name: &str) -> Option<u8> {
+    // Schema 1 originally called the first meadow "greenland.meadow".
+    let name = match name {
+        "greenland.meadow" => "greenland.meadow1",
+        other => other,
+    };
+    GREENLAND
+        .iter()
+        .find(|(role, _)| *role == name)
+        .map(|&(_, id)| id)
+}
+
+#[derive(Default)]
+pub(crate) struct Pack {
+    pub shadow: [u8; 4],
+    terrain: [Option<Arc<Texture>>; 16],
+    underlays: [Option<u8>; 16],
+    mature: Option<Strip>,
+    growing: Option<Strip>,
+    falling: Option<Strip>,
+    granite: Option<Strip>,
+}
+
+// Equivalent terrain declarations share both the six cached levels and
+// their blend identity. Sprite inputs are dropped as each strip completes.
+type Tiles<'a> = BTreeMap<(&'a str, usize, usize, [u8; 3], usize), Arc<Texture>>;
+
+struct Strip {
+    frames: usize,
+    variants: usize,
+    embedded_shadow: bool,
+    cells: Vec<Vec<Level>>,
+}
+
+impl Pack {
+    fn empty(&self) -> bool {
+        self.terrain.iter().all(Option::is_none)
+            && self.mature.is_none()
+            && self.growing.is_none()
+            && self.falling.is_none()
+            && self.granite.is_none()
+    }
+    pub fn ground(&self, ground: u8) -> Option<&Texture> {
+        self.terrain.get(usize::from(ground))?.as_deref()
+    }
+
+    /// Only the substrate participates in transitions. A detail layer
+    /// stays inside the face that selected it, even at a shared vertex.
+    pub fn detail(&self, face: u8) -> Option<&Texture> {
+        self.underlays.get(usize::from(face))?.as_ref()?;
+        self.ground(face)
+    }
+
+    pub fn base(&self, face: u8) -> Option<&Texture> {
+        self.ground(self.underlays.get(usize::from(face))?.unwrap_or(face))
+    }
+
+    /// The canonical node is identical for every wrapped copy. No mutable
+    /// phase, random stream, object ID allocation or animation clock.
+    pub fn sprite(
+        &self,
+        object: u16,
+        phase: u8,
+        node: Node,
+        zoom: usize,
+    ) -> Option<(&Level, bool)> {
+        let hash =
+            (node.x as u32).wrapping_mul(0x9e3779b9) ^ (node.y as u32).wrapping_mul(0x85ebca6b);
+        let (strip, frame) = if object & 0xffc0 == 0xc480 {
+            let stage = usize::from((object >> 4) & 3);
+            if object & 8 != 0 {
+                (self.falling.as_ref()?, stage)
+            } else if stage < 3 {
+                (self.growing.as_ref()?, stage)
+            } else {
+                let s = self.mature.as_ref()?;
+                let pose = (usize::from(object) + usize::from(phase) + (hash >> 24) as usize) & 7;
+                (s, pose * s.frames / 8)
+            }
+        } else if object & 0xff00 == 0xcd00 {
+            let amount = object & 7;
+            if !(1..=6).contains(&amount) {
+                return None;
+            }
+            (self.granite.as_ref()?, usize::from(amount - 1))
+        } else {
+            return None;
+        };
+        let row = (hash >> 12) as usize % strip.variants;
+        Some((
+            strip.cells.get(row * strip.frames + frame)?.get(zoom)?,
+            strip.embedded_shadow,
+        ))
+    }
+
+    fn load(dir: &Path) -> Result<Self> {
+        let root = File::from(rustix::fs::open(
+            dir,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
+            Mode::empty(),
+        )?);
+        let bytes = read(&root, "profile.toml", 16 * 1024)?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| invalid("expected UTF-8 manifest"))?;
+        let manifest: Manifest =
+            toml::from_str(text).map_err(|e| invalid(format!("profile.toml: {e}")))?;
+        if manifest.schema != 1 || manifest.id != "cozy" {
+            return Err(invalid(
+                "unsupported manifest version or id, expected schema 1 and id cozy",
+            ));
+        }
+        let mut ids = BTreeSet::new();
+        let mut tiles = Tiles::new();
+        let mut budget = MAX_PIXELS;
+        let mut pack = Self {
+            shadow: manifest.shadow,
+            ..Default::default()
+        };
+        for r in &manifest.resource {
+            if !ids.insert(&r.id) {
+                return Err(invalid(format!("conflicting resource {}", r.id)));
+            }
+            pack.install(&root, r, &mut budget, &mut tiles)
+                .map_err(|e| invalid(format!("{} ({}): {e}", r.id, r.image)))?;
+        }
+        for id in pack.underlays.iter().flatten() {
+            if pack.ground(*id).is_none() || pack.detail(*id).is_some() {
+                return Err(invalid(format!(
+                    "missing or layered underlay for face {id:#04x}"
+                )));
+            }
+        }
+        Ok(pack)
+    }
+    fn install<'a>(
+        &mut self,
+        root: &File,
+        r: &'a Resource,
+        budget: &mut usize,
+        tiles: &mut Tiles<'a>,
+    ) -> Result<()> {
+        let id = r.id.as_str();
+        let terrain = terrain_id(id);
+        let expected = match id {
+            _ if terrain.is_some() => 0,
+            "greenland.oak.mature" if (1..=8).contains(&r.frames) => r.frames,
+            "greenland.oak.mature" => return Err(invalid("expected 1–8 mature frames")),
+            "greenland.oak.growing" => 3,
+            "greenland.oak.falling" => 4,
+            "greenland.granite.spire" => 6,
+            _ => return Err(invalid("unknown visual resource")),
+        };
+        if !(1..=4).contains(&r.variants) || r.frames != expected.max(1) {
+            return Err(invalid(format!(
+                "expected {} frames and 1–4 variants",
+                expected.max(1)
+            )));
+        }
+        if let Some(face) = terrain {
+            if let Some(name) = &r.underlay {
+                let base = terrain_id(name)
+                    .ok_or_else(|| invalid(format!("unknown terrain underlay {name}")))?;
+                if base == FLOWER_MEADOW {
+                    return Err(invalid(
+                        "flower meadow cannot contribute to other faces as an underlay",
+                    ));
+                }
+                self.underlays[usize::from(face)] = Some(base);
+            }
+            let slot = &mut self.terrain[usize::from(face)];
+            if slot.is_some() {
+                return Err(invalid(format!("conflicting resource {id}")));
+            }
+            if r.anchor.is_some()
+                || r.player_mask.is_some()
+                || r.embedded_shadow
+                || r.size.is_some()
+            {
+                return Err(invalid("unexpected sprite fields on terrain"));
+            }
+            let key = (
+                r.image.as_str(),
+                r.density.unwrap_or(1),
+                r.variants,
+                r.light.unwrap_or([40, 34, 14]),
+                r.span.unwrap_or(1),
+            );
+            let tex = if let Some(tile) = tiles.get(&key) {
+                Arc::clone(tile)
+            } else {
+                let tile = Arc::new(Image::open(root, &r.image, budget)?.terrain(r, key.3)?);
+                tiles.insert(key, Arc::clone(&tile));
+                tile
+            };
+            *slot = Some(tex);
+        } else {
+            if r.span.is_some() || r.underlay.is_some() {
+                return Err(invalid("unexpected terrain fields on sprite"));
+            }
+            let source = Image::open(root, &r.image, budget)?;
+            let mask = r
+                .player_mask
+                .as_ref()
+                .map(|name| Image::open(root, name, budget))
+                .transpose()?;
+            let strip = source.frames(r, mask.as_ref())?;
+            match r.id.as_str() {
+                "greenland.oak.mature" => self.mature = Some(strip),
+                "greenland.oak.growing" => self.growing = Some(strip),
+                "greenland.oak.falling" => self.falling = Some(strip),
+                _ => self.granite = Some(strip),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn read(root: &File, name: &str, limit: usize) -> Result<Vec<u8>> {
+    if name.len() > 180
+        || name.split('/').any(|p| {
+            p.is_empty()
+                || p.starts_with('.')
+                || !p
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b))
+        })
+    {
+        return Err(invalid("expected a lowercase relative pack path"));
+    }
+    // Resolve atomically beneath the opened directory, even if a component
+    // is exchanged during loading. Never block waiting for a FIFO writer.
+    let fd = openat2(
+        root,
+        name,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
+        Mode::empty(),
+        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+    )
+    .map_err(|e| invalid(format!("{name}: {e}")))?;
+    let file = File::from(fd);
+    if !file.metadata()?.is_file() {
+        return Err(invalid("expected a regular file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(invalid(format!("{name} exceeds {limit} bytes")));
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests;

@@ -286,3 +286,34 @@ fn observe(run: &Replay) {
         record(l.depot.owner, |s| s.observe(l, c));
     }
 }
+
+/// Alternate two replays on one test thread without sharing observer data.
+/// Compare scheduled reviews, search counts, intents and ordered events.
+/// Timing samples depend on the host and never enter the comparison.
+pub(crate) struct DecisionLog(Vec<Metrics>);
+
+impl DecisionLog {
+    pub(crate) fn new(players: usize) -> Self {
+        Self((0..players).map(|_| Metrics::default()).collect())
+    }
+
+    pub(crate) fn observing<T>(&mut self, step: impl FnOnce() -> T) -> T {
+        assert!(PLAYERS.replace(std::mem::take(&mut self.0)).is_empty());
+        let result = step();
+        self.0 = PLAYERS.take();
+        result
+    }
+
+    pub(crate) fn compare(&self, other: &Self) -> usize {
+        assert_eq!(self.0.len(), other.0.len());
+        let mut events = 0;
+        for (a, b) in self.0.iter().zip(&other.0) {
+            assert_eq!(a.build.count, b.build.count);
+            assert_eq!(a.attack.count, b.attack.count);
+            assert_eq!(a.events, b.events);
+            assert!(bincode::serialize(a).unwrap() == bincode::serialize(b).unwrap());
+            events += a.events.len();
+        }
+        events
+    }
+}

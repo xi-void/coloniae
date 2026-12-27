@@ -6,6 +6,7 @@
 "common.change_name" = "Name ändern"
 "common.pause" = "Pause - P zum Fortsetzen"
 "common.unreachable" = "{name} - nicht erreichbar"
+"settings.visual_style" = "Grafikstil"
 "settings.language" = "Sprache"
 "settings.interface_scale" = "Oberflächengröße"
 "settings.auto" = "Automatisch"

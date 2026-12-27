@@ -21,6 +21,7 @@ pub(super) struct Desk<'a> {
 }
 
 fn dim_behind_diary(dst: &mut Surface, gfx: &Graphics) {
+    dst.shade_ink(0, dst.len());
     let dark = gfx.shadow.map(|v| gfx.shadow[usize::from(v)]);
     for pixel in dst.iter_mut() {
         *pixel = dark[usize::from(*pixel)];

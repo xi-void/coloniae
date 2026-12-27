@@ -2098,3 +2098,139 @@ Automatic artillery has a different target rule. No diplomacy write
 was found in impact or land recalculation. The [native policy](DEVIATIONS.md#m0161--permanent-computer-alliances)
 preserves friendly fire but excludes autonomous secession. No new DOS
 runtime comparison underwrites these static findings.
+
+## M017.1 · Color and placement at the Roman camp
+
+**Verified original behavior (static evidence).** See the texture, DAC,
+shape and shadow records above. `game/groundtab.cpp:36–50`,
+`game/mapview.cpp:549–777` and `asm/s2asm_obj03.asm:686–752,847–881`
+distinguish material lookup, edge stamping and fixed-point interpolation.
+The two WLD faces use six-bit ground IDs. Their material records give
+different ordered 8.8 coordinates. Flat samples select light 64.
+Otherwise the texture byte is looked up first and the interpolated light
+selects a row of GOU. The scanline code orders sides, steps signed
+values and walks toward the left. An edge wedge can replace a sample
+only where the adjacent texture strip is opaque. `game/objpics.cpp:21–74,104–135`
+and `game/mapview.cpp:1104–1170` select the standing, growing or falling
+picture independently from its shadow. The shadow maps the destination
+through a nearest-palette table made from scaled original CMAP values.
+Applying a display gamma before that search would change the index.
+
+**Native implementation.** `assets/graphics.rs` checks the material,
+edge, palette and shade records. It computes the shadow map before DAC
+expansion. For display each channel retains its upper six bits and
+replicates their top two bits into the bottom two. The two water ranges
+rotate in a frame copy. The CPU resolves indices to RGB and OpenGL
+fetches the same bytes from an unfiltered R8 texture with byte-aligned
+rows and integer pixel centers. Neither path applies DOSBox display
+adjustments. `render/raster.rs` uses integer barycentric weights and
+normalizes at the sampled native position. DOS scanline endpoint and
+increment rounding are still separate questions.
+
+**Observed original behavior.** Revisited the private lossless raw and
+rendered pair 0004 from the M015.5 disposable German DOSBox Staging
+session, 640 × 480. The recorded configuration used sharp, aspect auto,
+image adjustments on, brightness 45, contrast 65, gamma 0, digital
+contrast 0, saturation 0 and automatic black level. This is a comparison
+of existing frames, not a new synchronized DOS replay. SHA-256 values
+identify the inputs without distributing them.
+
+| Frame | SHA-256 |
+| --- | --- |
+| DOS raw | `d47c6830b5aa6490aee8f50f2c0b7b8d1e1dda3a002ede01db1d5d38b64cf0e1` |
+| DOS rendered | `40670406b6ce1f1f02a7af933894e0d359396ea59e722b670e6cdefc9e92b889` |
+| Native pre-change P6, VGA Roman gallery | `2ae547951ebfd8a28c08df76c7c17a94f2f7a8e2d0e557cf11ccb8b72d7004b4` |
+
+For each half-open rectangle in DOS coordinates use native x − 28 and
+the same y. This aligns the camp and deposit with the HQ-centered test
+camera. Average 0.2126 R + 0.7152 G + 0.0722 B directly on encoded bytes
+as a brightness statistic. These small regions include background.
+The last two columns count samples within one code value of raw DOS
+in **every** channel at the indicated horizontal offsets.
+
+| Region (x0,y0)–(x1,y1) | Raw | Rendered | Native | 28 px | 27 px |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Meadow (341,43)–(469,92) | 99.5 | 86.2 | 99.1 | 48.29% | 79.89% |
+| Meadow (399,258)–(507,311) | 114.8 | 101.4 | 114.7 | 42.91% | 77.90% |
+| Tent (306,213)–(343,234) | 165.4 | 155.0 | 165.4 | 96.27% | 37.07% |
+| Rock (535,245)–(565,282) | 114.2 | 101.1 | 114.0 | 87.66% | 40.63% |
+| Shadow (552,285)–(581,294) | 101.5 | 88.2 | 101.2 | 90.42% | 42.53% |
+
+**Inferred behavior.** Raw, rendered and native mean RGB in the tent
+region are (159.2,167.6,162.3), (143.7,157.0,168.7) and
+(159.4,167.5,162.4). The rendered image is darker and bluer there.
+Rock red likewise goes from 112.8 raw to 97.1 rendered, against 112.7
+native. The first meadow green is 116.7 raw, 102.6 rendered and 116.3
+native. The observed display path explains much of the apparent shift
+in these areas. No evidence here warrants a global brightness, tint,
+shadow or DAC change.
+
+**Unresolved uncertainty.** Across integer offsets 26 through 30 the two
+meadow patches prefer 27 while static sprites prefer 28. This is evidence
+of local horizontal sampling disagreement at native scale. It does not
+identify a unique arithmetic defect. The original tick, subphase and exact
+camera origin are unknown. Isolate both face orientations on flat and
+sloping ground with a controlled camera, compare first and last covered
+pixels and signed UV increments, then retest blends before changing Gold.
+No reference digest was regenerated.
+
+**Verified original behavior for replacement roles.** The editor path
+in `game/terrain.cpp:1372–1373` creates two granite families with sizes
+one through six. The picture and shadow selectors in
+`game/objpics.cpp:71–72,132–133` use the same size within each family.
+The installed Roman I start contains both families and includes full
+deposits. Native quarry work in `logistics/fields.rs` removes the object
+when its last unit leaves. A six-cell independent strip therefore maps
+remaining amounts 1…6 to cells 0…5. Empty and invalid amounts have no
+override. This interpretation touches neither the installed lookup nor
+the stone yield.
+
+### M017.1b · State selection versus artwork density
+
+**Verified original behavior.** Rechecked `game/objpics.cpp:21,46–59`
+and `game/mapview.cpp:1104–1170` alongside the original shadow
+selection. The falling bit takes precedence over standing animation.
+A standing mature tree uses the object phase plus animation phase modulo
+eight. An optional low-memory shortcut pairs adjacent standing poses.
+Younger stages select three different growth records. Ground records
+0, 4, 7, 8–10, 14 and 15 in `game/groundtab.cpp:36–51` identify the
+visual bindings in the Greenland study. The apparent similarity of the
+two dry textures does not make their terrain rules interchangeable.
+
+**Verified native behavior.** The object adapter uses the same stage
+bits. The existing chop program validator expects four falling events.
+`logistics/forestry.rs` applies them before replacing a tree by the
+stump and producing cargo. Neither PNG dimensions nor pose count is an
+input to that sequence. The native animation sample is the low three
+bits of the current simulation tick.
+
+**Intentional engineering deviation.** The optional adapter adds a
+wrapped-node variant and phase offset for independent foliage. It uses
+different palettes, opacity, projected sampling and material weights.
+The [image study](M017_1_VERIFICATION.md#m0171b--full-color-follow-up)
+isolates losses in the prototype and the subsequent renderer changes.
+There is no new matched DOS raster claim or change to Gold mechanics.
+
+### M017.1b · Greenland material identity
+
+**Verified original behavior.** The three sets in
+`game/groundtab.cpp:35–60` expose separate records for the four meadow
+surfaces. In all three, 0x08, 0x09, 0x0A and 0x0F have meadow semantics
+and select texture records 6, 7, 8 and 15 respectively. The two dry
+surfaces, 0x04 and 0x07, share record 14 but have distinct categories.
+The source describes 0x07 as unnamed. “Sand” and the German meadow
+names in the artist guide are descriptive pack names. Neither the edge
+category nor the installed texture record uniquely identifies a surface.
+
+**Observed installed data.** The German Roman I map has 83 flower
+triangles across both planes. At (30,37) the lower face has raw ID 15
+and the right face 9. At (32,36) the opposite arrangement occurs. At
+(32,35) both faces are flowers. These patches coincide with the flowers
+in the fixed native Gold view. No new DOS capture is claimed for this
+check. See the [map census](M017_1_VERIFICATION.md#greenland-material-audit).
+
+**Intentional engineering deviation.** Use separate Greenland resource
+keys for those faces, with full-color art over an optional grass base.
+Keep the installed lookup of each plane on the other two sets. The
+flowers are terrain detail, independent of plantable trees, decoration
+words and resource deposits.

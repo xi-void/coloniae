@@ -70,7 +70,14 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
     let size = scene_size();
     let mut output = output::Output::new(window);
     output.set_fullscreen(true);
-    let gfx = Graphics::load(root, set).unwrap();
+    let profile = std::env::var("S2_BENCH_VISUAL")
+        .unwrap_or_else(|_| "gold".into())
+        .parse()
+        .unwrap();
+    let start = std::time::Instant::now();
+    let visuals = crate::assets::Visuals::load(profile, Path::new("visuals/cozy")).unwrap();
+    eprintln!("VISUAL {profile:?} {:?}", start.elapsed());
+    let gfx = Graphics::load(root, set).unwrap().with_visuals(&visuals);
     let flags = FlagSprites::load(root, set).unwrap();
     let workers = Workers::load(root, &gfx, &flags).unwrap();
 
@@ -247,11 +254,7 @@ fn bench(root: &Path, case: &str, run: &Replay, set: u8, at: Node, window: &mut 
             );
             let b = Instant::now();
             let cpu_submit = sample();
-            let c = if output.present_gl(
-                window,
-                view,
-                Pixels::Indexed(frame.indices, &frame.palette),
-            ) {
+            let c = if output.present_gl(window, view, frame.presentation()) {
                 b
             } else {
                 let pixels = presenter.scale(view, frame.into_rgb());
@@ -657,6 +660,11 @@ fn gl_pixels() {
                 })
                 .collect();
             let ids: Vec<_> = (0..sw * sh).map(|i| i as u8).collect();
+            let ink: Vec<u32> = src
+                .iter()
+                .zip(&ids)
+                .map(|(&c, &id)| crate::assets::visual::scale(0xff000000 | c, u32::from(id)))
+                .collect();
             let palette = std::array::from_fn(|i| (i as u32 * 0x397b17) & 0xffffff);
             let mut rotated = palette;
             rotated[240..248].rotate_left(1);
@@ -667,10 +675,21 @@ fn gl_pixels() {
                     Pixels::Rgb(&src),
                     Pixels::Indexed(&ids, &palette),
                     Pixels::Indexed(&ids, &rotated),
+                    Pixels::Layered(&ids, &rotated, &ink),
                 ] {
                     let rgb: Vec<u32>;
                     let reference = match frame {
                         Pixels::Rgb(pixels) => pixels,
+                        Pixels::Layered(base, colors, ink) => {
+                            rgb = base
+                                .iter()
+                                .zip(ink)
+                                .map(|(&id, &i)| {
+                                    crate::assets::visual::over(i, colors[id as usize]) & 0xffffff
+                                })
+                                .collect();
+                            &rgb
+                        }
                         Pixels::Indexed(indices, colors) => {
                             rgb = indices.iter().map(|&i| colors[usize::from(i)]).collect();
                             &rgb

@@ -37,6 +37,9 @@ impl Zoom {
         }]
     }
 
+    pub(crate) fn level(self) -> usize {
+        Self::ALL.iter().position(|&z| z == self).unwrap()
+    }
     pub(super) fn quarters(self) -> i32 {
         i32::from(self.0) / 25
     }

@@ -6,6 +6,7 @@
 "common.change_name" = "Change name"
 "common.pause" = "Paused - P to resume"
 "common.unreachable" = "{name} - unreachable"
+"settings.visual_style" = "Visual style"
 "settings.language" = "Language"
 "settings.interface_scale" = "Interface scale"
 "settings.auto" = "Automatic"

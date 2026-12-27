@@ -114,6 +114,8 @@ impl Tables {
 }
 
 pub struct Graphics {
+    set: u8,
+    pub(crate) pack: Option<std::sync::Arc<super::visual::Pack>>,
     tables: Tables,
     pub(crate) page: Vec<u8>,
     pub(crate) shades: Vec<u8>,
@@ -130,6 +132,10 @@ pub struct Graphics {
 }
 
 impl Graphics {
+    pub fn with_visuals(mut self, visuals: &super::Visuals) -> Self {
+        self.pack = visuals.for_set(self.set);
+        self
+    }
     pub(crate) fn shape(&self, slot: usize) -> Option<&Shape> {
         self.shapes.get(slot)?.as_ref()
     }
@@ -190,6 +196,8 @@ impl Graphics {
             missions.push(list);
         }
         Ok(Self {
+            set,
+            pack: None,
             missions,
             boats: shapes::ships(&read(&root.join("DATA/BOOT_Z.LST"))?)?,
             carry,

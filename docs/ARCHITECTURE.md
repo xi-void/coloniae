@@ -529,7 +529,7 @@ or effects RNG enters canonical state. Explicit bank reload builds the
 replacement before locking, then releases the previous synth after unlocking.
 
 The [audio guide](M011_AUDIO.md) lists resource formats and failure modes.
-For M017–M020, the sequence and timbre loaders are possible consumers of
+For M018–M021, the sequence and timbre loaders are possible consumers of
 namespaced presentation resources. Keep playback preferences host-local.
 No registry, manifest runtime, gameplay callback or mod dependency is added.
 
@@ -951,12 +951,21 @@ cover siege mechanics and AI respectively.
 
 ## Future extensions
 
-After M016 verification, [M017–M020](MILESTONES.md#future-extension-work)
-cover profiles and catalogs, economy and presentation extensions, larger maps
-and scenarios, then optional scripting evaluation. The [modding proposal](MODDING_ARCHITECTURE.md)
-preserves the default Gold profile, read-only adapters, native save
-compatibility and independent vanilla regression suite. No loader, runtime
-or content format has been selected for implementation.
+For both terrain orientations the visual adapter resolves raw map
+material within the selected biome. A shared substrate participates in
+edge blending. Its optional detail layer stays on the authored triangle.
+
+[M017.1b](M017_1_VISUAL_ARCHITECTURE.md) adds an optional premultiplied
+RGBA plane for independently compiled six-level terrain and sprite art. Gold retains the original byte surfaces
+and cycling palette. A validated, immutable pack belongs to the host.
+Only the graphics adapter sees the selected roles. New renderers start
+with empty caches and use the same pack after a save load. Native
+fingerprints and command streams exclude the profile.
+
+Complete [M017.2–M017.5](MILESTONES.md#visual-overhaul) before resuming
+M016.2–M016.9. The [M018–M021 proposal](MODDING_ARCHITECTURE.md) covers
+general packages, gameplay extensions, maps and scenarios, then evaluation
+of optional scripting. The cosmetic loader does not settle those formats.
 
 ## Scaling to large economies
 

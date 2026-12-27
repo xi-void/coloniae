@@ -44,7 +44,10 @@ pub(super) struct Surface {
     pub sprites: usize,
     pub grid: super::camera::Grid,
     pub size: Resolution,
-    pixels: Vec<u8>,
+    pub pixels: Vec<u8>,
+    /// Premultiplied AARRGGBB. Alpha zero leaves the indexed pixel intact.
+    pub ink: Vec<u32>,
+    pub shadow: [u8; 4],
     pub coverage: Vec<u8>,
 }
 impl Surface {
@@ -55,7 +58,30 @@ impl Surface {
             sprites: 0,
             grid: Default::default(),
             coverage: Vec::new(),
+            ink: Vec::new(),
+            shadow: crate::assets::visual::shadow(),
             pixels: vec![color; (size.w * size.h) as usize],
+        }
+    }
+    pub fn world(size: Resolution, extra: Option<[u8; 4]>) -> Self {
+        let mut s = Self::new(size, 0);
+        if let Some(shadow) = extra {
+            s.shadow = shadow;
+            s.ink.resize(s.len(), 0);
+        }
+        s
+    }
+    pub fn restore(&mut self, src: &Self) {
+        self.pixels.copy_from_slice(&src.pixels);
+        self.ink.copy_from_slice(&src.ink);
+    }
+    pub fn shade_ink(&mut self, start: usize, len: usize) {
+        if !self.ink.is_empty() {
+            for c in &mut self.ink[start..start + len] {
+                if *c != 0 {
+                    *c = crate::assets::visual::shade(*c, self.shadow);
+                }
+            }
         }
     }
     pub fn layer(size: Resolution) -> Self {
@@ -64,6 +90,9 @@ impl Surface {
         s
     }
     pub fn cover(&mut self, start: usize, width: usize) {
+        if !self.ink.is_empty() {
+            self.ink[start..start + width].fill(0);
+        }
         if !self.coverage.is_empty() {
             self.coverage[start..start + width].fill(1);
         }
@@ -87,6 +116,9 @@ impl std::ops::DerefMut for Surface {
 #[cfg(test)]
 impl PartialEq for Surface {
     fn eq(&self, other: &Self) -> bool {
-        self.size == other.size && self.pixels == other.pixels && self.coverage == other.coverage
+        self.size == other.size
+            && self.pixels == other.pixels
+            && self.ink == other.ink
+            && self.coverage == other.coverage
     }
 }

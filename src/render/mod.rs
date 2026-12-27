@@ -1,4 +1,4 @@
-//! Indexed terrain is cached by camera. Only presentation
+//! Terrain is cached by camera. Only presentation
 //! receives a frame phase. Rendering never receives mutable simulation state.
 mod camera;
 mod resolution;
@@ -91,11 +91,25 @@ struct VisibleTile {
 pub struct IndexedFrame<'a> {
     pub indices: &'a [u8],
     pub palette: [u32; 256],
+    artist: &'a [u32],
     pixels: &'a mut [u32],
 }
 
 impl<'a> IndexedFrame<'a> {
+    pub fn presentation(&self) -> s2_gl_present::Pixels<'_> {
+        if self.artist.is_empty() {
+            s2_gl_present::Pixels::Indexed(self.indices, &self.palette)
+        } else {
+            s2_gl_present::Pixels::Layered(self.indices, &self.palette, self.artist)
+        }
+    }
     pub fn into_rgb(self) -> &'a [u32] {
+        if !self.artist.is_empty() {
+            for ((out, &id), &extra) in self.pixels.iter_mut().zip(self.indices).zip(self.artist) {
+                *out = crate::assets::visual::over(extra, self.palette[id as usize]) & 0xffffff;
+            }
+            return self.pixels;
+        }
         for (out, &id) in self.pixels.iter_mut().zip(self.indices) {
             *out = self.palette[usize::from(id)];
         }
@@ -147,14 +161,14 @@ impl<'a> Renderer<'a> {
             gfx,
             last_view: None,
             sight: None,
-            terrain: Surface::new(size, 0),
+            terrain: Surface::world(size, gfx.pack.as_ref().map(|p| p.shadow)),
             recent: Default::default(),
             candidates: Default::default(),
-            ground: Surface::new(size, 0),
+            ground: Surface::world(size, gfx.pack.as_ref().map(|p| p.shadow)),
             tiles: Vec::new(),
             styles: [None; 7],
-            indexed: Surface::new(size, 0),
-            desktop: Surface::new(size, 0),
+            indexed: Surface::world(size, gfx.pack.as_ref().map(|p| p.shadow)),
+            desktop: Surface::world(size, gfx.pack.as_ref().map(|p| p.shadow)),
             live: None,
             interpolating: false,
             object_tiles: Vec::new(),
@@ -171,7 +185,8 @@ impl<'a> Renderer<'a> {
     #[cfg(test)]
     pub(crate) fn counters(&self) -> [usize; 5] {
         let bytes = |cap: usize, item: usize| cap * item;
-        let buffers = self.terrain.len() * 4 + self.pixels.len() * size_of::<u32>();
+        let buffers = (self.terrain.len() + self.terrain.ink.len() * size_of::<u32>()) * 4
+            + self.pixels.len() * size_of::<u32>();
         let caches = self.recent.bytes()
             + self.candidates.capacity()
             + bytes(
@@ -181,7 +196,7 @@ impl<'a> Renderer<'a> {
             + bytes(self.tiles.capacity(), size_of::<roads::Tile>())
             + bytes(self.object_tiles.capacity(), size_of::<usize>())
             + bytes(self.projected.capacity(), size_of::<(Vertex, bool)>());
-        let clip = Clip::full(self.indexed.size).native(self.indexed.grid);
+        let clip = Clip::full(self.indexed.size).native(self.terrain.grid);
         let tiles = self
             .visible
             .iter()
@@ -298,6 +313,9 @@ impl<'a> Renderer<'a> {
                 ..last
             } == frame
         });
+        // While scrolling, the next frame will need different roads and
+        // overlay positions. Compose once, without two full RGBA copies.
+        let stream = self.streaming(camera);
         if !same_scene || (self.interpolating && self.live != Some(frame)) {
             self.paint_world(
                 camera,
@@ -307,34 +325,37 @@ impl<'a> Renderer<'a> {
                 Some(ui),
                 same_scene,
             );
-            self.live = Some(frame);
+            self.live = (!stream).then_some(frame);
         }
         // Keep the world and its cues intact. Repaint all interactive elements
         // including selection markers, the hand and hover state on every frame.
         #[cfg(test)]
         let _compose = probe::time("compose");
-        self.desktop.copy_from_slice(&self.indexed);
+        let dst = if stream {
+            self.indexed.grid = Default::default();
+            &mut self.indexed
+        } else {
+            self.desktop.restore(&self.indexed);
+            &mut self.desktop
+        };
         #[cfg(test)]
         drop(_compose);
         if run.logistics().is_some() {
             #[cfg(test)]
             let _interface = probe::time("interface");
-            ui.draw(
-                &mut self.desktop,
-                self.gfx,
-                camera,
-                run,
-                (flags, Some(workers)),
-                sample,
-            );
+            ui.draw(dst, self.gfx, camera, run, (flags, Some(workers)), sample);
         }
-        self.frame(palette_step, true)
+        self.frame(palette_step, !stream)
     }
 
     /// Animation cues on the most recent visible frame. Reading this list
     /// does not advance either the game or an audio clock.
     pub fn cues(&self) -> &[(Node, u8, u8)] {
         &self.cues
+    }
+
+    fn streaming(&self, camera: Camera) -> bool {
+        self.gfx.pack.is_some() && self.last_view.is_some_and(|last| last != camera)
     }
 
     fn paint_world(
@@ -354,6 +375,7 @@ impl<'a> Renderer<'a> {
         }
         let camera = camera.with_resolution(self.indexed.size);
         let grid = camera.viewport().1;
+        let stream = self.streaming(camera) && ui.is_some();
         use occupancy::{EDGE, OBJECT, ROAD, SITE, WORKER};
         self.ground.grid = grid;
         self.indexed.grid = grid;
@@ -376,7 +398,7 @@ impl<'a> Renderer<'a> {
         // projected tiles. Restore the ground, then repaint the objects in
         // row order so later scenery can still occlude moving figures.
         if resample {
-            self.indexed.copy_from_slice(&self.ground);
+            self.indexed.restore(&self.ground);
         } else {
             self.object_tiles.clear();
             let grades = construction.map(|(net, _)| net.grades());
@@ -504,7 +526,7 @@ impl<'a> Renderer<'a> {
                     }
                     #[cfg(test)]
                     let _roads = probe::time("roads");
-                    self.ground.copy_from_slice(&self.terrain);
+                    self.ground.restore(&self.terrain);
                     for (view, tile) in self.visible.iter().zip(&self.tiles) {
                         let corners = view.corners;
                         if tile.byte != 0 {
@@ -531,9 +553,20 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                self.indexed.copy_from_slice(&self.ground);
+                if stream {
+                    debug_assert!(dirty);
+                    std::mem::swap(&mut self.indexed, &mut self.ground);
+                    // A subsequent stationary draw will rebuild a clean cache.
+                    self.tiles.clear();
+                    #[cfg(test)]
+                    {
+                        self.ground.sprites = 0;
+                    }
+                } else {
+                    self.indexed.restore(&self.ground);
+                }
             } else {
-                self.indexed.copy_from_slice(&self.terrain);
+                self.indexed.restore(&self.terrain);
             }
         }
         #[cfg(test)]
@@ -631,6 +664,7 @@ impl<'a> Renderer<'a> {
         drop(_collect);
         #[cfg(test)]
         let _objects = probe::time("objects");
+        let level = grid.zoom.level();
         let count = if resample {
             self.object_tiles.len()
         } else {
@@ -849,7 +883,27 @@ impl<'a> Renderer<'a> {
                 }
             } else if let Some((shadow, image)) = self.gfx.scenery(object, phase) {
                 occupied = true;
-                for shape in [shadow, image].into_iter().flatten() {
+                let art = self
+                    .gfx
+                    .pack
+                    .as_ref()
+                    .and_then(|p| p.sprite(object, phase, n, level));
+                if let Some(mask) = shadow.filter(|_| !art.is_some_and(|(_, own)| own)) {
+                    blit(&mut self.indexed, mask, x, y, &self.gfx.shadow);
+                }
+                if let Some((art, _)) = art {
+                    let owner = if art.mask.is_empty() {
+                        None
+                    } else {
+                        installed
+                            .map_or_else(|| self.world.owner(n), |(net, _)| net.queries().owner(n))
+                            .map(|p| campaign.map_or(p, |c| c.color_slot(p)))
+                    };
+                    let dye = owner
+                        .filter(|&slot| slot < 7)
+                        .map(|p| self.gfx.palette[130 + 4 * usize::from(p)]);
+                    blit_art(&mut self.indexed, art, grid.pixel((x, y)), dye);
+                } else if let Some(shape) = image {
                     blit(&mut self.indexed, shape, x, y, &self.gfx.shadow);
                 }
             }
@@ -1103,6 +1157,7 @@ impl<'a> Renderer<'a> {
         colors[248..252].rotate_left(palette_step % 4);
         IndexedFrame {
             indices: indexed,
+            artist: &indexed.ink,
             palette: colors,
             pixels: &mut self.pixels,
         }
@@ -1261,6 +1316,7 @@ impl<'a> Renderer<'a> {
             .collect();
         #[cfg(test)]
         let _faces = probe::time("faces");
+        let pattern = raster::Pattern::new(world, camera);
         let lower = |n| world.get(Layer::Lower, n) & 63;
         let right_tex = |n| world.get(Layer::Right, n) & 63;
         for tile in &self.visible {
@@ -1281,8 +1337,9 @@ impl<'a> Renderer<'a> {
                 let right_seen = u8::from(a_seen) + u8::from(b_seen) + u8::from(c_seen);
                 let mut draw = |mut points: [Vertex; 3],
                                 mut mat: crate::assets::Material,
-                                transparent,
-                                seen: u8| {
+                                nodes: Option<[Node; 3]>,
+                                seen: u8,
+                                ground: u8| {
                     if seen == 0 {
                         return;
                     }
@@ -1292,14 +1349,63 @@ impl<'a> Renderer<'a> {
                         }
                         mat.flat = false;
                     }
-                    triangle(dst, gfx, points, mat, transparent, clip)
+                    // An installed edge wedge lies outside the source face.
+                    let texture = gfx.pack.as_ref().and_then(|pack| {
+                        if nodes.is_none()
+                            && ground == crate::assets::visual::FLOWER_MEADOW
+                            && pack.detail(ground).is_none()
+                        {
+                            None
+                        } else {
+                            pack.base(ground)
+                        }
+                    });
+                    let mix = texture.and(nodes).map(|points| {
+                        raster::Materials::new(world, gfx.pack.as_ref().unwrap(), points, ground)
+                    });
+                    raster::paint(
+                        dst,
+                        gfx,
+                        points,
+                        mat,
+                        nodes.is_none(),
+                        clip,
+                        texture.map(|t| {
+                            (
+                                t,
+                                raster::Pattern {
+                                    fringe: seen < 3,
+                                    ..pattern
+                                },
+                                mix.as_ref(),
+                            )
+                        }),
+                    )
                 };
-                draw(lower_face, gfx.material(lo, Face::Lower), false, lower_seen);
-                draw(right_face, gfx.material(rt, Face::Right), false, right_seen);
+                draw(
+                    lower_face,
+                    gfx.material(lo, Face::Lower),
+                    Some([n, n.adjacent(SouthEast), n.adjacent(SouthWest)]),
+                    lower_seen,
+                    lo,
+                );
+                draw(
+                    right_face,
+                    gfx.material(rt, Face::Right),
+                    Some([n, n.adjacent(East), n.adjacent(SouthEast)]),
+                    right_seen,
+                    rt,
+                );
                 let mut blend = |v: [Vertex; 3], center, ground, neighbors: [u8; 3], seen| {
                     for (i, other) in neighbors.into_iter().enumerate() {
+                        let edge = [v[i], v[(i + 1) % 3], center];
                         if let Some(mat) = gfx.blend(ground, other) {
-                            draw([v[i], v[(i + 1) % 3], center], mat, true, seen)
+                            if gfx.pack.as_ref().is_some_and(|p| {
+                                p.ground(ground).is_some() && p.ground(other).is_some()
+                            }) {
+                                continue;
+                            }
+                            draw(edge, mat, None, seen, other)
                         }
                     }
                 };
@@ -1326,7 +1432,7 @@ impl<'a> Renderer<'a> {
     }
 }
 
-// Shift only indexed ground. Sprites and HUD are always composited separately.
+// Shift only cached ground. Sprites and HUD are always composited separately.
 // Copy rows from the bottom first when scrolling down to avoid overlap.
 fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2] {
     let full = Clip::full(terrain.size);
@@ -1334,6 +1440,7 @@ fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2]
     let (dx, dy) = delta.unwrap_or((full.right, full.bottom));
     if dx.abs() >= full.right || dy.abs() >= full.bottom {
         terrain.fill(0);
+        terrain.ink.fill(0);
         return [full, Clip { right: 0, ..full }];
     }
     let left = dx.max(0);
@@ -1348,7 +1455,11 @@ fn scroll_terrain(terrain: &mut Surface, delta: Option<(i32, i32)>) -> [Clip; 2]
         };
         let dst = y as usize * stride + left as usize;
         let src = (y - dy) as usize * stride + (left - dx) as usize;
-        terrain.copy_within(src..src + (right - left) as usize, dst);
+        let range = src..src + (right - left) as usize;
+        terrain.copy_within(range.clone(), dst);
+        if !terrain.ink.is_empty() {
+            terrain.ink.copy_within(range, dst);
+        }
     }
     let horizontal = if dy > 0 {
         Clip {
@@ -1462,6 +1573,50 @@ fn blit_part(dst: &mut Surface, shape: &Shape, x: i32, y: i32, shadow: &[u8; 256
     }
 }
 
+fn blit_art(
+    dst: &mut Surface,
+    art: &crate::assets::visual::Level,
+    (x, y): (i32, i32),
+    dye: Option<u32>,
+) {
+    use crate::assets::visual::over;
+    let [ax, ay] = art.anchor;
+    let (left, top) = (x - ax, y - ay);
+    let stride = dst.stride();
+    let x0 = left.max(0);
+    let x1 = (left + art.w as i32).min(dst.size.w);
+    let y0 = top.max(0);
+    let y1 = (top + (art.pixels.len() / art.w) as i32).min(dst.size.h);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    #[cfg(test)]
+    {
+        dst.sprites += 1;
+    }
+    for row in y0..y1 {
+        let start = row as usize * stride;
+        let src = (row - top) as usize * art.w + (x0 - left) as usize;
+        let len = (x1 - x0) as usize;
+        let line = &mut dst.ink[start + x0 as usize..start + x1 as usize];
+        for (i, (out, &c)) in line.iter_mut().zip(&art.pixels[src..src + len]).enumerate() {
+            if c == 0 {
+                continue;
+            }
+            let color = if let Some(rgb) = dye {
+                art.tinted(src + i, rgb)
+            } else {
+                c
+            };
+            *out = if color >> 24 == 255 {
+                color
+            } else {
+                over(color, *out)
+            };
+        }
+    }
+}
+
 fn blit_runs<'a>(
     dst: &mut Surface,
     x: i32,
@@ -1493,19 +1648,36 @@ fn blit_runs<'a>(
             counted = true;
         }
         let offset = row as usize * stride;
-        if !pixels.is_empty() {
-            dst.cover(offset + start as usize, (end - start) as usize);
-        }
-        let run = &mut dst[offset + start as usize..offset + end as usize];
+        let range = offset + start as usize..offset + end as usize;
         if pixels.is_empty() {
-            for out in run {
+            dst.shade_ink(range.start, range.len());
+            for out in &mut dst[range] {
                 *out = shadow[usize::from(*out)];
             }
         } else {
-            run.copy_from_slice(&pixels[(start - left) as usize..(end - left) as usize]);
+            let source = &pixels[(start - left) as usize..(end - left) as usize];
+            dst.cover(range.start, range.len());
+            dst[range].copy_from_slice(source);
         }
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn masked_art_respects_coverage_clipping_and_player_slot() {
+    use crate::assets::visual::{shadow, Level};
+    let mut dst = Surface::world(Resolution { w: 2, h: 1 }, Some(shadow()));
+    let art = Level {
+        w: 3,
+        anchor: [1, 0],
+        pixels: vec![0xff0000ff, 0x80640000, 0xff00ff00],
+        mask: vec![0x000000ff, 0x80000000, 0x0000ff00],
+    };
+    blit_art(&mut dst, &art, (0, 0), Some(0x0000ff));
+    assert_eq!(dst.ink, [0x80000080, 0xff00ff00]);
+    dst.cover(0, 1);
+    blit_art(&mut dst, &art, (0, 0), None);
+    assert_eq!(dst.ink, [0x80640000, 0xff00ff00]);
+}

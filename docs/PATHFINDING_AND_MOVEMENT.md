@@ -45,8 +45,8 @@ turns, explicit pickup claims, interrupted order redistribution, shared
 military approaches, sea components, sleeping vessels, automatic freight and
 player-defined trade. Preserve those systems. The inventory below describes
 the M013 control before the M014 changes. Downstream users are
-[M015 siege warfare and M016 planning](MILESTONES.md#upcoming-vanilla-work),
-then [M017–M020](MODDING_ARCHITECTURE.md#extension-milestones).
+[M015 and M016.1](MILESTONES.md#upcoming-vanilla-work), [M017 visuals](MILESTONES.md#visual-overhaul),
+M016.2–M016.9 and then [M018–M021](MODDING_ARCHITECTURE.md#extension-milestones).
 
 M014 uses a derived graph, reusable search storage, separate connectivity
 by mode and one reverse search per supplier decision. Outdoor walks avoid

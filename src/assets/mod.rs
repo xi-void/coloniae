@@ -6,6 +6,8 @@ pub(crate) use edition::records;
 pub use edition::{effect_metadata, Edition};
 mod free;
 mod graphics;
+pub(crate) mod visual;
+pub use visual::{VisualProfile, Visuals};
 pub(crate) mod mission;
 pub use mission::Mission;
 mod interface;

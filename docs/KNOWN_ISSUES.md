@@ -5,6 +5,32 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M017.1 · Opt-in visuals and Gold texture alignment
+
+[Cozy](M017_1_COZY_PROFILE.md) covers four Greenland meadows, savannah, steppe, sand
+and the growth, mature and fall states of one oak family. The minimap,
+water, stump, other terrain sets, units and interface still use installed
+art. Mixed edges can show their original strip shape. Terrain variation
+repeats, especially over large open fields at low zoom. Individual
+blooms can be clipped at a map author's patch edge. Two mature crown
+variants are supplied. Profile choice
+is session-only. A missing declared image rejects the pack. An executable
+moved away from its project layout needs an explicit pack directory.
+
+[Physical measurements](M017_1_VERIFICATION.md#meadow-performance-on-the-physical-x270)
+track wide-zoom and first-view costs on the X270. Full-color composition
+adds memory and bandwidth. The two revised Full HD 100% pan samples
+returned 27.8 and 30.4 FPS. The 854 × 480 sample returned 59.4.
+A magnified logical desktop cannot add detail
+beyond its selected camera resolution.
+
+[Lossless comparisons](ARCHAEOLOGY.md#m0171--color-and-placement-at-the-roman-camp)
+suggest a residual one-pixel horizontal disagreement on two Gold grass
+patches relative to aligned scenery. A camera-wide shift would move the
+tent and rock off their better alignment. Isolate DOS scan conversion
+before changing sampling. The measured display brightness difference
+does not establish an error in native palette conversion.
+
 ## M016.1 · Computer economies and combat
 
 The [current controller](M016_1_CURRENT_AI_AUDIT.md) can repeatedly

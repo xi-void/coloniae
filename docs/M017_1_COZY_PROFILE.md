@@ -1,0 +1,274 @@
+# Cozy · painting Greenland
+
+Cozy is an optional presentation for the same settlement. The first Roman
+camp is the main review scene. The supplied Sakura Meadow Strategy Outpost
+concept guides the broad pools of green, sandy margins, blossom clusters
+and quiet space around the tent. The frame, tent, granite, remaining trees,
+roads, workers and water still come from the installation. There are no
+added map objects. The two pink trees west of the camp occupy real mature
+tree positions. A worker can cut either down.
+
+## Launch and review
+
+Use the [normal build and installation](../README.md#build-on-debian-linux).
+In the main menu open **Optionen → Grafikstil → Cozy** or **Options →
+Visual style → Cozy**. Leave Options and start Roman I. Dismiss the opening
+diary. Use **0** for native zoom. Language, interface size and camera
+preferences remain independent. Choose **Original** to go back. The
+selection lasts until process exit. The in-game F12 menu keeps its existing
+controls. Save and return to the launcher or relaunch to switch a game.
+
+From the project directory these commands work without changing a config.
+
+```sh
+./target/release/settlers2-rs --visual-profile cozy --campaign 1 --windowed --resolution 854x480
+./target/release/settlers2-rs --visual-profile gold --campaign 1 --windowed --resolution 854x480
+```
+
+A fresh process defaults to Gold even with a pack present. The normal
+debug/release executables look for `visuals/cozy` under the project root
+relative to the executable. With a relocated executable, custom target
+directory or private art, pass the directory that **contains** the manifest.
+
+```sh
+work=$(mktemp -d)
+cp -R visuals/cozy "$work/art"
+./target/release/settlers2-rs --visual-profile cozy --visual-pack "$work/art" --campaign 1
+```
+
+Open a PNG in a pixel editor, save over the working copy and run the same
+command. No build step. For a launcher preview, pass the pack flag alone,
+then select Cozy. Switching through Original and back reads a new snapshot.
+A bad declaration aborts CLI selection with a diagnostic. In Options the
+previous selection survives and the terminal reports the error. No file
+watcher or live mutation of a running renderer. For fast validation without
+a display, replace `--campaign 1` with `--inspect 33 38`.
+
+## Authoring contract
+
+Start with [profile.toml](../visuals/cozy/profile.toml). The complete
+tree-only example below leaves the rest of the scene on Gold.
+
+```toml
+schema = 1
+id = "cozy"
+shadow = [63, 48, 96, 93]
+
+[[resource]]
+id = "greenland.oak.mature"
+image = "vegetation/blossom.png"
+anchor = [31, 55]
+density = 4
+frames = 8
+variants = 2
+embedded_shadow = true
+```
+
+Omit a resource to use its installed picture. Declared images are
+required. Each role appears at most once. Paths are relative to the pack,
+using lowercase ASCII letters, digits, hyphens, underscores and interior
+periods with slash separators. Never use links, absolute paths or dot
+components. Save a static `.png` in 24-bit RGB, 32-bit straight RGBA or
+indexed PNG with its own palette and optional transparency. The decoder
+expands indexed color, honors every alpha byte and rejects 16-bit channels,
+APNG and grayscale input. Supply display-ready values. No ICC transform,
+color key or common palette. See [bounds](M017_1_VISUAL_ARCHITECTURE.md#admission-limits).
+
+| Role | Frames per row | Sample content |
+| --- | ---: | --- |
+| `greenland.savannah` | 1 | 0x00 · original quieter `grass.png` study. |
+| `greenland.desert` | 1 | 0x04 · honey-peach sand, explicitly shared in the sample. |
+| `greenland.sand` | 1 | 0x07 · the unnamed sandy material, independently replaceable. |
+| `greenland.meadow1` | 1 | 0x08 · Frühlingswiese. Warm sage ground, low broken strokes and occasional tufts. |
+| `greenland.meadow2` | 1 | 0x09 · Saftige Wiese. Cooler foliage, thicker leaves and small clover. |
+| `greenland.meadow3` | 1 | 0x0A · Sommerwiese. More open olive-yellow grass with gold tips. |
+| `greenland.steppe` | 1 | 0x0E · warmer, drier margin. |
+| `greenland.flower_meadow` | 1 | 0x0F · Blumenwiese. Painted RGBA groups over spring grass. |
+| `greenland.oak.mature` | 1–8 | Standing animation. Use eight for the full loop. |
+| `greenland.oak.growing` | 3 | First growth stage through last sapling. |
+| `greenland.oak.falling` | 4 | Four events of the existing chopping program, in order. |
+| `greenland.granite.spire` | 6 | Optional. Remaining units one through six, left to right. |
+
+**Terrain.** Each row covers 224 × 112 logical pixels multiplied on
+both axes by `span` (1, 2 or 4). Multiply both dimensions again by
+`density` (1–8) to obtain the PNG cell size. Both values default to 1.
+Stack 1–4 equal variant rows and declare `variants`. Match all four
+tile edges. For example, the three ordinary meadows each have two
+896 × 448 source rows at density 2, span 2. At native zoom the loader
+mixes each pair in broad patches on a 448 × 224 surface.
+
+```toml
+[[resource]]
+id = "greenland.flower_meadow"
+image = "terrain/flowers.png"
+underlay = "greenland.meadow1"
+density = 2
+span = 4
+light = [32, 27, 15]
+```
+
+This example requires a separate declaration of `greenland.meadow1`.
+The transparent 1792 × 896 sheet adds petals, stems, leaves and contact
+shadows across 896 × 448 world pixels. Only the underlay contributes to
+the color of adjoining materials. For a self-contained picture, omit
+`underlay`. Chained, cyclic and missing references are rejected.
+The loader also rejects `greenland.flower_meadow` as an underlay
+to keep its flowers inside the faces selected by the map author.
+The original `greenland.meadow` spelling remains an alias for 0x08
+in declarations and underlay references.
+It no longer claims the other three meadows. Declare the additional
+IDs explicitly. Likewise `greenland.sand` no longer replaces 0x04.
+An omitted role retains the installed artwork. You may intentionally
+reuse one file by naming it in multiple entries.
+
+Set `light = [32, 27, 15]` to limit slope effects to these RGB
+increments in either direction. Default gains are [40, 34, 14]. Use zeros
+for invariant painted light. The top-level `shadow` is a separate RGB
+tint and opacity, default [58, 49, 88, 98]. Transparent terrain shows
+the indexed texture underneath.
+
+The map projects nodes 56 pixels apart, staggers rows by 28 pixels and
+advances 28 pixels per row. Height raises vertices by five pixels per
+step. Repeats cover 4, 8 or 16 columns and flat rows. Each axis shortens
+independently when necessary for wrapped maps. Check a 3 × 3 repeat and pan over
+slopes and roads at all six zooms. Neighboring painted materials mix at
+shared vertices. Edges against installed art retain the strip masks.
+
+### Painting for the camera
+
+Use the opening Roman I view to judge density. The three quiet meadow
+swatches guide shape and scale. The full landscape is the color and
+spacing reference. Keep the undergrowth quiet enough for a road or a
+moving carrier to be legible. These images are guides, separate from the
+independently authored source artwork.
+
+* **Spring.** Break short blade groups with longer runs of plain grass.
+  Use paired cream buds sparingly. Check the area between the cherry
+  trees and the tent.
+* **Lush.** Round each clover leaflet with a cool lower corner and a
+  pale upper rim. Use different spreads for mature and small leaves.
+  Only a few clumps carry a pink head.
+* **Summer.** Bend fine seed stalks in groups, leaving green between
+  short yellow tips. Check the isolated view since Roman I has only ten
+  of these triangles.
+* **Flowers.** Keep rich pink and peach beside cream, yellow and lilac.
+  The example draws fifteen group layouts, including single stems.
+  Vary width, lean, color combinations, spacing and the gaps between
+  drifts. Paint on the transparent sheet. Keep the separate spring
+  base seamless.
+
+At double density, use aligned 2 × 2 source blocks for the important
+tips and leaf edges. One isolated source pixel fills just a quarter of
+a native pixel. Split the larger marks with individual source pixels
+where they add detail at 200%. Keep a plant at the same place in both
+variant rows to avoid translucent duplicates. Avoid adding contrast to
+the entire tile to compensate for a few weak stems.
+
+### Sprites
+
+Give the per-cell signed hotspot in logical pixels from
+the top left, positive right and down. This point lands on the existing
+node. Equal horizontal cells represent successive frames. Equal vertical
+rows represent one to four appearance variants. Keep the same anchor and
+logical size throughout a sheet. The oak art retains a 54 × 57 logical
+drawing with transparent space for motion, petals and shadow. The standing
+cell is 64 × 72 at (31,55). Its 4× source cell is 256 × 288. The active
+sheet measures 2048 × 576. The falling sheet uses 96 × 72 logical cells
+to accommodate the falling crown. A node hash chooses the variant. Keep
+variant rows aligned between standing and falling. One shared sapling
+row suffices.
+
+* Omit `density` and `size` to use the cell's actual pixel dimensions.
+  The original `vegetation/sakura.png` works with `anchor = [25, 53]`
+  and no other sprite fields.
+* Set an integer `density` for exactly divisible 2×, 4× or larger cells.
+  Alternatively use `size = [54, 57]` on a single 1254 × 1254 master
+  with `anchor = [25, 53]`. Explicit size maps the entire rectangle
+  to that aspect ratio. Crop or pad to the intended proportions first.
+* Each logical cell must be visible at native size and fit within
+  96 × 96. For width w and height h the horizontal anchor x is in
+  −16…96, vertical y in −16…112, w − x ≤ 96 and h − y ≤ 56.
+  These limits bound overhang when culling. They never reserve land.
+* Alpha zero leaves the underlying scene unchanged. Alpha 255 paints the
+  exact color at native density, including black. Intermediate coverage
+  blends over earlier layers. Set `embedded_shadow = true` when painting
+  a translucent shadow into the cell. Otherwise the installed cast
+  shadow draws first.
+* Optional `player_mask = "vegetation/team.png"` names a separate RGB
+  or RGBA sheet of the same dimensions. Red times alpha controls the
+  blend toward the territorial owner's team shade. Black leaves the
+  original color. Opaque red or white requests the team color. The
+  mask never changes shape coverage. Each zoom level filters the
+  marked and unmarked parts separately so a dyed edge retains adjacent
+  details. Unowned scenery keeps its normal colors. The sample trees
+  do not use team dye.
+* The mature pose is floor(phase × frames / 8). The phase combines the
+  simulation's existing animation sample, tree phase and stable node
+  offset. Use 1, 2, 4 or 8 cells for even cadence. Growth and falling
+  use explicit stages. The painter never advances an animation clock.
+
+At 200% zoom a 54-pixel crown has 108 pixels of drawing width. Both
+come directly from the high-density source. At 25% the same width is
+about 14 pixels. No filter can retain every twig there. Set a larger
+logical desktop for more visible space in fullscreen. Changing only
+the output window scales the completed desktop. UI scale stays separate.
+
+## Templates and origin
+
+[meadow.rs](../examples/meadow.rs) draws periodic fields of color, horizontal
+brush marks and small tufts with a fixed local seed. To make new templates
+give it unused filenames. The tool has no game data input.
+
+```sh
+work=$(mktemp -d)
+cargo run --release --locked --example meadow -- "$work/meadow.png"
+cargo run --release --locked --example meadow -- "$work/dry.png" dry
+```
+
+The independent [original tree](../visuals/cozy/vegetation/sakura.png)
+began as a text-only ImageGen generation with transparent output and no
+reference pixels. The initial prototype used a 54 × 57 box reduction,
+52% coverage threshold and 15 visible colors. The supplied scene informed
+the art direction. No part of that scene was cropped into this pack.
+
+M017.1b uses the same independent 1254 × 1254 RGBA master, SHA-256
+`d315d45be054510c2027aaebc59c7678d2a3fa98c2a276d09deb71131bbe596f`.
+The original master stays in the private review directory. The offline
+[sheet compiler](../examples/sakura.rs) supersamples it directly, keeps
+the rose pink highlight family, animates boughs and blossom clusters
+relative to a fixed trunk, and paints a lavender shadow, fallen petals
+and a drifting petal. The second crown has a different profile.
+The [terrain study](../examples/greenland.rs) and [meadow brushes](../examples/greenland/meadows.rs)
+use original periodic marks. The close-up reference guides small coral
+and apricot flowers, buttercups, white daisies, purple spikes and open
+grass between groups. Keep larger stems behind the low blooms. A soft
+violet contact shadow belongs in the transparent detail layer. Inspect
+each tile, a repeated field and the authored patches just north and west
+of the Roman I tent. Check both zoomed-in petal shapes and the normal
+play view before adjusting density. These programs
+are optional. Artists can paint the declared PNGs directly.
+
+```sh
+cargo run --release --locked --example sakura -- "$master" "$work/sheets"
+for study in grass margin sand spring lush summer flowers
+do
+    cargo run --release --locked --example greenland -- "$work/$study.png" "$study"
+done
+```
+
+Keep the soft sage meadow, warm soil, honey beach and dusty lavender
+shadows. Further work can introduce mossy mauve-grey granite, layered
+foliage, bamboo, mushrooms and muted turquoise water
+while retaining the miniature scale and small deliberate strokes.
+Current coverage is limited to the roles in the manifest.
+
+<details>
+<summary>Original tree prompt</summary>
+
+One independently designed, production-ready tiny pixel-art sprite for a cozy miniature isometric strategy game. Single Japanese sakura tree in full bloom on transparent background. No grass pad, ground, horizon, shadow, label or surrounding objects. Full tree centered, fills square canvas, canopy nearly full width, visible roots. Authentic hand-placed square pixel clusters as if a 60x60 sprite displayed at 16x nearest neighbor, crisp hard pixel edges, absolutely no smoothing. View looking down from 30 degrees. A beautifully sculpted, asymmetric spreading crown of billowing, scalloped blossom clusters, dark dusty mauve and cranberry undersides, muted rose-pink midtones, blush peach tops and a few pale cream flower flecks lit from upper left. Small hints of jade leaves. A visible twisting dark plum-brown trunk forked into sturdy elegant branches, warm bark highlights and spreading roots, trunk lower third visible. Strong readable silhouette with small sky holes between boughs, very few stray petals. Restrained 12-color pixel art, late 1990s game sprite, no gradients. Keep the whole subject uncropped.
+
+</details>
+
+See [validation and design](M017_1_VISUAL_ARCHITECTURE.md) and
+[scene comparisons](M017_1_VERIFICATION.md). Keep comparison captures
+outside the repository and review art provenance before publication.

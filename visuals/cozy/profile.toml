@@ -1,0 +1,90 @@
+schema = 1
+id = "cozy"
+shadow = [63, 48, 96, 93]
+
+[[resource]]
+id = "greenland.meadow1"
+image = "terrain/spring.png"
+density = 2
+span = 2
+variants = 2
+light = [32, 27, 15]
+
+[[resource]]
+id = "greenland.meadow2"
+image = "terrain/lush.png"
+density = 2
+span = 2
+variants = 2
+light = [32, 27, 15]
+
+[[resource]]
+id = "greenland.meadow3"
+image = "terrain/summer.png"
+density = 2
+span = 2
+variants = 2
+light = [32, 27, 15]
+
+[[resource]]
+id = "greenland.flower_meadow"
+image = "terrain/flowers.png"
+density = 2
+underlay = "greenland.meadow1"
+span = 4
+variants = 1
+light = [32, 27, 15]
+
+[[resource]]
+id = "greenland.savannah"
+image = "terrain/grass.png"
+density = 2
+variants = 2
+light = [32, 27, 15]
+
+[[resource]]
+id = "greenland.steppe"
+image = "terrain/margin.png"
+density = 2
+variants = 2
+light = [31, 25, 16]
+
+[[resource]]
+id = "greenland.desert"
+image = "terrain/sand.png"
+density = 2
+variants = 2
+light = [23, 24, 21]
+
+[[resource]]
+id = "greenland.sand"
+image = "terrain/sand.png"
+density = 2
+variants = 2
+light = [23, 24, 21]
+
+[[resource]]
+id = "greenland.oak.mature"
+image = "vegetation/blossom.png"
+anchor = [31, 55]
+density = 4
+frames = 8
+variants = 2
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.oak.growing"
+image = "vegetation/sapling.png"
+anchor = [31, 55]
+density = 4
+frames = 3
+embedded_shadow = true
+
+[[resource]]
+id = "greenland.oak.falling"
+image = "vegetation/felling.png"
+anchor = [31, 55]
+density = 4
+frames = 4
+variants = 2
+embedded_shadow = true

@@ -1,0 +1,109 @@
+# M017.1 · What still requires an installation
+
+**Cozy still requires a verified German Gold or English GOG 1.51
+installation.** The active independent inputs are a manifest, seven full-color
+terrain images and three RGBA vegetation sheets. The original three
+prototype PNGs remain available for schema 1 packs. All source masters,
+installed comparisons, recordings and private saves stay outside the
+repository. The runtime has no connection to an image generator. Both profiles construct the full installed adapter first.
+Even a hypothetical pack with every current role filled would still
+need that adapter. The engine can build and run synthetic tests without
+commercial data.
+
+The four Greenland meadows come from [independent Rust brush
+work](../examples/greenland/meadows.rs). The supplied botanical close-up
+guided petal shapes, leaf sizes, color pairings and negative space. No
+pixels, coordinates or palette data were sampled from that image or from
+an installed texture. The 0x0F PNG contains the transparent flowers and
+contact shadows. The manifest supplies their sage underlay separately.
+Neither layer provides objects, site rules or a distribution map.
+
+## Read-only inputs and replacement work
+
+Paths are relative to the selected installation. Braces describe families,
+not an instruction to copy their contents. An optional capability may
+need data that a silent or headless session never reads.
+
+| Domain | Input and consumer today | Independent successor needed |
+| --- | --- | --- |
+| Terrain artwork | `GFX/TEXTURES/TEX{5,6,7}.LBM`, `GFX/PALETTE/PAL{5,6,7}.BBM`, `DATA/TEXTURES/GOU{5,6,7}.DAT` plus material, blend and overview records in `assets/graphics.rs`. Mixed edges consult original masks. Transparent regions expose original indices. | Author every biome, transition mask, road, water animation, light and fog ramp, shadow treatment, minimap swatch and fallback. Test every wrapped edge and scale. |
+| Environment | `DATA/MAP_{0,1,2}_Z.LST`, `DATA/MIS{0…4}BOBS.LST`, `DATA/BOOT_Z.LST` and decoration records. Map and mission lists use different slot spaces. | Families with growth, fall, depletion, crop, animal, ruin, fire, shadow, effect, boat and mission variants. Retain separate progression and blocking data. |
+| Buildings | `DATA/MBOB/{ROM,VIK,JAP,AFR}_Z.LST` and W-prefixed winter variants, map list effects and executable picture bindings. | Semantic sites, foundation and reveal stages, flags, border markers, occupied, idle and active art, doors, smoke, pennants, destruction and military overlays per nation. |
+| Workers | `DATA/BOBS/JOBS.BOB`, `CARRIER.BOB`, `BOAT.LST`, `DATA/CBOB/ROM_BOBS.LST`, map list figures, job and carried-item lookup. | All directions, ranks, cargo, profession overlays, mounts, rowers, work, combat, shadows and player shade masks. Check foot position and handoffs. |
+| Animation definitions | `DATA/ANIMDAT/ROM_ANIM.DAT`, executable program entry points, `assets/scripts.rs` and `walkers.rs`. Some lengths and opcodes affect the world. | Independently specified authoritative timelines with validated event positions, plus independent visual tracks and sound cues. Validate saved in-progress tasks before migration. |
+| Interface | `DATA/IO/IO.{IDX,DAT}`, `DATA/RESOURCE.{IDX,DAT}`, `DATA/MBOB/ROM_ICON.LST`, `GFX/PICS/SETUP*.LBM`, `GFX/PICS/MISSION/`, `WORLD.LBM`, `WORLDMSK.LBM`, panel and icon records. | All startup and campaign screens, cursors, controls, icons, panels, charts, medals, frame and hit-mask assets. Extend `interface/theme.rs` and validate geometry at every reference size. |
+| Fonts | Bitmap fonts and glyph metrics decoded from the installed UI archives. | Independent sizes, colors, glyph coverage, advances, clipping, accents and layout tests for each supported language. |
+| Sound effects | `DATA/SOUNDDAT/SOUND.LST`, effect metadata in the executable, script cues and mixer routing. | Original effects and semantic cue definitions, separate from gameplay RNG. Preserve muted and unavailable-device behavior. |
+| Music | Installed sequence files in `DATA/SOUNDDAT/SNG/`, timbre data in `DRIVERS/SETT_SND.AD` or `SETT_SND.OPL`, optional user-supplied bank and host preferences. | Independently cleared recordings or compositions and timbres with loop, volume and transition policy, or silence. No sequences or instrument data in a visual pack. |
+| Gameplay definitions | `assets/rules.rs`, `stock.rs`, `scripts.rs`, `free.rs`, `mission.rs` and native logistics. Installed terrain categories, blocking, start quantities, priorities, travel rates, occupations, species and computer settings. | A separately versioned rules source with stable semantic IDs and independent provenance. Exercise paths, resource balance, reservations, RNG and replay before accepting compatibility. |
+| Maps | WLDs in `DATA/MAPS/`, `MAPS3/`, `MAPS4/` and user-selected maps, read by `terrain.rs` and the free-game browser. | Original authored worlds with validated topology, elevations, both faces, objects, deposits, animals, starting positions, ownership, road and harbor flags. Include a redistributable test world. |
+| Campaign scripts | `DATA/MISSIONS/MIS_*.RTX`, mission and cast records, maps, chapter texts and the native mission interpreter. | Independent scenario definitions, rosters, goals, events and campaign progression. Keep installed saves bound to the corresponding scenario and world. |
+| Localization | `DATA/TXT/ONGAME.*`, `NAMES.*`, `MISS_*.{GER,ENG}`, `DATA/ONLINE/HELP*.*`, `DATA/TXT2/KEYS.*`, `README.TXT`, and the project's small supplementary TOML catalogs. Language may use a second installation. | Independent complete strings, names, diary, help and documents, encoding and font tests. An option label translated in TOML does not replace the game text. |
+| Executable-derived metadata | `assets/edition.rs` verifies size, CRC and markers and maps the two supported layouts. Other adapters read data such as UVs, DECOR, jobs, carry poses, building artwork, icon and chart order, world and leader records, sound, stock and AI policy. No program code is run. | Separate presentation catalogs from a validated rules and scenario provider. Give each a synthetic fixture. Remove the edition gate only for a complete independent provider. Never redistribute a normalized executable block. |
+
+## Where pictures and mechanics meet
+
+These are **verified native dependencies**. The [source investigation](ARCHAEOLOGY.md)
+records the original evidence. The following boundary is enforced by
+the limited set of fields the visual loader is allowed to supply.
+
+* **Ground and occupancy.** The map and `WorldRules` determine terrain
+  class, height, road legality, building sites, removable objects,
+  harbors, passability and extraction. Grading changes the height used for
+  both projection and travel. A PNG cannot supply a category, set a flag,
+  create a deposit or move a node. A wide crown does not reserve land.
+* **Trees and foresters.** `logistics/fields.rs` schedules tree row y first
+  at 2(y+1) and on a 512-tick cycle. Field growth has a separate schedule.
+  The forester uses actual target eligibility, the installed plantable
+  list, the work duration and seeded gameplay choices. Mature visual
+  sampling uses the existing node phase. It never schedules growth.
+  `forestry.rs` checks the tree, reserves work and advances the chop
+  program. Its four fall events update the object. Completion produces
+  the stump and log, releases the claim and assigns a physical haul.
+  The pack supplies all growth and fall cells for the one oak family.
+  The resulting stump and forester animations still use the installation.
+  Alpha, masks, sheet density, cropped levels, node variation and petals
+  are display resources. None enters native fingerprints, saves or replays.
+* **Tasks, production and building.** In `assets/scripts.rs`, call,
+  return, sound and tree instructions are distinct from timed display
+  steps. Script lengths, fall positions and some picture associations
+  already participate in rules or save validation. `industry.rs`,
+  `fields.rs` and `forestry.rs` use worker, input, task and terrain
+  state for consumption, resource decrement, readiness and output.
+  Builder and leveler progress, delivered materials and building stage
+  drive reveal. A door's drawn offset and the flag used for arrival are
+  different data. Changing the hotspot must never shorten a walk.
+* **Combat and decisions.** Soldier state, reserves, occupation,
+  territory, alliances, target selection, launch, impact and casualty
+  resolution live in the campaign and army code. The renderer samples
+  trajectories, ranks and poses. It cannot change a target or draw a
+  gameplay random number. M016.1 planning and its documented limitations
+  remain unchanged.
+
+**Migration hazard.** `PoseStep` includes display identifiers, offsets,
+phase and optional felling events. Many of these fields are serialized
+into the installed rules identity. Sound is skipped and some later tracks
+have separate fixed-length checks. Replacing the decoded program or
+recalculating its length from the replacement strip would risk timing
+and save compatibility. Schema 1 cannot do either. In M017.4 expose a
+read-only task, normalized event position, direction and load to the
+art adapter. Resample only the cosmetic pose between authoritative
+events. Preserve the existing installation fingerprint for existing
+saves. If the underlying rules provider changes, version and migrate it
+explicitly.
+
+## Practical exit tests for independence
+
+1. Inventory required roles by biome and nation. Make missing coverage
+   visible in development reports. Retain explicit Gold fallback until
+   an independent profile declares complete coverage.
+2. Run a synthetic map, full worker cycle, industrial district and
+   combat without installed artwork, including startup, text and audio.
+   Compare tick-stamped commands, worker routes, RNG and serialized
+   results against the same rules using a second art provider.
+3. Replace the rules, map and mission providers independently, with
+   explicit save identities and provenance review. Exercise a clean
+   host with no installation or supplemental language directory.
+   Fail on any attempted installed-file read. Test the original adapters
+   separately with private fixtures. Distribution continues to require
+   a license review for every included asset.

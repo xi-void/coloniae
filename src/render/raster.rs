@@ -1,7 +1,168 @@
 //! CPU triangle rasterizer. Integer barycentric interpolation of 8.8 UVs
 //! and vertex light. Screen coverage is independent of the DOS scan converter.
 use super::{Resolution, Surface};
-use crate::assets::{Graphics, Material};
+use crate::assets::{
+    visual::{over, scale, shade, Texture, FLOWER_MEADOW, GREENLAND, HEIGHT, WIDTH},
+    Graphics, Material,
+};
+
+/// Each painted material contributes its share of the six incident faces
+/// at a node. Meadow detail belongs exclusively to its authored face.
+/// Exclude installed materials, which retain their Gold edge masks.
+pub(super) struct Materials<'a> {
+    layers: [Option<&'a Texture>; GREENLAND.len()],
+    weights: [[i32; 3]; GREENLAND.len()],
+    len: usize,
+    detail: Option<&'a Texture>,
+}
+impl<'a> Materials<'a> {
+    pub fn new(
+        world: &crate::world::World,
+        pack: &'a crate::assets::visual::Pack,
+        nodes: [crate::world::Node; 3],
+        face: u8,
+    ) -> Self {
+        let mut result = Self {
+            layers: [None; GREENLAND.len()],
+            weights: [[0; 3]; GREENLAND.len()],
+            len: 0,
+            detail: pack.detail(face),
+        };
+        for (i, n) in nodes.into_iter().enumerate() {
+            let mut total = 0;
+            for g in world.triangles(n) {
+                // A standalone flower image must never become an
+                // edge sample on ordinary ground, even in a partial pack.
+                if g == FLOWER_MEADOW && g != face && pack.detail(g).is_none() {
+                    continue;
+                }
+                let Some(t) = pack.base(g) else {
+                    continue;
+                };
+                let k = result.layers[..result.len]
+                    .iter()
+                    .position(|v| v.is_some_and(|tex| std::ptr::eq(tex, t)))
+                    .unwrap_or(result.len);
+                if k == result.len {
+                    result.layers[k] = Some(t);
+                    result.len += 1;
+                }
+                result.weights[k][i] += 1;
+                total += 1;
+            }
+            // Every sampled corner is incident to this painted face.
+            debug_assert!(total > 0);
+            for w in &mut result.weights[..result.len] {
+                w[i] *= 60 / total;
+            }
+        }
+        result
+    }
+
+    #[inline]
+    fn sample<const Q: i32>(
+        &self,
+        pattern: Pattern,
+        pos: (i32, i32),
+        light: usize,
+        shadow: [u8; 4],
+        bary: [i32; 3],
+    ) -> u32 {
+        let [p, q, r] = bary;
+        let mut total = 0;
+        let mut color = 0;
+        for i in 0..self.len {
+            let [a, b, c] = self.weights[i];
+            let weight = p * a + q * b + r * c;
+            if weight == 0 {
+                continue;
+            }
+            let t = self.layers[i].unwrap();
+            let next = pattern.sample::<Q>(t, pos.0, pos.1, light, shadow);
+            total += weight;
+            if total == weight {
+                color = next;
+            } else {
+                let m =
+                    ((i64::from(weight) * 255 + i64::from(total) / 2) / i64::from(total)) as u32;
+                color = scale(next, m) + scale(color, 255 - m);
+            }
+        }
+        color
+    }
+}
+
+type Paint<'a> = (&'a Texture, Pattern, Option<&'a Materials<'a>>);
+
+/// Project a seamless artist tile onto the same native sample lattice as
+/// the triangles. A smaller divisor handles nonstandard map periods.
+#[derive(Clone, Copy)]
+pub(super) struct Pattern {
+    pub origin: (i32, i32),
+    pub level: usize,
+    pub scale: (i32, i32),
+    pub fringe: bool,
+}
+impl Pattern {
+    pub fn new(world: &crate::world::World, camera: super::Camera) -> Self {
+        let ((x, y), grid) = camera.viewport();
+        // A 1/2/4-span tile covers 4/8/16 map columns and rows.
+        // On smaller periods repeat an integer number of complete tiles.
+        let period = |n: i32| 1 << n.trailing_zeros().min(4);
+        Self {
+            origin: (
+                grid.zoom.scale(x) + grid.bias.0,
+                grid.zoom.scale(y) + grid.bias.1,
+            ),
+            level: grid.zoom.level(),
+            scale: (16 / period(world.width()), 16 / period(world.height())),
+            fringe: false,
+        }
+    }
+    #[inline]
+    fn sample<const Q: i32>(
+        self,
+        t: &Texture,
+        x: i32,
+        y: i32,
+        light: usize,
+        shadow: [u8; 4],
+    ) -> u32 {
+        // Keep the divisors constant in each arm of this hot path.
+        let lookup = |span: i32| {
+            let w = WIDTH as i32 * Q * span / 4;
+            let h = HEIGHT as i32 * Q * span / 4;
+            let wrap = |v: i32, scale: i32, period: i32| {
+                (v * (scale * span / 4).max(1)).rem_euclid(period)
+            };
+            let u = wrap(self.origin.0 + x, self.scale.0, w);
+            let v = wrap(self.origin.1 + y, self.scale.1, h);
+            t.levels[self.level].pixels[(v * w + u) as usize]
+        };
+        let c = match t.span {
+            1 => lookup(1),
+            2 => lookup(2),
+            _ => lookup(4),
+        };
+        let [a, r, g, b] = c.to_be_bytes();
+        let delta = light.min(128) as i32 - 64;
+        let lit = |v: u8, gain: u8| {
+            let shift = delta * i32::from(gain) * i32::from(a) / (64 * 255);
+            (i32::from(v) + shift).clamp(0, i32::from(a)) as u8
+        };
+        let color = u32::from_be_bytes([
+            a,
+            lit(r, t.light[0]),
+            lit(g, t.light[1]),
+            lit(b, t.light[2]),
+        ]);
+        if self.fringe {
+            shade(color, shadow)
+        } else {
+            color
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Vertex {
@@ -66,7 +227,11 @@ impl Clip {
         }
         for y in self.top..self.bottom {
             let row = y as usize * dst.stride();
-            dst[row + self.left as usize..row + self.right as usize].fill(0);
+            let range = row + self.left as usize..row + self.right as usize;
+            dst[range.clone()].fill(0);
+            if !dst.ink.is_empty() {
+                dst.ink[range].fill(0);
+            }
         }
     }
 
@@ -120,26 +285,48 @@ pub(super) fn triangle(
     transparent: bool,
     clip: Clip,
 ) {
-    // Specialize common integer strides. No full-size intermediate image,
-    // no rounded triangle corners, including narrow transparent road quads.
-    match dst.grid.zoom.quarters() {
-        1 => sampled::<1>(dst, gfx, v, mat, transparent, clip),
-        2 => sampled::<2>(dst, gfx, v, mat, transparent, clip),
-        3 => sampled::<3>(dst, gfx, v, mat, transparent, clip),
-        4 => sampled::<4>(dst, gfx, v, mat, transparent, clip),
-        6 => sampled::<6>(dst, gfx, v, mat, transparent, clip),
-        8 => sampled::<8>(dst, gfx, v, mat, transparent, clip),
-        _ => unreachable!(),
-    }
+    paint(dst, gfx, v, mat, transparent, clip, None)
 }
 
-fn sampled<const Q: i32>(
+pub(super) fn paint(
     dst: &mut Surface,
     gfx: &Graphics,
     v: [Vertex; 3],
     mat: Material,
     transparent: bool,
     clip: Clip,
+    texture: Option<Paint<'_>>,
+) {
+    // Specialize common integer strides. No full-size intermediate image,
+    // no rounded triangle corners, including narrow transparent road quads.
+    macro_rules! draw {
+        ($q:literal) => {
+            if dst.ink.is_empty() {
+                sampled::<$q, false>(dst, gfx, v, mat, transparent, clip, None)
+            } else {
+                sampled::<$q, true>(dst, gfx, v, mat, transparent, clip, texture)
+            }
+        };
+    }
+    match dst.grid.zoom.quarters() {
+        1 => draw!(1),
+        2 => draw!(2),
+        3 => draw!(3),
+        4 => draw!(4),
+        6 => draw!(6),
+        8 => draw!(8),
+        _ => unreachable!(),
+    }
+}
+
+fn sampled<const Q: i32, const ART: bool>(
+    dst: &mut Surface,
+    gfx: &Graphics,
+    v: [Vertex; 3],
+    mat: Material,
+    transparent: bool,
+    clip: Clip,
+    texture: Option<Paint<'_>>,
 ) {
     let stride = dst.stride();
     let [a, b, c] = v;
@@ -178,8 +365,11 @@ fn sampled<const Q: i32>(
         let mut phase = (x0 + bx) * 4 % Q;
         let start = |values| dot(values, p, q, area - p - q);
         let (mut u, mut v, mut light) = (start(us), start(vs), start(lights));
-        let row = &mut dst[y as usize * stride..][..stride];
-        for pixel in &mut row[x0 as usize..=x1 as usize] {
+        let start = y as usize * stride + x0 as usize;
+        for (i, pixel) in dst.pixels[start..=y as usize * stride + x1 as usize]
+            .iter_mut()
+            .enumerate()
+        {
             let r = area - p - q;
             if p >= 0 && q >= 0 && r >= 0 {
                 let u = normalize(u) >> 8;
@@ -187,6 +377,22 @@ fn sampled<const Q: i32>(
                 let index = gfx.page[v * 256 + u];
                 if !transparent || index != 0 {
                     let light = if mat.flat { 64 } else { normalize(light) };
+                    if ART {
+                        let pos = (x0 + i as i32, y);
+                        dst.ink[start + i] = texture.map_or(0, |(t, pattern, mix)| {
+                            let sample =
+                                |tex| pattern.sample::<Q>(tex, pos.0, pos.1, light, dst.shadow);
+                            let base = if let Some(m) = mix.filter(|m| m.len > 1) {
+                                m.sample::<Q>(pattern, pos, light, dst.shadow, [p, q, r])
+                            } else {
+                                sample(t)
+                            };
+                            match mix.and_then(|m| m.detail) {
+                                Some(detail) => over(sample(detail), base),
+                                None => base,
+                            }
+                        });
+                    }
                     *pixel = gfx.shades[light * 256 + usize::from(index)];
                 }
             }

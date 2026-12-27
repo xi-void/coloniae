@@ -1,4 +1,4 @@
-//! Only indexed terrain survives a zoom round trip. Roads, borders,
+//! Only terrain survives a zoom round trip. Roads, borders,
 //! animation, palette and objects always use the current frame's inputs.
 use super::{Camera, Surface};
 use std::collections::VecDeque;
@@ -26,7 +26,15 @@ impl TerrainCache {
             None
         };
         let hit = entry.as_ref().is_some_and(|(c, _)| *c == new);
-        let mut pixels = entry.map_or_else(|| Surface::new(active.size, 0), |(_, s)| s);
+        let mut pixels = entry.map_or_else(
+            || {
+                Surface::world(
+                    active.size,
+                    (!active.ink.is_empty()).then_some(active.shadow),
+                )
+            },
+            |(_, s)| s,
+        );
         std::mem::swap(active, &mut pixels);
         self.0.push_back((old, pixels));
         hit
@@ -34,6 +42,9 @@ impl TerrainCache {
 
     #[cfg(test)]
     pub fn bytes(&self) -> usize {
-        self.0.iter().map(|(_, s)| s.len()).sum()
+        self.0
+            .iter()
+            .map(|(_, s)| s.len() + s.ink.len() * size_of::<u32>())
+            .sum()
     }
 }

@@ -33,6 +33,7 @@ pub enum StartAction {
     Slot(usize),
     Language,
     Scale,
+    VisualStyle,
     Quit,
 }
 
@@ -44,6 +45,7 @@ enum Action {
     SetSize(usize),
     Language,
     Scale,
+    VisualStyle,
     Supplies,
     Participate(u8),
     Leader(u8),
@@ -103,6 +105,7 @@ pub struct Startup {
     picker: Picker,
     free: FreeConfig,
     resolution: usize,
+    profile: crate::assets::VisualProfile,
     scale: UiScale,
     pressed: Option<Action>,
     keyboard: Option<Action>,
@@ -168,6 +171,7 @@ impl Startup {
             picker: Picker::default(),
             free: FreeConfig::default(),
             resolution: 2,
+            profile: Default::default(),
             scale: UiScale::Auto,
             pressed: None,
             keyboard: None,
@@ -193,6 +197,9 @@ impl Startup {
     }
     pub fn configure(&mut self, scale: UiScale) {
         self.scale = scale;
+    }
+    pub fn set_visual_profile(&mut self, profile: crate::assets::VisualProfile) {
+        self.profile = profile;
     }
     pub fn options(&mut self) {
         self.go(StartScreen::Options);
@@ -409,6 +416,7 @@ impl Startup {
             Options => {
                 add(Rect(170, 178, 300, 22), 0, 3, Language);
                 add(Rect(170, 205, 300, 22), 0, 3, Scale);
+                add(Rect(170, 232, 300, 22), 0, 3, VisualStyle);
                 add(Rect(170, 150, 300, 20), 391, 3, Go(StartScreen::Resolution));
                 add(back, 393, 1, Go(Main));
             }
@@ -481,6 +489,7 @@ impl Startup {
             }
             Language => return Some(StartAction::Language),
             Scale => return Some(StartAction::Scale),
+            VisualStyle => return Some(StartAction::VisualStyle),
             SetSize(i) => {
                 self.resolution = i;
                 self.go(Options)
