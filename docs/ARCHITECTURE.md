@@ -127,6 +127,13 @@ The preferred scale sets the map type even when a tall window changes
 the temporary desktop size. Bounded caches retain rendered text across
 frames. The compositor clips the cached image to the map inset in place.
 
+Cozy [window captions](M017_5E_BASELINES.md) share a physical baseline
+per face, nominal size and sampled height. The capital height and lower
+bearing set the reference position before width fitting. The line reserves
+room for descenders even when the current caption has none. Both caches
+key on the sampled height. Numerals in gauges and stock cells retain
+their compact, centered images.
+
 ### M015.6 · World camera
 
 The [camera](M015_6_CAMERA_ZOOM.md) stores its center in sixths of a native

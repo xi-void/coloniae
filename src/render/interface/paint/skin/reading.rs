@@ -1,7 +1,7 @@
 //! Optional reading face. The display face and installed bitmap metrics stay separate.
 use super::*;
 
-type Style = (i32, i32, i32, u32); // available width, height, em size, colour
+type Style = (i32, i32, i32, u32, bool); // width, height, em size, colour, shared baseline
 type Texts = BTreeMap<Vec<u8>, Rc<Level>>;
 
 #[derive(Default)]
@@ -113,6 +113,20 @@ impl<'a> Desk<'a> {
         px: i32,
         color: u32,
     ) -> bool {
+        self.read_line(text, r, px, color, true)
+    }
+
+    // Stock counts and gauges center the digits in their existing cells.
+    pub(in crate::render::interface::paint) fn reading_number(
+        &mut self,
+        text: &[u8],
+        r: Rect,
+        color: u32,
+    ) -> bool {
+        self.read_line(text, r, 11, color, false)
+    }
+
+    fn read_line(&mut self, text: &[u8], r: Rect, px: i32, color: u32, caption: bool) -> bool {
         let Some(skin) = self.skin() else {
             return false;
         };
@@ -139,19 +153,18 @@ impl<'a> Desk<'a> {
                     red > 145 && green > 68 && blue < 100
                 });
         let color = if amber { INK } else { color };
-        let image = skin
-            .reading
-            .borrow_mut()
-            .get(text, (width, area.3, size, color), |value| {
-                let mut px = size;
-                loop {
-                    let line = raster_text(font, value, width, px, color, 2);
-                    if line.pixels.len() / line.w <= area.3 as usize || px == 1 {
-                        break line;
-                    }
-                    px -= 1;
+        let style = (width, area.3, size, color, caption);
+        let image = skin.reading.borrow_mut().get(text, style, |value| {
+            let mut px = size;
+            let height = caption.then_some(area.3);
+            loop {
+                let line = raster_text(font, value, width, px, color, 2, height);
+                if line.pixels.len() / line.w <= area.3 as usize || px == 1 {
+                    break line;
                 }
-            });
+                px -= 1;
+            }
+        });
         self.detail(Role::Reading, image, area);
         true
     }
@@ -166,10 +179,9 @@ impl<'a> Desk<'a> {
             return false;
         }
         let color = if number == 0 { 0xffff9489 } else { IVORY };
-        self.reading(
+        self.reading_number(
             number.to_string().as_bytes(),
             Rect(x - 12, y + 13, 24, 11),
-            11,
             color,
         )
     }
@@ -201,8 +213,8 @@ impl<'a> Desk<'a> {
         let image = skin
             .map_labels
             .borrow_mut()
-            .get(text, (width, 0, px, color), |value| {
-                let line = raster_text(font, value, width, px, color, 2);
+            .get(text, (width, 0, px, color, false), |value| {
+                let line = raster_text(font, value, width, px, color, 2, None);
                 outlined(line, if px >= 14 { 2 } else { 1 })
             });
         let w = image.w as i32;

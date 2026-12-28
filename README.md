@@ -891,7 +891,8 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [building controls and typography checks](docs/M017_5D_2_E_CONTROLS_AND_TYPE.md),
+See the [Cozy window baseline checks](docs/M017_5E_BASELINES.md),
+[building controls and typography checks](docs/M017_5D_2_E_CONTROLS_AND_TYPE.md),
 [production control comparisons](docs/M017_5D_1_PRODUCTION.md),
 [roads and construction checks](docs/M017_5D_ROADS_AND_HELPERS.md),
 [window icon comparisons](docs/M017_5C_1_WINDOW_ICONS.md),

@@ -9,13 +9,15 @@ pub(super) const IVORY: u32 = 0xffffedbf;
 const GOLD: u32 = 0xffffcd64;
 pub(super) const INK: u32 = 0xff351603;
 
+#[cfg(test)]
+mod baseline;
 mod reading;
 
 type Cache<K> = RefCell<BTreeMap<K, Rc<Level>>>;
 #[derive(Default)]
 pub(in crate::render::interface) struct Skin {
     images: Cache<(Role, i32, i32)>,
-    labels: Cache<(String, i32, i32, u32)>,
+    labels: Cache<(String, i32, i32, i32, u32)>,
     reading: RefCell<reading::Lines>,
     map_labels: RefCell<reading::Lines>,
     details: RefCell<Vec<Detail>>,
@@ -156,8 +158,15 @@ fn slices(src: &Image, w: usize, h: usize, shell: bool) -> Level {
     }
 }
 
-fn typeset(font: &fontdue::Font, text: &str, width: i32, px: i32, color: u32) -> Level {
-    raster_text(font, text, width, px, color, 0)
+// Center the capital band as before, allowing for the rasterizer's
+// rounded lower bearing. Reserve a descender for every caption, including
+// short tip strips where a centered capital would leave too little room.
+fn line_baseline(font: &fontdue::Font, px: f32, height: i32) -> i32 {
+    let cap = font.metrics('H', px);
+    let center = height / 2 + cap.height.div_ceil(2) as i32 + cap.ymin;
+    // The capital tail can extend one pixel farther than the lowercase one.
+    let tail = font.metrics('g', px).ymin.min(font.metrics('Q', px).ymin);
+    center.min(height + tail)
 }
 
 fn raster_text(
@@ -167,14 +176,16 @@ fn raster_text(
     px: i32,
     color: u32,
     padding: i32,
+    line_height: Option<i32>,
 ) -> Level {
     let measure = |px| {
         text.chars()
             .map(|ch| font.metrics(ch, px).advance_width)
             .sum::<f32>()
     };
-    let px = px as f32;
-    let px = px * ((width - padding).max(1) as f32 / measure(px).max(1.)).min(1.);
+    // Width fitting must not change the baseline of a long label.
+    let nominal = px as f32;
+    let px = nominal * ((width - padding).max(1) as f32 / measure(nominal).max(1.)).min(1.);
     let mut pen = 0_f32;
     let mut top = 0;
     let mut bottom = 0;
@@ -186,6 +197,13 @@ fn raster_text(
         bottom = bottom.max(-m.ymin);
         glyphs.push((pen.round() as i32 + m.xmin, y, m.width, alpha));
         pen += m.advance_width;
+    }
+    // If the glyphs are too tall, return their full height so the
+    // existing size-fitting loop can retry. Never crop an accent or tail.
+    if let Some(h) = line_height.filter(|&h| h >= bottom - top) {
+        let baseline = line_baseline(font, nominal, h).clamp(-top, h - bottom);
+        top = -baseline;
+        bottom = h - baseline;
     }
     let w = (pen.ceil() as usize + 2).min(width as usize);
     let mut pixels = vec![0; w * (bottom - top).max(1) as usize];
@@ -389,10 +407,18 @@ impl<'a> Desk<'a> {
             labels.clear();
         }
         let image = labels
-            .entry((label, area.2, size, color))
-            .or_insert_with_key(|(text, width, px, color)| {
+            .entry((label, area.2, area.3, size, color))
+            .or_insert_with_key(|(text, width, height, px, color)| {
                 let font = &self.ui.art.theme.hud.as_ref().unwrap().font;
-                Rc::new(typeset(font, text, *width, *px, *color))
+                Rc::new(raster_text(
+                    font,
+                    text,
+                    *width,
+                    *px,
+                    *color,
+                    0,
+                    Some(*height),
+                ))
             })
             .clone();
         drop(labels);
@@ -453,7 +479,8 @@ impl<'a> Desk<'a> {
         for x in [-15, r.2 + 3] {
             self.illustration(Role::Blossom, r.offset(x, 4, 12, 12));
         }
-        self.lettering(text, r.offset(0, 1, r.2, 19), 15, fg);
+        // Leave a pixel above the title rule for the lowest descender.
+        self.lettering(text, r.offset(0, 1, r.2, 17), 15, fg);
     }
 
     pub(super) fn face(&mut self, r: Rect, down: bool, hover: bool) {

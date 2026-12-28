@@ -765,6 +765,10 @@ status rows. The three productivity bands retain their thresholds.
 These changes affect only presentation. Gold retains installed button
 pictures, glyphs, palette indices and baselines.
 
+The [Cozy text baseline](M017_5E_BASELINES.md) uses the selected outline
+font's capital and descender metrics. Its placement preserves the original
+Cozy road and scout captions. Gold continues to use its bitmap font height.
+
 ## Campaign computer strategy
 
 **Intentional engineering deviation.** The independent controller can

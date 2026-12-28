@@ -342,7 +342,13 @@ impl Desk<'_> {
                     if goods {
                         let text = &art.labels[&art.tabs[win.page].2[i]];
                         let lift = if self.skin().is_some() { 14 } else { 10 };
-                        self.label(text, Rect(bar.0, bar.1 - lift, bar.2, bar.3), true);
+                        // The reading line ends at the bar's top border.
+                        let height = if self.skin().is_some() && self.reading_font().is_some() {
+                            lift
+                        } else {
+                            bar.3
+                        };
+                        self.label(text, Rect(bar.0, bar.1 - lift, bar.2, height), true);
                     }
                 }
             }
@@ -548,7 +554,7 @@ impl Desk<'_> {
         let text = format!("{value}%");
         // The reading face centers actual ink in the gauge. SLIDER's
         // bitmap baseline uses CANVAS::Center one logical pixel lower.
-        if !self.reading(text.as_bytes(), r, 11, skin::IVORY) {
+        if !self.reading_number(text.as_bytes(), r, skin::IVORY) {
             self.label(text.as_bytes(), r.offset(0, 1, r.2, r.3), true);
         }
     }

@@ -2718,3 +2718,11 @@ names are off. Unstaffed and stopped workshops precede the percentage.
 The three productivity bands begin at 0, 15 and 50 percent. The
 [Nunito sizes and colours](M017_5D_2_E_CONTROLS_AND_TYPE.md) belong
 to Cozy. This pass compares native Gold with the preceding native build.
+
+**Verified original behavior.** `game/actwin.cpp:751–767` allocates a
+14-pixel tip line 31 pixels above the bottom of the Activity window.
+`game/desktop.cpp:1139–1146` broadcasts the hovered text to registered
+lines. `game/controls.cpp:985–1011` selects the font and positions the
+line using its height. `game/font.cpp:115–149` draws each glyph at the
+supplied origin. The letters in a caption do not set its vertical origin.
+The [Cozy comparison](M017_5E_BASELINES.md) uses native frames.

@@ -22,6 +22,10 @@ Review the [shipyard selector, coin badge and reading face](M017_5D_2_E_CONTROLS
 on a physical display. Very close building centers at low camera zoom
 can crowd both map rows. Nunito has its own OFL notice. The existing
 atlas review remains open.
+
+The [Cozy window baseline correction](M017_5E_BASELINES.md) resolved
+the Activity hover shift and passed manual review at 1920 × 1080.
+
 Several content icons, portraits, bitmap fonts and object
 previews still require the installed edition. National variations are
 outside this pass.
