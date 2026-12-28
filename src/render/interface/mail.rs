@@ -74,6 +74,10 @@ impl Post {
         }
     }
 
+    pub(super) fn topic(&self) -> usize {
+        self.topic
+    }
+
     pub(super) fn press(&mut self) {
         self.pressed_id = self.selected;
     }

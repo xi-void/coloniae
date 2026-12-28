@@ -134,6 +134,7 @@ impl Desk<'_> {
                         let col = x + (span.x + k as i32) * 16 / scale;
                         if r.contains((col, row)) && self.dst.size.contains((col, row)) {
                             let at = row as usize * self.dst.stride() + col as usize;
+                            self.dst.cover(at, 1);
                             self.dst[at] = pixel;
                         }
                     }

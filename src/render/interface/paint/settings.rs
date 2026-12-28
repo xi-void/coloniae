@@ -37,7 +37,7 @@ impl Desk<'_> {
         let s = &self.ui.desktop;
         if let Some(key) = win
             .panel_state(s, active)
-            .filter(|_| self.dst.trace.is_none())
+            .filter(|_| self.dst.trace.is_none() && self.skin().is_none())
         {
             let Rect(x, y, w, h) = win.area;
             let width = w as usize;
@@ -117,12 +117,11 @@ impl Desk<'_> {
         } else {
             P::InactiveTitle
         };
-        self.tile(title_tile, title);
         let caption = win.trade.as_ref().map_or_else(
             || art.labels[&win.title()].as_slice(),
             |editor| editor.title(art),
         );
-        self.label(caption, title, false);
+        self.title(caption, title, title_tile);
         for (part, x, tiles) in [
             (Part::Close, 1, [P::Close, P::CloseHover, P::ClosePressed]),
             (Part::Roll, w - 17, [P::Roll, P::RollHover, P::RollPressed]),
@@ -146,13 +145,18 @@ impl Desk<'_> {
         let order = (win.view == View::Transport).then(|| l.transport_order());
         let vessel = run.campaign().and_then(|c| c.ships().get(win.page));
         if win.view == View::Fleet {
-            self.sprite(&art.sprites["iobob_00"], rect(11, 21, 230, 162).center());
+            self.paper(rect(11, 21, 230, 162));
         }
         win.buttons(art, |part, r, icon, _| {
             let (down, hover) = s.state(win.view, part);
+            let disabled = matches!(part, Part::Ship(_)) && vessel.is_none();
+            if self.skin().is_some() && !disabled && self.picture_button(part, r, down, hover) {
+                return;
+            }
             if let Part::MapButton(control) = part {
                 let red = control != minimap::Control::Zoom;
-                self.bevel(r, usize::from(red), down, hover);
+                let selected = self.skin().is_some() && s.minimap.selected(control);
+                self.bevel(r, usize::from(red), down || selected, hover);
                 self.clipped_sprite(&art.icons[&icon], r, r.center(), 128);
                 return;
             }
@@ -209,8 +213,8 @@ impl Desk<'_> {
                 }
                 return;
             }
-            let disabled = matches!(part, Part::Ship(_)) && vessel.is_none();
-            self.gold_button(r, down && !disabled, hover && !disabled);
+            let chosen = self.skin().is_some() && matches!(part,Part::Tab(i) if i==win.page);
+            self.gold_button(r, (down || chosen) && !disabled, hover && !disabled);
             self.sprite(&art.icons[&icon], r.center());
             if disabled {
                 self.tint(r, &self.gfx.panel_shade)
@@ -428,7 +432,9 @@ impl Desk<'_> {
             Scroll(_) => 4,
             _ => 0,
         };
-        self.bevel(r, look, down, hover);
+        let chosen =
+            self.skin().is_some() && matches!(action,Track(i) if i==self.ui.desktop.audio.track);
+        self.bevel(r, look, down || chosen, hover);
         let id = match action {
             Language => return self.button_label(art.language.name(), r, down),
             Scale => return self.button_label(self.ui.ui_scale().label(art), r, down),
@@ -457,6 +463,10 @@ impl Desk<'_> {
         self.bevel(r, 0, down, hover);
     }
     pub(super) fn bevel(&mut self, r: Rect, look: usize, down: bool, hover: bool) {
+        if self.skin().is_some() {
+            self.face(r, down || look == 2, hover);
+            return;
+        }
         let Rect(x, y, w, h) = r;
         self.black(r);
         let edges = if down {
@@ -508,8 +518,23 @@ impl Desk<'_> {
         );
     }
     pub(super) fn bar(&mut self, r: Rect, v: u8) {
-        self.gold_button(r, true, true);
         let (width, color) = bar_fill(r.2, v);
+        if self.skin().is_some() {
+            self.fill(r, 0xff01091a);
+            self.outline(r, 0xff9b703a);
+            let bar = r.offset(3, 3, width as i32, r.3 - 6);
+            self.fill(
+                bar,
+                match color {
+                    137 => 0xffad4142,
+                    5 => 0xffbf781d,
+                    _ => 0xff267567,
+                },
+            );
+            self.fill(bar.offset(0, 0, bar.2, 1), 0x80fff3bc);
+            return;
+        }
+        self.gold_button(r, true, true);
         for y in r.1 + 3..r.1 + r.3 - 3 {
             let start = y as usize * self.dst.stride() + (r.0 + 3) as usize;
             self.dst[start..start + width].fill(color);
@@ -598,7 +623,7 @@ impl Desk<'_> {
             )
         };
         for (i, (advance, glyph)) in glyphs.enumerate() {
-            self.clipped_sprite(glyph, r, (x, y), color);
+            self.clipped(glyph, r, (x, y), color, self.skin().is_some());
             x += advance;
             if gaps > 0 {
                 x -= ((i as i32 + 1) * tighten / gaps) - (i as i32 * tighten / gaps);
@@ -606,7 +631,10 @@ impl Desk<'_> {
         }
     }
     // A ramp base of 128 preserves the sprite's original palette.
-    pub(super) fn clipped_sprite(&mut self, shape: &Shape, r: Rect, (x, y): Point, color: u8) {
+    pub(super) fn clipped_sprite(&mut self, shape: &Shape, r: Rect, p: Point, color: u8) {
+        self.clipped(shape, r, p, color, false);
+    }
+    fn clipped(&mut self, shape: &Shape, r: Rect, (x, y): Point, color: u8, lettering: bool) {
         let id = self.dst.shape_id(shape);
         for span in &shape.spans {
             let row = y + span.y;
@@ -614,7 +642,27 @@ impl Desk<'_> {
                 let col = x + span.x + i as i32;
                 if r.contains((col, row)) && self.dst.size.contains((col, row)) {
                     let offset = row as usize * self.dst.stride() + col as usize;
+                    // The dense data faces retain their original glyph
+                    // widths. Select the ink before clearing the RGBA face.
+                    let ink = if lettering && (128..=130).contains(&pixel) {
+                        let [_, red, green, blue] = self.dst.ink[offset].to_be_bytes();
+                        if red > 145 && green > 68 && blue < 100 {
+                            Some(skin::INK)
+                        } else {
+                            match color {
+                                1 | 3 => Some(skin::IVORY),
+                                26 => Some(skin::INK),
+                                136 => Some(0xffff9489),
+                                _ => None,
+                            }
+                        }
+                    } else {
+                        None
+                    };
                     self.dst.cover(offset, 1);
+                    if let Some(rgb) = ink {
+                        self.dst.ink[offset] = rgb;
+                    }
                     self.dst[offset] = if (128..=130).contains(&pixel) {
                         color + (pixel - 128)
                     } else {

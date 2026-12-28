@@ -28,6 +28,27 @@ Control identity and mouse capture stay with the existing desktop.
 The coverage catalogue tracks roles across resizes. No HUD resource or
 state is serialized into a game or included in a settlement thumbnail.
 
+### M017.5b · In-game windows
+
+The optional [window set](M017_5B_SAKURA_WINDOWS.md) extends the same HUD
+group. Window geometry, focus and commands still come from the desktop.
+The Cozy painter bypasses the indexed panel snapshot cache. It caches
+premultiplied slices and fitted lettering, keyed by source and target
+size or text and style. Scale and language changes rebuild the painter.
+The stack redraws live values, graphs, minimaps and previews each frame.
+Indexed writes clear the corresponding full-color samples.
+
+The interface grid still determines the footprint of each control.
+Large illustrations and headings use the exact physical bounds selected
+by that grid. Later frames clip earlier detail, including under dialogs.
+The software hand draws last. Only an acquired map gesture owns the
+flower. It follows the original screen anchor through relative motion.
+Pointer restoration distinguishes a screen anchor from a window
+target. UI scaling reprojects only the latter. The Watch inset clears
+the frame under its map before copying the indexed pixels and any
+optional color layer.
+No visual resource, cache or gesture is part of the save or replay.
+
 ### M015.6 · World camera
 
 The [camera](M015_6_CAMERA_ZOOM.md) stores its center in sixths of a native

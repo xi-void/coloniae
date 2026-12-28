@@ -213,6 +213,12 @@ impl FileDialog {
         (false, over && self.released != Some(part))
     }
 
+    pub(super) fn cancel_press(&mut self) {
+        self.pressed = None;
+        self.drag = None;
+        self.released = None;
+    }
+
     pub(super) fn input(
         &mut self,
         mouse: Option<Point>,

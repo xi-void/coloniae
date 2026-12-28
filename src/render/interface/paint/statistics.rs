@@ -104,11 +104,13 @@ impl Desk<'_> {
                 }
                 return;
             }
-            self.gold_button(r, down, over);
+            let selected =
+                self.skin().is_some() && matches!(part,Part::Metric(i) if graphs.metric==i);
+            self.gold_button(r, down || selected, over);
             match part {
                 Part::Product(i) => {
                     if graphs.products & (1 << i) != 0 {
-                        self.selected_button(r);
+                        self.selected_button(r, over);
                     }
                     let (material, color) = charts.groups[i];
                     self.swatch(r.offset(0, -5, 30, 4), color);
@@ -121,7 +123,7 @@ impl Desk<'_> {
                 }
                 Part::Period(i) => {
                     if graphs.period[usize::from(view == Production)] == i {
-                        self.selected_button(r);
+                        self.selected_button(r, over);
                     }
                     self.button_label(&art.labels[&(310 + i)], r, down);
                 }
@@ -137,6 +139,7 @@ impl Desk<'_> {
     fn swatch(&mut self, Rect(x, y, w, h): Rect, color: u8) {
         for row in y..y + h {
             let start = row as usize * self.dst.stride() + x as usize;
+            self.dst.cover(start, w as usize);
             self.dst[start..start + w as usize].fill(color);
         }
     }
@@ -174,7 +177,11 @@ impl Desk<'_> {
         let home = run.logistics().unwrap().history();
         let area = win.rect(11, if general { 84 } else { 24 }, 230, 162);
         let Rect(x, y, _, _) = area;
-        self.sprite(&art.sprites["iobob_00"], (x + 115, y + 80));
+        if self.skin().is_some() {
+            self.paper(area);
+        } else {
+            self.sprite(&art.sprites["iobob_00"], (x + 115, y + 80));
+        }
         if general {
             self.portrait_row(win, run);
             let name = &art.labels[&(520 + metric)];
@@ -276,6 +283,8 @@ impl Desk<'_> {
         let stride = self.dst.stride();
         loop {
             let p = y as usize * stride + x as usize;
+            self.dst.cover(p, 1);
+            self.dst.cover(p + stride, 1);
             self.dst[p] = color;
             self.dst[p + stride] = color;
             if (x, y) == (end, row) {

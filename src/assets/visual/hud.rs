@@ -3,18 +3,19 @@
 use super::{invalid, read, Image, Origin, Result};
 use fontdue::Font;
 use serde::Deserialize;
-use std::fs::File;
+use std::{collections::BTreeMap, fs::File};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Spec {
     directory: String,
     font: String,
+    windows: Option<String>,
     #[serde(default)]
     origin: Origin,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Role {
     Top,
     Bottom,
@@ -29,6 +30,33 @@ pub(crate) enum Role {
     Unread,
     Clock,
     Pointer,
+    Goods,
+    Transport,
+    Tools,
+    General,
+    Production,
+    Buildings,
+    Inventory,
+    Productivity,
+    Military,
+    Fleet,
+    Options,
+    Scroll,
+    Dispatch,
+    Scales,
+    Tower,
+    Anchor,
+    Parchment,
+    Shell,
+    Face,
+    Amber,
+    Soldier,
+    Worker,
+    Letter,
+    Crown,
+    Mission,
+    Bin,
+    Go,
     Text,
 }
 
@@ -50,9 +78,51 @@ const SPRITES: &[(Role, &str, usize, usize)] = &[
     (Pointer, "pointer", 180, 193),
 ];
 
+const WINDOWS: &[(Role, &str, usize, usize)] = &[
+    (Goods, "00-goods", 251, 235),
+    (Transport, "01-transport", 260, 220),
+    (Tools, "02-tools", 245, 236),
+    (General, "03-general", 257, 242),
+    (Production, "04-production", 239, 236),
+    (Buildings, "05-buildings", 277, 240),
+    (Inventory, "06-inventory", 263, 262),
+    (Productivity, "07-productivity", 271, 262),
+    (Military, "08-military", 225, 248),
+    (Fleet, "09-fleet", 278, 257),
+    (Options, "10-options", 278, 217),
+    (Scroll, "scroll", 255, 248),
+    (Dispatch, "dispatch", 256, 225),
+    (Scales, "scales", 270, 245),
+    (Tower, "tower", 199, 274),
+    (Anchor, "anchor", 248, 270),
+    (Parchment, "parchment", 629, 485),
+    (Shell, "panel", 552, 471),
+    (Face, "button", 209, 208),
+    (Amber, "button-active", 209, 208),
+    (Soldier, "soldier", 154, 237),
+    (Worker, "worker", 215, 216),
+    (Letter, "letter", 231, 213),
+    (Crown, "crown-scroll", 252, 209),
+    (Mission, "mission", 215, 219),
+    (Bin, "bin", 177, 217),
+    (Go, "go-to", 160, 96),
+];
+
+impl Spec {
+    fn sprites(&self) -> impl Iterator<Item = (Role, &'static str, String, usize, usize)> + '_ {
+        std::iter::once((&self.directory, SPRITES))
+            .chain(self.windows.iter().map(|directory| (directory, WINDOWS)))
+            .flat_map(|(directory, roles)| {
+                roles.iter().map(move |&(role, name, w, h)| {
+                    (role, name, format!("{directory}/{name}.png"), w, h)
+                })
+            })
+    }
+}
+
 pub(crate) struct Art {
     spec: Spec,
-    images: Vec<Image>,
+    images: BTreeMap<Role, Image>,
     pub font: Font,
 }
 
@@ -60,34 +130,28 @@ impl Art {
     pub(super) fn load(root: &File, spec: Spec) -> Result<Self> {
         // Fixed canvases get a separate, exact allowance. Reject oversized
         // headers before allocating their pixel buffer.
-        let mut images = Vec::new();
-        for &(role, name, w, h) in SPRITES {
-            debug_assert_eq!(role as usize, images.len());
-            let path = format!("{}/{name}.png", spec.directory);
+        let mut images = BTreeMap::new();
+        for (role, _, path, w, h) in spec.sprites() {
             let image = Image::open(root, &path, &mut (w * h))?;
             if (image.w, image.h) != (w, h) {
                 return Err(invalid(format!("{path}: expected {w}x{h}")));
             }
-            images.push(image);
+            images.insert(role, image);
         }
         let bytes = read(root, &spec.font, 512 * 1024)?;
         let font = Font::from_bytes(bytes, fontdue::FontSettings::default()).map_err(invalid)?;
         Ok(Self { spec, images, font })
     }
     pub fn image(&self, role: Role) -> &Image {
-        &self.images[role as usize]
+        &self.images[&role]
+    }
+    pub fn windows(&self) -> bool {
+        self.spec.windows.is_some()
     }
     pub fn sources(&self) -> impl Iterator<Item = (Role, &'static str, String, Origin)> + '_ {
-        SPRITES
-            .iter()
-            .map(|&(role, name, _, _)| {
-                (
-                    role,
-                    name,
-                    format!("{}/{name}.png", self.spec.directory),
-                    self.spec.origin,
-                )
-            })
+        self.spec
+            .sprites()
+            .map(|(role, name, path, _, _)| (role, name, path, self.spec.origin))
             .chain([(Text, "text", self.spec.font.clone(), self.spec.origin)])
     }
 }

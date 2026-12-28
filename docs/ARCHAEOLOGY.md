@@ -2493,3 +2493,60 @@ retains the Rust desktop's four targets, press/release rules, road
 markers and post acknowledgement. The old statue exclusion rectangles
 do not describe the new silhouettes. Cozy uses the filtered frame for
 terrain hits and displays the native host's pacing factor and pause.
+
+## M017.5b · In-game windows and captured gestures
+
+**Verified original behavior.** Paths below refer to the reconstructed
+German game. The installed `DATA/RESOURCE.IDX` lists all six hands and
+the three title states. `DATA/IO/IO.IDX` lists the button textures,
+frames and separate icons 088, 089 and 156.
+
+* `game/desk.cpp:464–489,537–620` loads separate normal and pressed
+  hands and centers the scroll, road, pressed road and wait images.
+  Wait takes precedence. With the pointer locked, right motion leaves
+  its position fixed in `game/mouse.cpp:492–539`. The game view takes
+  the motion deltas until release in `game/gamewin.cpp:246–267,388–392`.
+  `MOUSECUR::Paint` in `game/mouse.cpp:750–755` draws the hand separately.
+* `game/winbase.cpp:1056–1129` raises the hit window and routes input
+  to the focus owner and pointer. In `game/controls.cpp` (157–188,
+  203–262, 577–634, 755–780) a button clips and centers its icon, tracks a held
+  press across exit and re-entry and activates on release inside when
+  enabled. Right-down closes an ordinary window unless a child handles it.
+  `game/frame.cpp:42–87,118–135,179–212,311–364` separates the backdrop,
+  upper-left close and upper-right fold controls from the draggable
+  title. Folding saves the height and reduces it to 32 pixels.
+* `game/gamemenu.cpp:131–162,177–180,195–234` confirms the three,
+  four and three icon rows, live tip and 166 × 32 options control.
+  `game/actwin.cpp:662–740,752–768,995–999` uses the ordinary frame
+  with a different backdrop, rebuilding the available pages, body
+  and tip at the selected location.
+* `game/postwin.cpp:69–116,164–203,340–397` keeps Mission conditional
+  on campaign mode. Delete at (213, 240) and Go To at (189, 240) use
+  the same 24 × 24 button style. Save reminders have no coordinates
+  and offer Save in the latter slot (`game/mailbox.cpp:214–251`).
+  Other unlocated letters leave it empty. `MSGPANEL::Draw` at
+  `game/postwin.cpp:450–593` draws the message, illustration, queue
+  position and time from the current letter.
+
+**Native finding and intentional engineering deviation.** At `ae5393b`,
+`src/render/interface/sakura.rs` generated a second glove by applying the
+toolbar's navy press tint (105/255) to the filtered ivory image. Both
+states used the same fingertip and premultiplied composition after the
+window layer. Only the pressed copy darkened. `draw_ui` sent right-down
+to the installed `handc` even outside map capture. Cozy now shares one
+glove, puts left-press feedback on controls and reserves the flower for
+captured map scrolling. These are native presentation choices. The
+source and file checks above establish no new DOSBox observation.
+
+**Verified original behavior.** The Watch window uses a game view
+for its backdrop (`game/gamewin.cpp:710–755`). Its terrain comes from
+the current landscape. The native renderer can display that view
+using only palette indices, even when the frame uses RGBA artwork.
+
+**Observed native behavior.** In review, the Roman V Watch window
+attempted to copy a missing RGBA layer from its indexed view. The
+destination already clears the shell behind the map. Only copy a
+second layer when the view supplies one. At 1920 × 1080 with a 125%
+UI, rounding a captured (913, 391) through the logical window grid
+also returned (912, 392). The Sakura drag now retains its exact output
+coordinate for release. Ordinary window targets still follow the grid.

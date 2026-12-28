@@ -149,7 +149,7 @@ pub(super) struct Catalog {
     edges: [u32; 5],
     roads: [u32; 12],
     tiles: Vec<u32>,
-    hud: Vec<u32>,
+    hud: BTreeMap<Role, u32>,
     ui: u32,
     palette: Vec<u8>,
     missing: BTreeMap<C, u32>,
@@ -478,7 +478,9 @@ impl Catalog {
                 for (role, name, path, origin) in hud.sources() {
                     let category = match role {
                         Role::Map | Role::Main | Role::Aid | Role::Mail | Role::Unread => C::Icons,
-                        Role::Pointer => C::Cursors,
+                        Role::Pointer | Role::Scroll => C::Cursors,
+                        Role::Shell | Role::Face | Role::Amber | Role::Parchment => C::Interface,
+                        r if r >= Role::Goods && r < Role::Text => C::Icons,
                         Role::Text => C::Fonts,
                         _ => C::Interface,
                     };
@@ -488,12 +490,15 @@ impl Catalog {
                         String::new()
                     };
                     let id = a.add(category, format!("hud.{name}"), path, origin, deps);
-                    debug_assert_eq!(a.hud.len(), role as usize);
-                    a.hud.push(id);
+                    a.hud.insert(role, id);
                 }
             }
 
+            let windows = art.theme.hud.as_ref().is_some_and(|h| h.windows());
             for (key, s) in &art.sprites {
+                if windows && *key == "iobob_00" {
+                    continue;
+                }
                 if key.starts_with("iocon_") {
                     a.shape(C::Icons, "IO", format!("{key}.full"), s);
                 } else {
@@ -526,7 +531,9 @@ impl Catalog {
                 }
             }
             for &(role, name) in Ornament::GOLD {
-                if art.theme.hud.is_some() && role <= Ornament::Pressed {
+                if (art.theme.hud.is_some() && role <= Ornament::Pressed)
+                    || (windows && role == Ornament::Scroll)
+                {
                     continue;
                 }
                 a.shape(
@@ -540,7 +547,7 @@ impl Catalog {
                     &art.theme.image(role).shape,
                 );
             }
-            for &(role, name) in Panel::GOLD {
+            for &(role, name) in Panel::GOLD.iter().filter(|_| !windows) {
                 let id = a.gold(
                     C::Interface,
                     name.into(),
@@ -639,7 +646,7 @@ impl Trace {
     // HUD levels are rebuilt on interface scale changes. Their source
     // roles remain stable across those changes, including mirrored art.
     pub fn hud_source(&self, role: Role) -> u32 {
-        self.catalog.hud.get(role as usize).copied().unwrap_or(0)
+        self.catalog.hud.get(&role).copied().unwrap_or(0)
     }
     fn binding(&self, key: usize) -> u32 {
         self.catalog

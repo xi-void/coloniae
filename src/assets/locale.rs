@@ -85,6 +85,23 @@ pub(crate) fn code(ch: char) -> Option<u8> {
     }
 }
 
+pub(crate) fn decode(raw: &[u8]) -> String {
+    raw.iter()
+        .take_while(|&&b| b != 0)
+        .map(|&b| match b {
+            32..=126 => char::from(b),
+            225 => 'ß',
+            128..=164 => "Çüéâäà çêëèïîìÄ    ôöòûù ÖÜ     áíóúñ"
+                .chars()
+                .nth((b - 128) as usize)
+                .unwrap_or(' '),
+            _ => ' ',
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 type Strings = BTreeMap<String, String>;
 fn slots(s: &str) -> Result<Vec<&str>> {
     let mut names = Vec::new();

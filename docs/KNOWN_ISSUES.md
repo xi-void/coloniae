@@ -5,13 +5,15 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
-## M017.5a · Sakura HUD review
+## M017.5a–b · Sakura review
 
 Artwork provenance review for the [Sakura HUD](M017_5A_SAKURA_HUD.md)
-remains open. Check small lettering at 75% and the transition to the
-installed road, wait and scrolling hands. The supplied upper corners
-include their bells. Replacement pieces must retain the documented
-canvas sizes and margins. In-game windows still use the installed theme.
+and [windows](M017_5B_SAKURA_WINDOWS.md) remains open. Check small
+lettering at 75%, long custom names and the transition to installed
+road and wait hands. Review disabled and selected controls on a physical
+display. Several content icons, portraits, bitmap fonts and object
+previews still require the installed edition. National variations are
+outside this pass.
 
 ## M017.7 · Cozy browser review
 
@@ -20,7 +22,7 @@ art for [the new screens](M017_7_COZY_BROWSERS.md). A valid header or
 terrain picture cannot guarantee HQ placement. With the default roster
 the community samples Trio.swd and TueranTuer.SWD failed the existing
 HQ check. The shifted AKARTE08 layout remains unsupported. Old slots
-may lack a screenshot. The in-game file dialog remains the Gold window.
+may lack a screenshot. In-game file dialogs keep their original slot layouts.
 
 ## M017.6 · Cozy launcher review
 

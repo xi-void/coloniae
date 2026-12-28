@@ -35,7 +35,7 @@ impl Desk<'_> {
         match v.page {
             Deck => {
                 let panel = rect(65, 52, 230, 162);
-                self.sprite(&art.sprites["iobob_00"], panel.center());
+                self.paper(panel);
                 // Between the activity line and the port name.
                 self.ship_portrait(panel.offset(0, 35, panel.2, 81));
                 self.maritime_text(status(art, c, ship), panel.offset(15, 18, 200, 17), 26);
@@ -235,7 +235,7 @@ impl Desk<'_> {
                     self.slot(2298, (x, y));
                     let n = v.selected(item);
                     if (n > 0) ^ down {
-                        self.selected_button(r);
+                        self.selected_button(r, over && enabled);
                     }
                     self.cargo_icon(item, (x, y));
                     if over && enabled {

@@ -105,6 +105,15 @@ impl Minimap {
         }
     }
 
+    pub(super) fn selected(&self, control: Control) -> bool {
+        match control {
+            Control::Ownership => self.hide_owners,
+            Control::Buildings => self.hide_buildings,
+            Control::Roads => self.hide_roads,
+            Control::Zoom => self.zoomed,
+        }
+    }
+
     pub fn press(&mut self, control: Control, win: &mut Window, size: Resolution) {
         use Control::*;
         match control {

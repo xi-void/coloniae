@@ -696,3 +696,15 @@ and host speed plaque. Terrain is usable through clear gaps left by the
 branches and cats. Visible decoration blocks map actions. Gold keeps
 its installed masks, rectangular exclusions, pointer and rate display.
 Presentation never advances the replay or acknowledges mail.
+
+## M017.5b · Sakura windows and cursor states
+
+**Intentional engineering deviation.** The opt-in [window set](M017_5B_SAKURA_WINDOWS.md)
+changes window art and type, including a localized label on the existing
+wide Game menu control. Press feedback stays on the control. Pointer and
+Pressed share the M017.5a hand. Captured scrolling uses a centered flower.
+Right-button dismissal acquires no scrolling image. Focus loss cancels a
+Cozy gesture without committing its release. The installed default keeps
+the [six original roles](ARCHAEOLOGY.md#m0175b--in-game-windows-and-captured-gestures).
+The Roman IV checks compare matched frames, input, cursor pixels and replay
+state. No timing, stock, order, navigation or save rule changes.

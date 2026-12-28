@@ -5,6 +5,7 @@ use crate::assets::theme::{Ornament as O, Panel as P, END_CAP, INSET};
 mod labels;
 mod mail;
 mod settings;
+pub(super) mod skin;
 pub(super) mod startup;
 mod statistics;
 mod trade;
@@ -48,12 +49,25 @@ impl Interface {
         if self.size != dst.size && run.campaign().is_some_and(|c| c.diary().is_some()) {
             dim_behind_diary(dst, gfx);
         }
-        let mut glove = None;
+        let mut cursor = None;
         self.layout.paint(dst, |dst| {
-            glove = self.draw_ui(dst, gfx, camera, run, (flags, workers), sample);
+            cursor = self.draw_ui(dst, gfx, camera, run, (flags, workers), sample);
         });
-        if let (Some(hud), Some(p)) = (&self.sakura, glove) {
-            hud.pointer(dst, p, self.left);
+        if let Some(hud) = &self.sakura {
+            if let Some(skin) = &hud.windows {
+                skin.finish(dst);
+            }
+            if let Some((role, point)) = cursor {
+                if matches!(role, O::Pointer | O::Pressed | O::Scroll) {
+                    hud.pointer(dst, point, role == O::Scroll);
+                } else {
+                    // Palette cursors must also land above the native type.
+                    self.layout.paint(dst, |dst| {
+                        Desk { dst, gfx, ui: self }
+                            .sprite(&self.art.theme.image(role).shape, point);
+                    });
+                }
+            }
         }
     }
     fn draw_ui(
@@ -64,7 +78,7 @@ impl Interface {
         run: &Replay,
         (flags, workers): (&FlagSprites, Option<&crate::assets::Workers>),
         sample: impl FnOnce() -> Option<Point>,
-    ) -> Option<Point> {
+    ) -> Option<(O, Point)> {
         debug_assert_eq!(dst.size, self.size);
         let net = run.network();
 
@@ -106,6 +120,9 @@ impl Interface {
             }
         }
         if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {
+            if let Some(skin) = desk.skin() {
+                skin.dim();
+            }
             dim_behind_diary(desk.dst, gfx);
             desk.diary(c)
         }
@@ -122,31 +139,50 @@ impl Interface {
         } else {
             sample()
         };
-        if let Some((x, y)) = sampled.map(|p| self.layout.point(p)).or(self.mouse) {
-            if self.files.as_ref().is_some_and(|d| d.waiting) {
-                // POINTER::Create centers the 32 x 32 wait hand.
-                desk.sprite(&self.art.theme.image(O::Wait).shape, (x - 16, y - 16));
-                return None;
-            }
-            let road = self.files.is_none()
-                && self.visible_draft(net).is_some()
-                && self.activity().is_none()
-                && !self.mouse.is_some_and(|p| self.desktop.covers(p));
-            let (name, dx, dy) = match (self.right, road, self.left) {
-                (true, _, _) => (O::Scroll, 15, 10),
-                (_, true, true) => (O::RoadPressed, 10, 6),
-                (_, true, false) => (O::Road, 10, 7),
-                (_, _, true) => (O::Pressed, 0, 0),
-                _ => (O::Pointer, 0, 0),
-            };
-            if self.sakura.is_some() && matches!(name, O::Pointer | O::Pressed) {
-                return sampled
-                    .or(self.world_mouse)
-                    .or_else(|| Some(self.layout.screen((x, y))));
-            }
-            desk.sprite(&self.art.theme.image(name).shape, (x - dx, y - dy));
+        let (role, point) = self.cursor(net, sampled)?;
+        if desk.skin().is_some()
+            || (self.sakura.is_some() && matches!(role, O::Pointer | O::Pressed))
+        {
+            return Some((role, point));
         }
+        desk.sprite(&self.art.theme.image(role).shape, point);
         None
+    }
+
+    // RGBA hands use screen coordinates. Installed hands retain their
+    // individual offsets on the logical interface grid.
+    pub(super) fn cursor(&self, net: &Network, sampled: Option<Point>) -> Option<(O, Point)> {
+        let (x, y) = sampled.map(|p| self.layout.point(p)).or(self.mouse)?;
+        if self.files.as_ref().is_some_and(|d| d.waiting) {
+            return Some((O::Wait, (x - 16, y - 16)));
+        }
+        if self.sakura_windows() {
+            if let Some(s) = self.scroll {
+                return Some((O::Scroll, s.anchor));
+            }
+        } else if self.right {
+            return Some((O::Scroll, (x - 15, y - 10)));
+        }
+        if self.files.is_none()
+            && self.visible_draft(net).is_some()
+            && self.activity().is_none()
+            && !self.mouse.is_some_and(|p| self.desktop.covers(p))
+        {
+            return Some(if self.left {
+                (O::RoadPressed, (x - 10, y - 6))
+            } else {
+                (O::Road, (x - 10, y - 7))
+            });
+        }
+        let role = if self.left { O::Pressed } else { O::Pointer };
+        let p = if self.sakura.is_some() {
+            sampled
+                .or(self.world_mouse)
+                .unwrap_or_else(|| self.layout.screen((x, y)))
+        } else {
+            (x, y)
+        };
+        Some((role, p))
     }
 
     fn gold_hud(&self, desk: &mut Desk, run: &Replay, gfx: &Graphics) {
@@ -228,11 +264,23 @@ impl Desk<'_> {
         let state = |part| d.state(part, self.ui.mouse);
         self.frame(d.area, P::Pattern);
         let title = d.rect(Control::Title);
-        if state(Control::Title).0 {
+        if self.skin().is_none() && state(Control::Title).0 {
             self.tile(P::SelectedTitle, title);
         }
         let title_id = if d.mode == FileMode::Save { 194 } else { 195 };
-        self.label(&art.labels[&title_id], title, false);
+        if self.skin().is_some() {
+            self.title(
+                &art.labels[&title_id],
+                title,
+                if state(Control::Title).0 {
+                    P::SelectedTitle
+                } else {
+                    P::ActiveTitle
+                },
+            );
+        } else {
+            self.label(&art.labels[&title_id], title, false);
+        }
         for (part, names) in [
             (Control::Close, [P::Close, P::CloseHover, P::ClosePressed]),
             (Control::Roll, [P::Roll, P::RollHover, P::RollPressed]),
@@ -251,7 +299,7 @@ impl Desk<'_> {
             let (down, hover) = state(part);
             self.bevel(r, 0, down, hover);
             if selected {
-                self.selected_button(r);
+                self.selected_button(r, hover);
             }
             self.button_label(text, r, down);
         };
@@ -279,7 +327,14 @@ impl Desk<'_> {
         } else {
             for i in 0..d.rows() {
                 if !d.enabled(i) {
-                    self.button_label(&art.labels[&316], d.rect(Control::Row(i)), false);
+                    let r = d.rect(Control::Row(i));
+                    if self.skin().is_some() {
+                        self.face(r, false, false);
+                    }
+                    self.button_label(&art.labels[&316], r, false);
+                    if self.skin().is_some() {
+                        self.tint(r, &self.gfx.panel_shade);
+                    }
                 }
             }
         }
@@ -301,6 +356,16 @@ impl Desk<'_> {
         blit(self.dst, shape, x, y, &self.gfx.shadow);
     }
     fn slot(&mut self, id: usize, p: Point) {
+        if self.skin().is_some() && matches!(id, 2298 | 2299) {
+            let r = if id == 2298 {
+                Rect(p.0 - 12, p.1 - 12, 25, 25)
+            } else {
+                Rect(p.0 - 12, p.1 - 4, 25, 12)
+            };
+            self.fill(r, 0xff142640);
+            self.outline(r, 0xff685035);
+            return;
+        }
         if let Some(s) = self.gfx.shape(id) {
             self.sprite(s, p);
         }
@@ -376,7 +441,13 @@ impl Desk<'_> {
     // Only layout rectangles wholly inside the fixed desktop reach these helpers.
     // CONTROL::SetState is independent of the momentary pressed bevel.
     // DrawButton remaps the background before the icon or text is drawn.
-    fn selected_button(&mut self, r: Rect) {
+    fn selected_button(&mut self, r: Rect, hover: bool) {
+        if self.skin().is_some() {
+            // Use the owning pane's hit test. The mouse can be inside an
+            // obscured control or a modal dialog can own keyboard focus.
+            self.face(r, true, hover);
+            return;
+        }
         let inside = r.offset(2, 2, r.2 - 4, r.3 - 4);
         for _ in 0..4 {
             self.tint(inside, &self.gfx.highlight);
@@ -384,6 +455,10 @@ impl Desk<'_> {
     }
 
     fn tile(&mut self, name: P, r: Rect) {
+        if self.skin().is_some() {
+            self.corner(r, name);
+            return;
+        }
         self.tile_from(name, r, (0, 0));
     }
     // BACKDROP::Draw aligns the pattern with the outer window, even
@@ -434,7 +509,24 @@ impl Desk<'_> {
         let art = &self.ui.art;
         let (x, y) = (self.ui.size.w / 2 - 120, self.ui.size.h / 2 - 120);
         self.frame(Rect(x, y, 240, 240), P::Green);
-        self.label(&art.labels[&561], Rect(x + 36, y + 1, 169, 20), false);
+        let title = Rect(x + 36, y + 1, 169, 20);
+        if self.skin().is_some() {
+            self.title(&art.labels[&561], title, P::ActiveTitle);
+            let close = Rect(x + 1, y + 1, 16, 16);
+            let over = self.ui.mouse.is_some_and(|p| close.contains(p));
+            self.corner(
+                close,
+                if self.mouse_down_on(close) {
+                    P::ClosePressed
+                } else if over {
+                    P::CloseHover
+                } else {
+                    P::Close
+                },
+            );
+        } else {
+            self.label(&art.labels[&561], title, false);
+        }
         self.label(
             &art.labels[&if ids.len() > 1 { 565 } else { 564 }],
             Rect(x, y + 40, 240, 20),
@@ -445,6 +537,7 @@ impl Desk<'_> {
             self.sprite(&art.portraits[usize::from(c.cast(id))], (left + 18, y + 94));
             for row in y + 118..y + 126 {
                 let start = row as usize * self.dst.stride() + left as usize;
+                self.dst.cover(start, 36);
                 self.dst[start..start + 36].fill(129 + 4 * c.color_slot(id));
             }
             left += 36;
@@ -462,7 +555,12 @@ impl Desk<'_> {
         let art = &self.ui.art;
         let (x, y) = (self.ui.size.w / 2 - 300, self.ui.size.h / 2 - 220);
         self.frame(Rect(x, y, 600, 440), P::Green);
-        self.label(&art.labels[&180], Rect(x + 36, y + 1, 529, 20), false);
+        let title = Rect(x + 36, y + 1, 529, 20);
+        if self.skin().is_some() {
+            self.title(&art.labels[&180], title, P::ActiveTitle);
+        } else {
+            self.label(&art.labels[&180], title, false);
+        }
         let cast = &art.sprites["cast_01"];
         let width = art.cast_width;
         let height = cast.height as i32;
@@ -503,6 +601,10 @@ impl Desk<'_> {
         }
     }
     fn frame(&mut self, area: Rect, pattern: P) {
+        if self.skin().is_some() {
+            self.shell(area);
+            return;
+        }
         let Rect(x, y, w, h) = area;
         self.black(area);
         self.tile(P::LeftCap, Rect(x + 1, y + 1, 35, 20));
@@ -524,6 +626,10 @@ impl Desk<'_> {
     fn button(&mut self, rect: Rect, look: usize, pressed: bool, active: bool) {
         let hover = active && self.ui.mouse.is_some_and(|p| rect.contains(p));
         let Rect(x, y, w, h) = rect;
+        if self.skin().is_some() {
+            self.face(rect, pressed, hover);
+            return;
+        }
         let edge = [P::ButtonEdge, P::RedEdge, P::GreenEdge][look];
         self.black(rect);
         if pressed {

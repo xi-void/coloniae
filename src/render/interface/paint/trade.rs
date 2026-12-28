@@ -324,7 +324,7 @@ impl Desk<'_> {
                     let value = e.limit(item);
                     let active = value.is_some() ^ down;
                     if active {
-                        self.selected_button(r);
+                        self.selected_button(r, over && enabled);
                     }
                     self.cargo_icon(item, (x, y));
                     if over && enabled {
@@ -544,11 +544,12 @@ impl Desk<'_> {
             let mid = panel.center().0;
             if !e.port_name {
                 self.frame(panel, P::Pattern);
-                self.label(
-                    art.tr("common.change_name"),
-                    panel.offset(36, 1, 210, 20),
-                    false,
-                );
+                let r = panel.offset(36, 1, 210, 20);
+                if self.skin().is_some() {
+                    self.title(art.tr("common.change_name"), r, P::ActiveTitle);
+                } else {
+                    self.label(art.tr("common.change_name"), r, false);
+                }
             }
             let field = panel.offset(14, 32, 254, 36);
             self.bevel(field, 2, true, n.selected);

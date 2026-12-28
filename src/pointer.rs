@@ -160,6 +160,15 @@ impl Pointer {
         true
     }
 
+    /// Abandon a captured gesture without replaying motion, warping an
+    /// unfocused window or synthesizing a click on return.
+    pub fn cancel(&mut self) {
+        self.track = None;
+        if self.grab {
+            while let Ok(Some(_)) = self.connection.poll_for_event() {}
+        }
+    }
+
     /// Drain short clicks in order, even during a slow redraw. Return false
     /// when the host should sample ordinary minifb motion instead.
     pub fn right_events(

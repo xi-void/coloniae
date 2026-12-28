@@ -106,6 +106,17 @@ impl Layout {
     pub fn screen(&self, p: Point) -> Point {
         project(p, self.reference, self.world)
     }
+    // Bound a logical control by the actual output samples that pick it.
+    pub(super) fn physical(&self, Rect(x, y, w, h): Rect) -> Rect {
+        let edge = |axis: &[usize], p: i32| axis.partition_point(|&v| (v as i32) < p) as i32;
+        let (left, top) = (edge(&self.columns, x), edge(&self.rows, y));
+        Rect(
+            left,
+            top,
+            edge(&self.columns, x + w) - left,
+            edge(&self.rows, y + h) - top,
+        )
+    }
     pub fn paint(&self, dst: &mut Surface, draw: impl FnOnce(&mut Surface)) {
         let Some(layer) = &self.layer else {
             draw(dst);
@@ -250,7 +261,9 @@ impl Interface {
         }
         let shift = |p| project(p, self.size, size);
         self.mouse = self.mouse.map(shift);
-        self.warp = self.warp.map(shift);
+        if let Some(Warp::Ui(p)) = &mut self.warp {
+            *p = shift(*p);
+        }
         for pane in &mut self.desktop.stack {
             let r = match pane {
                 Pane::Context(m) => {

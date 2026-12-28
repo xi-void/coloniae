@@ -127,6 +127,9 @@ review a partial pack, omit an entire binding to expose Gold.
 The [HUD contract](M017_5A_SAKURA_HUD.md#pack-contract) gives the thirteen
 canvas sizes and font binding for the in-game Sakura theme. Omit the
 whole group to keep the Gold desktop around a custom landscape.
+Inside it, `windows = "windows"` selects the optional
+[27 PNG window set](M017_5B_SAKURA_WINDOWS.md). Omit just this field
+to keep the earlier HUD with Gold windows and scrolling.
 
 Start with [profile.toml](../visuals/cozy/profile.toml). The complete
 tree-only example below leaves the rest of the scene on Gold.

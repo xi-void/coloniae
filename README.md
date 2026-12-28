@@ -32,6 +32,10 @@ The [Sakura HUD](docs/M017_5A_SAKURA_HUD.md) frames all three Cozy landscapes.
 Use the globe (**L**), ledger (**M**), house (**Space**) and envelope
 (**N**) to open the map and main selection, toggle build assistance and
 read mail. **V** cycles speeds and **P** pauses. The clock shows the rate.
+The [Sakura windows](docs/M017_5B_SAKURA_WINDOWS.md) use the existing
+controls. Hold the right button on terrain to pan around the flower.
+Right-click a window to dismiss it. The ivory hand stays bright while
+you press a button.
 
 Dismiss the opening diary to see the oaks west of the camp and the
 wildflowers above it. Look southeast for [Cozy Greenland granite](docs/M017_4B_GRANITE.md).
@@ -1040,6 +1044,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M017.4](docs/M017_4_VEGETATION.md) | Cozy Greenland vegetation, harvest stages and coverage |
 | [M017.4b–M017.5](docs/MILESTONES.md#visual-overhaul) | Remaining environment, buildings, workers and national interface themes |
 | [M017.5a](docs/M017_5A_SAKURA_HUD.md) | Cozy Sakura frame, toolbar, clock and standard pointer |
+| [M017.5b](docs/M017_5B_SAKURA_WINDOWS.md) | Cozy in-game windows, Post actions and map scrolling |
 | [M017.6](docs/M017_6_COZY_MENU.md) | Cozy main menu, scene format, Gold comparison and X270 measurements |
 | [M017.7](docs/M017_7_COZY_BROWSERS.md) | Campaigns, Free Play, Player Setup and Load Game |
 | [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |

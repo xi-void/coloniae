@@ -12,22 +12,7 @@ use std::{
     os::unix::fs::OpenOptionsExt,
 };
 
-pub(super) fn decode(raw: &[u8]) -> String {
-    raw.iter()
-        .take_while(|&&b| b != 0)
-        .map(|&b| match b {
-            32..=126 => char::from(b),
-            225 => 'ß',
-            128..=164 => "Çüéâäà çêëèïîìÄ    ôöòûù ÖÜ     áíóúñ"
-                .chars()
-                .nth((b - 128) as usize)
-                .unwrap_or(' '),
-            _ => ' ',
-        })
-        .collect::<String>()
-        .trim()
-        .to_owned()
-}
+pub(super) use crate::assets::locale::decode;
 
 pub(super) struct Entry {
     pub path: PathBuf,

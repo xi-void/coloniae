@@ -932,3 +932,5 @@ fn visual_sakura_input() {
     }
     assert!(run.checkpoint() == before);
 }
+
+mod windows;

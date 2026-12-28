@@ -14,7 +14,11 @@ impl Desk<'_> {
         use Notice::*;
         let art = &self.ui.art;
         let r = win.rect(11, 69, 230, 162);
-        self.sprite(&art.sprites["iobob_00"], r.center());
+        if self.skin().is_some() {
+            self.letter_paper(r);
+        } else {
+            self.paper(r);
+        }
         let mail = run.logistics().expect("game desktop").mailbox();
         let Some((m, pos, count)) = self.ui.desktop.post.current(mail) else {
             self.draw_caption(&art.labels[&469], r, false, None, Some(26), None);
@@ -52,7 +56,21 @@ impl Desk<'_> {
             self.draw_caption(&message, r, false, None, Some(26), None);
         } else if matches!(m.notice, SaveDue { .. }) {
             let extra = text.iter().filter(|&&b| b == b'@').count() as i32;
-            self.post_lines(r, text, (r.3 - 11) / 2 + 1 - extra * 11 / 2);
+            if self.skin().is_some() {
+                self.illustration(
+                    crate::assets::visual::hud::Role::Dispatch,
+                    r.offset(90, 91, 50, 45),
+                );
+                self.post_lines(r, text, 58 - extra * 7);
+            } else {
+                self.post_lines(r, text, (r.3 - 11) / 2 + 1 - extra * 11 / 2);
+            }
+        } else if self.skin().is_some() && m.notice == Lookout {
+            self.illustration(
+                crate::assets::visual::hud::Role::Tower,
+                r.offset(72, 59, 86, 83),
+            );
+            self.post_lines(r, text, 25);
         } else if let Some(kind) = m.building {
             let slot = 250 + 5 * art.catalogue[usize::from(kind)].picture;
             let nation = match (workers, run.campaign()) {
@@ -106,6 +124,15 @@ impl Desk<'_> {
             .replacen("%ld", &(seconds / 3600).to_string(), 1)
             .replacen("%2.2ld", &format!("{:02}", seconds / 60 % 60), 1)
             .replacen("%2.2ld", &format!("{:02}", seconds % 60), 1);
+        if self.skin().is_some() {
+            self.lettering(
+                header.as_bytes(),
+                r.offset(22, 144, r.2 - 44, 13),
+                12,
+                skin::INK,
+            );
+            return;
+        }
         self.draw_caption(
             header.as_bytes(),
             Rect(r.0, r.1 + 149, r.2, 9),
@@ -118,6 +145,18 @@ impl Desk<'_> {
 
     fn post_lines(&mut self, r: Rect, text: &[u8], y: i32) {
         for (index, row) in text.split(|&v| v == b'@').enumerate() {
+            if self.skin().is_some() {
+                let top = y + index as i32 * 13;
+                // Keep the text clear of the branch on the upper left.
+                let (left, right) = if top < 64 { (71, 46) } else { (20, 20) };
+                self.lettering(
+                    row,
+                    r.offset(left, top, r.2 - left - right, 13),
+                    14,
+                    skin::INK,
+                );
+                continue;
+            }
             let width = settings::text_width(&self.ui.art.font, row);
             let right = r.0 + (r.2 - width) / 2 + width;
             let position = (right, r.1 + y + index as i32 * 11, 26);

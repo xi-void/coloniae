@@ -380,7 +380,8 @@ remaining dependencies. Numbered historical reports keep their original scope.
 | M017.4b · Remaining environmental artwork | Other non-vegetation scenery, animals, environmental variants, shadows and biome reviews remain separate. |
 | M017.4c · Buildings, workers, professions and animations | Carry forward the original M017.4 scope. Bind cosmetic frames to authoritative events. Check doors, progress, carried loads, player masks, military cues and occlusion. |
 | M017.5 · Civilization-specific interface themes | Extend the existing theme roles for the existing nations. Check both languages, UI scale, picking and Gold fallback. |
-| M017.5a · Cozy Sakura HUD | [Shared frame, controls, glove and clock](M017_5A_SAKURA_HUD.md) passed visual review. Window contents, dialogs, construction menus, contextual hands and national variations remain open. |
+| M017.5a · Cozy Sakura HUD | [Shared frame, controls, glove and clock](M017_5A_SAKURA_HUD.md) passed visual review. |
+| M017.5b · Cozy in-game windows | [Sakura skin, Post controls and captured scrolling](M017_5B_SAKURA_WINDOWS.md). Ready for manual review. Road and wait hands, content artwork and national variations remain separate. |
 | M017.6 · Cozy main menu and living background | [Native launcher, scene format and X270 checks](M017_6_COZY_MENU.md). Opt-in review build. Manual visual acceptance pending. Earlier environmental, interface and AI checks remain open. |
 | M017.7 · Cozy setup and save browsers | [Four native screens and settlement previews](M017_7_COZY_BROWSERS.md). Includes failed launch recovery and checks for changed slots. Individual chapter art and community campaign execution remain open. |
 

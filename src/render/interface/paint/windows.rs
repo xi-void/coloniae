@@ -68,6 +68,18 @@ impl<'a> Desk<'a> {
     pub(super) fn tint(&mut self, Rect(x, y, w, h): Rect, map: &[u8; 256]) {
         for row in y..y + h {
             let start = row as usize * self.dst.stride() + x as usize;
+            if self.skin().is_some() {
+                let tint = if std::ptr::eq(map, &self.gfx.highlight) {
+                    crate::assets::visual::scale(0xffffca67, 69)
+                } else {
+                    crate::assets::visual::scale(0xff030e27, 116)
+                };
+                for pixel in &mut self.dst.ink[start..start + w as usize] {
+                    if *pixel != 0 {
+                        *pixel = crate::assets::visual::over(tint, *pixel);
+                    }
+                }
+            }
             for pixel in &mut self.dst[start..start + w as usize] {
                 *pixel = map[*pixel as usize];
             }
@@ -109,6 +121,9 @@ impl<'a> Desk<'a> {
     }
 
     fn tab_space(&mut self, m: &Menu, top: i32) {
+        if self.skin().is_some() {
+            return;
+        }
         let count = m
             .buttons
             .iter()
@@ -154,10 +169,15 @@ impl<'a> Desk<'a> {
             .mouse
             .filter(|_| !self.ui.right && under_mouse && (!self.ui.left || active));
         let title = m.area.offset(36, 1, w - 71, 20);
-        if m.pressed == Some(Action::Move) {
-            self.tile(P::SelectedTitle, title);
+        let state = if m.pressed == Some(Action::Move) {
+            P::SelectedTitle
         } else if !active && !m.folded {
-            self.tile(P::InactiveTitle, title);
+            P::InactiveTitle
+        } else {
+            P::ActiveTitle
+        };
+        if self.skin().is_none() && state != P::ActiveTitle {
+            self.tile(state, title);
         }
         if let Some(c) = run.campaign().filter(|_| {
             matches!(m.page, Page::Stock(_))
@@ -169,7 +189,13 @@ impl<'a> Desk<'a> {
                 c,
                 crate::logistics::campaign::NameTarget::Harbor(m.node),
             );
-            self.maritime_text(&name, title, 1);
+            if self.skin().is_some() {
+                self.title(&name, title, state);
+            } else {
+                self.maritime_text(&name, title, 1);
+            }
+        } else if self.skin().is_some() {
+            self.title(&art.labels[&m.title], title, state);
         } else {
             self.label(&art.labels[&m.title], title, false);
         }
@@ -234,7 +260,9 @@ impl<'a> Desk<'a> {
                             {
                                 to.ids[at] = from.ids[src];
                             }
-                            if !self.dst.ink.is_empty() {
+                            // A full-color HUD can surround an indexed map.
+                            // cover() already cleared the shell in that case.
+                            if !view.indexed.ink.is_empty() && !self.dst.ink.is_empty() {
                                 self.dst.ink[at] = view.indexed.ink[src];
                             }
                         }
@@ -381,7 +409,9 @@ impl<'a> Desk<'a> {
                 Icon::Tab(id, active) => {
                     self.bevel(r, if active { 2 } else { 1 }, down, hover);
                     self.sprite(&art.icons[&id], r.center());
-                    self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
+                    if self.skin().is_none() {
+                        self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
+                    }
                 }
                 Icon::Cell => {}
                 Icon::Label(key) => {
@@ -414,7 +444,7 @@ impl<'a> Desk<'a> {
                         || (id == 193 && m.mode == Policy::Export)
                         || (id == 194 && m.mode == Policy::Stop)
                     {
-                        self.selected_button(r);
+                        self.selected_button(r, hover);
                     }
                     let icon = if id == 12 && m.page == Page::Attack {
                         &art.sprites["iocon_012"]
@@ -424,13 +454,15 @@ impl<'a> Desk<'a> {
                     self.sprite(icon, r.center());
                 }
                 Icon::House(id) => {
-                    if hover {
+                    if self.skin().is_some() {
+                        self.face(r, down, hover);
+                    } else if hover {
                         self.tile(P::ButtonHover, r);
                     }
                     if let Some(shape) = &art.buildings[id] {
                         self.sprite(shape, r.center());
                     }
-                    if down {
+                    if down && self.skin().is_none() {
                         for _ in 0..2 {
                             self.tint(r, &self.gfx.highlight);
                         }

@@ -754,6 +754,7 @@ fn session(
     }
     let mut pacer = Pacer::default();
     let mut block_pointer = false;
+    let mut pointer_cancelled = false;
     let mut notice = None;
     let mut throughput = Throughput::default();
     let mut overlay = !interactive;
@@ -1119,8 +1120,22 @@ fn session(
                 ui.refresh_windows(&replay);
             }
         }
-        let mouse = screen.mouse();
+        let unfocused =
+            desktop.as_ref().is_some_and(|ui| ui.sakura_windows()) && !screen.window.is_active();
+        let mouse = screen.mouse().filter(|_| !unfocused);
         let (left, right) = screen.buttons(mouse.is_some());
+        // A passive X11 grab has its own queue, independent of minifb.
+        // Never feed the tail of an abandoned gesture to another control.
+        if unfocused || pointer_cancelled {
+            if let Some(p) = &mut pointer {
+                p.cancel();
+            }
+            if let Some(ui) = &mut desktop {
+                ui.cancel_pointer();
+            }
+            pointer_cancelled = unfocused || left || right;
+        }
+        let (left, right) = (left && !pointer_cancelled, right && !pointer_cancelled);
         if let Some(pointer) = &mut pointer {
             pointer.set_view(screen.viewport());
         }
@@ -1479,7 +1494,11 @@ fn session(
             if let Some(ui) = &desktop {
                 let frame =
                     scene.draw_live_indexed(camera, cycle, &replay, (sprites, art), ui, || {
-                        pointer.as_ref().and_then(pointer::Pointer::position)
+                        if unfocused {
+                            None
+                        } else {
+                            pointer.as_ref().and_then(pointer::Pointer::position)
+                        }
                     });
                 if overlay {
                     Some(frame.into_rgb())

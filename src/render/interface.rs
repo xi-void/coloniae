@@ -133,6 +133,13 @@ impl OriginClick {
     }
 }
 
+/// Window targets follow the UI grid. The Sakura pan cursor instead
+/// locks to an exact output pixel, even across a UI scale change.
+enum Warp {
+    Ui(Point),
+    Screen(Point),
+}
+
 /// Only a terrain press can acquire scrolling. Preserve the initial small
 /// movement when it turns into a drag, otherwise it was just a click.
 #[derive(Clone, Copy)]
@@ -189,7 +196,7 @@ pub struct Interface {
     // Visual capture only. A released toolbar control stays passive until exit.
     panel_press: Option<i32>,
     scroll: Option<Scroll>,
-    warp: Option<Point>,
+    warp: Option<Warp>,
     origin_click: OriginClick,
     cancel_pending: bool,
     accelerated: bool,
@@ -342,6 +349,27 @@ impl Interface {
         self.desktop.minimap.invalidate();
     }
 
+    pub fn sakura_windows(&self) -> bool {
+        self.sakura
+            .as_ref()
+            .is_some_and(|hud| hud.windows.is_some())
+    }
+
+    pub fn cancel_pointer(&mut self) {
+        self.desktop.cancel_press();
+        self.panel_press = None;
+        self.diary_down = None;
+        if let Some(dialog) = &mut self.files {
+            dialog.cancel_press();
+        }
+        self.scroll = None;
+        self.warp = None;
+        self.left = false;
+        self.right = false;
+        self.mouse = None;
+        self.world_mouse = None;
+    }
+
     pub fn after_load(&mut self) {
         self.winner_closed = false;
         self.diary_down = None;
@@ -483,7 +511,7 @@ impl Interface {
         let Some(i) = self.desktop.stack.len().checked_sub(1) else {
             return false;
         };
-        self.warp = self.desktop.remove(i);
+        self.warp = self.desktop.remove(i).map(Warp::Ui);
         true
     }
 
@@ -568,8 +596,11 @@ impl Interface {
         if self.right {
             return;
         }
-        if let Some(p) = self.warp.take() {
-            let world = self.layout.screen(p);
+        if let Some(target) = self.warp.take() {
+            let world = match target {
+                Warp::Ui(p) => self.layout.screen(p),
+                Warp::Screen(p) => p,
+            };
             if move_to(world) {
                 self.world_mouse = Some(world);
                 self.mouse = Some(self.layout.point(world));
@@ -723,7 +754,7 @@ impl Interface {
                 if i + 1 == self.desktop.stack.len() && self.back_trade() {
                     return None;
                 }
-                self.warp = self.desktop.remove(i);
+                self.warp = self.desktop.remove(i).map(Warp::Ui);
             } else if !self.desktop.modal() {
                 self.scroll = world_mouse.filter(|&p| self.map_field(p)).map(Scroll::new);
             }
@@ -740,8 +771,13 @@ impl Interface {
                 self.mouse = Some(self.layout.point(scroll.anchor));
             }
             if releasing {
-                self.warp = self.warp.or(self.mouse);
-                self.scroll = None;
+                let scroll = self.scroll.take();
+                if self.warp.is_none() {
+                    self.warp = match scroll {
+                        Some(s) if self.sakura_windows() => Some(Warp::Screen(s.anchor)),
+                        _ => self.mouse.map(Warp::Ui),
+                    };
+                }
             }
             return None;
         }

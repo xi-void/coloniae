@@ -16,7 +16,7 @@ struct Piece {
     image: Rc<Level>,
 }
 
-fn draw(dst: &mut Surface, role: Role, image: &Level, at: Point) {
+pub(super) fn draw(dst: &mut Surface, role: Role, image: &Level, at: Point) {
     let id = dst.trace.as_ref().map_or(0, |t| t.hud_source(role));
     super::super::blit_level(dst, image, at, None, id);
 }
@@ -246,7 +246,9 @@ pub(super) struct Hud {
     buttons: [Button; 4],
     mail_frame: Button,
     envelopes: [Button; 2],
-    pointer: [Level; 2],
+    pointer: Level,
+    scroll: Option<Level>,
+    pub(super) windows: Option<super::paint::skin::Skin>,
     speed: Type,
     fast: Type,
     count: Type,
@@ -299,13 +301,20 @@ impl Hud {
             .find(|i| glove.pixels[i * (glove.w + 1)] >> 24 > 128)
             .unwrap_or(0);
         glove.anchor = [tip as i32; 2];
-        let down = variant(&glove, State::Pressed);
+        let scroll = art.windows().then(|| {
+            let mut l = d.crop(Scroll, [0, 0, 255, 248], 30, 29);
+            // Pixel centres in the uncropped source are (127.5, 123.5).
+            l.anchor = [l.w as i32 / 2, (247 * height(&l)) / 496];
+            l
+        });
         Some(Self {
             frame: d.frame(),
             buttons,
             mail_frame,
             envelopes,
-            pointer: [glove, down],
+            pointer: glove,
+            scroll,
+            windows: art.windows().then(super::paint::skin::Skin::default),
             shift: u(1),
             speed: Type::new(art, u(17), (w - u(101), u(30)), 0xffffce59),
             fast: Type::new(art, u(13), (w - u(101), u(30)), 0xffffce59),
@@ -323,8 +332,13 @@ impl Hud {
         })
     }
 
-    pub fn pointer(&self, dst: &mut Surface, p: Point, pressed: bool) {
-        draw(dst, Pointer, &self.pointer[usize::from(pressed)], p);
+    pub fn pointer(&self, dst: &mut Surface, p: Point, scrolling: bool) {
+        if let Some(flower) = self.scroll.as_ref().filter(|_| scrolling) {
+            draw(dst, Scroll, flower, p);
+        } else {
+            // Press feedback belongs to the captured control alone.
+            draw(dst, Pointer, &self.pointer, p);
+        }
     }
 
     fn state(ui: &Interface, run: &Replay, index: i32) -> State {

@@ -150,7 +150,7 @@ fn installed_interface_matrix() {
             assert_eq!(ui.world_mouse, Some(cursor));
             assert_eq!(ui.mouse, Some(ui.layout.point(cursor)));
             ui.files = None;
-            ui.warp = Some((32, 63));
+            ui.warp = Some(Warp::Ui((32, 63)));
             ui.reposition_pointer(|_| true);
             let restored = ui.layout.screen((32, 63));
             assert_eq!(ui.world_mouse, Some(restored));
