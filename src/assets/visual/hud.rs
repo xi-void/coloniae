@@ -1,5 +1,6 @@
 //! Shared across landscapes. The measurements in the painter refer to these
 //! source canvases, including the transparent margins in the separated art.
+use super::construction::{Construction, Control};
 use super::{invalid, read, Image, Origin, Result};
 use fontdue::Font;
 use serde::Deserialize;
@@ -13,6 +14,7 @@ pub(super) struct Spec {
     windows: Option<String>,
     inventory: Option<String>,
     window_icons: Option<String>,
+    construction: Option<String>,
     #[serde(default)]
     origin: Origin,
 }
@@ -66,6 +68,7 @@ pub(crate) enum Role {
     Window2,
     Window3,
     Text,
+    Activity(Control, usize),
 }
 
 use Role::*;
@@ -150,6 +153,7 @@ pub(crate) struct Art {
     spec: Spec,
     images: BTreeMap<Role, Image>,
     pub font: Font,
+    pub construction: Option<Construction>,
 }
 
 impl Art {
@@ -162,6 +166,14 @@ impl Art {
         if spec.window_icons.is_some() && spec.inventory.is_none() {
             return Err(invalid("window_icons requires the inventory set"));
         }
+        if spec.construction.is_some() && spec.windows.is_none() {
+            return Err(invalid("construction requires the Sakura window set"));
+        }
+        let construction = spec
+            .construction
+            .as_deref()
+            .map(|dir| Construction::load(root, dir, spec.origin))
+            .transpose()?;
         let mut images = BTreeMap::new();
         for (role, _, path, w, h) in spec.sprites() {
             let image = Image::open(root, &path, &mut (w * h))?;
@@ -172,7 +184,12 @@ impl Art {
         }
         let bytes = read(root, &spec.font, 512 * 1024)?;
         let font = Font::from_bytes(bytes, fontdue::FontSettings::default()).map_err(invalid)?;
-        Ok(Self { spec, images, font })
+        Ok(Self {
+            spec,
+            images,
+            font,
+            construction,
+        })
     }
     pub fn image(&self, role: Role) -> &Image {
         &self.images[&role]

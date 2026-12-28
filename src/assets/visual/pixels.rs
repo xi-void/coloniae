@@ -62,6 +62,20 @@ pub(crate) struct Image {
 
 impl Image {
     pub fn open(root: &File, name: &str, budget: &mut usize) -> Result<Self> {
+        Self::decode(root, name, budget, None)
+    }
+
+    pub(super) fn atlas(root: &File, name: &str, w: usize, h: usize) -> Result<Self> {
+        Self::decode(root, name, &mut (w * h), Some((w, h)))
+            .map_err(|e| invalid(format!("{name}: {e}")))
+    }
+
+    fn decode(
+        root: &File,
+        name: &str,
+        budget: &mut usize,
+        atlas: Option<(usize, usize)>,
+    ) -> Result<Self> {
         if !name.ends_with(".png") {
             return Err(invalid("unsupported image format, expected .png"));
         }
@@ -79,6 +93,16 @@ impl Image {
         let (w, h) = (info.width as usize, info.height as usize);
         if w > 16384 || h > 8192 || info.animation_control.is_some() {
             return Err(invalid("invalid dimensions or APNG"));
+        }
+        if let Some((width, height)) = atlas {
+            if (w, h) != (width, height)
+                || info.color_type != png::ColorType::Rgba
+                || info.bit_depth != png::BitDepth::Eight
+            {
+                return Err(invalid(format!(
+                    "expected {width}x{height} 8-bit RGBA atlas"
+                )));
+            }
         }
         *budget = budget
             .checked_sub(w * h)

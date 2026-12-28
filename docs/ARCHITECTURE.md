@@ -22,8 +22,9 @@ desktop theme, including when preparing a replacement save. Layout
 changes rebuild filtered pieces at framebuffer density. The renderer
 paints them after map markers and before the indexed window layer.
 The standard glove uses the final physical sample in framebuffer
-coordinates. Contextual hands stay in the window layer. The same
-filtered silhouettes gate map selection, zoom, hover and scroll capture.
+coordinates. Contextual hands use the same final pass with the
+construction set. Filtered silhouettes gate map selection, zoom,
+hover and scroll capture.
 Control identity and mouse capture stay with the existing desktop.
 The coverage catalogue tracks roles across resizes. No HUD resource or
 state is serialized into a game or included in a settlement thumbnail.
@@ -83,6 +84,23 @@ mute overlays are separate draws inside the same face. Scaled pictures
 receive the same rectangular tints as their logical backgrounds, in
 paint order. A later window clips only the pixels it covers. The
 pointer is drawn last.
+
+### M017.5d · Construction
+
+The [construction sheets](M017_5D_ROADS_AND_HELPERS.md) separate shared
+map and interface art from landscape-specific road materials. The world
+cache key includes the eligible hover node when assistance is on. The
+object pass omits its passive helper so the later highlighted cell has a
+single background. Grades, the draft tip and endpoint rings still follow
+the road builder. The minimap has its own marker.
+
+The road pass selects one strip or junction from the existing forward
+fields and node field. It interpolates on quarter-pixel coordinates
+and blends premultiplied samples onto the animated ground before object
+occlusion. The first triangle owns the diagonal. Tile comparison and
+the existing terrain cache handle edits, grade changes, zoom and pan.
+Only the opt-in Greenland pack supplies RGBA roads. Neither map picking
+nor the network reads a visual binding.
 
 ### M015.6 · World camera
 

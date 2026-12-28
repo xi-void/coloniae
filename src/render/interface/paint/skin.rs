@@ -303,7 +303,7 @@ impl<'a> Desk<'a> {
         self.detail(role, image, r);
     }
 
-    // Both packs have fixed crops per cell. Filter each padded cell on
+    // The atlases have fixed crops per cell. Filter each padded cell on
     // its own so a neighbour cannot bleed into a small step button.
     pub(super) fn atlas_cell(
         &self,
@@ -317,6 +317,10 @@ impl<'a> Desk<'a> {
         let image = cache
             .entry((role, cell, out, false))
             .or_insert_with(|| {
+                if let Role::Activity(key, density) = role {
+                    let src = &self.ui.construction().unwrap().controls[density - 1];
+                    return Rc::new(key.cell(src, out));
+                }
                 let src = self.ui.art.theme.hud.as_ref().unwrap().image(role);
                 let step = src.w / 8;
                 let edge = side * step / 24;

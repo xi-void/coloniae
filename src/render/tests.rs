@@ -667,3 +667,17 @@ fn campaign_scenery_respects_the_active_archive_and_bear_frames_have_shadows() {
         }
     }
 }
+
+#[test]
+fn passive_helper_alpha_includes_the_source_coverage() {
+    use crate::assets::visual::scale;
+    for (percent, target) in [(FLAG_HELPER_PERCENT, 166), (BUILDING_HELPER_PERCENT, 191)] {
+        let strength = helper_opacity(percent);
+        let body = scale(0xe8c06030, strength);
+        assert_eq!(body >> 24, target);
+        assert_eq!(scale(0, strength), 0);
+        let edge = scale(0x74603018, strength);
+        assert!(((edge >> 24) * 2).abs_diff(target) <= 1);
+        assert_eq!(scale(0xe8c06030, helper_opacity(100)), 0xe8c06030);
+    }
+}

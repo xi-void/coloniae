@@ -176,6 +176,7 @@ pub(super) struct MapOverlays {
     names: bool,
     status: bool,
     preview: bool,
+    pub(super) omit_helper: Option<Node>,
 }
 
 /// Interface state has no tick, RNG, or authority to edit the map.
@@ -427,12 +428,37 @@ impl Interface {
     pub fn toggle_aid(&mut self) {
         self.aid = !self.aid;
     }
-    pub(super) fn map_overlays(&self, net: &Network) -> MapOverlays {
+    fn hovered_node(&self, camera: Camera, net: &Network) -> Option<Node> {
+        let p = self
+            .mouse
+            .filter(|&p| !self.desktop.covers(p) && !self.right)
+            .map(|p| self.world_mouse.unwrap_or_else(|| self.layout.screen(p)))
+            .filter(|&point| self.map_field(point))?;
+        Some(camera.pick(net.base.world, net, p))
+    }
+
+    pub(super) fn construction(
+        &self,
+    ) -> Option<&crate::assets::visual::construction::Construction> {
+        self.art.theme.hud.as_ref()?.construction.as_ref()
+    }
+
+    pub(super) fn map_overlays(&self, net: &Network, camera: Camera) -> MapOverlays {
+        let preview = self.visible_draft(net).is_some();
+        // The highlight already includes the full helper. Invalidate the
+        // cached object pass only when the node to leave out changes.
+        let omit_helper = if self.aid && !preview && self.construction().is_some() {
+            self.hovered_node(camera, net)
+                .filter(|&n| Aid::at(net, n).is_some())
+        } else {
+            None
+        };
         MapOverlays {
             aid: self.aid,
             names: self.house_names,
             status: self.house_status,
-            preview: self.visible_draft(net).is_some(),
+            preview,
+            omit_helper,
         }
     }
 

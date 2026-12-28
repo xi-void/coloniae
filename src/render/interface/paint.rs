@@ -60,8 +60,8 @@ impl Interface {
                 skin.finish(dst);
             }
             if let Some((role, point)) = cursor {
-                if matches!(role, O::Pointer | O::Pressed | O::Scroll) {
-                    hud.pointer(dst, point, role == O::Scroll);
+                if let Some((source, image)) = hud.cursor(role) {
+                    sakura::draw(dst, source, image, point);
                 } else {
                     // Palette cursors must also land above the native type.
                     self.layout.paint(dst, |dst| {
@@ -155,8 +155,23 @@ impl Interface {
     // individual offsets on the logical interface grid.
     pub(super) fn cursor(&self, net: &Network, sampled: Option<Point>) -> Option<(O, Point)> {
         let (x, y) = sampled.map(|p| self.layout.point(p)).or(self.mouse)?;
+        let hand = |role, legacy| {
+            let rgba = self
+                .sakura
+                .as_ref()
+                .and_then(|hud| hud.cursor(role))
+                .is_some();
+            let point = if rgba {
+                sampled
+                    .or(self.world_mouse)
+                    .unwrap_or_else(|| self.layout.screen((x, y)))
+            } else {
+                legacy
+            };
+            Some((role, point))
+        };
         if self.files.as_ref().is_some_and(|d| d.waiting) {
-            return Some((O::Wait, (x - 16, y - 16)));
+            return hand(O::Wait, (x - 16, y - 16));
         }
         if self.sakura_windows() {
             if let Some(s) = self.scroll {
@@ -165,26 +180,26 @@ impl Interface {
         } else if self.right {
             return Some((O::Scroll, (x - 15, y - 10)));
         }
+        // The extra physical sample can cross a window boundary since
+        // input processing. Choose the pin at the same point we paint.
+        // Installed hands keep their original input-time hit test.
+        let hit = if self.construction().is_some() {
+            Some((x, y))
+        } else {
+            self.mouse
+        };
         if self.files.is_none()
             && self.visible_draft(net).is_some()
             && self.activity().is_none()
-            && !self.mouse.is_some_and(|p| self.desktop.covers(p))
+            && !hit.is_some_and(|p| self.desktop.covers(p))
         {
-            return Some(if self.left {
-                (O::RoadPressed, (x - 10, y - 6))
+            return if self.left {
+                hand(O::RoadPressed, (x - 10, y - 6))
             } else {
-                (O::Road, (x - 10, y - 7))
-            });
+                hand(O::Road, (x - 10, y - 7))
+            };
         }
-        let role = if self.left { O::Pressed } else { O::Pointer };
-        let p = if self.sakura.is_some() {
-            sampled
-                .or(self.world_mouse)
-                .unwrap_or_else(|| self.layout.screen((x, y)))
-        } else {
-            (x, y)
-        };
-        Some((role, p))
+        hand(if self.left { O::Pressed } else { O::Pointer }, (x, y))
     }
 
     fn gold_hud(&self, desk: &mut Desk, run: &Replay, gfx: &Graphics) {
@@ -380,13 +395,21 @@ impl Desk<'_> {
             (first..edge + 56).step_by(period as usize)
         };
         let mut mark = |id, (x, y): Point| {
-            if camera.zoom() == super::super::Zoom::ORIGINAL {
+            let art = ui
+                .construction()
+                .and_then(|set| set.marker(id, camera.zoom()));
+            if art.is_none() && camera.zoom() == super::super::Zoom::ORIGINAL {
                 self.slot(id, (x, y));
                 return;
             }
             for px in copies(x, world.width() * super::super::STEP_X, w) {
                 for py in copies(y, world.height() * super::super::STEP_Y, h) {
-                    self.slot(id, (px, py));
+                    if let Some(marker) = art {
+                        let point = self.dst.grid.pixel((px, py));
+                        super::super::blit_marker(self.dst, marker, point, 255);
+                    } else {
+                        self.slot(id, (px, py));
+                    }
                 }
             }
         };
@@ -420,13 +443,7 @@ impl Desk<'_> {
         } else if let Some(menu) = ui.activity().and_then(|i| ui.desktop.stack[i].context()) {
             mark(20, screen(menu.node));
         }
-        if let Some(p) = ui
-            .mouse
-            .filter(|&p| !ui.desktop.covers(p) && !ui.right)
-            .map(|p| ui.world_mouse.unwrap_or_else(|| ui.layout.screen(p)))
-            .filter(|&point| ui.map_field(point))
-        {
-            let node = camera.pick(world, net, p);
+        if let Some(node) = ui.hovered_node(camera, net) {
             let cursor = if draft.is_none() {
                 Aid::at(net, node).map(Aid::cursor)
             } else {

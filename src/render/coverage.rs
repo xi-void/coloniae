@@ -4,7 +4,11 @@
 use super::{FlagSprites, Graphics, Interface, Renderer, Shape, Surface, Workers};
 use crate::assets::{
     theme::{Ornament, Panel},
-    visual::{hud::Role, vegetation, Level, Origin, GRANITE, GREENLAND},
+    visual::{
+        construction::{density, Control, SLOTS},
+        hud::Role,
+        vegetation, Level, Origin, GRANITE, GREENLAND,
+    },
 };
 use std::{
     cell::Cell,
@@ -147,7 +151,7 @@ pub(super) struct Catalog {
     faces: [u32; 23],
     shore: u32,
     edges: [u32; 5],
-    roads: [u32; 12],
+    roads: [[[u32; 2]; 3]; 12],
     tiles: Vec<u32>,
     hud: BTreeMap<Role, u32>,
     ui: u32,
@@ -173,6 +177,14 @@ impl Catalog {
             seen: Cell::new(false),
         });
         slot
+    }
+    fn external(&mut self, category: C, id: String, path: String, origin: Origin) -> u32 {
+        let deps = if origin == Origin::Gold {
+            path.clone()
+        } else {
+            String::new()
+        };
+        self.add(category, id, path, origin, deps)
     }
     fn gold(&mut self, c: C, id: String, source: &str) -> u32 {
         self.add(c, id, source.to_owned(), Origin::Gold, source.to_owned())
@@ -311,7 +323,20 @@ impl Catalog {
             );
         }
         for i in [1, 2, 3, 11] {
-            a.roads[i] = a.gold(C::Infrastructure, format!("road.{i}"), &page);
+            if let Some(roads) = gfx.pack.as_ref().and_then(|p| p.roads.as_ref()) {
+                for d in 1..=3 {
+                    for (piece, name) in ["strip", "junction"].into_iter().enumerate() {
+                        a.roads[i][d - 1][piece] = a.external(
+                            C::Infrastructure,
+                            format!("road.{i}.{name}.{d}x"),
+                            roads.paths[d - 1].clone(),
+                            roads.origin,
+                        );
+                    }
+                }
+            } else {
+                a.roads[i] = [[a.gold(C::Infrastructure, format!("road.{i}"), &page); 2]; 3];
+            }
         }
         // Resolve eligible fallback pictures by the same adapter used at draw time.
         // Include mission decoration lists. Suppressed Gold cells are reserves,
@@ -388,8 +413,42 @@ impl Catalog {
             Some(None) => {}
             None => a.shape(c, source, id, s),
         };
+        let kit = ui.and_then(Interface::construction);
+        if let Some(kit) = kit {
+            for d in 1..=3 {
+                for slot in SLOTS {
+                    let id = a.external(
+                        C::Icons,
+                        format!("map.{slot}.{d}x"),
+                        kit.map_paths[d - 1].clone(),
+                        kit.origin,
+                    );
+                    for zoom in super::Zoom::ALL.into_iter().filter(|&z| density(z) == d) {
+                        let marker = kit.marker(slot, zoom).unwrap();
+                        a.bindings.insert(marker.pixels.as_ptr() as usize, id);
+                    }
+                }
+                for key in Control::ALL {
+                    let category = if key.hotspot().is_some() {
+                        C::Cursors
+                    } else {
+                        C::Icons
+                    };
+                    let id = a.external(
+                        category,
+                        format!("activity.{key:?}.{d}x"),
+                        kit.control_paths[d - 1].clone(),
+                        kit.origin,
+                    );
+                    a.hud.insert(Role::Activity(key, d), id);
+                }
+            }
+        }
         let map = format!("MAP_{}_Z.LST", gfx.set);
         for (i, s) in gfx.shapes.iter().enumerate() {
+            if kit.is_some() && SLOTS.contains(&i) {
+                continue;
+            }
             let c = match i {
                 20..=67 => C::Icons,
                 200..=499 | 532..=551 | 632..=651 if gfx.set != 0 => C::Vegetation,
@@ -484,12 +543,7 @@ impl Catalog {
                         Role::Text => C::Fonts,
                         _ => C::Interface,
                     };
-                    let deps = if origin == Origin::Gold {
-                        path.clone()
-                    } else {
-                        String::new()
-                    };
-                    let id = a.add(category, format!("hud.{name}"), path, origin, deps);
+                    let id = a.external(category, format!("hud.{name}"), path, origin);
                     a.hud.insert(role, id);
                 }
             }
@@ -519,9 +573,14 @@ impl Catalog {
                 .as_ref()
                 .is_some_and(|h| h.stock(24).is_some());
             for (key, s) in &art.icons {
-                // With the full pack only these installed IO controls still
-                // have a painter. In particular 14 also removes a road, and
-                // 2 orders a geologist independently of the Post filter.
+                // 18 and 90 still have separate Watch and minimap uses.
+                if kit.is_some()
+                    && (matches!(key, 0 | 1 | 27 | 47 | 49..=52 | 58 | 76 | 77 | 92 | 100)
+                        || (window_icons && *key == 14)
+                        || (stock && matches!(key, 2 | 78)))
+                {
+                    continue;
+                }
                 if window_icons
                     && !matches!(*key,
                         0..=2 | 7 | 14 | 18 | 25 | 27 | 47 | 49..=52 | 58
@@ -561,6 +620,11 @@ impl Catalog {
             for &(role, name) in Ornament::GOLD {
                 if (art.theme.hud.is_some() && role <= Ornament::Pressed)
                     || (windows && role == Ornament::Scroll)
+                    || (kit.is_some()
+                        && matches!(
+                            role,
+                            Ornament::Road | Ornament::RoadPressed | Ornament::Wait
+                        ))
                 {
                     continue;
                 }
@@ -661,8 +725,12 @@ impl Trace {
     pub fn ui(&self) -> u32 {
         self.catalog.ui
     }
-    pub fn road(&mut self, texture: u8) {
-        self.current = self.catalog.roads[texture as usize];
+    pub fn road(&mut self, texture: u8, density: usize, junction: bool) {
+        self.current = self.catalog.roads[texture as usize][density - 1][usize::from(junction)];
+    }
+    pub fn road_pixel(&mut self, i: usize, color: u32) -> u32 {
+        self.mark(self.current, i, 1)
+            .map_or(color, |o| highlight(o, color, i))
     }
     pub fn tile(&self, panel: Panel) -> u32 {
         self.catalog

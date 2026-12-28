@@ -202,24 +202,24 @@ impl Pattern {
             2 => lookup(2),
             _ => lookup(4),
         };
-        let [a, r, g, b] = c.to_be_bytes();
-        let delta = light.min(128) as i32 - 64;
-        let lit = |v: u8, gain: u8| {
-            let shift = delta * i32::from(gain) * i32::from(a) / (64 * 255);
-            (i32::from(v) + shift).clamp(0, i32::from(a)) as u8
-        };
-        let color = u32::from_be_bytes([
-            a,
-            lit(r, t.light[0]),
-            lit(g, t.light[1]),
-            lit(b, t.light[2]),
-        ]);
+        let color = illuminate(c, light, t.light);
         if self.fringe {
             shade(color, shadow)
         } else {
             color
         }
     }
+}
+
+#[inline]
+fn illuminate(c: u32, light: usize, gain: [u8; 3]) -> u32 {
+    let [a, r, g, b] = c.to_be_bytes();
+    let delta = light.min(128) as i32 - 64;
+    let lit = |v: u8, gain: u8| {
+        let shift = delta * i32::from(gain) * i32::from(a) / (64 * 255);
+        (i32::from(v) + shift).clamp(0, i32::from(a)) as u8
+    };
+    u32::from_be_bytes([a, lit(r, gain[0]), lit(g, gain[1]), lit(b, gain[2])])
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,6 +337,75 @@ fn normalizer(area: i32) -> impl Fn(i64) -> usize {
             ((weighted as u64 * scale) >> 48) as usize
         } else {
             (weighted / i64::from(area)) as usize
+        }
+    }
+}
+
+// Keep the camera's quarter-pixel lattice through interpolation so the
+// denser road sheets are sampled at display resolution. Both triangles
+// include the outer edges. Only the first owns their shared diagonal.
+pub(super) fn road_triangle(
+    dst: &mut Surface,
+    atlas: &crate::assets::visual::Level,
+    vertices: [Vertex; 3],
+    material: Material,
+    second: bool,
+    clip: Clip,
+) {
+    let q = dst.grid.zoom.quarters();
+    let (bx, by) = dst.grid.bias;
+    let [a, b, c] = vertices.map(|v| Vertex {
+        x: v.x * q - 4 * bx,
+        y: v.y * q - 4 * by,
+        ..v
+    });
+    let area = edge(a, b, c.x, c.y);
+    if area == 0 {
+        return;
+    }
+    let sign = area.signum();
+    let area = area.abs();
+    let normalize = normalizer(area);
+    let x0 = (a.x.min(b.x).min(c.x) + 3).div_euclid(4).max(clip.left);
+    let x1 = a.x.max(b.x).max(c.x).div_euclid(4).min(clip.right - 1);
+    let y0 = (a.y.min(b.y).min(c.y) + 3).div_euclid(4).max(clip.top);
+    let y1 = a.y.max(b.y).max(c.y).div_euclid(4).min(clip.bottom - 1);
+    if x0 > x1 || y0 > y1 {
+        return;
+    }
+    let [[u0, v0], [u1, v1], [u2, v2]] = material.uv;
+    for y in y0..=y1 {
+        let start = y as usize * dst.stride();
+        for x in x0..=x1 {
+            let p = edge(b, c, 4 * x, 4 * y) * sign;
+            let q = edge(c, a, 4 * x, 4 * y) * sign;
+            let r = area - p - q;
+            if p < 0 || q < 0 || r < i32::from(second) {
+                continue;
+            }
+            let interpolate = |a, b, c| {
+                normalize(
+                    i64::from(p) * i64::from(a)
+                        + i64::from(q) * i64::from(b)
+                        + i64::from(r) * i64::from(c),
+                )
+            };
+            // Convex weights and texel-centred endpoints keep each UV
+            // inside its own rectangle, even at a clipped corner.
+            let u = interpolate(u0, u1, u2) >> 8;
+            let v = interpolate(v0, v1, v2) >> 8;
+            let mut color = atlas.pixels[v * atlas.w + u];
+            if color == 0 {
+                continue;
+            }
+            if !material.flat {
+                color = illuminate(color, interpolate(a.light, b.light, c.light), [32, 29, 22]);
+            }
+            let i = start + x as usize;
+            if let Some(t) = &mut dst.trace {
+                color = t.road_pixel(i, color);
+            }
+            dst.ink[i] = over(color, dst.ink[i]);
         }
     }
 }

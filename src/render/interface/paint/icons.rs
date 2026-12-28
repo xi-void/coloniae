@@ -2,7 +2,7 @@
 //! The two atlases both use 24-pixel cells in eight columns.
 use super::super::{context::Shared, mail::PostAction, options::Control};
 use super::*;
-use crate::assets::visual::hud::Role;
+use crate::assets::visual::{construction::Control as Tool, hud::Role};
 use crate::logistics::{Job, Material, PriorityGroup, StockItem};
 
 // Supplied windows.json order. Cell 31 is the unused alternate victory.
@@ -80,6 +80,7 @@ enum Picture {
     Window(Glyph),
     Stock(StockItem),
     Reuse(Role),
+    Activity(Tool),
 }
 
 use Picture::*;
@@ -209,6 +210,74 @@ fn settings_picture(
     Some((picture, None))
 }
 
+// Activity numbers overlap both other windows and each other. In
+// particular 52 is a road tab but places a flag on the action row.
+fn activity_picture(page: Page, icon: Icon, action: &Action) -> Option<Picture> {
+    use crate::logistics::campaign::Order;
+    use Action::{Issue, Page as Open};
+    use Icon::{Io, Tab};
+    let tool = match (icon, action) {
+        (Tab(0, _), Open(Page::Build(_))) => return Some(Reuse(Role::Aid)),
+        (Tab(49, _), Open(Page::Build(Size::Small))) => Tool::Small,
+        (Tab(50, _), Open(Page::Build(Size::Medium))) => Tool::Medium,
+        (Tab(51, _), Open(Page::Build(Size::Large))) => Tool::Large,
+        (Tab(58, _), Open(Page::Build(Size::Mine))) => Tool::Mine,
+        (Tab(27, _), Open(Page::Place)) => Tool::Flag,
+        (Tab(52, _), Open(Page::Roads)) => Tool::Trail,
+        (Tab(1, _), Open(Page::Dig)) => Tool::RemoveRoad,
+        (Tab(18, _), Open(Page::Display)) | (Io(90), Action::Observe) => Tool::Compass,
+        (
+            Io(id @ (52 | 76)),
+            Issue(Command::Build {
+                edit: Edit::Place(_) | Edit::Finish,
+                ..
+            }),
+        ) => {
+            if id == 76 {
+                Tool::Landing
+            } else {
+                Tool::Flag
+            }
+        }
+        (
+            Io(47),
+            Issue(Command::Build {
+                edit: Edit::Begin(_, Kind::Land),
+                ..
+            }),
+        ) => Tool::Trail,
+        (
+            Io(77),
+            Issue(Command::Build {
+                edit: Edit::Begin(_, Kind::Water),
+                ..
+            }),
+        ) => Tool::Boat,
+        (
+            Io(92),
+            Issue(Command::Build {
+                edit: Edit::Cancel, ..
+            }),
+        ) => Tool::Cancel,
+        (
+            Io(14),
+            Issue(Command::Build {
+                edit: Edit::RemoveRoad(_),
+                ..
+            }),
+        ) => Tool::RemoveRoad,
+        (Io(100), _) if page == Page::Roads => Tool::RemoveFlag,
+        (Io(2), Issue(Command::Campaign(Order::Survey(_)))) => {
+            return Some(Stock(StockItem::Worker(Job::Geologist)))
+        }
+        (Io(78), Issue(Command::Campaign(Order::Scout(_)))) => {
+            return Some(Stock(StockItem::Worker(Job::Scout)))
+        }
+        _ => return None,
+    };
+    Some(Activity(tool))
+}
+
 impl Desk<'_> {
     pub(super) fn window_icons(&self) -> bool {
         self.skin().is_some()
@@ -226,6 +295,8 @@ impl Desk<'_> {
     fn picture(&mut self, picture: Picture, r: Rect) {
         let hud = self.ui.art.theme.hud.as_ref().unwrap();
         let size = self.stock_size();
+        let area = self.ui.layout.physical(r);
+        let out = area.2.min(area.3).max(1) as usize;
         let (role, cell, side) = match picture {
             Window(glyph) => (
                 hud.window_icons(size).unwrap(),
@@ -234,9 +305,12 @@ impl Desk<'_> {
             ),
             Stock(item) => (hud.stock(size).unwrap(), skin::stock_index(item), 24),
             Reuse(role) => return self.illustration(role, r),
+            Activity(key) => (
+                Role::Activity(key, out.div_ceil(32).min(3)),
+                key as usize,
+                32,
+            ),
         };
-        let area = self.ui.layout.physical(r);
-        let out = area.2.min(area.3).max(1) as usize;
         let image = self.atlas_cell(role, cell, side as usize, out, false);
         self.detail(role, image, area);
     }
@@ -261,6 +335,27 @@ impl Desk<'_> {
         if overlay == Some(Mute) {
             self.picture(Window(Mute), center(Mute.side()));
         }
+    }
+
+    pub(super) fn activity_icon(
+        &mut self,
+        page: Page,
+        icon: Icon,
+        action: &Action,
+        r: Rect,
+        down: bool,
+    ) -> bool {
+        if self.ui.construction().is_none() {
+            return false;
+        }
+        let Some(picture) = activity_picture(page, icon, action) else {
+            return false;
+        };
+        if matches!(picture, Stock(_)) && !self.stock_art() {
+            return false;
+        }
+        self.draw_picture(picture, None, r, down);
+        true
     }
 
     pub(super) fn settings_icon(

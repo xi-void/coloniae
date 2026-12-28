@@ -331,10 +331,8 @@ fn visual_sakura_cursor_roles_and_capture() {
     let cursor_pixels = |ui: &Interface, run: &Replay| {
         let (role, point) = ui.cursor(run.network(), None).unwrap();
         let mut layer = Surface::world(size, Some(crate::assets::visual::shadow()));
-        ui.sakura
-            .as_ref()
-            .unwrap()
-            .pointer(&mut layer, point, role == Scroll);
+        let (source, image) = ui.sakura.as_ref().unwrap().cursor(role).unwrap();
+        sakura::draw(&mut layer, source, image, point);
         layer.ink
     };
     assert_eq!(
@@ -405,22 +403,39 @@ fn visual_sakura_cursor_roles_and_capture() {
     .unwrap();
     run.step();
     assert!(run.network().draft().is_some());
-    let (x, y) = ui.layout.point(p);
+    // A final position query can move over or away from a window
+    // without an intervening input event. It must not move capture.
+    ui.toggle_main();
+    let field = (90, 120);
+    assert_eq!(
+        sample(&mut ui, &mut camera, &run, field, false, false),
+        (Road, field)
+    );
+    assert_eq!(
+        ui.cursor(run.network(), Some(target)),
+        Some((Pointer, target))
+    );
+    assert_eq!(ui.cursor(run.network(), None), Some((Road, field)));
+    assert_eq!(
+        sample(&mut ui, &mut camera, &run, target, false, false),
+        (Pointer, target)
+    );
+    assert_eq!(ui.cursor(run.network(), Some(field)), Some((Road, field)));
+    ui.toggle_main();
     for (down, role, dy) in [(false, Road, 7), (true, RoadPressed, 6)] {
         assert_eq!(
             sample(&mut ui, &mut camera, &run, p, down, false),
-            (role, (x - 10, y - dy))
+            (role, p)
         );
+        let (_, image) = ui.sakura.as_ref().unwrap().cursor(role).unwrap();
+        assert_eq!(
+            image.anchor,
+            [10, dy].map(|n| (n * image.w as i32 + 16) / 32)
+        );
+        assert!(cursor_pixels(&ui, &run)[(p.1 * size.w + p.0) as usize] >> 24 > 0);
         let mut dst = Surface::new(size, 0);
         ui.draw(&mut dst, &gfx, camera, &run, (&flags, None), || None);
-        assert!(ui
-            .art
-            .theme
-            .image(role)
-            .shape
-            .spans
-            .iter()
-            .any(|s| !s.pixels.is_empty()));
+        assert!(dst.ink[(p.1 * size.w + p.0) as usize] >> 24 > 0);
     }
     ui.open_files(FileDialog::new(
         FileMode::Load,
@@ -429,10 +444,7 @@ fn visual_sakura_cursor_roles_and_capture() {
     ));
     ui.files_input(Some(p), true, true);
     ui.files.as_mut().unwrap().waiting = true;
-    assert_eq!(
-        ui.cursor(run.network(), None),
-        Some((Wait, (x - 16, y - 16)))
-    );
+    assert_eq!(ui.cursor(run.network(), None), Some((Wait, p)));
     let mut dst = Surface::new(size, 0);
     ui.draw(&mut dst, &gfx, camera, &run, (&flags, None), || None);
 }
@@ -456,6 +468,15 @@ fn visual_sakura_watch_on_indexed_landscape() {
     let size = Resolution::ALL[3];
     let cam = Camera::at_site(run.world(), run.network(), home).with_resolution(size);
     let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+    // A cold desktop must accept the helpers even without a landscape pack.
+    assert!(gfx.pack.is_none());
+    let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+    ui.toggle_aid();
+    scene.draw_live(cam, 0, &run, (&flags, &workers), &ui, || None);
+    assert!(scene.indexed.ink.iter().any(|&p| p != 0));
+    ui.toggle_aid();
+    scene.draw_live(cam, 0, &run, (&flags, &workers), &ui, || None);
+    assert!(scene.indexed.ink.iter().all(|&p| p == 0));
     ui.inspect(&run, home, (300, 240));
     let Some(Pane::Context(menu)) = ui.desktop.stack.last_mut() else {
         panic!()

@@ -72,7 +72,9 @@ impl<'a> Desk<'a> {
             } else {
                 [3, 14, 39, 116]
             };
-            if self.window_icons() && self.ui.size != self.ui.layout.world {
+            if (self.window_icons() || self.ui.construction().is_some())
+                && self.ui.size != self.ui.layout.world
+            {
                 skin.tint(self.ui.layout.physical(Rect(x, y, w, h)), rgba);
             }
             let [r, g, b, a] = rgba;
@@ -422,7 +424,9 @@ impl<'a> Desk<'a> {
             match b.icon {
                 Icon::Tab(id, active) => {
                     self.bevel(r, if active { 2 } else { 1 }, down, hover);
-                    self.sprite(&art.icons[&id], r.center());
+                    if !self.activity_icon(m.page, b.icon, &b.action, r, down) {
+                        self.sprite(&art.icons[&id], r.center());
+                    }
                     if self.skin().is_none() {
                         self.tab_tail(r, active, b.rect.0 == 11, b.rect.0 == 155);
                     }
@@ -477,7 +481,9 @@ impl<'a> Desk<'a> {
                         down,
                         hover,
                     );
-                    self.sprite(&art.icons[&id], r.center());
+                    if !self.activity_icon(m.page, b.icon, &b.action, r, down) {
+                        self.sprite(&art.icons[&id], r.center());
+                    }
                 }
                 Icon::House(id) => {
                     if self.skin().is_some() {

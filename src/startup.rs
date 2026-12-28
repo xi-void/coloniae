@@ -52,7 +52,9 @@ impl Launcher {
     fn screen<'a>(&self, video: &'a mut Video) -> Result<&'a mut display::Screen> {
         if let Some(cozy) = &self.cozy {
             let size = Resolution::ALL[self.menu.resolution()];
-            video.open(cozy.title(&self.menu), size, true)
+            // Stay hidden across loading and screen changes. The first
+            // launcher sample restores the OS pointer for packs without a hand.
+            video.open(cozy.title(&self.menu), size, false)
         } else {
             video.open("Settlers2-RS  |  Gold", Resolution::VGA, false)
         }

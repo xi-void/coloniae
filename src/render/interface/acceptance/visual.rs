@@ -553,7 +553,12 @@ fn visual_coverage_filters_are_reversible() {
                 let name = format!("window-{scale}x");
                 assert!(report.contains(&format!("hud.{name},window-icons/{name}.png,Unverified,")));
             }
-            assert!(report.contains(",iocon_014,"));
+            assert!(!report.contains(",iocon_014,"));
+            assert!(report.contains(",map.23,"));
+            assert!(report.contains(",map.41.2x,construction/map-2x.png,Unverified,"));
+            assert!(report.contains(",Cursors,activity.Road.1x,construction/interface-1x.png,"));
+            assert!(report.contains(",road.11.junction.3x,construction/roads-3x.png,"));
+            assert!(!report.contains(",handk,") && !report.contains(",handw,"));
             assert!(!report.contains(",iocon_061,") && !report.contains(",iocon_205,"));
             assert!(!report.contains(",handa,") && !report.contains(",dskbobic,"));
             assert!(report.contains("greenland.void.11,terrain/void.png,Placeholder,,false"));
@@ -893,7 +898,8 @@ fn visual_sakura_input() {
                 }
             }
             let point = (size.w / 2 + 7, size.h / 2 + 3);
-            hud.pointer(&mut layer, point, false);
+            let (role, image) = hud.cursor(crate::assets::theme::Ornament::Pointer).unwrap();
+            sakura::draw(&mut layer, role, image, point);
             assert!(layer.ink[(point.1 * size.w + point.0) as usize] >> 24 > 128);
             for (i, view) in [(0, View::Map), (1, View::Main), (3, View::Post)] {
                 let p = panel(ui.size, i).center();
@@ -940,3 +946,5 @@ fn visual_sakura_input() {
 }
 
 mod windows;
+
+mod construction;

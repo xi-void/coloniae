@@ -128,6 +128,8 @@ impl<'a> IndexedFrame<'a> {
 }
 
 pub struct Renderer<'a> {
+    #[cfg(test)]
+    helper_percent: Option<u32>,
     catalog: Option<std::rc::Rc<coverage::Catalog>>,
     probe_mouse: Option<(i32, i32)>,
     world: &'a World,
@@ -171,6 +173,8 @@ impl<'a> Renderer<'a> {
             .max()
             .unwrap_or(0);
         Self {
+            #[cfg(test)]
+            helper_percent: None,
             catalog: None,
             probe_mouse: None,
             grades: Default::default(),
@@ -332,7 +336,7 @@ impl<'a> Renderer<'a> {
         let frame = PlayFrame {
             camera,
             tick: run.simulation().ticks(),
-            overlays: ui.map_overlays(run.network()),
+            overlays: ui.map_overlays(run.network(), camera),
             substep: self.motion_substep,
         };
         let wind = self.gfx.pack.as_ref().is_some_and(|p| p.animated_trees());
@@ -353,7 +357,7 @@ impl<'a> Renderer<'a> {
                 run.simulation().animation(),
                 Some((run.network(), flags)),
                 run.logistics().map(|_| (run, workers)),
-                Some(ui),
+                Some((ui, frame.overlays)),
                 same_scene,
             );
             self.live = (!stream).then_some(frame);
@@ -403,7 +407,7 @@ impl<'a> Renderer<'a> {
         phase: u8,
         construction: Option<(&Network<'_>, &FlagSprites)>,
         session: Option<(&Replay, &Workers)>,
-        ui: Option<&Interface>,
+        desktop: Option<(&Interface, interface::MapOverlays)>,
         resample: bool,
     ) {
         self.live = None;
@@ -414,6 +418,7 @@ impl<'a> Renderer<'a> {
         }
         let camera = camera.with_resolution(self.indexed.size);
         let grid = camera.viewport().1;
+        let ui = desktop.map(|(ui, _)| ui);
         let stream = self.streaming(camera) && ui.is_some();
         use occupancy::{EDGE, OBJECT, ROAD, SITE, WORKER};
         self.ground.grid = grid;
@@ -751,6 +756,9 @@ impl<'a> Renderer<'a> {
         #[cfg(test)]
         let _objects = probe::time("objects");
         let level = grid.zoom.level();
+        let helpers = construction
+            .zip(desktop.filter(|(ui, _)| ui.aid_visible()))
+            .map(|((net, _), (ui, overlays))| (net, ui.construction(), overlays.omit_helper));
         let count = if resample {
             self.object_tiles.len()
         } else {
@@ -1039,10 +1047,27 @@ impl<'a> Renderer<'a> {
                     }
                 }
             }
-            if let (Some((net, _)), Some(_)) = (construction, ui.filter(|i| i.aid_visible())) {
-                if let Some(marker) = Aid::at(net, n).and_then(|a| self.gfx.shape(a.slot())) {
-                    occupied = true;
-                    blit(&mut self.indexed, marker, x, y, &self.gfx.shadow);
+            if let Some((net, kit, _)) = helpers.filter(|&(_, _, omit)| omit != Some(n)) {
+                if let Some(aid) = Aid::at(net, n) {
+                    if let Some(marker) = kit.and_then(|k| k.marker(aid.slot(), grid.zoom)) {
+                        occupied = true;
+                        let percent = if aid == Aid::Flag {
+                            FLAG_HELPER_PERCENT
+                        } else {
+                            BUILDING_HELPER_PERCENT
+                        };
+                        #[cfg(test)]
+                        let percent = self.helper_percent.unwrap_or(percent);
+                        blit_marker(
+                            &mut self.indexed,
+                            marker,
+                            grid.pixel((x, y)),
+                            helper_opacity(percent),
+                        );
+                    } else if let Some(marker) = self.gfx.shape(aid.slot()) {
+                        occupied = true;
+                        blit(&mut self.indexed, marker, x, y, &self.gfx.shadow);
+                    }
                 }
             }
             // MAPPOS::DrawObjects draws at the projected node after the
@@ -1744,7 +1769,32 @@ fn blit_art(
     dye: Option<u32>,
 ) {
     let id = dst.trace.as_ref().map_or(0, |t| t.sprite(art));
-    blit_level(dst, art, (x, y), dye, id);
+    blit_level(dst, art, (x, y), dye, id, 255);
+}
+
+// These are target percentages of the fully covered body, not additional
+// attenuation of the already translucent artwork.
+const FLAG_HELPER_PERCENT: u32 = 65;
+const BUILDING_HELPER_PERCENT: u32 = 75;
+const BAKED_HELPER_ALPHA: u32 = 232;
+
+fn helper_opacity(percent: u32) -> u32 {
+    let divisor = 100 * BAKED_HELPER_ALPHA;
+    ((percent * 255 * 255 + divisor / 2) / divisor).min(255)
+}
+
+fn blit_marker(
+    dst: &mut Surface,
+    marker: &crate::assets::visual::Level,
+    at: (i32, i32),
+    opacity: u32,
+) {
+    // Shared controls are available even on fully indexed landscapes.
+    if dst.ink.is_empty() {
+        dst.ink.resize(dst.len(), 0);
+    }
+    let id = dst.trace.as_ref().map_or(0, |t| t.sprite(marker));
+    blit_level(dst, marker, at, None, id, opacity);
 }
 
 fn blit_level(
@@ -1753,6 +1803,7 @@ fn blit_level(
     (x, y): (i32, i32),
     dye: Option<u32>,
     id: u32,
+    opacity: u32,
 ) {
     use crate::assets::visual::over;
     let [ax, ay] = art.anchor;
@@ -1775,6 +1826,11 @@ fn blit_level(
         let len = (x1 - x0) as usize;
         let line = &mut dst.ink[start + x0 as usize..start + x1 as usize];
         for (i, (out, &c)) in line.iter_mut().zip(&art.pixels[src..src + len]).enumerate() {
+            let c = if opacity == 255 {
+                c
+            } else {
+                crate::assets::visual::scale(c, opacity)
+            };
             if c == 0 {
                 continue;
             }

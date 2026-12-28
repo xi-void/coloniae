@@ -2,6 +2,7 @@
 //! The private adapter translates Gold object states into named art roles.
 use super::{invalid, Result};
 use crate::world::{scenery, Node, SMALL_STONES};
+pub(crate) mod construction;
 pub(crate) mod hud;
 mod pixels;
 pub(crate) mod vegetation;
@@ -68,6 +69,7 @@ impl Visuals {
 #[serde(deny_unknown_fields)]
 struct Manifest {
     hud: Option<hud::Spec>,
+    roads: Option<construction::RoadSpec>,
     lava: Option<Lava>,
     coast: Option<Coast>,
     schema: u32,
@@ -206,6 +208,7 @@ pub(crate) const GRANITE: [(u16, &str); 2] =
 
 #[derive(Default)]
 pub(crate) struct Pack {
+    pub roads: Option<construction::Roads>,
     pub lava: Option<Lava>,
     pub coast: Option<Coast>,
     pub shadow: [u8; 4],
@@ -268,7 +271,8 @@ impl Pack {
     }
 
     fn empty(&self) -> bool {
-        self.coast.is_none()
+        self.roads.is_none()
+            && self.coast.is_none()
             && self.terrain.iter().all(Option::is_none)
             && self.plants.is_empty()
             && self.granite.is_empty()
@@ -357,7 +361,7 @@ impl Pack {
         for r in &manifest.resource {
             for file in std::iter::once(&r.image).chain(&r.player_mask) {
                 if origins
-                    .insert(file, r.origin)
+                    .insert(file.as_str(), r.origin)
                     .is_some_and(|prev| prev != r.origin)
                 {
                     return Err(invalid(format!("conflicting origins for {file}")));
@@ -376,6 +380,7 @@ impl Pack {
                 .install(&root, r, &mut budget, &mut sprite_budget, &mut tiles)
                 .map_err(|e| invalid(format!("{} ({}): {e}", r.id, r.image)))?;
         }
+        packs[0].roads = manifest.roads.map(|spec| spec.load(&root)).transpose()?;
         let pack = &packs[0];
         for id in pack.underlays.iter().flatten() {
             if pack.ground(*id).is_none() || pack.detail(*id).is_some() {
@@ -391,10 +396,24 @@ impl Pack {
             .hud
             .map(|spec| hud::Art::load(&root, spec))
             .transpose()?;
+        let check_source = |path: &str, origin| {
+            if origins.get(path).is_some_and(|&prev| prev != origin) {
+                return Err(invalid(format!("conflicting origins for {path}")));
+            }
+            Ok(())
+        };
+        if let Some(roads) = &pack.roads {
+            for path in &roads.paths {
+                check_source(path, roads.origin)?;
+            }
+        }
         if let Some(art) = &hud {
             for (_, _, path, origin) in art.sources() {
-                if origins.get(&path).is_some_and(|&prev| prev != origin) {
-                    return Err(invalid(format!("conflicting origins for {path}")));
+                check_source(&path, origin)?;
+            }
+            if let Some(kit) = &art.construction {
+                for path in kit.map_paths.iter().chain(&kit.control_paths) {
+                    check_source(path, kit.origin)?;
                 }
             }
         }

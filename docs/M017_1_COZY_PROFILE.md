@@ -129,7 +129,7 @@ canvas sizes and font binding for the in-game Sakura theme. Omit the
 whole group to keep the Gold desktop around a custom landscape.
 Inside it, `windows = "windows"` selects the optional
 [27 PNG window set](M017_5B_SAKURA_WINDOWS.md). Omit `windows`,
-`inventory` and `window_icons` for the earlier HUD with Gold windows
+`inventory`, `window_icons` and `construction` for the earlier HUD with Gold windows
 and scrolling.
 
 With windows enabled, `inventory = "inventory"` selects the optional
@@ -149,6 +149,16 @@ With inventory enabled, `window_icons = "window-icons"` adds the
 Keep the centered glyph padding and the [cell order](../src/render/interface/paint/icons.rs).
 Omit this binding for the earlier window pictograms. A declared set
 must be complete.
+
+With windows enabled, `construction = "construction"` in `[hud]` selects
+[map controls and contextual hands](M017_5D_ROADS_AND_HELPERS.md). The
+independent `[roads]` section takes `greenland = "construction"`. Both
+entries name pack directories. Supply `map-1x.png` (240 × 160) and
+`interface-1x.png` (128 × 128) for the first binding, `roads-1x.png`
+(64 × 64) for the second. Each requires corresponding `-2x.png` and
+`-3x.png` files at double and triple dimensions. These nine sheets
+require static 8-bit straight RGBA. Keep all padding and cell origins.
+Omit either binding for its installed fallback.
 
 Start with [profile.toml](../visuals/cozy/profile.toml). The complete
 tree-only example below leaves the rest of the scene on Gold.

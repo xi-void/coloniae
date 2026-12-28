@@ -735,6 +735,17 @@ row captions by four logical pixels. These changes leave the installed
 Gold layout and all input rectangles in place. The [handler evidence](ARCHAEOLOGY.md#m0175c1--window-actions-and-pictures)
 and matched native checks cover this boundary.
 
+## M017.5d · Cozy roads and construction
+
+**Intentional engineering deviation.** The opt-in [construction set](M017_5D_ROADS_AND_HELPERS.md)
+uses translucent site aids, highlighted replacements, signed chevrons,
+a survey pin and an hourglass. The source pin has different pressed and
+released hotspots. It uses the physical pointer. The installed hands keep
+their existing logical offsets. Greenland uses alpha coverage from the
+supplied strips and patches, with a single blend on the triangle seam.
+The changes affect pixels only. The existing road permissions, promotion,
+travel, building access and saved state remain authoritative.
+
 ## Campaign computer strategy
 
 **Intentional engineering deviation.** The independent controller can

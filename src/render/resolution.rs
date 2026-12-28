@@ -88,7 +88,9 @@ impl Surface {
         if src.ink.is_empty() {
             self.ink.fill(0);
         } else {
-            self.ink.copy_from_slice(&src.ink);
+            // The first passive helper can introduce color before the
+            // desktop has drawn even once on an indexed landscape.
+            self.ink.clone_from(&src.ink);
         }
         if let (Some(dst), Some(src)) = (&mut self.trace, &src.trace) {
             dst.hand = src.hand;

@@ -8,6 +8,7 @@ use crate::assets::visual::{
     },
     scale, Level,
 };
+use crate::assets::{theme::Ornament, visual::construction::Control};
 use std::rc::Rc;
 
 struct Piece {
@@ -18,7 +19,7 @@ struct Piece {
 
 pub(super) fn draw(dst: &mut Surface, role: Role, image: &Level, at: Point) {
     let id = dst.trace.as_ref().map_or(0, |t| t.hud_source(role));
-    super::super::blit_level(dst, image, at, None, id);
+    super::super::blit_level(dst, image, at, None, id, 255);
 }
 
 fn height(l: &Level) -> i32 {
@@ -264,6 +265,7 @@ pub(super) struct Hud {
     envelopes: [Button; 2],
     pointer: Level,
     scroll: Option<Level>,
+    tools: Option<[(Role, Level); 3]>,
     pub(super) windows: Option<super::paint::skin::Skin>,
     speed: Type,
     fast: Type,
@@ -323,6 +325,16 @@ impl Hud {
             envelopes,
             pointer: glove(art, layout.world.h, layout.reference.h),
             scroll,
+            tools: art.construction.as_ref().map(|kit| {
+                let pixels = u(32) as usize;
+                let density = pixels.div_ceil(32).min(3);
+                [Control::Road, Control::RoadPressed, Control::Wait].map(|key| {
+                    (
+                        Role::Activity(key, density),
+                        key.cell(&kit.controls[density - 1], pixels),
+                    )
+                })
+            }),
             windows: art.windows().then(super::paint::skin::Skin::default),
             shift: u(1),
             speed: Type::new(art, u(17), (w - u(101), u(30)), 0xffffce59),
@@ -341,13 +353,17 @@ impl Hud {
         })
     }
 
-    pub fn pointer(&self, dst: &mut Surface, p: Point, scrolling: bool) {
-        if let Some(flower) = self.scroll.as_ref().filter(|_| scrolling) {
-            draw(dst, Scroll, flower, p);
-        } else {
-            // Press feedback belongs to the captured control alone.
-            draw(dst, Pointer, &self.pointer, p);
-        }
+    pub fn cursor(&self, role: Ornament) -> Option<(Role, &Level)> {
+        let index = match role {
+            Ornament::Pointer | Ornament::Pressed => return Some((Pointer, &self.pointer)),
+            Ornament::Scroll => return Some((Scroll, self.scroll.as_ref()?)),
+            Ornament::Road => 0,
+            Ornament::RoadPressed => 1,
+            Ornament::Wait => 2,
+            _ => return None,
+        };
+        let (source, image) = &self.tools.as_ref()?[index];
+        Some((*source, image))
     }
 
     fn state(ui: &Interface, run: &Replay, index: i32) -> State {

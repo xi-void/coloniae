@@ -5,14 +5,17 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
-## M017.5a–c.1 · Sakura review
+## M017.5a–d · Sakura review
 
 Artwork provenance review for the [Sakura HUD](M017_5A_SAKURA_HUD.md),
-[windows](M017_5B_SAKURA_WINDOWS.md), [stock atlases](M017_5C_COZY_INVENTORY.md)
-and [window icons](M017_5C_1_WINDOW_ICONS.md) remains open. Check small
-lettering at 75%, long custom names and the transition to installed
-road and wait hands. Review disabled and selected controls on a physical
-display. Several content icons, portraits, bitmap fonts and object
+[windows](M017_5B_SAKURA_WINDOWS.md), [stock atlases](M017_5C_COZY_INVENTORY.md),
+[window icons](M017_5C_1_WINDOW_ICONS.md) and [construction sheets](M017_5D_ROADS_AND_HELPERS.md)
+remains open. Check small lettering at 75%, long custom names, cursor
+transitions, road junctions and helper contrast on a physical display.
+Winterland and Wasteland still use installed road surfaces. The harbor
+control cell is reserved. The real harbor choice uses national building
+art. Review disabled and selected controls at fractional interface scales.
+Several content icons, portraits, bitmap fonts and object
 previews still require the installed edition. National variations are
 outside this pass.
 

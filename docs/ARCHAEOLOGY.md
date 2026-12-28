@@ -2654,3 +2654,24 @@ and executable inspection. No live DOS trace of those decisions or
 claim about overflow in malformed third-party scripts is intended.
 See the [native comparison](CAMPAIGN_BARRIERS.md) and
 [RttR differences](RTTR_COMPARISON.md#campaign-cpu-barriers).
+
+## M017.5d · Construction and roads
+
+**Verified original behavior.** The reconstructed German Gold
+`game/mapview.cpp` uses four packed road fields in the tile pass
+(lines 780–900). Forward E, SE and SW edges use the endpoint positions.
+The node has a separate patch. Surface 3 is flat lit and the mountain
+override selects 11. `MAPPOS::DrawObjects` at 1358–1386 selects sites
+by owner, build size and harbor status before labels and figures.
+`MAPVIEW::DrawOverlay` at 1690–1795 uses the signed difference of
+masked heights, an undo marker and the midpoint plus endpoint mark
+for a terminating step. The hover family places Mine before Small.
+
+**Verified original behavior.** `game/actwin.cpp` at 610–660, 842–925
+and 1045–1082 distinguishes action pages, flag kinds, road orders and
+cancellation. `game/cursorpanel.cpp` at 77–166 resolves steps, distant
+targets and flag placement. `POINTER::Create` and `POINTER::Event` in
+`game/desk.cpp` at 464–479 and 537–620 distinguish wait, normal,
+pressed, road and captured scrolling states. The [Cozy review](M017_5D_ROADS_AND_HELPERS.md)
+records the separate supplied anchors and RGBA presentation.
+These are source findings. No new DOS pixel comparison was made.

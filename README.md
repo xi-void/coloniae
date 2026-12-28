@@ -31,7 +31,10 @@ Existing saves work without a picture.
 The [Sakura HUD](docs/M017_5A_SAKURA_HUD.md) frames all three Cozy landscapes.
 Use the globe (**L**), ledger (**M**), house (**Space**) and envelope
 (**N**) to open the map and main selection, toggle build assistance and
-read mail. **V** cycles speeds and **P** pauses. The clock shows the rate.
+read mail. [Cozy construction](docs/M017_5D_ROADS_AND_HELPERS.md) shows
+translucent site helpers. Point at a site to highlight it. Click a flag
+and choose a trail or boat to start a route. Chevrons show the height
+change and a ring marks an available endpoint. **V** cycles speeds and **P** pauses. The clock shows the rate.
 The [Sakura windows](docs/M017_5B_SAKURA_WINDOWS.md) use the existing
 controls. Hold the right button on terrain to pan around the flower.
 Right-click a window to dismiss it. The ivory hand stays bright while
@@ -187,7 +190,8 @@ semantics while improving determinism, reliability and performance.
   eligibility and forward road steps. They include committed network changes.
 - The optional construction mode supports land roads, four-step waterways, undo,
   cancellation, junctions and demolition. Route probes use the recovered Gold
-  weights and tie order. The flag pictures and road textures come from your installation.
+  weights and tie order. Flags use your installation. Cozy replaces the
+  road surfaces on Greenland.
 - Headless replay fixtures apply commands in tick and sequence order and compare
   outcomes, pending work and the full seeded simulation state.
 
@@ -880,7 +884,8 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [window icon comparisons](docs/M017_5C_1_WINDOW_ICONS.md),
+See the [roads and construction checks](docs/M017_5D_ROADS_AND_HELPERS.md),
+[window icon comparisons](docs/M017_5C_1_WINDOW_ICONS.md),
 [inventory and cursor checks](docs/M017_5C_COZY_INVENTORY.md),
 [Cozy browser checks](docs/M017_7_COZY_BROWSERS.md), [Cozy launcher checks](docs/M017_6_COZY_MENU.md),
 [campaign object and wildlife audit](docs/M017_4B_2_CAMPAIGN.md),

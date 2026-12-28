@@ -314,6 +314,37 @@ fn reject_invalid_and_escaping_packs() {
     };
     assert!(load(header).unwrap().for_set(0).is_none());
     assert!(load(header).unwrap().hud.is_none());
+    // Both bindings are optional, but a declared atlas must have the
+    // specified shape and a consistent origin wherever it is reused.
+    let roads = format!("{header}[roads]\ngreenland='art'\n");
+    fs::create_dir(dir.join("art")).unwrap();
+    for d in 1..=3 {
+        let name = format!("roads-{d}x.png");
+        fs::copy(
+            Path::new("visuals/cozy/construction").join(&name),
+            dir.join("art").join(name),
+        )
+        .unwrap();
+    }
+    let only = load(&roads).unwrap();
+    assert!(only.hud.is_none());
+    assert!(only.for_set(0).unwrap().roads.is_some());
+    assert!(only.for_set(1).is_none() && only.for_set(2).is_none());
+    let reused = format!("{roads}[[resource]]\nid='greenland.oak.mature'\nimage='art/roads-1x.png'\nanchor=[32,32]\n");
+    assert!(load(&reused).is_ok());
+    let err = load(&format!("{reused}origin='gold'")).err().unwrap();
+    assert!(
+        err.to_string()
+            .contains("conflicting origins for art/roads-1x.png"),
+        "{err}"
+    );
+    fs::copy(dir.join("alpha.png"), dir.join("art/roads-2x.png")).unwrap();
+    let err = load(&roads).err().unwrap();
+    assert!(
+        err.to_string()
+            .contains("art/roads-2x.png: expected 128x128"),
+        "{err}"
+    );
     let incomplete =
         format!("{header}[hud]\ndirectory='hud'\nfont='face.ttf'\nwindow_icons='actions'");
     assert!(load(&incomplete)
