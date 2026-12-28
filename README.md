@@ -11,10 +11,14 @@ timing errors or performance bottlenecks get in the way. We document those decis
 [Deviations](docs/DEVIATIONS.md).
 
 **[Cozy](docs/M017_1_COZY_PROFILE.md)** is an optional visual style.
-Choose **Optionen → Grafikstil** (English **Visual style**) on the main menu
-or launch the first Roman chapter directly.
+Choose **Optionen → Grafikstil** (English **Visual style**) on the Gold menu.
+Start the [Cozy launcher](docs/M017_6_COZY_MENU.md) with the first command
+below or go straight to Roman I with the second. With no saved language,
+Cozy opens in English and Gold follows the installation. Use **Options →
+Language** to switch, or **Animated background** to hold the bay still.
 
 ```sh
+./target/release/settlers2-rs --visual-profile cozy --resolution 1280x720
 ./target/release/settlers2-rs --visual-profile cozy --campaign 1
 ```
 
@@ -856,7 +860,8 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [campaign object and wildlife audit](docs/M017_4B_2_CAMPAIGN.md),
+See the [Cozy launcher checks](docs/M017_6_COZY_MENU.md),
+[campaign object and wildlife audit](docs/M017_4B_2_CAMPAIGN.md),
 [small scenery gallery and catapult replay](docs/M017_4B_1_SCENERY.md),
 [granite comparisons and quarry runs](docs/M017_4B_GRANITE.md),
 [vegetation review](docs/M017_4_VEGETATION.md), [Greenland checks](docs/M017_2_GREENLAND.md) and
@@ -1023,6 +1028,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M017.3 · lava](docs/M017_3_LAVA.md) | Cozy Greenland downhill currents, basalt ledges and [matched rendering times](docs/M017_3_LAVA_PERFORMANCE.md) |
 | [M017.4](docs/M017_4_VEGETATION.md) | Cozy Greenland vegetation, harvest stages and coverage |
 | [M017.4b–M017.5](docs/MILESTONES.md#visual-overhaul) | Remaining environment, buildings, workers and national interface themes |
+| [M017.6](docs/M017_6_COZY_MENU.md) | Cozy main menu, scene format, Gold comparison and X270 measurements |
 | [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |
 | [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |
 | [M019 · proposed](docs/MILESTONES.md#future-extension-work) | Economy, gameplay and presentation extensions |

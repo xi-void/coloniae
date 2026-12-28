@@ -198,6 +198,14 @@ impl Files {
         }
     }
 
+    pub fn newest_matching(&self, mut compatible: impl FnMut(&Path) -> bool) -> Option<usize> {
+        let mut slots = std::array::from_fn::<_, ENTRY_COUNT, _>(|i| i);
+        slots.sort_by_key(|&i| std::cmp::Reverse(self.numbers[i]));
+        slots
+            .into_iter()
+            .find(|&i| self.numbers[i] != 0 && self.path(i).is_ok_and(|p| compatible(&p)))
+    }
+
     pub fn newest(&self) -> Option<usize> {
         self.numbers.iter().position(|&n| n > 0 && n == self.count)
     }
@@ -682,4 +690,20 @@ mod tests {
         }
         fs::remove_dir_all(dir).unwrap();
     }
+}
+
+#[test]
+fn continue_skips_incompatible_newer_saves_and_empty_slots() {
+    let mut f = Files::in_dir(Path::new(""), Path::new(""), None);
+    f.dir = Some(PathBuf::from("slots"));
+    assert_eq!(f.newest_matching(|_| true), None);
+    f.numbers[1] = 5;
+    f.numbers[4] = 2;
+    f.numbers[AUTO_SLOT] = 6;
+    assert_eq!(f.newest_matching(|_| true), Some(AUTO_SLOT));
+    assert_eq!(
+        f.newest_matching(|p| p != f.path(AUTO_SLOT).unwrap()),
+        Some(1)
+    );
+    assert_eq!(f.newest_matching(|_| false), None);
 }

@@ -215,3 +215,22 @@ fn scale_does_not_select_an_installation_language() {
     host.set_ui_scale(UiScale::Original);
     assert_eq!(host.display().language, Some(Language::En));
 }
+
+#[test]
+fn cozy_default_does_not_overwrite_explicit_language_or_the_gold_default() {
+    use settlers2_rs::assets::{Language, VisualProfile};
+    let mut host = Audio::with_config(Path::new(""), true, None);
+    assert_eq!(host.language_for(VisualProfile::Cozy), Language::En);
+    assert_eq!(host.language(), Language::De);
+    host.follow_profile(VisualProfile::Cozy);
+    assert_eq!(host.language(), Language::En);
+    assert!(host.display().language.is_none());
+    host.follow_profile(VisualProfile::Gold);
+    assert_eq!(host.language(), Language::De);
+    host.set_language(Language::De);
+    host.follow_profile(VisualProfile::Cozy);
+    assert_eq!(host.language(), Language::De);
+    host.set_language(Language::En);
+    host.follow_profile(VisualProfile::Gold);
+    assert_eq!(host.language(), Language::En);
+}

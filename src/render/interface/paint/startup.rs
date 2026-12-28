@@ -8,6 +8,8 @@ use std::{
     io,
     path::{Path, PathBuf},
 };
+mod cozy;
+pub use cozy::CozyMenu;
 mod draw;
 mod maps;
 
@@ -32,6 +34,7 @@ pub enum StartAction {
     Load,
     Slot(usize),
     Language,
+    ChooseLanguage(crate::assets::Language),
     Scale,
     VisualStyle,
     Quit,

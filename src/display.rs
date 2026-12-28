@@ -95,7 +95,12 @@ impl Options {
             self.visuals = Visuals::default();
             return Ok(());
         }
-        let directory = if let Some(dir) = &self.pack {
+        self.visuals = Visuals::load(profile, &self.pack_directory()?)?;
+        Ok(())
+    }
+
+    pub fn pack_directory(&self) -> Result<std::path::PathBuf> {
+        Ok(if let Some(dir) = &self.pack {
             dir.clone()
         } else {
             // Cargo development layout, independent of the working directory.
@@ -104,9 +109,7 @@ impl Options {
                 .nth(3)
                 .ok_or("supply --visual-pack DIR")?
                 .join("visuals/cozy")
-        };
-        self.visuals = Visuals::load(profile, &directory)?;
-        Ok(())
+        })
     }
 }
 
@@ -237,6 +240,14 @@ impl Screen {
         self.output.begin(&mut self.window);
         self.window.is_open()
     }
+    pub fn has_gpu(&self) -> bool {
+        self.output.gpu.is_some()
+    }
+    pub fn present_layers(&mut self, frame: s2_gl_present::Pixels<'_>) -> bool {
+        let view = self.viewport();
+        self.output.present_gl(&mut self.window, view, frame)
+    }
+
     pub fn present_live(
         &mut self,
         frame: settlers2_rs::render::IndexedFrame<'_>,

@@ -41,6 +41,10 @@ impl Startup {
     }
 
     pub fn draw(&mut self) -> &[u32] {
+        self.draw_page(true)
+    }
+
+    pub(super) fn draw_page(&mut self, pointer: bool) -> &[u32] {
         use StartScreen::*;
         let page = match self.page {
             Title => 997,
@@ -241,7 +245,7 @@ impl Startup {
         if let Some(message) = self.message {
             d.label(art.tr(message), Rect(190, 0, 260, 20), false)
         }
-        if let Some(p) = self.ui.mouse {
+        if let Some(p) = self.ui.mouse.filter(|_| pointer) {
             d.sprite(
                 &art.theme
                     .image(if self.ui.left { O::Pressed } else { O::Pointer })

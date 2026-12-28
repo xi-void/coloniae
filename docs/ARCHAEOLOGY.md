@@ -2430,3 +2430,21 @@ and `game/setupmenu.cpp:652,693–700`. Therefore the earlier nominal
 archive counts overstate visible placements in World and free play.
 The [campaign audit](M017_4B_2_CAMPAIGN.md) distinguishes bindings,
 script changes, observed DOS presentation and unassigned pictures.
+
+## M017.6 · Launcher boundary
+
+**Verified original behavior.** In the reconstructed tree,
+`game/runmenu.cpp:37–78` selects the title, mission end or main page
+on a 640 × 480 menu display. `game/setupmenu.cpp:750–815` handles
+dialog precedence and Escape. `MENU::Build` at lines 832–900 puts
+the two campaigns and resume directly on the nine-entry main page.
+The German installation contains the separate SETUP997, 010, 013,
+015 and 990 pictures under `GFX/PICS`. The native fixed-coordinate
+launcher and DOS region checks remain the Gold reference.
+
+**Intentional engineering deviation.** The opt-in [Cozy shell](M017_6_COZY_MENU.md)
+uses the supplied prototype's navigation, language default and illustrated
+bay. The retained setup pages use their existing native controls. Cozy's
+wind, shadow projection and reconstructed scenery are art decisions.
+No DOS behavior is inferred from them. The verification compares a
+native baseline and existing reference regions, with no new DOS capture.

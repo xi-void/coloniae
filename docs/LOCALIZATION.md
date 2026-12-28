@@ -24,11 +24,12 @@ Rust loader.
 
 Open **Options → Language** or **Optionen → Sprache** on the launcher or
 press **F12** in a settlement. The choices are **Deutsch** and **English**.
-An unset preference follows the selected installation. A saved preference
+An unset preference follows the selected installation for Gold.
+[Cozy](M017_6_COZY_MENU.md) defaults to English until the player chooses a language. A saved preference
 applies on later starts, even after changing the installation. The existing
 host config holds `display.language` (`"de"` or `"en"`) and
 `display.ui_scale`. Both are optional. Changing scale alone leaves an
-unset language unset. A later launch with a different installation will
+unset language unset. A later Gold launch with a different installation will
 still follow that installation. See [the README](../README.md#display).
 
 The language switch loads the new interface resources before replacing the

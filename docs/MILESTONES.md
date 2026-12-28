@@ -380,6 +380,7 @@ remaining dependencies. Numbered historical reports keep their original scope.
 | M017.4b · Remaining environmental artwork | Other non-vegetation scenery, animals, environmental variants, shadows and biome reviews remain separate. |
 | M017.4c · Buildings, workers, professions and animations | Carry forward the original M017.4 scope. Bind cosmetic frames to authoritative events. Check doors, progress, carried loads, player masks, military cues and occlusion. |
 | M017.5 · Civilization-specific interface themes | Extend the existing theme roles for the existing nations. Check both languages, UI scale, picking and Gold fallback. |
+| M017.6 · Cozy main menu and living background | [Native launcher, scene format and X270 checks](M017_6_COZY_MENU.md). Opt-in review build. Manual visual acceptance pending. Earlier environmental, interface and AI checks remain open. |
 
 ## Upcoming vanilla work
 

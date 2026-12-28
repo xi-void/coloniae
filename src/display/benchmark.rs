@@ -681,6 +681,7 @@ fn gl_pixels() {
                     let rgb: Vec<u32>;
                     let reference = match frame {
                         Pixels::Rgb(pixels) => pixels,
+                        Pixels::Composed(..) => unreachable!(),
                         Pixels::Layered(base, colors, ink) => {
                             rgb = base
                                 .iter()

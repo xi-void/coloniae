@@ -1,6 +1,7 @@
 //! Terrain is cached by camera. Only presentation
 //! receives a frame phase. Rendering never receives mutable simulation state.
 mod ambient;
+mod background;
 mod camera;
 mod coverage;
 pub use coverage::Coverage;
@@ -9,8 +10,9 @@ pub use resolution::Resolution;
 use resolution::Surface;
 mod interface;
 pub use interface::{
-    Aid, AudioSettings, FileAction, FileDialog, FileEntry, FileMode, HostRequest, Interface,
-    Interval, StartAction, StartScreen, Startup, UiScale, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
+    Aid, AudioSettings, CozyMenu, FileAction, FileDialog, FileEntry, FileMode, HostRequest,
+    Interface, Interval, StartAction, StartScreen, Startup, UiScale, AUTO_SLOT, ENTRY_COUNT,
+    SLOT_COUNT,
 };
 mod lava;
 mod occupancy;

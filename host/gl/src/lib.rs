@@ -5,6 +5,9 @@ use libloading::Library;
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr::{null, null_mut};
 
+mod decals;
+pub use decals::{Decal, Transform};
+
 type Handle = *mut c_void;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -64,6 +67,10 @@ api! { Gl, "libOpenGL.so.0",
     glUseProgram(u32);
     glGetUniformLocation(u32,*const c_char) -> i32;
     glUniform1i(i32,i32);
+    glUniform4fv(i32,i32,*const f32);
+    glBlendFunc(u32,u32);
+    glEnable(u32);
+    glDeleteTextures(i32,*const u32);
     glUniform4uiv(i32,i32,*const u32);
     glPixelStorei(u32,i32);
     glUniform4i(i32,i32,i32,i32,i32);
@@ -130,6 +137,7 @@ const BYTE: u32 = 0x1401;
 #[derive(Clone, Copy)]
 pub enum Pixels<'a> {
     Rgb(&'a [u32]),
+    Composed(&'a [u32], &'a [Decal]),
     Indexed(&'a [u8], &'a [u32; 256]),
     /// R8 indices beneath a premultiplied AARRGGBB texture.
     Layered(&'a [u8], &'a [u32; 256], &'a [u32]),
@@ -141,6 +149,8 @@ pub struct Presenter {
     display: Handle,
     surface: Handle,
     context: Handle,
+    program: u32,
+    decals: Option<decals::Compositor>,
     view: i32,
     indexed: i32,
     palette: i32,
@@ -149,6 +159,31 @@ pub struct Presenter {
     renderer: String,
     timers: Vec<u32>,
     next_timer: usize,
+}
+
+fn link(g: &Gl, vertex: &CStr, fragment: &CStr) -> Result<u32> {
+    // SAFETY: this private helper runs with the presenter's context
+    // current. Both shader strings are terminated and live through linking.
+    unsafe {
+        let program = (g.glCreateProgram)();
+        let mut ok = 0;
+        for (kind, source) in [(0x8b31, vertex), (0x8b30, fragment)] {
+            let shader = (g.glCreateShader)(kind);
+            (g.glShaderSource)(shader, 1, &source.as_ptr(), null());
+            (g.glCompileShader)(shader);
+            (g.glGetShaderiv)(shader, 0x8b81, &mut ok);
+            if ok == 0 {
+                return Err("presentation shader compilation failed".into());
+            }
+            (g.glAttachShader)(program, shader);
+        }
+        (g.glLinkProgram)(program);
+        (g.glGetProgramiv)(program, 0x8b82, &mut ok);
+        if ok == 0 {
+            return Err("presentation shader linking failed".into());
+        }
+        Ok(program)
+    }
 }
 
 impl Presenter {
@@ -176,6 +211,8 @@ impl Presenter {
                 display,
                 surface: null_mut(),
                 context: null_mut(),
+                program: 0,
+                decals: None,
                 view: -1,
                 indexed: -1,
                 palette: -1,
@@ -230,23 +267,8 @@ impl Presenter {
                 return Err("no OpenGL renderer".into());
             }
             out.renderer = CStr::from_ptr(driver).to_string_lossy().into_owned();
-            let program = (g.glCreateProgram)();
-            let mut ok = 0;
-            for (kind, source) in [(0x8b31, VERTEX), (0x8b30, FRAGMENT)] {
-                let shader = (g.glCreateShader)(kind);
-                (g.glShaderSource)(shader, 1, &source.as_ptr(), null());
-                (g.glCompileShader)(shader);
-                (g.glGetShaderiv)(shader, 0x8b81, &mut ok);
-                if ok == 0 {
-                    return Err("presentation shader compilation failed".into());
-                }
-                (g.glAttachShader)(program, shader);
-            }
-            (g.glLinkProgram)(program);
-            (g.glGetProgramiv)(program, 0x8b82, &mut ok);
-            if ok == 0 {
-                return Err("presentation shader linking failed".into());
-            }
+            let program = link(g, VERTEX, FRAGMENT)?;
+            out.program = program;
             (g.glUseProgram)(program);
             out.view = (g.glGetUniformLocation)(program, c"view".as_ptr());
             out.indexed = (g.glGetUniformLocation)(program, c"indexed".as_ptr());
@@ -341,7 +363,9 @@ impl Presenter {
     ) -> bool {
         let (w, h) = source;
         let (len, ptr, storage, format, palette) = match pixels {
-            Pixels::Rgb(rgb) => (rgb.len(), rgb.as_ptr().cast(), 0x8058, BGRA, None),
+            Pixels::Rgb(rgb) | Pixels::Composed(rgb, _) => {
+                (rgb.len(), rgb.as_ptr().cast(), 0x8058, BGRA, None)
+            }
             Pixels::Indexed(ids, colors) | Pixels::Layered(ids, colors, _) => {
                 (ids.len(), ids.as_ptr().cast(), 0x8229, 0x1903, Some(colors))
             } // R8 / RED
@@ -421,6 +445,27 @@ impl Presenter {
             (g.glViewport)(0, 0, width, height);
             (g.glUniform4i)(self.view, origin.0, height - origin.1, tw, th);
             (g.glDrawArrays)(4, 0, 3);
+            if let Pixels::Composed(_, layers) = pixels {
+                if self.decals.is_none() {
+                    self.decals = decals::Compositor::new(g).ok();
+                }
+                let Some(compositor) = &mut self.decals else {
+                    return false;
+                };
+                let ok = compositor.draw(
+                    g,
+                    layers,
+                    [origin.0, height - origin.1, tw, th],
+                    source,
+                    window,
+                );
+                (g.glUseProgram)(self.program);
+                if !ok {
+                    return false;
+                }
+            } else if let Some(compositor) = &mut self.decals {
+                compositor.clear(g);
+            }
             if timer.is_some() {
                 (g.glEndQuery)(TIME_ELAPSED);
                 self.next_timer += 2;

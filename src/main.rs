@@ -423,7 +423,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some("--help" | "-h") => {
                 println!("settlers2-rs [--visual-profile gold|cozy] [--visual-pack DIR] [--asset-coverage | --asset-filter CATEGORY] [--asset-inventory CSV | --asset-report CSV] [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
-                With no mode, open the Gold menu. --viewer or a map alone opens the terrain viewer.\n\
+                With no mode, open the selected launcher (Gold by default). --viewer or a map alone opens the terrain viewer.\n\
                 --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
                 --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720|1920x1080 sets the game framebuffer.\n\
                 DIR defaults to S2_DATA, ~/Games/siedler2 or ~/Games/settlers2. FILE is absolute or relative to DIR.\n\
@@ -539,6 +539,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 || options.load_path.is_some()
                 || options.economy),
     );
+    audio.follow_profile(profile);
     let mut video = Video::new(audio.display(), display);
     if matches!(
         session(&root, options, None, &mut audio, &mut video)?,

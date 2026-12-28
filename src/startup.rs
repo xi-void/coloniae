@@ -3,7 +3,10 @@
 use super::*;
 use minifb::MouseButton;
 
-use settlers2_rs::render::{StartAction, Startup};
+use settlers2_rs::{
+    assets::VisualProfile,
+    render::{CozyMenu, StartAction, Startup},
+};
 use std::path::Path;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -31,6 +34,8 @@ pub enum Exit {
 
 pub struct Launcher {
     menu: Startup,
+    cozy: Option<CozyMenu>,
+    epoch: Instant,
     phase: usize,
 }
 
@@ -76,12 +81,19 @@ impl Launcher {
     }
 
     fn next(&mut self, audio: &mut Audio, video: &mut Video) -> Result<StartAction> {
-        let screen = Self::screen(video)?;
+        let timing = std::env::var_os("S2_TIMING").is_some();
+        let mut start = Instant::now();
+        let mut paint = Duration::ZERO;
+        let mut frames = 0;
         let mut current = self.menu.resolution();
+        let mut screen = if let Some(cozy) = &self.cozy {
+            video.open(cozy.title(&self.menu), Resolution::ALL[current], true)?
+        } else {
+            Self::screen(video)?
+        };
         while screen.begin_frame() {
-            if current != self.menu.resolution() {
-                current = self.menu.resolution();
-                audio.set_size(current);
+            if self.cozy.is_some() && !screen.window.is_active() {
+                std::thread::sleep(Duration::from_millis(100));
             }
             let presses = screen.take_presses();
             let mut used = false;
@@ -99,6 +111,8 @@ impl Launcher {
                 };
                 let action = if let Some(dialog) = self.menu.dialog() {
                     files::key_action(key, dialog).and_then(|a| self.menu.file(a))
+                } else if let Some(cozy) = &mut self.cozy {
+                    cozy.key(&mut self.menu, key)
                 } else {
                     self.menu.key(key)
                 };
@@ -110,13 +124,81 @@ impl Launcher {
                 let point = screen.mouse();
                 let (left, right) = screen.buttons(point.is_some());
                 audio.pointer(left && point.is_some());
-                if let Some(a) = self.menu.input(point, left, right) {
+                let action = if let Some(cozy) = &mut self.cozy {
+                    cozy.input(&mut self.menu, point, left, right)
+                } else {
+                    self.menu.input(point, left, right)
+                };
+                if let Some(a) = action {
                     return Ok(a);
                 }
             }
-            screen.present(self.menu.draw())?;
+            if current != self.menu.resolution() {
+                current = self.menu.resolution();
+                audio.set_size(current);
+                if let Some(cozy) = &self.cozy {
+                    screen = video.open(cozy.title(&self.menu), Resolution::ALL[current], true)?;
+                }
+            }
+            if let Some(cozy) = &mut self.cozy {
+                let before = Instant::now();
+                let instant = self.epoch.elapsed();
+                let pixels = cozy.compose(&mut self.menu, instant, screen.has_gpu());
+                if timing {
+                    paint += before.elapsed();
+                    frames += 1;
+                    if frames == 120 {
+                        eprintln!(
+                            "Cozy {:?} paint={:.3}ms fps={:.2}",
+                            self.menu.size(),
+                            paint.as_secs_f64() * 1000. / 120.,
+                            120. / start.elapsed().as_secs_f64()
+                        );
+                        start = Instant::now();
+                        frames = 0;
+                        paint = Duration::ZERO;
+                    }
+                }
+                match pixels {
+                    s2_gl_present::Pixels::Rgb(rgb) => screen.present(rgb)?,
+                    frame if !screen.present_layers(frame) => {
+                        screen.present(cozy.draw(&mut self.menu, instant))?
+                    }
+                    _ => {}
+                }
+            } else {
+                screen.present(self.menu.draw())?;
+            }
         }
         Ok(StartAction::Quit)
+    }
+
+    fn switch_profile(
+        &mut self,
+        root: &Path,
+        audio: &mut Audio,
+        options: &mut display::Options,
+        next: VisualProfile,
+    ) -> Result<()> {
+        // Prepare the replacement before changing either the active pack
+        // or language. Failure leaves the existing options page usable.
+        let language = audio.language_for(next);
+        let replacement = (language != self.menu.language())
+            .then(|| Startup::localized(root, language))
+            .transpose()?;
+        options.select(next)?;
+        audio.follow_profile(next);
+        if let Some(mut menu) = replacement {
+            menu.set_resolution(self.menu.resolution());
+            self.menu = menu;
+            self.progress();
+        }
+        self.menu.options();
+        self.cozy = shell(options);
+        if let Some(cozy) = &mut self.cozy {
+            cozy.enter(&mut self.menu, continue_slot(root));
+        }
+        Ok(())
     }
 
     fn progress(&mut self) {
@@ -185,13 +267,52 @@ fn selection(action: StartAction, files: &Files) -> Result<Session> {
     Ok(launch)
 }
 
+// Use the very same map, mission and resume checks as an actual launch.
+// A readable header or a matching sidecar alone does not establish compatibility.
+fn compatible(root: &Path, source: &Path) -> Result<()> {
+    let (save, path) = files::startup(source, root, None)?;
+    let spec = save.mission_base(root)?;
+    let mut map = Map::load(&path)?;
+    let rules = WorldRules::load(root)?;
+    let mut base = settlement(root, &mut map, &rules, spec, None)?;
+    base.initialize_reserve();
+    save.resume(&base)?;
+    Ok(())
+}
+
+fn continue_slot(root: &Path) -> Option<usize> {
+    Files::new(root, Path::new(""), true).newest_matching(|source| compatible(root, source).is_ok())
+}
+
+fn shell(options: &display::Options) -> Option<CozyMenu> {
+    if options.visuals.profile() != VisualProfile::Cozy {
+        return None;
+    }
+    match options
+        .pack_directory()
+        .and_then(|dir| Ok(CozyMenu::load(&dir)?))
+    {
+        Ok(menu) => Some(menu),
+        Err(e) => {
+            eprintln!("Cozy menu unavailable, retaining installed launcher: {e}");
+            None
+        }
+    }
+}
+
 pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
+    audio.follow_profile(video.overrides.visuals.profile());
     let mut host = Launcher {
+        cozy: shell(&video.overrides),
+        epoch: Instant::now(),
         menu: Startup::localized(&root, audio.language())?,
         phase: 0,
     };
     host.menu.set_resolution(video.mode);
     host.progress();
+    if let Some(cozy) = &mut host.cozy {
+        cozy.enter(&mut host.menu, continue_slot(&root))
+    }
     loop {
         let current = video.overrides.visuals.profile();
         host.menu.set_visual_profile(current);
@@ -203,9 +324,13 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
                 Gold => Cozy,
                 Cozy => Gold,
             };
-            if let Err(e) = video.overrides.select(next) {
+            if let Err(e) = host.switch_profile(&root, audio, &mut video.overrides, next) {
                 eprintln!("Cannot switch visual style: {e}");
-                host.menu.failed();
+                if let Some(cozy) = &mut host.cozy {
+                    cozy.setting_failed(&mut host.menu, &action);
+                } else {
+                    host.menu.failed();
+                }
             }
             continue;
         }
@@ -213,17 +338,33 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
             audio.set_ui_scale(audio.display().ui_scale.next());
             continue;
         }
-        if action == StartAction::Language {
-            let language = audio.language().other();
+        let language = match action {
+            StartAction::Language => Some(audio.language().other()),
+            StartAction::ChooseLanguage(lang) => Some(lang),
+            _ => None,
+        };
+        if let Some(language) = language {
+            if language == audio.language() {
+                audio.set_language(language);
+                continue;
+            }
             match Startup::localized(&root, language) {
                 Ok(mut menu) => {
                     menu.set_resolution(host.menu.resolution());
                     menu.options();
                     host.menu = menu;
                     host.progress();
+                    if let Some(cozy) = &mut host.cozy {
+                        cozy.localized(&mut host.menu)
+                    }
                     audio.set_language(language);
                 }
-                Err(e) => eprintln!("Cannot switch language: {e}"),
+                Err(e) => {
+                    eprintln!("Cannot switch language: {e}");
+                    if let Some(cozy) = &mut host.cozy {
+                        cozy.setting_failed(&mut host.menu, &action);
+                    }
+                }
             }
             continue;
         }
@@ -240,9 +381,15 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
             ),
         );
         if action == StartAction::Load {
+            if let Some(cozy) = &mut host.cozy {
+                cozy.refresh_resume(
+                    files.newest_matching(|source| compatible(&root, source).is_ok()),
+                );
+            }
             host.menu.open_load(files.open(FileMode::Load));
             continue;
         }
+        let loading_slot = matches!(action, StartAction::Slot(_));
         match selection(action, &files)
             .and_then(|opts| session(&root, opts, Some(&mut host), audio, video))
         {
@@ -258,9 +405,24 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
                 } else {
                     None
                 });
+                if let Some(cozy) = &mut host.cozy {
+                    cozy.enter(&mut host.menu, continue_slot(&root))
+                }
             }
             Err(e) => {
                 eprintln!("Cannot launch game: {e}");
+                if let Some(cozy) = &mut host.cozy {
+                    if loading_slot {
+                        // A file can disappear or be replaced after preflight.
+                        // Update the offer, but never silently load a different slot.
+                        cozy.refresh_resume(continue_slot(&root));
+                    }
+                    if let Some(dialog) = host.menu.dialog() {
+                        // Only the dialog rectangle is composited over the bay.
+                        dialog.message = "startup.error".into();
+                        continue;
+                    }
+                }
                 host.menu.failed();
             }
         }

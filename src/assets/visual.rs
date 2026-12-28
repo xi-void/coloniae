@@ -4,7 +4,7 @@ use super::{invalid, Result};
 use crate::world::{scenery, Node, SMALL_STONES};
 mod pixels;
 pub(crate) mod vegetation;
-use pixels::Image;
+pub(crate) use pixels::Image;
 pub(crate) use pixels::{over, scale, shade, Level, Texture};
 use rustix::fs::{openat2, Mode, OFlags, ResolveFlags};
 use serde::Deserialize;
@@ -327,11 +327,7 @@ impl Pack {
     }
 
     fn load(dir: &Path) -> Result<[Option<Arc<Self>>; 3]> {
-        let root = File::from(rustix::fs::open(
-            dir,
-            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
-            Mode::empty(),
-        )?);
+        let root = directory(dir)?;
         let bytes = read(&root, "profile.toml", 16 * 1024)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| invalid("expected UTF-8 manifest"))?;
         let manifest: Manifest =
@@ -483,7 +479,15 @@ impl Pack {
     }
 }
 
-fn read(root: &File, name: &str, limit: usize) -> Result<Vec<u8>> {
+pub(crate) fn directory(dir: &Path) -> Result<File> {
+    Ok(File::from(rustix::fs::open(
+        dir,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
+        Mode::empty(),
+    )?))
+}
+
+pub(crate) fn read(root: &File, name: &str, limit: usize) -> Result<Vec<u8>> {
     if name.len() > 180
         || name.split('/').any(|p| {
             p.is_empty()

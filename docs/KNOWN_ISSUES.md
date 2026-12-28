@@ -5,6 +5,19 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M017.6 · Cozy launcher review
+
+The [bay](M017_6_COZY_MENU.md) is a layered illustration. Four-to-three
+desktops keep the mill and lose part of the open water. Review lattice
+shimmer at VGA, relief around moving branches and mooring lines, and
+the reconstructed sky and dome. The chapter, roster, world and file
+controls still use installation artwork. Choosing a language reloads
+those resources and may briefly stall presentation. With a missing or
+invalid menu pack the installed launcher remains available. The X270
+averaged 56.3 FPS at 720p and 51.3 FPS at Full HD in the first hardware
+measurements. Sustained 60 FPS remains open. Profile and language
+changes can be slow when the desktop is busy.
+
 ## M017.1 · Opt-in visuals and Gold texture alignment
 
 [Cozy](M017_1_COZY_PROFILE.md) covers [Greenland land](M017_2_GREENLAND.md),

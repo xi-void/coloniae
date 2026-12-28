@@ -54,7 +54,7 @@ pub(crate) fn shade(c: u32, [r, g, b, a]: [u8; 4]) -> u32 {
     (c & 0xff000000) | (rgb & 0xffffff)
 }
 
-pub(super) struct Image {
+pub(crate) struct Image {
     pub w: usize,
     pub h: usize,
     pub rgba: Vec<[u8; 4]>,
@@ -82,7 +82,7 @@ impl Image {
         }
         *budget = budget
             .checked_sub(w * h)
-            .ok_or_else(|| invalid("pack exceeds 16M pixel budget"))?;
+            .ok_or_else(|| invalid("pack exceeds decoded pixel budget"))?;
         let stride = match reader.output_color_type() {
             (png::ColorType::Rgb, png::BitDepth::Eight) => 3,
             (png::ColorType::Rgba, png::BitDepth::Eight) => 4,
@@ -162,7 +162,12 @@ impl Image {
         level
     }
 
-    pub fn frames(&self, r: &Resource, mask: Option<&Self>, budget: &mut usize) -> Result<Strip> {
+    pub(super) fn frames(
+        &self,
+        r: &Resource,
+        mask: Option<&Self>,
+        budget: &mut usize,
+    ) -> Result<Strip> {
         if !self.w.is_multiple_of(r.frames) || !self.h.is_multiple_of(r.variants) {
             return Err(invalid("expected equally sized frames and variants"));
         }
@@ -229,7 +234,7 @@ impl Image {
         })
     }
 
-    pub fn terrain(&self, r: &Resource, light: [u8; 3]) -> Result<Texture> {
+    pub(super) fn terrain(&self, r: &Resource, light: [u8; 3]) -> Result<Texture> {
         let d = r.density.unwrap_or(1);
         let span = r.span.unwrap_or(1);
         if !matches!(span, 1 | 2 | 4) || !(1..=8).contains(&d) {

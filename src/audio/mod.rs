@@ -13,7 +13,12 @@ mod xmi;
 use config::Config;
 use mixer::Mixer;
 use output::Device;
-use settlers2_rs::{render::AudioSettings, sim::replay::Replay, world::Node};
+use settlers2_rs::{
+    assets::{Language, VisualProfile},
+    render::AudioSettings,
+    sim::replay::Replay,
+    world::Node,
+};
 use std::{
     fs::File,
     io::{self, Read},
@@ -41,6 +46,7 @@ pub(super) struct Audio {
     root: PathBuf,
     path: Option<PathBuf>,
     config: Config,
+    profile: VisualProfile,
     device: Option<Device>,
     silent: bool,
     check: Instant,
@@ -67,6 +73,7 @@ impl Audio {
             root: root.into(),
             path,
             config,
+            profile: VisualProfile::Gold,
             device: None,
             silent,
             check: Instant::now(),
@@ -83,13 +90,22 @@ impl Audio {
     pub fn display(&self) -> crate::display::Preferences {
         self.config.display
     }
-    pub fn language(&self) -> settlers2_rs::assets::Language {
+    pub fn follow_profile(&mut self, profile: VisualProfile) {
+        self.profile = profile;
+    }
+    pub fn language_for(&self, profile: VisualProfile) -> Language {
         self.config
             .display
             .language
-            .unwrap_or_else(|| settlers2_rs::assets::Language::installed(&self.root))
+            .unwrap_or_else(|| match profile {
+                VisualProfile::Gold => Language::installed(&self.root),
+                VisualProfile::Cozy => Language::En,
+            })
     }
-    pub fn set_language(&mut self, language: settlers2_rs::assets::Language) {
+    pub fn language(&self) -> Language {
+        self.language_for(self.profile)
+    }
+    pub fn set_language(&mut self, language: Language) {
         self.config.display.language = Some(language);
         self.save();
     }

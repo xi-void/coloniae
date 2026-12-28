@@ -657,3 +657,16 @@ no bear history. Preserve all prior draws and positions. Later gameplay
 draws can change as the bears take turns. New play also consumes the
 previously omitted WLD draws on affected maps. Keep historical baselines
 dated and compare the [new trace](M017_4B_2_CAMPAIGN.md) separately.
+
+## M017.6 · Cozy launcher
+
+**Intentional engineering deviation.** Explicit Cozy selection replaces
+the installed title and main page with a [localized launcher](M017_6_COZY_MENU.md).
+It groups campaigns, offers Continue after native resume preflight, omits
+Intro and Credits, confirms Quit and uses the system pointer. It follows
+the selected framebuffer and defaults to English when the language is
+unset. Gold retains the installed title, nine rows, VGA coordinates,
+software pointer and original language default. Existing setup controls
+remain authoritative for chapter unlocks, world selection, rosters and
+save slots. Verify profile round trips, saved settings, compatible slot
+selection and the fixed Gold region checks before accepting the artwork.

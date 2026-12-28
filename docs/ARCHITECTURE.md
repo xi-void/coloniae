@@ -1430,3 +1430,29 @@ Private checkpoints wrap a native save, home controller and deterministic
 counters. Normal saves retain their existing format. The optional GTK
 viewer reads CSV only. The [future design](M016_AI_ARCHITECTURE.md)
 separates player knowledge, shared services, planner memory and validation.
+
+## M017.6 · Cozy launcher
+
+The host owns the profile, language preference, menu epoch and file
+preflight. [CozyMenu](M017_6_COZY_MENU.md) holds a scene and cached
+foreground. It delegates to the existing Startup object for campaign
+selection, free play and files, sharing one transform for the installed
+pages and pointer coordinates. Continue uses the native resume path to
+check compatibility on entry, on return, when opening Load Game and
+after a failed slot launch. Keyboard focus follows the action when the
+list changes. Language changes replace Startup while the scene retains
+its time origin. A profile switch prepares any required translation
+resources before changing the active pack or language.
+
+The background module evaluates
+ordered sprites, wave bands and bounded particle slots at an explicit
+elapsed duration. The software renderer produces a complete RGB frame.
+For the animated shell, the OpenGL presenter can instead receive a base
+frame and the final run of branch and rotor layers, followed by the UI.
+The host supplies every pose and falls back at the same timestamp if
+submission fails. A weak reference to each immutable pixel allocation
+identifies cached uploads. Changing the UI invalidates its allocation
+identity. A regular frame releases the texture slots. The optional
+program is linked on the first layered menu frame.
+Scene resources stay outside the terrain registry, coverage
+ledger, simulation, gameplay generator, save files and replay.
