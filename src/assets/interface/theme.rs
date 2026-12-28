@@ -158,6 +158,7 @@ pub(crate) struct Sprite {
 
 pub(crate) struct Theme {
     pub id: String,
+    pub hud: Option<std::sync::Arc<crate::assets::visual::hud::Art>>,
     images: Vec<Sprite>,
     tiles: Vec<Tile>,
 }
@@ -214,6 +215,7 @@ impl Theme {
         }
         Ok(Self {
             id: id.into(),
+            hud: None,
             images,
             tiles,
         })

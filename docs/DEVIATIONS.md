@@ -685,3 +685,14 @@ visual profile. Removing it has no effect on load or continuation.
 The Cozy browser refreshes stale entries if the slot changes between
 selection and loading. This prevents a different settlement from
 opening under the old label.
+
+## M017.5a · Cozy in-game HUD
+
+**Intentional engineering deviation.** [Original evidence](ARCHAEOLOGY.md#m0175a--in-game-panel-and-pointer)
+supports the existing target rectangles, post count and pointer modes.
+The opt-in [Sakura group](M017_5A_SAKURA_HUD.md) supplies a common
+ornamental border, active and disabled control treatments, standard glove
+and host speed plaque. Terrain is usable through clear gaps left by the
+branches and cats. Visible decoration blocks map actions. Gold keeps
+its installed masks, rectangular exclusions, pointer and rate display.
+Presentation never advances the replay or acknowledges mail.

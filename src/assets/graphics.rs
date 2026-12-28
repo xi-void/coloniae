@@ -124,6 +124,7 @@ impl Tables {
 pub struct Graphics {
     pub(crate) set: u8,
     pub(crate) pack: Option<std::sync::Arc<super::visual::Pack>>,
+    pub(crate) hud: Option<std::sync::Arc<super::visual::hud::Art>>,
     tables: Tables,
     pub(crate) page: Vec<u8>,
     pub(crate) shades: Vec<u8>,
@@ -142,6 +143,7 @@ pub struct Graphics {
 impl Graphics {
     pub fn with_visuals(mut self, visuals: &super::Visuals) -> Self {
         self.pack = visuals.for_set(self.set);
+        self.hud.clone_from(&visuals.hud);
         self
     }
     pub(crate) fn shape(&self, slot: usize) -> Option<&Shape> {
@@ -208,6 +210,7 @@ impl Graphics {
         Ok(Self {
             set,
             pack: None,
+            hud: None,
             missions,
             boats: shapes::ships(&read(&root.join("DATA/BOOT_Z.LST"))?)?,
             carry,

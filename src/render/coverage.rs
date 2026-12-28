@@ -4,7 +4,7 @@
 use super::{FlagSprites, Graphics, Interface, Renderer, Shape, Surface, Workers};
 use crate::assets::{
     theme::{Ornament, Panel},
-    visual::{vegetation, Level, Origin, GRANITE, GREENLAND},
+    visual::{hud::Role, vegetation, Level, Origin, GRANITE, GREENLAND},
 };
 use std::{
     cell::Cell,
@@ -149,6 +149,7 @@ pub(super) struct Catalog {
     edges: [u32; 5],
     roads: [u32; 12],
     tiles: Vec<u32>,
+    hud: Vec<u32>,
     ui: u32,
     palette: Vec<u8>,
     missing: BTreeMap<C, u32>,
@@ -473,6 +474,24 @@ impl Catalog {
         }
         if let Some(ui) = ui {
             let art = &ui.art;
+            if let Some(hud) = &art.theme.hud {
+                for (role, name, path, origin) in hud.sources() {
+                    let category = match role {
+                        Role::Map | Role::Main | Role::Aid | Role::Mail | Role::Unread => C::Icons,
+                        Role::Pointer => C::Cursors,
+                        Role::Text => C::Fonts,
+                        _ => C::Interface,
+                    };
+                    let deps = if origin == Origin::Gold {
+                        path.clone()
+                    } else {
+                        String::new()
+                    };
+                    let id = a.add(category, format!("hud.{name}"), path, origin, deps);
+                    debug_assert_eq!(a.hud.len(), role as usize);
+                    a.hud.push(id);
+                }
+            }
 
             for (key, s) in &art.sprites {
                 if key.starts_with("iocon_") {
@@ -482,6 +501,9 @@ impl Catalog {
                 }
             }
             for (key, s) in &art.icons {
+                if art.theme.hud.is_some() && matches!(key, 32 | 174 | 65 | 41 | 44 | 146) {
+                    continue;
+                }
                 a.shape(C::Icons, "IO", format!("iocon_{key:03}"), s);
             }
             for (i, s) in art.portraits.iter().enumerate() {
@@ -504,6 +526,9 @@ impl Catalog {
                 }
             }
             for &(role, name) in Ornament::GOLD {
+                if art.theme.hud.is_some() && role <= Ornament::Pressed {
+                    continue;
+                }
                 a.shape(
                     if role >= Ornament::Pointer {
                         C::Cursors
@@ -610,6 +635,11 @@ impl Trace {
             .get(panel as usize)
             .copied()
             .unwrap_or(self.catalog.ui)
+    }
+    // HUD levels are rebuilt on interface scale changes. Their source
+    // roles remain stable across those changes, including mirrored art.
+    pub fn hud_source(&self, role: Role) -> u32 {
+        self.catalog.hud.get(role as usize).copied().unwrap_or(0)
     }
     fn binding(&self, key: usize) -> u32 {
         self.catalog

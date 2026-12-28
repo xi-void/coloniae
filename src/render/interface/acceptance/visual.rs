@@ -18,6 +18,7 @@ fn cozy() -> Visuals {
 fn gallery(root: &Path, run: &Replay, set: u8, at: Node, name: &str, size: Resolution) {
     let before = run.checkpoint();
     let mut hashes = vec![];
+    let mut worlds = vec![];
     for (profile, visuals) in [("gold", Visuals::default()), ("cozy", cozy())] {
         let gfx = Graphics::load(root, set).unwrap().with_visuals(&visuals);
         let flags = FlagSprites::load(root, set).unwrap();
@@ -29,13 +30,16 @@ fn gallery(root: &Path, run: &Replay, set: u8, at: Node, name: &str, size: Resol
             size,
         );
         ui.set_ui_scale(UiScale::Auto);
+        let world = scene.draw_settlement(cam, 0, run, &flags, &workers);
+        worlds.push(crc32fast::hash(bytemuck::cast_slice(world)));
         let image = scene.draw_play(cam, 0, run, &flags, &workers, &ui);
         capture(Language::De, size, &format!("{name}-{profile}"), image);
         hashes.push(crc32fast::hash(bytemuck::cast_slice(image)));
         assert!(run.checkpoint() == before);
     }
     eprintln!("gallery {name} {at:?} set={set} {hashes:08x?}");
-    assert_eq!(hashes[0] == hashes[1], set != 0);
+    assert_eq!(worlds[0] == worlds[1], set != 0);
+    assert_ne!(hashes[0], hashes[1]); // Sakura also frames the other two sets.
 }
 
 #[test]
@@ -526,10 +530,32 @@ fn visual_coverage_filters_are_reversible() {
             report.lines().find(|l| l.contains(",Missing,"))
         );
         if visuals.profile() == VisualProfile::Cozy {
+            for name in [
+                "corner-top-left",
+                "corner-bottom-left",
+                "rail",
+                "crest",
+                "blossom",
+                "clock",
+                "toolbar",
+                "map",
+                "main-selection",
+                "build-assistance",
+                "mail",
+                "pointer",
+            ] {
+                assert!(
+                    report.contains(&format!("hud.{name},hud/{name}.png,Unverified,,true,,")),
+                    "{name}"
+                );
+            }
+            assert!(!report.contains(",handa,") && !report.contains(",dskbobic,"));
             assert!(report.contains("greenland.void.11,terrain/void.png,Placeholder,,false"));
             assert!(report
                 .lines()
                 .any(|l| l.contains("oak.mature") && l.ends_with(",true,,")));
+        } else {
+            assert!(!report.contains(",hud."));
         }
         assert!(before == run.checkpoint());
     }
@@ -653,4 +679,256 @@ fn visual_inland_wind_without_simulation_or_water() {
     }
     let run = Replay::with_hq(&mut m.world, &rules, m.start.unwrap(), stock, 1234).unwrap();
     check_ambient(&root, run, path, at);
+}
+
+#[test]
+#[ignore = "installed Gold map and Cozy pack, optional private captures"]
+fn visual_sakura_hud() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut map = Map::load(&root.join(ECONOMY_MAP)).unwrap();
+    let gfx = Graphics::load(&root, map.set)
+        .unwrap()
+        .with_visuals(&cozy());
+    let flags = FlagSprites::load(&root, map.set).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let mut run =
+        Replay::with_hq(&mut map.world, gfx.rules(), map.start.unwrap(), stock, 1234).unwrap();
+    schedule_economy(&mut run).unwrap();
+    for _ in 0..30000 {
+        run.step();
+    }
+    let before = run.checkpoint();
+    let at = run.logistics().unwrap().depot().position;
+    for (size, scale, zoom) in [
+        (Resolution::ALL[3], UiScale::Auto, Zoom::ORIGINAL),
+        (Resolution::ALL[6], UiScale::Large, Zoom::ALL[4]),
+    ] {
+        let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+        let mut camera = Camera::at_site(run.world(), run.network(), at)
+            .with_resolution(size)
+            .with_zoom(zoom);
+        let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+        ui.set_ui_scale(scale);
+        ui.set_rate(1);
+        let p = (size.w * 57 / 100, size.h * 68 / 100);
+        ui.input(&run, &mut camera, &flags, Some(p), false, false);
+        let rgb = scene.draw_play(camera, 0, &run, &flags, &workers, &ui);
+        capture(Language::De, size, "sakura", rgb);
+        eprintln!(
+            "HUD {size:?} {scale:?} {zoom:?} {:08x}",
+            crc32fast::hash(bytemuck::cast_slice(rgb))
+        );
+        assert!(run.checkpoint() == before);
+    }
+}
+
+#[test]
+#[ignore = "installed Gold, optional cropped private HUD states"]
+fn visual_sakura_states() {
+    use crate::logistics::Manage;
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&root, map.set)
+        .unwrap()
+        .with_visuals(&cozy());
+    let flags = FlagSprites::load(&root, map.set).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let at = map.start.unwrap();
+    let mut run = Replay::with_hq(&mut map.world, gfx.rules(), at, stock, 1234).unwrap();
+    let size = Resolution::ALL[6];
+    let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+    let mut camera = Camera::at_site(run.world(), run.network(), at).with_resolution(size);
+    let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+    ui.set_ui_scale(UiScale::Auto);
+    let mut speeds = std::collections::BTreeSet::new();
+    let mut bars = std::collections::BTreeSet::new();
+    let mut review = |ui: &Interface, run: &Replay, camera: Camera, name: &str| {
+        let rgb = scene.draw_live(camera, 0, run, (&flags, &workers), ui, || None);
+        let crop = |part, Rect(x, y, w, h)| {
+            let pixels: Vec<_> = (y..y + h)
+                .flat_map(|row| {
+                    let start = (row * size.w + x) as usize;
+                    rgb[start..start + w as usize].iter().copied()
+                })
+                .collect();
+            capture(
+                Language::De,
+                Resolution { w, h },
+                &format!("{part}-{name}"),
+                &pixels,
+            );
+            crc32fast::hash(bytemuck::cast_slice(&pixels))
+        };
+        assert!(speeds.insert(crop("speed", Rect(1590, 28, 160, 79))));
+        assert!(bars.insert(crop("toolbar", Rect(630, 968, 660, 112))));
+    };
+    let p = ui.layout.screen(panel(ui.size, 2).center());
+    ui.set_rate(1);
+    review(&ui, &run, camera, "normal");
+    ui.input(&run, &mut camera, &flags, Some(p), false, false);
+    ui.set_rate(2);
+    review(&ui, &run, camera, "hover");
+    ui.input(&run, &mut camera, &flags, Some(p), true, false);
+    ui.set_rate(4);
+    review(&ui, &run, camera, "pressed");
+    ui.input(&run, &mut camera, &flags, None, false, false);
+    assert!(ui.aid_visible());
+    ui.set_rate(8);
+    review(&ui, &run, camera, "active");
+    ui.toggle_aid();
+    for sequence in 0..12 {
+        run.schedule(
+            Stamp { tick: 1, sequence },
+            Command::Manage(Manage::RemindSave { hour: false }),
+        )
+        .unwrap();
+    }
+    run.step();
+    assert!(run.logistics().unwrap().mailbox().fresh());
+    ui.set_rate(16);
+    review(&ui, &run, camera, "unread");
+    let mail = panel(ui.size, 3).center();
+    click(&mut ui, &run, &mut camera, &flags, mail);
+    let ack = ui.read_post(&run).unwrap();
+    assert_eq!(ack, Command::Manage(Manage::ReadMail(12)));
+    run.schedule(
+        Stamp {
+            tick: 2,
+            sequence: 0,
+        },
+        ack,
+    )
+    .unwrap();
+    run.step();
+    assert!(!run.logistics().unwrap().mailbox().fresh());
+    ui.dismiss();
+    ui.open_files(FileDialog::new(
+        FileMode::Load,
+        Default::default(),
+        Interval::Off,
+    ));
+    ui.files_input(None, false, false);
+    ui.set_paused(true);
+    review(&ui, &run, camera, "disabled");
+}
+
+#[test]
+#[ignore = "installed Gold and Cozy pack"]
+fn visual_sakura_input() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
+    let gfx = Graphics::load(&root, map.set)
+        .unwrap()
+        .with_visuals(&cozy());
+    let flags = FlagSprites::load(&root, map.set).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let at = map.start.unwrap();
+    let run = Replay::with_hq(&mut map.world, gfx.rules(), at, stock, 1234).unwrap();
+    let before = run.checkpoint();
+    for size in [Resolution::ALL[3], Resolution::ALL[6]] {
+        let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+        assert_eq!(ui.theme_id(), "cozy.sakura");
+        let mut scale = UiScale::Auto;
+        for zoom in Zoom::ALL {
+            let mut camera = Camera::at_site(run.world(), run.network(), at)
+                .with_resolution(size)
+                .with_zoom(zoom);
+            ui.set_ui_scale(scale);
+            assert_eq!(camera.zoom(), zoom);
+            let mut layer = Surface::new(size, 0);
+            let hud = ui.sakura.as_ref().unwrap();
+            hud.draw(&mut layer, &ui, &run);
+            let (w, h) = (ui.size.w, ui.size.h);
+            // The crescent between bell and side rail and the old statue
+            // footprint must be clickable. Cover both mirrored corners.
+            for (p, open) in [
+                ((27, 45), false),
+                ((w - 28, 45), false),
+                ((16, 54), true),
+                ((w - 17, 54), true),
+                ((31, h - 79), true),
+                ((w - 32, h - 79), true),
+                ((w / 2, 4), false),
+                ((w - 101, 30), false),
+                ((w / 2 - 106, h - 24), false),
+                ((w / 2 + 106, h - 24), false),
+                ((w / 2, h - 54), true),
+            ] {
+                let point = ui.layout.screen(p);
+                assert_eq!(
+                    ui.zoom_target(point, &run),
+                    open,
+                    "{size:?} {scale:?} {p:?}"
+                );
+                assert_eq!(layer.ink[(point.1 * size.w + point.0) as usize] == 0, open);
+            }
+            // Native samples on either side of the border use the exact
+            // same cutout as the final paint, even on a fractional grid.
+            for x in (0..size.w).step_by(7) {
+                for y in [
+                    0,
+                    5,
+                    11,
+                    16,
+                    24,
+                    44,
+                    63,
+                    76,
+                    91,
+                    size.h - 2,
+                    size.h - 22,
+                    size.h - 43,
+                ] {
+                    let p = (x, y);
+                    let hit = layer.ink[(y * size.w + x) as usize] != 0;
+                    assert_eq!(ui.zoom_target(p, &run), !hit, "{size:?} {scale:?} {p:?}");
+                }
+            }
+            let point = (size.w / 2 + 7, size.h / 2 + 3);
+            hud.pointer(&mut layer, point, false);
+            assert!(layer.ink[(point.1 * size.w + point.0) as usize] >> 24 > 128);
+            for (i, view) in [(0, View::Map), (1, View::Main), (3, View::Post)] {
+                let p = panel(ui.size, i).center();
+                click(&mut ui, &run, &mut camera, &flags, p);
+                assert!(ui.view_open(view));
+                assert!(ui.dismiss());
+            }
+            for expected in [true, false] {
+                let p = panel(ui.size, 2).center();
+                click(&mut ui, &run, &mut camera, &flags, p);
+                assert_eq!(ui.aid_visible(), expected);
+            }
+            let clock = ui.layout.screen((w - 101, 30));
+            for blocked in [clock, ui.layout.screen((w / 2 + 106, h - 24))] {
+                for (p, left, right) in [
+                    (blocked, true, false),
+                    (point, false, false),
+                    (blocked, false, true),
+                    (point, false, true),
+                    (point, false, false),
+                ] {
+                    assert!(ui
+                        .input(&run, &mut camera, &flags, Some(p), left, right)
+                        .is_none());
+                    assert!(ui.desktop.stack.is_empty() && ui.scroll.is_none());
+                }
+            }
+            let mut expected = camera;
+            expected.pan_screen(run.world(), 21, -9);
+            for (p, right) in [
+                (point, true),
+                ((point.0 + 7, point.1 - 3), true),
+                (point, false),
+            ] {
+                assert!(ui
+                    .input(&run, &mut camera, &flags, Some(p), false, right)
+                    .is_none());
+            }
+            assert_eq!(camera, expected);
+            scale = scale.next();
+        }
+    }
+    assert!(run.checkpoint() == before);
 }

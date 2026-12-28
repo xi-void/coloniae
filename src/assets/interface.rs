@@ -275,7 +275,11 @@ impl InterfaceArt {
         let desk = Archive::load(root, "DATA/RESOURCE")?;
         let io = Archive::load(root, "DATA/IO/IO")?;
         let mut sprites = BTreeMap::new();
-        let theme = theme::Theme::load(&desk, &io, nation.as_deref())?;
+        let mut theme = theme::Theme::load(&desk, &io, nation.as_deref())?;
+        if let Some(hud) = &gfx.hud {
+            theme.id = "cozy.sakura".into();
+            theme.hud = Some(hud.clone());
+        }
         let (cast_width, cast) = bitmap(&mut io.record("cast_01", 2)?, false)?;
         if cast_width > 440 {
             return Err(invalid("oversized diary portrait"));

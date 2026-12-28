@@ -2473,3 +2473,23 @@ or second-engine behavior is claimed.
 only changes the opt-in launch flow and optional host presentation
 metadata. The prototype's sample nations, team numbers, map positions,
 campaign history and settlements supply no gameplay evidence.
+
+## M017.5a · In-game panel and pointer
+
+**Verified original behavior.** In the reconstruction, game/desktop.cpp
+337–354 insets GAMEWIN by 12 and lays out four 37 × 34 controls from
+(center − 74, height − 36). Lines 916–938 dispatch Map, Menu, Build Aid
+and Post. Lines 1037–1055 select the fresh icon when Post is hidden
+and send the total message count to the button. In game/postwin.cpp
+628–644 the count is drawn only when positive. In game/desk.cpp
+322–352 the mask, windows and separate ornaments have ordered passes.
+Lines 464–489 and 585–620 keep distinct hands for pressed, wait, road
+and scroll input. The installed German RESOURCE and IO archives supply
+the native Gold bindings. These are source and file checks. No new
+DOSBox observation is claimed.
+
+**Intentional engineering deviation.** The opt-in [Sakura HUD](M017_5A_SAKURA_HUD.md)
+retains the Rust desktop's four targets, press/release rules, road
+markers and post acknowledgement. The old statue exclusion rectangles
+do not describe the new silhouettes. Cozy uses the filtered frame for
+terrain hits and displays the native host's pacing factor and pause.

@@ -40,14 +40,21 @@ impl Interface {
     ) {
         debug_assert_eq!(dst.size, self.layout.world);
         Desk { dst, gfx, ui: self }.markers(camera, run.network());
+        if let Some(hud) = &self.sakura {
+            hud.draw(dst, self, run);
+        }
         // DESKTOP::ShowMessage adds PANEL_DARK below the diary. With a
         // separate UI layer the uncovered world needs the same two remaps.
         if self.size != dst.size && run.campaign().is_some_and(|c| c.diary().is_some()) {
             dim_behind_diary(dst, gfx);
         }
+        let mut glove = None;
         self.layout.paint(dst, |dst| {
-            self.draw_ui(dst, gfx, camera, run, (flags, workers), sample)
+            glove = self.draw_ui(dst, gfx, camera, run, (flags, workers), sample);
         });
+        if let (Some(hud), Some(p)) = (&self.sakura, glove) {
+            hud.pointer(dst, p, self.left);
+        }
     }
     fn draw_ui(
         &self,
@@ -57,12 +64,92 @@ impl Interface {
         run: &Replay,
         (flags, workers): (&FlagSprites, Option<&crate::assets::Workers>),
         sample: impl FnOnce() -> Option<Point>,
-    ) {
+    ) -> Option<Point> {
         debug_assert_eq!(dst.size, self.size);
         let net = run.network();
 
         let mut desk = Desk { dst, gfx, ui: self };
 
+        if self.sakura.is_none() {
+            self.gold_hud(&mut desk, run, gfx);
+        }
+        let hover = self.mouse.and_then(|p| self.desktop.hit(p));
+
+        for (z, pane) in self.desktop.stack.iter().enumerate() {
+            let active = z + 1 == self.desktop.stack.len();
+            match pane {
+                Pane::Context(m) => desk.menu(m, run, flags, workers, active, hover == Some(z)),
+                Pane::Settings(w) => {
+                    desk.settings(w, run, active, flags, workers);
+                    if w.view == View::Map && !w.folded {
+                        let map = &self.desktop.minimap;
+                        let area = map.area(w);
+                        map.draw(desk.dst, area, run, gfx);
+                        let center = camera.selected(run.world(), net);
+                        let pos = minimap::Minimap::marker(run.world(), area, center);
+                        if let Some(marker) = gfx.shape(23) {
+                            // At original scale keep the Gold marker until the
+                            // pointer enters the chart. The interactive outline
+                            // uses the installed marker's own palette index.
+                            if camera.zoom() == crate::render::Zoom::ORIGINAL
+                                && !self.mouse.is_some_and(|p| area.contains(p))
+                            {
+                                desk.clipped_sprite(marker, area, pos, 128);
+                            } else if let Some(&color) =
+                                marker.spans.iter().find_map(|s| s.pixels.first())
+                            {
+                                minimap::Minimap::outline(desk.dst, area, run, camera, color);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {
+            dim_behind_diary(desk.dst, gfx);
+            desk.diary(c)
+        }
+        if self.show_winner(run) {
+            desk.winner(run.campaign().unwrap());
+        }
+        if let Some(dialog) = &self.files {
+            desk.files(dialog);
+        }
+        // The extra sample is visual only. Keep the original position during
+        // a captured gesture, including the anchored scroll and wait hands.
+        let sampled = if self.left || self.right || self.files.as_ref().is_some_and(|d| d.waiting) {
+            None
+        } else {
+            sample()
+        };
+        if let Some((x, y)) = sampled.map(|p| self.layout.point(p)).or(self.mouse) {
+            if self.files.as_ref().is_some_and(|d| d.waiting) {
+                // POINTER::Create centers the 32 x 32 wait hand.
+                desk.sprite(&self.art.theme.image(O::Wait).shape, (x - 16, y - 16));
+                return None;
+            }
+            let road = self.files.is_none()
+                && self.visible_draft(net).is_some()
+                && self.activity().is_none()
+                && !self.mouse.is_some_and(|p| self.desktop.covers(p));
+            let (name, dx, dy) = match (self.right, road, self.left) {
+                (true, _, _) => (O::Scroll, 15, 10),
+                (_, true, true) => (O::RoadPressed, 10, 6),
+                (_, true, false) => (O::Road, 10, 7),
+                (_, _, true) => (O::Pressed, 0, 0),
+                _ => (O::Pointer, 0, 0),
+            };
+            if self.sakura.is_some() && matches!(name, O::Pointer | O::Pressed) {
+                return sampled
+                    .or(self.world_mouse)
+                    .or_else(|| Some(self.layout.screen((x, y))));
+            }
+            desk.sprite(&self.art.theme.image(name).shape, (x - dx, y - dy));
+        }
+        None
+    }
+
+    fn gold_hud(&self, desk: &mut Desk, run: &Replay, gfx: &Graphics) {
         // The layout creates a fresh resized frame when the scale changes.
         // Its installed source is stable even when its spans move.
         if desk.dst.trace.is_some() {
@@ -76,11 +163,7 @@ impl Interface {
             desk.ornament(role);
         }
         let mail = run.logistics().map(|l| l.mailbox());
-        let unread = mail.is_some_and(|m| m.fresh())
-            && !self.desktop.stack.iter().any(|pane| {
-                pane.settings()
-                    .is_some_and(|w| w.view == View::Post && !w.folded)
-            });
+        let unread = mail.is_some_and(|m| m.fresh()) && !self.view_open(View::Post);
         let over = self.panel_at_mouse().filter(|_| {
             !self.right
                 && self.files.is_none()
@@ -134,75 +217,6 @@ impl Interface {
                 Rect(self.size.w - 113, 20, 43, 23),
                 false,
             );
-        }
-        let hover = self.mouse.and_then(|p| self.desktop.hit(p));
-
-        for (z, pane) in self.desktop.stack.iter().enumerate() {
-            let active = z + 1 == self.desktop.stack.len();
-            match pane {
-                Pane::Context(m) => desk.menu(m, run, flags, workers, active, hover == Some(z)),
-                Pane::Settings(w) => {
-                    desk.settings(w, run, active, flags, workers);
-                    if w.view == View::Map && !w.folded {
-                        let map = &self.desktop.minimap;
-                        let area = map.area(w);
-                        map.draw(desk.dst, area, run, gfx);
-                        let center = camera.selected(run.world(), net);
-                        let pos = minimap::Minimap::marker(run.world(), area, center);
-                        if let Some(marker) = gfx.shape(23) {
-                            // At original scale keep the Gold marker until the
-                            // pointer enters the chart. The interactive outline
-                            // uses the installed marker's own palette index.
-                            if camera.zoom() == crate::render::Zoom::ORIGINAL
-                                && !self.mouse.is_some_and(|p| area.contains(p))
-                            {
-                                desk.clipped_sprite(marker, area, pos, 128);
-                            } else if let Some(&color) =
-                                marker.spans.iter().find_map(|s| s.pixels.first())
-                            {
-                                minimap::Minimap::outline(desk.dst, area, run, camera, color);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(c) = run.campaign().filter(|c| c.diary().is_some()) {
-            dim_behind_diary(desk.dst, gfx);
-            desk.diary(c)
-        }
-        if self.show_winner(run) {
-            desk.winner(run.campaign().unwrap());
-        }
-        if let Some(dialog) = &self.files {
-            desk.files(dialog);
-        }
-        // The extra sample is visual only. Keep the original position during
-        // a captured gesture, including the anchored scroll and wait hands.
-        let position = if self.left || self.right || self.files.as_ref().is_some_and(|d| d.waiting)
-        {
-            self.mouse
-        } else {
-            sample().map(|p| self.layout.point(p)).or(self.mouse)
-        };
-        if let Some((x, y)) = position {
-            if self.files.as_ref().is_some_and(|d| d.waiting) {
-                // POINTER::Create centers the 32 x 32 wait hand.
-                desk.sprite(&self.art.theme.image(O::Wait).shape, (x - 16, y - 16));
-                return;
-            }
-            let road = self.files.is_none()
-                && self.visible_draft(net).is_some()
-                && self.activity().is_none()
-                && !self.mouse.is_some_and(|p| self.desktop.covers(p));
-            let (name, dx, dy) = match (self.right, road, self.left) {
-                (true, _, _) => (O::Scroll, 15, 10),
-                (_, true, true) => (O::RoadPressed, 10, 6),
-                (_, true, false) => (O::Road, 10, 7),
-                (_, _, true) => (O::Pressed, 0, 0),
-                _ => (O::Pointer, 0, 0),
-            };
-            desk.sprite(&self.art.theme.image(name).shape, (x - dx, y - dy));
         }
     }
 }
@@ -344,13 +358,11 @@ impl Desk<'_> {
         }
         if let Some(p) = ui
             .mouse
-            .filter(|&p| field(ui.size, p) && !ui.desktop.covers(p) && !ui.right)
+            .filter(|&p| !ui.desktop.covers(p) && !ui.right)
+            .map(|p| ui.world_mouse.unwrap_or_else(|| ui.layout.screen(p)))
+            .filter(|&point| ui.map_field(point))
         {
-            let node = camera.pick(
-                world,
-                net,
-                ui.world_mouse.unwrap_or_else(|| ui.layout.screen(p)),
-            );
+            let node = camera.pick(world, net, p);
             let cursor = if draft.is_none() {
                 Aid::at(net, node).map(Aid::cursor)
             } else {

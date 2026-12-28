@@ -4,7 +4,13 @@
 installation.** The active independent inputs are a manifest, twenty full-color
 terrain images (one temporary), [51 RGBA vegetation sheets](M017_4_VEGETATION.md),
 [two granite strips](M017_4B_GRANITE.md) and
-[eleven small scenery strips](M017_4B_1_SCENERY.md). The original three
+[eleven small scenery strips](M017_4B_1_SCENERY.md).
+The [Sakura HUD](M017_5A_SAKURA_HUD.md) adds thirteen user-supplied PNGs
+and uses the pack's Eczar font. Its full-color frame, standard hand, clock
+and toolbar are shared across landscapes. The installed interface adapter
+still loads, including RESOURCE and IO. Wait, road and scroll hands, map
+feedback, window frames, bitmap type, dialogs and minimap art still come
+from the installation. The original three
 prototype PNGs remain available for schema 1 packs. All source masters,
 installed comparisons, recordings and private saves stay outside the
 repository. The runtime has no connection to an image generator. Both profiles construct the full installed adapter first.

@@ -2,6 +2,7 @@
 #[cfg(test)]
 mod acceptance;
 mod layout;
+mod sakura;
 pub use layout::UiScale;
 mod files;
 pub use files::{
@@ -176,6 +177,7 @@ pub struct Interface {
     pub(super) world_mouse: Option<Point>,
     size: Resolution,
     mask: crate::assets::Shape,
+    sakura: Option<sakura::Hud>,
     pub(super) art: InterfaceArt,
     aid: bool,
     house_names: bool,
@@ -210,10 +212,13 @@ impl Interface {
     pub fn with_resolution(art: InterfaceArt, size: Resolution) -> Self {
         let mask = paint::desktop_mask(&art, size);
         let desktop = Desktop::new(size);
+        let layout = layout::Layout::new(size, size, UiScale::Original);
+        let sakura = sakura::Hud::new(&art, &layout);
         Self {
             size,
             mask,
-            layout: layout::Layout::new(size, size, UiScale::Original),
+            layout,
+            sakura,
             world_mouse: None,
             desktop,
             art,
@@ -633,6 +638,27 @@ impl Interface {
         None
     }
 
+    /// Keep the exact native pixel for the alpha-tested HUD. Gold's
+    /// hit rectangles and the four control targets live on the UI grid.
+    fn map_field(&self, point: Point) -> bool {
+        let p = self.layout.point(point);
+        match &self.sakura {
+            None => field(self.size, p),
+            Some(hud) => {
+                self.layout.world.contains(point)
+                    && !(0..4).any(|i| panel(self.size, i).contains(p))
+                    && !hud.covers(point)
+            }
+        }
+    }
+
+    fn view_open(&self, view: View) -> bool {
+        self.desktop
+            .stack
+            .iter()
+            .any(|pane| pane.settings().is_some_and(|w| w.view == view && !w.folded))
+    }
+
     /// Wheel input belongs to the topmost control, including folded windows.
     pub fn zoom_target(&self, point: Point, run: &Replay) -> bool {
         let p = self.layout.point(point);
@@ -642,7 +668,7 @@ impl Interface {
             && !self.naming()
             && !self.show_winner(run)
             && !self.desktop.modal()
-            && field(self.size, p)
+            && self.map_field(point)
             && !self.desktop.covers(p)
     }
 
@@ -699,9 +725,7 @@ impl Interface {
                 }
                 self.warp = self.desktop.remove(i);
             } else if !self.desktop.modal() {
-                self.scroll = world_mouse
-                    .filter(|&p| field(self.size, self.layout.point(p)))
-                    .map(Scroll::new);
+                self.scroll = world_mouse.filter(|&p| self.map_field(p)).map(Scroll::new);
             }
             return None;
         }
@@ -889,7 +913,7 @@ impl Interface {
             self.toggle_aid();
             return None;
         }
-        if !field(self.size, p) {
+        if !self.map_field(world_mouse?) {
             return None;
         }
         let world = run.world();

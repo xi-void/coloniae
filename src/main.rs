@@ -1188,9 +1188,9 @@ fn session(
                             &source,
                             *save,
                             external,
-                            size,
+                            &visuals,
                             audio.language(),
-                            audio.display().ui_scale,
+                            (size, audio.display().ui_scale),
                         ) {
                             Err(err) => {
                                 audio.cue(59);
@@ -1206,7 +1206,7 @@ fn session(
                                 replacement = candidate.prepared;
                                 replay = replacement.take().expect("new candidate");
                                 world = replay.world();
-                                gfx = candidate.graphics.with_visuals(&visuals);
+                                gfx = candidate.graphics;
                                 scene = Renderer::with_resolution(world, &gfx, size);
                                 files = candidate.files;
                                 sprites = Some(candidate.sprites);

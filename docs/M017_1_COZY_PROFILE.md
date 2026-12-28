@@ -3,7 +3,8 @@
 Cozy is an optional presentation for the same settlement. The first Roman
 camp is the main review scene. The supplied Sakura Meadow Strategy Outpost
 concept guides the broad pools of green, sandy margins, blossom clusters
-and quiet space around the tent. The frame, tent, roads and workers still come from the
+and quiet space around the tent. The [Sakura frame and toolbar](M017_5A_SAKURA_HUD.md)
+use the optional `[hud]` group. The tent, roads and workers still come from the
 installation. [M017.4b](M017_4B_GRANITE.md) adds the two families of
 surface granite southeast of the camp. [M017.4](M017_4_VEGETATION.md) gives the two oaks west of
 the tent green crowns. The existing pink art belongs to kind 7, cherry.
@@ -122,6 +123,10 @@ A misspelled declaration or missing file still fails validation. To
 review a partial pack, omit an entire binding to expose Gold.
 
 ## Authoring contract
+
+The [HUD contract](M017_5A_SAKURA_HUD.md#pack-contract) gives the thirteen
+canvas sizes and font binding for the in-game Sakura theme. Omit the
+whole group to keep the Gold desktop around a custom landscape.
 
 Start with [profile.toml](../visuals/cozy/profile.toml). The complete
 tree-only example below leaves the rest of the scene on Gold.

@@ -605,9 +605,9 @@ impl Candidate {
         source: &Path,
         save: settlers2_rs::sim::replay::save::Save,
         override_map: Option<PathBuf>,
-        size: Resolution,
+        visuals: &settlers2_rs::assets::Visuals,
         language: settlers2_rs::assets::Language,
-        scale: settlers2_rs::render::UiScale,
+        (size, scale): (Resolution, settlers2_rs::render::UiScale),
     ) -> Result<Self> {
         let path = files::resolve(&save, root, override_map)?;
         let spec = save.mission_base(root)?;
@@ -615,7 +615,7 @@ impl Candidate {
         let mut files = Files::new(root, &path, true);
         files.restore_interval(source, &save);
         let map = Map::load(&path)?;
-        let graphics = Graphics::load(root, map.set)?;
+        let graphics = Graphics::load(root, map.set)?.with_visuals(visuals);
         let sprites = FlagSprites::load(root, map.set)?;
         let workers = Workers::load(root, &graphics, &sprites)?;
         let mut desktop = None;
@@ -695,9 +695,9 @@ fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
             source,
             Save::decode(&bytes).unwrap(),
             None,
-            size,
+            &Default::default(),
             settlers2_rs::assets::Language::En,
-            settlers2_rs::render::UiScale::Large,
+            (size, settlers2_rs::render::UiScale::Large),
         )
         .unwrap();
         assert_eq!(
@@ -717,9 +717,9 @@ fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
                 source,
                 Save::decode(bad).unwrap(),
                 Some(root.join(path)),
-                size,
+                &Default::default(),
                 settlers2_rs::assets::Language::De,
-                settlers2_rs::render::UiScale::Auto
+                (size, settlers2_rs::render::UiScale::Auto)
             )
             .is_err());
             assert_eq!(before, live.checkpoint());

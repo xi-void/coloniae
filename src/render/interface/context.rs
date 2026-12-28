@@ -1189,9 +1189,22 @@ mod installed_buildings {
     #[test]
     #[ignore = "requires installed Gold art"]
     fn zoom_preserves_active_placement_road_and_scaled_button_hits() {
+        placement_and_road(&Default::default());
+    }
+
+    #[test]
+    #[ignore = "requires installed Gold art and Cozy"]
+    fn visual_sakura_placement_and_road() {
+        use crate::assets::{VisualProfile, Visuals};
+        placement_and_road(
+            &Visuals::load(VisualProfile::Cozy, std::path::Path::new("visuals/cozy")).unwrap(),
+        );
+    }
+
+    fn placement_and_road(visuals: &crate::assets::Visuals) {
         use crate::render::{UiScale, Zoom};
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
-        let g = Graphics::load(&root, 0).unwrap();
+        let g = Graphics::load(&root, 0).unwrap().with_visuals(visuals);
         let flags = FlagSprites::load(&root, 0).unwrap();
         let stock = GoldStart::load(&root, Stock::High).unwrap();
         let rules = WorldRules::uniform_fixture(Ground::Meadow);

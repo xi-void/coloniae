@@ -2,6 +2,10 @@ schema = 1
 id = "cozy"
 shadow = [63, 48, 96, 93]
 
+[hud]
+directory = "hud"
+font = "menu/eczar.ttf"
+
 [lava]
 origin = "independent"
 shadow = [56, 30, 52]

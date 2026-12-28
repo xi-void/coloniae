@@ -197,6 +197,7 @@ impl Interface {
         self.art.language
     }
     pub fn change_language(&mut self, art: InterfaceArt) {
+        self.sakura = sakura::Hud::new(&art, &self.layout);
         self.art = art;
         for pane in &mut self.desktop.stack {
             if let Pane::Settings(w) = pane {
@@ -301,6 +302,7 @@ impl Interface {
         self.layout = Layout::new(world, size, self.layout.scale);
         self.size = size;
         self.mask = paint::desktop_mask(&self.art, size);
+        self.sakura = sakura::Hud::new(&self.art, &self.layout);
     }
 }
 

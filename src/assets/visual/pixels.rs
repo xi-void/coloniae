@@ -100,7 +100,7 @@ impl Image {
 
     // Exact rectangular coverage in integer coordinates. The footprint is
     // clamped to this cell, including the last row of a non-integral master.
-    fn level(
+    pub(crate) fn level(
         &self,
         cell: [usize; 4],
         size: [usize; 2],

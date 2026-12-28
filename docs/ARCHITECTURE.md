@@ -14,6 +14,20 @@ drawing caches. Loading a replacement builds its desktop against the new
 local player before swapping sessions. Save version and command ordering
 are unchanged.
 
+### M017.5a · In-game Sakura HUD
+
+The [HUD group](M017_5A_SAKURA_HUD.md) belongs to the selected visual
+profile across all landscapes. Graphics passes shared art into the
+desktop theme, including when preparing a replacement save. Layout
+changes rebuild filtered pieces at framebuffer density. The renderer
+paints them after map markers and before the indexed window layer.
+The standard glove uses the final physical sample in framebuffer
+coordinates. Contextual hands stay in the window layer. The same
+filtered silhouettes gate map selection, zoom, hover and scroll capture.
+Control identity and mouse capture stay with the existing desktop.
+The coverage catalogue tracks roles across resizes. No HUD resource or
+state is serialized into a game or included in a settlement thumbnail.
+
 ### M015.6 · World camera
 
 The [camera](M015_6_CAMERA_ZOOM.md) stores its center in sixths of a native

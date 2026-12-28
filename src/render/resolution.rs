@@ -83,7 +83,13 @@ impl Surface {
     }
     pub fn restore(&mut self, src: &Self) {
         self.pixels.copy_from_slice(&src.pixels);
-        self.ink.copy_from_slice(&src.ink);
+        // A landscape without full-colour materials can still have an
+        // RGBA desktop. Reuse its allocation between frames.
+        if src.ink.is_empty() {
+            self.ink.fill(0);
+        } else {
+            self.ink.copy_from_slice(&src.ink);
+        }
         if let (Some(dst), Some(src)) = (&mut self.trace, &src.trace) {
             dst.hand = src.hand;
             dst.ids.copy_from_slice(&src.ids);

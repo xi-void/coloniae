@@ -5,6 +5,14 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M017.5a · Sakura HUD review
+
+Artwork provenance review for the [Sakura HUD](M017_5A_SAKURA_HUD.md)
+remains open. Check small lettering at 75% and the transition to the
+installed road, wait and scrolling hands. The supplied upper corners
+include their bells. Replacement pieces must retain the documented
+canvas sizes and margins. In-game windows still use the installed theme.
+
 ## M017.7 · Cozy browser review
 
 Check VGA text, long names and nearby flags when reviewing additional

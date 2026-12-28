@@ -1743,8 +1743,18 @@ fn blit_art(
     (x, y): (i32, i32),
     dye: Option<u32>,
 ) {
-    use crate::assets::visual::over;
     let id = dst.trace.as_ref().map_or(0, |t| t.sprite(art));
+    blit_level(dst, art, (x, y), dye, id);
+}
+
+fn blit_level(
+    dst: &mut Surface,
+    art: &crate::assets::visual::Level,
+    (x, y): (i32, i32),
+    dye: Option<u32>,
+    id: u32,
+) {
+    use crate::assets::visual::over;
     let [ax, ay] = art.anchor;
     let (left, top) = (x - ax, y - ay);
     let stride = dst.stride();

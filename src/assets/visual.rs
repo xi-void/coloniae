@@ -2,6 +2,7 @@
 //! The private adapter translates Gold object states into named art roles.
 use super::{invalid, Result};
 use crate::world::{scenery, Node, SMALL_STONES};
+pub(crate) mod hud;
 mod pixels;
 pub(crate) mod vegetation;
 pub(crate) use pixels::Image;
@@ -36,20 +37,22 @@ impl std::str::FromStr for VisualProfile {
 
 /// Frozen until the player makes another explicit choice in the launcher.
 #[derive(Clone, Default)]
-pub struct Visuals(Option<[Option<Arc<Pack>>; 3]>);
+pub struct Visuals {
+    sets: Option<[Option<Arc<Pack>>; 3]>,
+    pub(super) hud: Option<Arc<hud::Art>>,
+}
 
 impl Visuals {
     pub fn load(profile: VisualProfile, directory: &Path) -> Result<Self> {
         match profile {
             VisualProfile::Gold => Ok(Self::default()),
             VisualProfile::Cozy => Pack::load(directory)
-                .map(|packs| Self(Some(packs)))
                 .map_err(|e| invalid(format!("Cozy pack {}: {e}", directory.display()))),
         }
     }
 
     pub fn profile(&self) -> VisualProfile {
-        if self.0.is_some() {
+        if self.sets.is_some() {
             VisualProfile::Cozy
         } else {
             VisualProfile::Gold
@@ -57,13 +60,14 @@ impl Visuals {
     }
 
     pub(super) fn for_set(&self, set: u8) -> Option<Arc<Pack>> {
-        self.0.as_ref()?.get(usize::from(set))?.clone()
+        self.sets.as_ref()?.get(usize::from(set))?.clone()
     }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
+    hud: Option<hud::Spec>,
     lava: Option<Lava>,
     coast: Option<Coast>,
     schema: u32,
@@ -326,7 +330,7 @@ impl Pack {
         ))
     }
 
-    fn load(dir: &Path) -> Result<[Option<Arc<Self>>; 3]> {
+    fn load(dir: &Path) -> Result<Visuals> {
         let root = directory(dir)?;
         let bytes = read(&root, "profile.toml", 16 * 1024)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| invalid("expected UTF-8 manifest"))?;
@@ -383,7 +387,21 @@ impl Pack {
         if pack.lava.is_some() && !(0..23).any(|g| volcanic(g) && pack.ground(g).is_some()) {
             return Err(invalid("lava colors require a Greenland lava material"));
         }
-        Ok(packs.map(|p| (!p.empty()).then(|| Arc::new(p))))
+        let hud = manifest
+            .hud
+            .map(|spec| hud::Art::load(&root, spec))
+            .transpose()?;
+        if let Some(art) = &hud {
+            for (_, _, path, origin) in art.sources() {
+                if origins.get(&path).is_some_and(|&prev| prev != origin) {
+                    return Err(invalid(format!("conflicting origins for {path}")));
+                }
+            }
+        }
+        Ok(Visuals {
+            sets: Some(packs.map(|p| (!p.empty()).then(|| Arc::new(p)))),
+            hud: hud.map(Arc::new),
+        })
     }
     fn install<'a>(
         &mut self,

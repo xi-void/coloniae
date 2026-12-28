@@ -313,6 +313,21 @@ fn reject_invalid_and_escaping_packs() {
         Visuals::load(VisualProfile::Cozy, &dir)
     };
     assert!(load(header).unwrap().for_set(0).is_none());
+    assert!(load(header).unwrap().hud.is_none());
+    fs::create_dir(dir.join("hud")).unwrap();
+    fs::copy(dir.join("alpha.png"), dir.join("hud/corner-top-left.png")).unwrap();
+    for (directory, message) in [
+        ("../hud", "relative"),
+        ("outside", "outside/"),
+        ("hud", "332x273"),
+    ] {
+        let err = load(&format!(
+            "{header}[hud]\ndirectory='{directory}'\nfont='face.ttf'"
+        ))
+        .err()
+        .unwrap();
+        assert!(err.to_string().contains(message), "{err}");
+    }
     for (s, msg) in [
         ("schema=2\nid='cozy'", "unsupported"),
         ("schema=1\nid='cozy'\nrecipe=1", "unknown field"),
