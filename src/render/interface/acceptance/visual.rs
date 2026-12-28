@@ -549,6 +549,12 @@ fn visual_coverage_filters_are_reversible() {
                     "{name}"
                 );
             }
+            for scale in 1..=3 {
+                let name = format!("window-{scale}x");
+                assert!(report.contains(&format!("hud.{name},window-icons/{name}.png,Unverified,")));
+            }
+            assert!(report.contains(",iocon_014,"));
+            assert!(!report.contains(",iocon_061,") && !report.contains(",iocon_205,"));
             assert!(!report.contains(",handa,") && !report.contains(",dskbobic,"));
             assert!(report.contains("greenland.void.11,terrain/void.png,Placeholder,,false"));
             assert!(report

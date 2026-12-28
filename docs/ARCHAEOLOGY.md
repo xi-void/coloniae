@@ -2578,3 +2578,24 @@ building name at 45. The building window also uses fixed anchors.
 measures the visible building within the free area, confines policy
 marks to their cell and shares the HUD pointer with the launcher.
 The comparisons are native. No new DOSBox observation is claimed.
+
+## M017.5c.1 · Window actions and pictures
+
+**Verified original behavior.** The reconstructed German Gold handlers
+below separate the pictures from commands. The native interface reads
+the installed page and tool definitions from `S2.EXE` at file offsets
+`0x1cd98b` and `0x1cdae1`. The [window checks](M017_5C_1_WINDOW_ICONS.md)
+use the same installation as M017.5c.
+
+| Source in `game/` | Evidence used for presentation |
+| --- | --- |
+| `gamemenu.cpp` · `OPTWIN::Open`, `Update`, `Command` and `QUITWIN::Open` | Keys and ReadMe share a picture but issue distinct commands. Effects and music update independently. Quit has its own save action. |
+| `textwin.cpp` · `TEXTWIN::Setup`, `Command` | Each arrow pair shares a direction. The outer buttons scroll twelve lines, the inner buttons two. |
+| `priowin.cpp` · `DISTRIBWIN::Fill`, `TOOLWIN::Open`, `MILITARYWIN::Open` and their command handlers | The distribution caption starts ten pixels above its gauge in a 16-pixel field. Step direction belongs to the button. Tools follow the ware sequence and the last three garrison rows run from interior to frontier. |
+| `priowin.cpp` · `TRANSPORTWIN::Open`, `Select`, `Update` and `statswin.cpp` · `WAREGRAPHWIN`, `PLAYERGRAPHWIN`, `STOCKWIN` | Transport reads the group at each rank after changes. Merchandise uses the fixed group key. Metric, series, period and inventory page selections are separate. |
+| `bldwin.cpp` · `BLDWIN::Setup`, `Command`, `Page` | Store policy mode, the page-wide switch and individual stock marks are distinct. Reserve pages disable policy buttons. Preparing an expedition disables its action. |
+
+**Observed native behavior.** The M017.5c distribution caption met
+the gauge border. The same small face lifted four logical pixels clears
+it in both languages. This is a Cozy adjustment. No new DOSBox comparison
+was made for the artwork.

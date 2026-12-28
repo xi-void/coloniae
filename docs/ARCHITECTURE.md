@@ -69,6 +69,21 @@ hand over the completed frame and OpenGL appends a final decal. Cached
 pages contain no hand. The display changes system cursor visibility
 only when ownership changes.
 
+### M017.5c.1 · Window actions
+
+The [optional action sheets](M017_5C_1_WINDOW_ICONS.md) depend on the
+existing inventory and window bindings. A control resolves its picture
+on each paint. Merchandise and Transport share the ware group lookup.
+Stock identities use the inventory cell mapping. Building buttons retain
+a semantic picture key even when their command becomes disabled.
+
+The Sakura cache keys each filtered cell by sheet, index, physical
+output size and dim state. Each cell has one fixed crop. Step marks and
+mute overlays are separate draws inside the same face. Scaled pictures
+receive the same rectangular tints as their logical backgrounds, in
+paint order. A later window clips only the pixels it covers. The
+pointer is drawn last.
+
 ### M015.6 · World camera
 
 The [camera](M015_6_CAMERA_ZOOM.md) stores its center in sixths of a native

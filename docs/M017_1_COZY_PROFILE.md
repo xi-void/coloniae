@@ -128,8 +128,9 @@ The [HUD contract](M017_5A_SAKURA_HUD.md#pack-contract) gives the thirteen
 canvas sizes and font binding for the in-game Sakura theme. Omit the
 whole group to keep the Gold desktop around a custom landscape.
 Inside it, `windows = "windows"` selects the optional
-[27 PNG window set](M017_5B_SAKURA_WINDOWS.md). Omit both `windows` and
-`inventory` to keep the earlier HUD with Gold windows and scrolling.
+[27 PNG window set](M017_5B_SAKURA_WINDOWS.md). Omit `windows`,
+`inventory` and `window_icons` for the earlier HUD with Gold windows
+and scrolling.
 
 With windows enabled, `inventory = "inventory"` selects the optional
 [stock pictures](M017_5C_COZY_INVENTORY.md). Supply `stock-1x.png`,
@@ -138,7 +139,16 @@ canvases measure 192, 384 and 576 pixels. Each holds eight rows of
 eight cells, numbered from zero in reading order. Material IDs occupy
 0–30. Leave 31 blank. Job IDs start at 32. Stop and Export occupy the
 middle half of cells 62 and 63 respectively. Keep the same transparent
-padding at each density. Omit only `inventory` for installed stock art.
+padding at each density. Omit `inventory` and `window_icons` for installed
+stock art.
+
+With inventory enabled, `window_icons = "window-icons"` adds the
+[window actions](M017_5C_1_WINDOW_ICONS.md). Supply `window-1x.png`,
+`window-2x.png` and `window-3x.png` at 192 × 144, 384 × 288 and
+576 × 432 respectively. Each sheet holds eight columns and six rows.
+Keep the centered glyph padding and the [cell order](../src/render/interface/paint/icons.rs).
+Omit this binding for the earlier window pictograms. A declared set
+must be complete.
 
 Start with [profile.toml](../visuals/cozy/profile.toml). The complete
 tree-only example below leaves the rest of the scene on Gold.

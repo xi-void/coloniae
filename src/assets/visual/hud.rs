@@ -12,6 +12,7 @@ pub(super) struct Spec {
     font: String,
     windows: Option<String>,
     inventory: Option<String>,
+    window_icons: Option<String>,
     #[serde(default)]
     origin: Origin,
 }
@@ -61,6 +62,9 @@ pub(crate) enum Role {
     Stock1,
     Stock2,
     Stock3,
+    Window1,
+    Window2,
+    Window3,
     Text,
 }
 
@@ -118,11 +122,22 @@ const STOCK: &[(Role, &str, usize, usize)] = &[
     (Stock3, "stock-3x", 576, 576),
 ];
 
+const WINDOW_ICONS: &[(Role, &str, usize, usize)] = &[
+    (Window1, "window-1x", 192, 144),
+    (Window2, "window-2x", 384, 288),
+    (Window3, "window-3x", 576, 432),
+];
+
 impl Spec {
     fn sprites(&self) -> impl Iterator<Item = (Role, &'static str, String, usize, usize)> + '_ {
         std::iter::once((&self.directory, SPRITES))
             .chain(self.windows.iter().map(|directory| (directory, WINDOWS)))
             .chain(self.inventory.iter().map(|directory| (directory, STOCK)))
+            .chain(
+                self.window_icons
+                    .iter()
+                    .map(|directory| (directory, WINDOW_ICONS)),
+            )
             .flat_map(|(directory, roles)| {
                 roles.iter().map(move |&(role, name, w, h)| {
                     (role, name, format!("{directory}/{name}.png"), w, h)
@@ -143,6 +158,9 @@ impl Art {
         // headers before allocating their pixel buffer.
         if spec.inventory.is_some() && spec.windows.is_none() {
             return Err(invalid("inventory requires the Sakura window set"));
+        }
+        if spec.window_icons.is_some() && spec.inventory.is_none() {
+            return Err(invalid("window_icons requires the inventory set"));
         }
         let mut images = BTreeMap::new();
         for (role, _, path, w, h) in spec.sprites() {
@@ -165,6 +183,10 @@ impl Art {
     pub fn stock(&self, pixels: usize) -> Option<Role> {
         self.spec.inventory.as_ref()?;
         Some(STOCK[(pixels.saturating_sub(1) / 24).min(STOCK.len() - 1)].0)
+    }
+    pub fn window_icons(&self, pixels: usize) -> Option<Role> {
+        self.spec.window_icons.as_ref()?;
+        Some(WINDOW_ICONS[(pixels.saturating_sub(1) / 24).min(WINDOW_ICONS.len() - 1)].0)
     }
     pub fn sources(&self) -> impl Iterator<Item = (Role, &'static str, String, Origin)> + '_ {
         self.spec

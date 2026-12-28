@@ -5,10 +5,22 @@ use super::*;
 #[test]
 #[ignore = "installed Roman IV, optional private siege save"]
 fn visual_sakura_windows() {
-    review_windows(false);
+    review_windows(Review::Windows);
 }
 
-fn review_windows(inventory: bool) {
+#[test]
+#[ignore = "installed Roman IV, optional private siege save for Harbor 8,36"]
+fn visual_sakura_window_icons() {
+    review_windows(Review::Icons);
+}
+
+enum Review {
+    Windows,
+    Inventory,
+    Icons,
+}
+
+fn review_windows(review_set: Review) {
     use crate::logistics::{mail::Mailbox, Logistics};
     let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
     let path = "DATA/MAPS/MISS203.WLD";
@@ -38,7 +50,11 @@ fn review_windows(inventory: bool) {
     for (profile, visuals) in [("gold", Visuals::default()), ("cozy", cozy())] {
         let gfx = Graphics::load(&root, m.set).unwrap().with_visuals(&visuals);
         let workers = Workers::load(&root, &gfx, &flags).unwrap();
-        for (size, scale, zoom, lang) in [
+        let double = Resolution { w: 1280, h: 960 };
+        let icons = [Resolution::VGA, double].map(|size| {
+            [Language::En, Language::De].map(|lang| (size, UiScale::Auto, Zoom::ORIGINAL, lang))
+        });
+        let standard = [
             (
                 Resolution::ALL[3],
                 UiScale::Auto,
@@ -51,7 +67,12 @@ fn review_windows(inventory: bool) {
                 Zoom::ALL[4],
                 Language::De,
             ),
-        ] {
+        ];
+        let cases = match review_set {
+            Review::Icons => icons.as_flattened(),
+            _ => &standard[..],
+        };
+        for &(size, scale, zoom, lang) in cases {
             let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
             let cam = Camera::at_site(run.world(), run.network(), home)
                 .with_resolution(size)
@@ -71,7 +92,21 @@ fn review_windows(inventory: bool) {
                     crc32fast::hash(bytemuck::cast_slice(rgb))
                 );
             };
-            if inventory {
+            if matches!(review_set, Review::Icons) {
+                assert_eq!(ui.size, Resolution::VGA);
+                if profile == "cozy" {
+                    // Only the campaign lock and fleet compass, landing and
+                    // recall have an installed IO icon in this matrix.
+                    ui.art.icons.retain(|&id, _| matches!(id, 163..=170 | 195));
+                    ui.art.sprites.remove("iocon_012");
+                }
+                icon_windows(&mut ui, &run, &flags, cam, review);
+                if profile == "cozy" && lang == Language::En {
+                    expedition_button(&mut ui, &run, &gfx, &flags, cam);
+                }
+                continue;
+            }
+            if matches!(review_set, Review::Inventory) {
                 inventory_windows(&mut ui, &run, &flags, cam, review);
                 continue;
             }
@@ -418,7 +453,7 @@ fn visual_sakura_watch_on_indexed_landscape() {
 #[test]
 #[ignore = "installed Roman IV, optional private siege save"]
 fn visual_sakura_inventory() {
-    review_windows(true);
+    review_windows(Review::Inventory);
 }
 
 fn inventory_windows(
@@ -650,4 +685,345 @@ fn visual_sakura_storage_badges() {
             assert!(management.policy(flag, item, policy));
         }
     }
+}
+
+fn icon_windows(
+    ui: &mut Interface,
+    run: &Replay,
+    flags: &FlagSprites,
+    mut cam: Camera,
+    mut review: impl FnMut(&Interface, Camera, &str),
+) {
+    use crate::logistics::Policy;
+    use context::{Action, Page};
+    let fixed = cam;
+    let mut draw = |ui: &Interface, name: &str| {
+        let r = ui.desktop.stack.last().unwrap().area();
+        assert!(r.0 >= 0 && r.1 >= 0 && r.0 + r.2 <= ui.size.w && r.1 + r.3 <= ui.size.h);
+        review(ui, fixed, &format!("icons-{name}"));
+    };
+    for view in [
+        View::Options,
+        View::Document(0),
+        View::Document(1),
+        View::Quit,
+        View::Midi,
+        View::Cd,
+        View::General,
+        View::Production,
+        View::Military,
+        View::Tools,
+        View::Transport,
+        View::Goods,
+        View::Inventory,
+        View::Buildings,
+        View::Fleet,
+    ] {
+        if view == View::Fleet {
+            ui.open_register(run, 0);
+        } else {
+            ui.desktop.toggle(view, &ui.art);
+        }
+        ui.fit_ui(false);
+        draw(ui, &format!("{view:?}"));
+        match view {
+            View::Options => {
+                let initial = ui.audio();
+                for (effects, track, name) in [
+                    (false, 1, "fx-off"),
+                    (false, 0, "mute"),
+                    (true, 0, "music-off"),
+                ] {
+                    ui.set_audio(AudioSettings {
+                        effects,
+                        track,
+                        ..initial
+                    });
+                    draw(ui, name);
+                }
+                ui.set_audio(initial);
+            }
+            View::Production => {
+                let area = ui.desktop.front().unwrap().area;
+                for i in [3, 11, 12] {
+                    let previous = ui.desktop.graphs.products;
+                    click(
+                        ui,
+                        run,
+                        &mut cam,
+                        flags,
+                        area.offset(18 + i % 7 * 31, 193 + i / 7 * 35, 30, 30)
+                            .center(),
+                    );
+                    assert_eq!(ui.desktop.graphs.products, previous ^ (1 << i));
+                }
+                draw(ui, "products");
+                click(
+                    ui,
+                    run,
+                    &mut cam,
+                    flags,
+                    area.offset(50, 264, 30, 28).center(),
+                );
+                assert_eq!(ui.desktop.graphs.products, 0);
+            }
+            View::General => {
+                let area = ui.desktop.front().unwrap().area;
+                for i in 0..8 {
+                    click(
+                        ui,
+                        run,
+                        &mut cam,
+                        flags,
+                        area.offset(18 + 27 * i, 250, 26, 30).center(),
+                    );
+                    assert_eq!(ui.desktop.graphs.metric, i as usize);
+                }
+                draw(ui, "victories");
+            }
+            View::Goods => {
+                let area = ui.desktop.front().unwrap().area;
+                for i in 1..6 {
+                    click(
+                        ui,
+                        run,
+                        &mut cam,
+                        flags,
+                        area.offset(11 + 34 * i, 21, 34, 34).center(),
+                    );
+                    assert_eq!(ui.desktop.front().unwrap().page, i as usize);
+                    draw(ui, &format!("goods-{i}"));
+                }
+            }
+            _ => {}
+        }
+        assert!(ui.dismiss());
+    }
+    let l = run.logistics().unwrap();
+    let mut sites = vec![("HQ", l.depot().position)];
+    if std::env::var_os("S2_SIEGE_SAVE").is_some() {
+        let harbor = Node { x: 8, y: 36 };
+        assert_eq!(l.building_at(harbor).unwrap().kind, BuildingKind::Harbor);
+        sites.push(("Harbor", harbor));
+        sites.push((
+            "Storehouse",
+            l.buildings()
+                .find(|b| b.kind == BuildingKind::Storehouse && b.stage == Stage::Ready)
+                .unwrap()
+                .position,
+        ));
+    }
+    for (name, site) in sites {
+        ui.inspect(run, site, (110, 240));
+        ui.fit_ui(false);
+        draw(ui, name);
+        for (action, suffix) in [
+            (Action::Mode(Policy::Stop), "stop"),
+            (Action::Page(Page::Stock(true)), "people"),
+            (Action::Page(Page::Reserve), "reserve"),
+        ] {
+            let menu = ui.menu().unwrap();
+            let Some(b) = menu.buttons.iter().find(|b| b.action == action) else {
+                break;
+            };
+            click(ui, run, &mut cam, flags, menu.absolute(b.rect).center());
+            assert!(ui.menu().unwrap().mode == Policy::Stop);
+            draw(ui, &format!("{name}-{suffix}"));
+        }
+        assert!(ui.dismiss());
+    }
+}
+
+#[test]
+#[ignore = "installed Roman IV and Cozy window icons"]
+fn visual_sakura_icon_state() {
+    use crate::logistics::PriorityGroup;
+    use settings::Part;
+
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut m = Map::load(&root.join("DATA/MAPS/MISS203.WLD")).unwrap();
+    let gfx = Graphics::load(&root, m.set).unwrap().with_visuals(&cozy());
+    let flags = FlagSprites::load(&root, m.set).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let mut run =
+        Replay::with_hq(&mut m.world, gfx.rules(), m.start.unwrap(), stock, 1234).unwrap();
+    let home = run.logistics().unwrap().depot().position;
+    for size in [Resolution::VGA, Resolution { w: 1280, h: 960 }] {
+        let mut cam = Camera::at_site(run.world(), run.network(), home).with_resolution(size);
+        let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+        ui.set_ui_scale(UiScale::Auto);
+        let rect = |ui: &Interface, key| {
+            let mut found = None;
+            ui.desktop
+                .front()
+                .unwrap()
+                .buttons(&ui.art, |part, r, _, _| {
+                    if part == key {
+                        found = Some(r);
+                    }
+                });
+            found.unwrap()
+        };
+        let draw = |ui: &Interface, run: &Replay, cam| {
+            let mut dst = Surface::world(size, Some(crate::assets::visual::shadow()));
+            ui.draw(&mut dst, &gfx, cam, run, (&flags, None), || None);
+            dst.ink
+        };
+        let crop = |ui: &Interface, pixels: &[u32], r| {
+            let Rect(x, y, w, h) = ui.layout.physical(r);
+            let mut out = vec![];
+            for row in y..y + h {
+                let i = (row * size.w + x) as usize;
+                out.extend_from_slice(&pixels[i..i + w as usize]);
+            }
+            out
+        };
+        let mut press = |ui: &mut Interface, run: &mut Replay, target| {
+            let p = ui.layout.screen(rect(ui, target).center());
+            assert!(ui
+                .input(run, &mut cam, &flags, Some(p), true, false)
+                .is_none());
+            let cmd = ui
+                .input(run, &mut cam, &flags, Some(p), false, false)
+                .unwrap();
+            ui.input(run, &mut cam, &flags, None, false, false);
+            run.schedule(
+                Stamp {
+                    tick: run.simulation().ticks() + 1,
+                    sequence: 0,
+                },
+                cmd,
+            )
+            .unwrap();
+            run.step();
+        };
+        let fixed = Camera::at_site(run.world(), run.network(), home).with_resolution(size);
+        ui.desktop.toggle(View::Transport, &ui.art);
+        let initial = run.logistics().unwrap().transport_order();
+        let pixels = draw(&ui, &run, fixed);
+        // The translucent outside bevel picks up the shell pattern at
+        // each zigzag position. Compare the entire picture inside it.
+        let tab = |ui: &Interface, i| rect(ui, Part::Tab(i)).offset(2, 2, 26, 26);
+        let sample = crop(&ui, &pixels, tab(&ui, 4));
+        for (shift, to) in [(0, 0), (3, 13), (1, 12), (2, 13)] {
+            press(&mut ui, &mut run, Part::Shift(shift));
+            assert_eq!(ui.desktop.front().unwrap().page, to);
+            assert_eq!(run.logistics().unwrap().transport_order()[to], initial[4]);
+            let frame = draw(&ui, &run, fixed);
+            assert!(sample == crop(&ui, &frame, tab(&ui, to)), "shift {shift}");
+        }
+        press(&mut ui, &mut run, Part::Reset);
+        assert_eq!(run.logistics().unwrap().transport_order(), initial);
+        assert!(ui.dismiss());
+        for (view, rows) in [(View::Tools, 12), (View::Military, 7)] {
+            ui.desktop.toggle(view, &ui.art);
+            let normal = draw(&ui, &run, fixed);
+            for up in [false, true] {
+                for i in 0..rows {
+                    let key = Part::Step(i, up);
+                    for _ in 0..11 {
+                        press(&mut ui, &mut run, key);
+                    }
+                    let l = run.logistics().unwrap();
+                    let value = if view == View::Tools {
+                        l.priorities().get(PriorityGroup::Tools.rows()[i]).unwrap()
+                    } else {
+                        l.management().military(i as u8)
+                    };
+                    assert_eq!(value, if up { 100 } else { 0 });
+                }
+                let limit = draw(&ui, &run, fixed);
+                for i in 0..rows {
+                    for side in [false, true] {
+                        let r = rect(&ui, Part::Step(i, side));
+                        assert!(
+                            crop(&ui, &normal, r) == crop(&ui, &limit, r),
+                            "{view:?} row {i}"
+                        );
+                    }
+                }
+            }
+            press(&mut ui, &mut run, Part::Reset);
+            assert!(ui.dismiss());
+        }
+    }
+}
+
+// Reuse the matched campaign state on an isolated branch of the replay.
+// A new preparation disables the existing control on the next refresh.
+fn expedition_button(
+    ui: &mut Interface,
+    run: &Replay,
+    gfx: &Graphics,
+    flags: &FlagSprites,
+    mut cam: Camera,
+) {
+    use context::{Action, Icon, Shared};
+    let Some(file) = std::env::var_os("S2_SIEGE_SAVE") else {
+        return;
+    };
+    let mut copy = Save::read(Path::new(&file)).unwrap().resume(run).unwrap();
+    let at = Node { x: 8, y: 36 };
+    ui.cancel_pointer();
+    ui.inspect(&copy, at, (110, 240));
+    let button = |ui: &Interface| {
+        let menu = ui.menu().unwrap();
+        assert!(menu
+            .buttons
+            .iter()
+            .any(|b| b.action == Action::RenameHarbor));
+        let b = menu
+            .buttons
+            .iter()
+            .find(|b| matches!(b.icon, Icon::Shared(Shared::Expedition)))
+            .unwrap();
+        (menu.absolute(b.rect), b.action.clone())
+    };
+    let (r, action) = button(ui);
+    let command = Command::Campaign(Order::Expedition(at));
+    assert!(action == Action::Stay(command.clone()));
+    let pixels = |ui: &Interface, run: &Replay, camera| {
+        let size = ui.layout.world;
+        let mut dst = Surface::world(size, Some(crate::assets::visual::shadow()));
+        ui.draw(&mut dst, gfx, camera, run, (flags, None), || None);
+        let Rect(x, y, w, h) = ui.layout.physical(r.offset(2, 2, r.2 - 4, r.3 - 4));
+        let mut pixels = vec![];
+        for row in y..y + h {
+            let start = (row * size.w + x) as usize;
+            pixels.extend_from_slice(&dst.ink[start..start + w as usize]);
+        }
+        pixels
+    };
+    let enabled = pixels(ui, &copy, cam);
+    let p = ui.layout.screen(r.center());
+    assert_eq!(ui.input(&copy, &mut cam, flags, Some(p), true, false), None);
+    assert_eq!(
+        ui.input(&copy, &mut cam, flags, Some(p), false, false),
+        Some(command.clone())
+    );
+    copy.schedule(
+        Stamp {
+            tick: copy.simulation().ticks() + 1,
+            sequence: 0,
+        },
+        command,
+    )
+    .unwrap();
+    copy.step();
+    ui.refresh_windows(&copy);
+    ui.cancel_pointer();
+    assert!(button(ui).1 == Action::Disabled);
+    let disabled = pixels(ui, &copy, cam);
+    // Compare the entire icon, including bright sails at physical density.
+    // Rounding can differ when a translucent edge is composited last.
+    for (on, off) in enabled.into_iter().zip(disabled) {
+        let expected = crate::assets::visual::shade(on, [3, 14, 39, 116]);
+        for (a, b) in expected.to_be_bytes().into_iter().zip(off.to_be_bytes()) {
+            assert!(
+                a.abs_diff(b) <= 2,
+                "{on:08x} -> {off:08x}, expected {expected:08x}"
+            );
+        }
+    }
+    click(ui, &copy, &mut cam, flags, r.center());
 }

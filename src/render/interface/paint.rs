@@ -2,6 +2,7 @@
 use super::settings::Part;
 use super::*;
 use crate::assets::theme::{Ornament as O, Panel as P, END_CAP, INSET};
+mod icons;
 mod labels;
 mod mail;
 mod portrait;
@@ -298,10 +299,7 @@ impl Desk<'_> {
         let mut button = |part, text: &[u8], selected: bool| {
             let r = d.rect(part);
             let (down, hover) = state(part);
-            self.bevel(r, 0, down, hover);
-            if selected {
-                self.selected_button(r, hover);
-            }
+            self.choice_button(r, 0, down, hover, selected);
             self.button_label(text, r, down);
         };
         for i in 0..d.rows() {
@@ -437,6 +435,15 @@ impl Desk<'_> {
             mark(cursor.unwrap_or(22), screen(node));
         }
         self.dst.grid = Default::default();
+    }
+
+    // A selected Sakura face already includes the pressed fill. Gold
+    // instead remaps the bevel interior before painting its contents.
+    fn choice_button(&mut self, r: Rect, look: usize, down: bool, hover: bool, selected: bool) {
+        self.bevel(r, look, down || (selected && self.skin().is_some()), hover);
+        if selected && self.skin().is_none() {
+            self.selected_button(r, hover);
+        }
     }
 
     // Only layout rectangles wholly inside the fixed desktop reach these helpers.

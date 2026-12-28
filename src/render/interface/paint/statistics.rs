@@ -104,16 +104,22 @@ impl Desk<'_> {
                 }
                 return;
             }
-            let selected =
-                self.skin().is_some() && matches!(part,Part::Metric(i) if graphs.metric==i);
-            self.gold_button(r, down || selected, over);
+            let selected = match part {
+                Part::Metric(i) => self.skin().is_some() && graphs.metric == i,
+                Part::Product(i) => graphs.products & (1 << i) != 0,
+                Part::Period(i) => graphs.period[usize::from(view == Production)] == i,
+                _ => false,
+            };
+            self.choice_button(r, 0, down, over, selected);
+            if let Part::Product(i) = part {
+                self.swatch(r.offset(0, -5, 30, 4), charts.groups[i].1);
+            }
+            if self.settings_icon(view, part, None, r, down) {
+                return;
+            }
             match part {
                 Part::Product(i) => {
-                    if graphs.products & (1 << i) != 0 {
-                        self.selected_button(r, over);
-                    }
-                    let (material, color) = charts.groups[i];
-                    self.swatch(r.offset(0, -5, 30, 4), color);
+                    let material = charts.groups[i].0;
                     match i {
                         3 | 12 => {
                             self.sprite(&art.icons[&if i == 3 { 62 } else { 93 }], r.center())
@@ -122,9 +128,6 @@ impl Desk<'_> {
                     }
                 }
                 Part::Period(i) => {
-                    if graphs.period[usize::from(view == Production)] == i {
-                        self.selected_button(r, over);
-                    }
                     self.button_label(&art.labels[&(310 + i)], r, down);
                 }
                 _ => self.sprite(&art.icons[&icon], r.center()),

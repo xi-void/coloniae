@@ -1,4 +1,4 @@
-use super::super::context::{stock_pos, HOUSE};
+use super::super::context::{stock_pos, Shared, HOUSE};
 use super::*;
 use crate::logistics::{Job, Material, Policy, StockItem};
 
@@ -66,14 +66,21 @@ impl<'a> Desk<'a> {
     }
 
     pub(super) fn tint(&mut self, Rect(x, y, w, h): Rect, map: &[u8; 256]) {
+        let tint = self.skin().map(|skin| {
+            let rgba = if std::ptr::eq(map, &self.gfx.highlight) {
+                [255, 202, 103, 69]
+            } else {
+                [3, 14, 39, 116]
+            };
+            if self.window_icons() && self.ui.size != self.ui.layout.world {
+                skin.tint(self.ui.layout.physical(Rect(x, y, w, h)), rgba);
+            }
+            let [r, g, b, a] = rgba;
+            crate::assets::visual::scale(u32::from_be_bytes([255, r, g, b]), u32::from(a))
+        });
         for row in y..y + h {
             let start = row as usize * self.dst.stride() + x as usize;
-            if self.skin().is_some() {
-                let tint = if std::ptr::eq(map, &self.gfx.highlight) {
-                    crate::assets::visual::scale(0xffffca67, 69)
-                } else {
-                    crate::assets::visual::scale(0xff030e27, 116)
-                };
+            if let Some(tint) = tint {
                 for pixel in &mut self.dst.ink[start..start + w as usize] {
                     if *pixel != 0 {
                         *pixel = crate::assets::visual::over(tint, *pixel);
@@ -428,7 +435,11 @@ impl<'a> Desk<'a> {
                 }
                 Icon::Sign(up) => {
                     self.bevel(r, 0, down, hover);
-                    self.button_label(if up { b"+" } else { b"-" }, r, down);
+                    if self.window_icons() {
+                        self.step_symbol(up, r, down);
+                    } else {
+                        self.button_label(if up { b"+" } else { b"-" }, r, down);
+                    }
                 }
                 Icon::Coin(on) => {
                     self.bevel(r, 0, down, hover);
@@ -437,28 +448,36 @@ impl<'a> Desk<'a> {
                         r.center(),
                     );
                 }
+                Icon::Shared(key) => {
+                    let selected = selected
+                        || (key == Shared::Export && m.mode == Policy::Export)
+                        || (key == Shared::Stop && m.mode == Policy::Stop);
+                    self.choice_button(
+                        r,
+                        usize::from(key == Shared::Confirm),
+                        down,
+                        hover,
+                        selected,
+                    );
+                    if self.window_icons() {
+                        self.shared_icon(key, r, down);
+                    } else {
+                        let icon = if key == Shared::Strong {
+                            &art.sprites["iocon_012"]
+                        } else {
+                            &art.icons[&(key as u8)]
+                        };
+                        self.sprite(icon, r.center());
+                    }
+                }
                 Icon::Io(id) => {
                     self.bevel(
                         r,
-                        usize::from(
-                            matches!(m.page, Page::Destroy(_)) && id == 14
-                                || m.page == Page::Attack && id == 7,
-                        ),
+                        usize::from(m.page == Page::Attack && id == 7),
                         down,
                         hover,
                     );
-                    if selected
-                        || (id == 193 && m.mode == Policy::Export)
-                        || (id == 194 && m.mode == Policy::Stop)
-                    {
-                        self.selected_button(r, hover);
-                    }
-                    let icon = if id == 12 && m.page == Page::Attack {
-                        &art.sprites["iocon_012"]
-                    } else {
-                        &art.icons[&id]
-                    };
-                    self.sprite(icon, r.center());
+                    self.sprite(&art.icons[&id], r.center());
                 }
                 Icon::House(id) => {
                     if self.skin().is_some() {

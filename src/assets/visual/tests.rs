@@ -314,6 +314,13 @@ fn reject_invalid_and_escaping_packs() {
     };
     assert!(load(header).unwrap().for_set(0).is_none());
     assert!(load(header).unwrap().hud.is_none());
+    let incomplete =
+        format!("{header}[hud]\ndirectory='hud'\nfont='face.ttf'\nwindow_icons='actions'");
+    assert!(load(&incomplete)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("requires the inventory"));
     fs::create_dir(dir.join("hud")).unwrap();
     fs::copy(dir.join("alpha.png"), dir.join("hud/corner-top-left.png")).unwrap();
     for (directory, message) in [

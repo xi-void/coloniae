@@ -46,8 +46,30 @@ pub(super) enum Action {
     Move,
 }
 
+// Keep the picture's meaning even if an unavailable action has been
+// replaced by Disabled. Discriminants are the installed Gold fallback.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum Shared {
+    Help = 3,
+    Demolish = 5,
+    Strong = 12,
+    Weak = 13,
+    Confirm = 14,
+    Cancel = 22,
+    Page = 66,
+    Go = 89,
+    Increase = 120,
+    Decrease = 121,
+    Expedition = 158,
+    Export = 193,
+    Stop = 194,
+    Apply = 205,
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
+    Shared(Shared),
     Io(u8),
     Coin(bool),
     Cell,
@@ -266,17 +288,25 @@ impl Menu {
         self.area.2 = w;
         self.area.0 = self.area.0.clamp(0, (self.size.w - w).max(0));
         for (i, (icon, tip, action)) in [
-            (18, 206, Action::Page(Page::Watch(size, (zoom + 1) % 3))),
-            (25, 207, Action::Follow),
-            (89, 219, Action::Goto(self.node)),
-            (91, 0, Action::Page(Page::Watch((size + 1) % 3, zoom))),
+            (
+                Icon::Io(18),
+                206,
+                Action::Page(Page::Watch(size, (zoom + 1) % 3)),
+            ),
+            (Icon::Io(25), 207, Action::Follow),
+            (Icon::Shared(Shared::Go), 219, Action::Goto(self.node)),
+            (
+                Icon::Io(91),
+                0,
+                Action::Page(Page::Watch((size + 1) % 3, zoom)),
+            ),
         ]
         .into_iter()
         .enumerate()
         {
             self.button(
                 Rect(w / 2 - 72 + i as i32 * 36, h - 50, 36, 36),
-                Icon::Io(icon),
+                icon,
                 tip,
                 action,
             );
@@ -377,7 +407,7 @@ impl Menu {
         let b = run.logistics().unwrap().building_at(self.node).unwrap();
         self.button(
             Rect(14, 140, 66, 40),
-            Icon::Io(14),
+            Icon::Shared(Shared::Confirm),
             219,
             Action::Issue(Command::Demolish {
                 at: self.node,
@@ -385,10 +415,15 @@ impl Menu {
                 remove_flag,
             }),
         );
-        self.button(Rect(82, 140, 66, 40), Icon::Io(22), 219, Action::Close);
+        self.button(
+            Rect(82, 140, 66, 40),
+            Icon::Shared(Shared::Cancel),
+            219,
+            Action::Close,
+        );
         self.button(
             Rect(150, 140, 36, 40),
-            Icon::Io(89),
+            Icon::Shared(Shared::Go),
             219,
             Action::Goto(self.node),
         );
@@ -420,20 +455,23 @@ impl Menu {
         self.strength = self.strength.min(n);
         self.button(
             Rect(13, 69, 24, 32),
-            Icon::Io(121),
+            Icon::Shared(Shared::Decrease),
             270,
             Action::Count(self.strength.saturating_sub(1).max(1)),
         );
         self.button(
             Rect(97, 69, 24, 32),
-            Icon::Io(120),
+            Icon::Shared(Shared::Increase),
             269,
             Action::Count(self.strength.saturating_add(1).min(n)),
         );
-        for (x, id, tip, strong) in [(125, 12, 267, true), (157, 13, 268, false)] {
+        for (x, id, tip, strong) in [
+            (125, Shared::Strong, 267, true),
+            (157, Shared::Weak, 268, false),
+        ] {
             self.button(
                 Rect(x, 69, 32, 32),
-                Icon::Io(id),
+                Icon::Shared(id),
                 tip,
                 Action::Strong(strong),
             );
@@ -483,10 +521,15 @@ impl Menu {
             .network()
             .flag(flag)
             .map_or(Action::Disabled, |f| Action::Goto(f.position));
-        self.button(Rect(w - 47, h - 47, 30, 32), Icon::Io(89), 219, go);
+        self.button(
+            Rect(w - 47, h - 47, 30, 32),
+            Icon::Shared(Shared::Go),
+            219,
+            go,
+        );
         self.button(
             Rect(16, h - 47, 30, 32),
-            Icon::Io(3),
+            Icon::Shared(Shared::Help),
             504,
             Action::Help(self.title - HOUSE),
         );
@@ -496,7 +539,12 @@ impl Menu {
             } else {
                 Action::Disabled
             };
-            self.button(Rect(50, h - 47, 34, 32), Icon::Io(5), 503, action);
+            self.button(
+                Rect(50, h - 47, 34, 32),
+                Icon::Shared(Shared::Demolish),
+                503,
+                action,
+            );
         }
         let stay = |m| Action::Stay(Command::Manage(m));
         if store {
@@ -512,23 +560,23 @@ impl Menu {
                 } else {
                     Rect(84, h - 47, 34, 32)
                 },
-                Icon::Io(66),
+                Icon::Shared(Shared::Page),
                 502,
                 Action::Page(next),
             );
             let d = if harbor { 33 } else { 45 };
             let workers = page == Page::Stock(true);
             for (i, (icon, tip, action)) in [
-                (193, 547, Action::Mode(Policy::Export)),
-                (194, 548, Action::Mode(Policy::Stop)),
-                (205, 553, Action::SelectAll(flag, workers)),
+                (Shared::Export, 547, Action::Mode(Policy::Export)),
+                (Shared::Stop, 548, Action::Mode(Policy::Stop)),
+                (Shared::Apply, 553, Action::SelectAll(flag, workers)),
             ]
             .into_iter()
             .enumerate()
             {
                 self.button(
                     Rect(16 + (d + 2) * i as i32, h - 81, d - 2, 32),
-                    Icon::Io(icon),
+                    Icon::Shared(icon),
                     tip,
                     if page == Page::Reserve {
                         Action::Disabled
@@ -551,7 +599,7 @@ impl Menu {
                 };
                 self.button(
                     Rect(16 + (d + 2) * 3, h - 81, d - 2, 32),
-                    Icon::Io(158),
+                    Icon::Shared(Shared::Expedition),
                     535,
                     action,
                 );

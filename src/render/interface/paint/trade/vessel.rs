@@ -277,6 +277,9 @@ impl Desk<'_> {
                 _ => false,
             };
             self.bevel(r, if active { 2 } else { 0 }, down, over && enabled);
+            if self.trade_symbol(ctl, Some(ship), r, down, enabled) {
+                return;
+            }
             let dynamic;
             let text: &[u8] = match ctl {
                 Ship(j) if j > ship => b">",

@@ -150,7 +150,13 @@ impl Desk<'_> {
         win.buttons(art, |part, r, icon, _| {
             let (down, hover) = s.state(win.view, part);
             let disabled = matches!(part, Part::Ship(_)) && vessel.is_none();
-            if self.skin().is_some() && !disabled && self.picture_button(part, r, down, hover) {
+            if self.skin().is_some()
+                && (!disabled || self.window_icons())
+                && self.picture_button(part, r, down && !disabled, hover && !disabled)
+            {
+                if disabled {
+                    self.tint(r, &self.gfx.panel_shade);
+                }
                 return;
             }
             if let Part::MapButton(control) = part {
@@ -195,11 +201,16 @@ impl Desk<'_> {
                 return;
             }
             if let Part::Control(action) = part {
-                self.option_button(action, r, icon, down, hover);
+                self.option_button(win.view, action, r, icon, down, hover);
+                return;
+            }
+            let chosen = (self.skin().is_some() || order.is_some())
+                && matches!(part, Part::Tab(i) if i == win.page);
+            self.gold_button(r, (down || chosen) && !disabled, hover && !disabled);
+            if self.settings_icon(win.view, part, order.as_deref(), r, down) {
                 return;
             }
             if let (Some(groups), Part::Tab(i)) = (&order, part) {
-                self.gold_button(r, down || win.page == i, hover);
                 let group = groups[i];
                 match group {
                     3 | 12 => {
@@ -213,8 +224,6 @@ impl Desk<'_> {
                 }
                 return;
             }
-            let chosen = self.skin().is_some() && matches!(part,Part::Tab(i) if i==win.page);
-            self.gold_button(r, (down || chosen) && !disabled, hover && !disabled);
             self.sprite(&art.icons[&icon], r.center());
             if disabled {
                 self.tint(r, &self.gfx.panel_shade)
@@ -332,7 +341,8 @@ impl Desk<'_> {
                     self.bar(bar, v);
                     if goods {
                         let text = &art.labels[&art.tabs[win.page].2[i]];
-                        self.label(text, Rect(bar.0, bar.1 - 10, bar.2, bar.3), true);
+                        let lift = if self.skin().is_some() { 14 } else { 10 };
+                        self.label(text, Rect(bar.0, bar.1 - lift, bar.2, bar.3), true);
                     }
                 }
             }
@@ -348,7 +358,12 @@ impl Desk<'_> {
                 }
             }
             View::Options => {
-                self.sprite(&art.icons[&12], rect(12, 23, 222, 16).center());
+                let crest = rect(12, 23, 222, 16);
+                if self.window_icons() {
+                    self.illustration(crate::assets::visual::hud::Role::Soldier, crest);
+                } else {
+                    self.sprite(&art.icons[&12], crest.center());
+                }
                 self.draw_caption(
                     &art.labels[&3],
                     rect(12, 39, 222, 16),
@@ -423,7 +438,15 @@ impl Desk<'_> {
         }
     }
 
-    fn option_button(&mut self, action: Control, r: Rect, icon: u8, down: bool, hover: bool) {
+    fn option_button(
+        &mut self,
+        view: View,
+        action: Control,
+        r: Rect,
+        icon: u8,
+        down: bool,
+        hover: bool,
+    ) {
         use Control::*;
         let art = &self.ui.art;
         let look = match action {
@@ -435,6 +458,9 @@ impl Desk<'_> {
         let chosen =
             self.skin().is_some() && matches!(action,Track(i) if i==self.ui.desktop.audio.track);
         self.bevel(r, look, down || chosen, hover);
+        if self.settings_icon(view, Part::Control(action), None, r, down) {
+            return;
+        }
         let id = match action {
             Language => return self.button_label(art.language.name(), r, down),
             Scale => return self.button_label(self.ui.ui_scale().label(art), r, down),

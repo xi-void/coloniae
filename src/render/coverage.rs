@@ -495,7 +495,15 @@ impl Catalog {
             }
 
             let windows = art.theme.hud.as_ref().is_some_and(|h| h.windows());
+            let window_icons = art
+                .theme
+                .hud
+                .as_ref()
+                .is_some_and(|h| h.window_icons(24).is_some());
             for (key, s) in &art.sprites {
+                if window_icons && *key == "iocon_012" {
+                    continue;
+                }
                 if windows && *key == "iobob_00" {
                     continue;
                 }
@@ -511,6 +519,18 @@ impl Catalog {
                 .as_ref()
                 .is_some_and(|h| h.stock(24).is_some());
             for (key, s) in &art.icons {
+                // With the full pack only these installed IO controls still
+                // have a painter. In particular 14 also removes a road, and
+                // 2 orders a geologist independently of the Post filter.
+                if window_icons
+                    && !matches!(*key,
+                        0..=2 | 7 | 14 | 18 | 25 | 27 | 47 | 49..=52 | 58
+                        | 67..=69 | 76..=78 | 90..=92 | 100 | 161..=170
+                        | 178 | 179 | 186..=189 | 195 | 200 | 201
+                    )
+                {
+                    continue;
+                }
                 if stock && matches!(key, 203 | 204) {
                     continue;
                 }

@@ -15,28 +15,38 @@ pub(in crate::render::interface) struct Skin {
     images: Cache<(Role, i32, i32)>,
     labels: Cache<(String, i32, i32, u32)>,
     details: RefCell<Vec<Detail>>,
-    stock: Cache<(usize, bool)>,
+    cells: Cache<(Role, usize, usize, bool)>,
 }
 
 struct Detail {
     role: Role,
     image: Rc<Level>,
     at: Point,
-    covered: Vec<Rect>,
+    overlays: Vec<(Rect, Overlay)>,
     dim: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Overlay {
+    Cover,
+    Tint([u8; 4]),
+}
+
 impl Skin {
-    // Large icons and type are filtered once at physical resolution. Each
-    // later opaque window clips the pending details below it, even folded.
-    fn occlude(&self, r: Rect) {
+    // Apply later draws only where they intersect a queued picture.
+    // A front window's disabled button can overlap part of a lower icon.
+    fn overlay(&self, r: Rect, effect: Overlay) {
         for d in self.details.borrow_mut().iter_mut() {
             let (x, y) = d.at;
             let h = d.image.pixels.len() / d.image.w;
             if x < r.0 + r.2 && y < r.1 + r.3 && x + d.image.w as i32 > r.0 && y + h as i32 > r.1 {
-                d.covered.push(r);
+                d.overlays.push((r, effect));
             }
         }
+    }
+
+    pub(super) fn tint(&self, area: Rect, tint: [u8; 4]) {
+        self.overlay(area, Overlay::Tint(tint));
     }
 
     pub(super) fn dim(&self) {
@@ -47,7 +57,7 @@ impl Skin {
 
     pub(super) fn finish(&self, dst: &mut Surface) {
         for d in self.details.borrow_mut().drain(..) {
-            if d.covered.is_empty() && !d.dim {
+            if d.overlays.is_empty() && !d.dim {
                 sakura::draw(dst, d.role, &d.image, d.at);
                 continue;
             }
@@ -55,9 +65,18 @@ impl Skin {
             let mut pixels = d.image.pixels.clone();
             for (i, c) in pixels.iter_mut().enumerate() {
                 let p = (d.at.0 + (i % w) as i32, d.at.1 + (i / w) as i32);
-                if d.covered.iter().any(|r| r.contains(p)) {
-                    *c = 0;
-                } else if d.dim {
+                for &(r, effect) in &d.overlays {
+                    if r.contains(p) {
+                        match effect {
+                            Overlay::Cover => {
+                                *c = 0;
+                                break;
+                            }
+                            Overlay::Tint(tint) => *c = crate::assets::visual::shade(*c, tint),
+                        }
+                    }
+                }
+                if d.dim {
                     *c = crate::assets::visual::shade(*c, dst.shadow);
                 }
             }
@@ -73,6 +92,13 @@ impl Skin {
                 d.at,
             );
         }
+    }
+}
+
+pub(super) fn stock_index(item: StockItem) -> usize {
+    match item {
+        StockItem::Ware(m) => m as usize,
+        StockItem::Worker(j) => 32 + j as usize,
     }
 }
 
@@ -175,7 +201,7 @@ impl<'a> Desk<'a> {
             .clone()
     }
 
-    fn detail(&mut self, role: Role, image: Rc<Level>, area: Rect) {
+    pub(super) fn detail(&mut self, role: Role, image: Rc<Level>, area: Rect) {
         let (x, y) = area.center();
         let at = (
             x - image.w as i32 / 2,
@@ -188,7 +214,7 @@ impl<'a> Desk<'a> {
                 role,
                 image,
                 at,
-                covered: vec![],
+                overlays: vec![],
                 dim: false,
             });
         }
@@ -197,22 +223,22 @@ impl<'a> Desk<'a> {
     // The installed order determines the worker key. Atlas cell 31 is empty.
     pub(super) fn stock_icon(&mut self, item: StockItem, pos: Point) {
         if self.stock_art() {
-            let cell = match item {
-                StockItem::Ware(m) => m as usize,
-                StockItem::Worker(j) => 32 + j as usize,
-            };
-            self.stock_cell(cell, pos, false);
+            self.stock_cell(stock_index(item), pos, false);
         } else {
-            let art = &self.ui.art;
-            let slot = match item {
-                StockItem::Ware(m) => art.wares[m as usize],
-                StockItem::Worker(j) => art.jobs.iter().find(|&&(k, _)| k == j as usize).unwrap().1,
-            };
-            self.slot(slot, pos);
+            self.installed_stock(item, pos);
         }
     }
 
-    fn stock_size(&self) -> usize {
+    pub(super) fn installed_stock(&mut self, item: StockItem, pos: Point) {
+        let art = &self.ui.art;
+        let slot = match item {
+            StockItem::Ware(m) => art.wares[m as usize],
+            StockItem::Worker(j) => art.jobs.iter().find(|&&(k, _)| k == j as usize).unwrap().1,
+        };
+        self.slot(slot, pos);
+    }
+
+    pub(super) fn stock_size(&self) -> usize {
         (24 * self.ui.layout.world.h / self.ui.size.h) as usize
     }
 
@@ -243,45 +269,12 @@ impl<'a> Desk<'a> {
         let size = self.stock_size();
         let hud = self.ui.art.theme.hud.as_ref().unwrap();
         let role = hud.stock(size).unwrap();
-        // One Skin per layout. Filter each padded cell in isolation. For the
-        // badges, crop the middle 12x12 into its own quadrant of the well.
-        let mut cache = self.skin().unwrap().stock.borrow_mut();
-        let image = cache
-            .entry((cell, false))
-            .or_insert_with(|| {
-                let src = hud.image(role);
-                let step = src.w / 8;
-                let (margin, out) = if cell >= 62 {
-                    (step / 4, size / 2)
-                } else {
-                    (0, size)
-                };
-                let edge = step - 2 * margin;
-                let rect = [
-                    cell % 8 * step + margin,
-                    cell / 8 * step + margin,
-                    edge,
-                    edge,
-                ];
-                Rc::new(src.level(rect, [out; 2], [0; 2], None))
-            })
-            .clone();
-        let image = if dim {
-            cache
-                .entry((cell, true))
-                .or_insert_with(|| {
-                    Rc::new(Level {
-                        w: image.w,
-                        pixels: image.pixels.iter().map(|&c| scale(c, 72)).collect(),
-                        mask: vec![],
-                        anchor: [0; 2],
-                    })
-                })
-                .clone()
+        let (side, out) = if cell >= 62 {
+            (12, size / 2)
         } else {
-            image
+            (24, size)
         };
-        drop(cache);
+        let image = self.atlas_cell(role, cell, side, out, dim);
         let mut r = self
             .ui
             .layout
@@ -296,6 +289,49 @@ impl<'a> Desk<'a> {
             );
         }
         self.detail(role, image, r);
+    }
+
+    // Both packs have fixed crops per cell. Filter each padded cell on
+    // its own so a neighbour cannot bleed into a small step button.
+    pub(super) fn atlas_cell(
+        &self,
+        role: Role,
+        cell: usize,
+        side: usize,
+        out: usize,
+        dim: bool,
+    ) -> Rc<Level> {
+        let mut cache = self.skin().unwrap().cells.borrow_mut();
+        let image = cache
+            .entry((role, cell, out, false))
+            .or_insert_with(|| {
+                let src = self.ui.art.theme.hud.as_ref().unwrap().image(role);
+                let step = src.w / 8;
+                let edge = side * step / 24;
+                let margin = (step - edge) / 2;
+                let rect = [
+                    cell % 8 * step + margin,
+                    cell / 8 * step + margin,
+                    edge,
+                    edge,
+                ];
+                Rc::new(src.level(rect, [out; 2], [0; 2], None))
+            })
+            .clone();
+        if !dim {
+            return image;
+        }
+        cache
+            .entry((role, cell, out, true))
+            .or_insert_with(|| {
+                Rc::new(Level {
+                    w: image.w,
+                    pixels: image.pixels.iter().map(|&c| scale(c, 72)).collect(),
+                    mask: vec![],
+                    anchor: [0; 2],
+                })
+            })
+            .clone()
     }
 
     pub(super) fn illustration(&mut self, role: Role, r: Rect) {
@@ -361,7 +397,9 @@ impl<'a> Desk<'a> {
     }
 
     pub(super) fn shell(&mut self, r: Rect) {
-        self.skin().unwrap().occlude(self.ui.layout.physical(r));
+        self.skin()
+            .unwrap()
+            .overlay(self.ui.layout.physical(r), Overlay::Cover);
         self.black(r);
         let image = self.image(Role::Shell, r.2, r.3);
         sakura::draw(self.dst, Role::Shell, &image, (r.0, r.1));
@@ -512,4 +550,47 @@ impl<'a> Desk<'a> {
             self.sprite(&self.ui.art.sprites["iobob_00"], r.center());
         }
     }
+}
+
+#[test]
+fn queued_icons_clip_tints_and_preserve_their_order() {
+    use crate::assets::visual::shade;
+    let skin = Skin::default();
+    let mut dst = Surface::world(
+        Resolution { w: 6, h: 2 },
+        Some(crate::assets::visual::shadow()),
+    );
+    let ink = 0xffc08040;
+    let icon = Rc::new(Level {
+        w: 5,
+        pixels: vec![ink; 5],
+        mask: vec![],
+        anchor: [0; 2],
+    });
+    let row = |y| Detail {
+        role: Role::Window2,
+        image: icon.clone(),
+        at: (1, y),
+        overlays: vec![],
+        dim: false,
+    };
+    // A window covers the left half of a lower icon. Its disabled
+    // control must leave the visible part of that icon untouched.
+    skin.details.borrow_mut().push(row(0));
+    skin.overlay(Rect(0, 0, 4, 2), Overlay::Cover);
+    let muted = [3, 14, 39, 116];
+    skin.tint(Rect(1, 0, 2, 1), muted);
+    // Hover followed by shading on a subset of a trade row.
+    skin.details.borrow_mut().push(row(1));
+    let hover = [255, 202, 103, 69];
+    skin.tint(Rect(1, 1, 3, 1), hover);
+    skin.tint(Rect(3, 1, 2, 1), muted);
+    skin.finish(&mut dst);
+    let lit = shade(ink, hover);
+    assert_eq!(dst.ink[..6], [0, 0, 0, 0, ink, ink]);
+    assert_eq!(
+        dst.ink[6..],
+        [0, lit, lit, shade(lit, muted), shade(ink, muted), ink]
+    );
+    assert_eq!(icon.pixels, [ink; 5]);
 }

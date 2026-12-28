@@ -723,3 +723,14 @@ The Cozy breeder shows the animal as in the
 [original handler](ARCHAEOLOGY.md#m0175c--stock-order-and-building-illustrations).
 The existing Gold renderer retains its generic output field. Matched
 Gold frames, policy commands and replay checkpoints guard the boundary.
+
+## M017.5c.1 · Cozy window actions
+
+**Intentional engineering deviation.** The opt-in [window set](M017_5C_1_WINDOW_ICONS.md)
+distinguishes keyboard help from ReadMe and page scrolling from line
+scrolling. Paired tool and military controls compose the supplied signs
+over their pictures. The common group pictures distinguish combined
+food, tools and arms from individual materials. Cozy raises distribution
+row captions by four logical pixels. These changes leave the installed
+Gold layout and all input rectangles in place. The [handler evidence](ARCHAEOLOGY.md#m0175c1--window-actions-and-pictures)
+and matched native checks cover this boundary.

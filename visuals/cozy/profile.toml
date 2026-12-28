@@ -6,6 +6,7 @@ shadow = [63, 48, 96, 93]
 directory = "hud"
 windows = "windows"
 inventory = "inventory"
+window_icons = "window-icons"
 font = "menu/eczar.ttf"
 
 [lava]

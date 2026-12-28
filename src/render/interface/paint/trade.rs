@@ -83,13 +83,38 @@ impl Desk<'_> {
         self.maritime_text(&text, win.rect(16, 223, 220, 20), 1);
     }
     fn cargo_icon(&mut self, item: StockItem, at: Point) {
-        let art = &self.ui.art;
-        let slot = match item {
-            StockItem::Ware(m) => art.wares[m as usize],
-            StockItem::Worker(j) => art.jobs.iter().find(|&&(k, _)| k == j as usize).unwrap().1,
-        };
-        self.slot(slot, at);
+        if self.window_icons() {
+            self.stock_icon(item, at);
+            return;
+        }
+        self.installed_stock(item, at);
     }
+
+    fn trade_symbol(
+        &mut self,
+        ctl: Control,
+        ship: Option<usize>,
+        r: Rect,
+        down: bool,
+        enabled: bool,
+    ) -> bool {
+        if !self.window_icons() {
+            return false;
+        }
+        match (ctl, ship) {
+            (Control::Adjust(up), _) => self.step_symbol(up, r, down),
+            (Control::Details(next) | Control::Scroll(_, next) | Control::Partner(next), _) => {
+                self.arrow_symbol(next, r, down)
+            }
+            (Control::Ship(j), Some(i)) => self.arrow_symbol(j > i, r, down),
+            _ => return false,
+        }
+        if !enabled {
+            self.tint(r, &self.gfx.panel_shade);
+        }
+        true
+    }
+
     fn cargo_strip(&mut self, r: Rect, items: impl Iterator<Item = (StockItem, u8, bool)>) {
         let mut x = r.0;
         for (item, n, out) in items {
@@ -429,6 +454,9 @@ impl Desk<'_> {
                     return;
                 }
                 _ => {}
+            }
+            if self.trade_symbol(ctl, None, r, down, enabled) {
+                return;
             }
             let dynamic;
             let text: &[u8] = match ctl {

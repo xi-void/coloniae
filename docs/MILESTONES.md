@@ -383,6 +383,7 @@ remaining dependencies. Numbered historical reports keep their original scope.
 | M017.5a · Cozy Sakura HUD | [Shared frame, controls, glove and clock](M017_5A_SAKURA_HUD.md) passed visual review. |
 | M017.5b · Cozy in-game windows | [Sakura skin, Post controls and captured scrolling](M017_5B_SAKURA_WINDOWS.md). Ready for manual review. Road and wait hands, content artwork and national variations remain separate. |
 | M017.5c · Cozy inventory and illustrations | [Stock pictures, launcher glove and building placement](M017_5C_COZY_INVENTORY.md). Ready for manual review. Installed national buildings and contextual hands remain in use. |
+| M017.5c.1 · Cozy window icons | [Game menu, charts, settings and depot controls](M017_5C_1_WINDOW_ICONS.md). Manual review pending. Portraits remain separate. |
 | M017.6 · Cozy main menu and living background | [Native launcher, scene format and X270 checks](M017_6_COZY_MENU.md). Opt-in review build. Manual visual acceptance pending. Earlier environmental, interface and AI checks remain open. |
 | M017.7 · Cozy setup and save browsers | [Four native screens and settlement previews](M017_7_COZY_BROWSERS.md). Includes failed launch recovery and checks for changed slots. Individual chapter art and community campaign execution remain open. |
 
