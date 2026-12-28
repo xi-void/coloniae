@@ -36,13 +36,25 @@ impl Skin {
     // Apply later draws only where they intersect a queued picture.
     // A front window's disabled button can overlap part of a lower icon.
     fn overlay(&self, r: Rect, effect: Overlay) {
-        for d in self.details.borrow_mut().iter_mut() {
+        self.details.borrow_mut().retain_mut(|d| {
             let (x, y) = d.at;
-            let h = d.image.pixels.len() / d.image.w;
-            if x < r.0 + r.2 && y < r.1 + r.3 && x + d.image.w as i32 > r.0 && y + h as i32 > r.1 {
+            let right = x + d.image.w as i32;
+            let bottom = y + (d.image.pixels.len() / d.image.w) as i32;
+            // An opaque shell hides the whole picture, including prior
+            // tints. Drop it before finish allocates a scratch bitmap.
+            if matches!(effect, Overlay::Cover)
+                && x >= r.0
+                && y >= r.1
+                && right <= r.0 + r.2
+                && bottom <= r.1 + r.3
+            {
+                return false;
+            }
+            if x < r.0 + r.2 && y < r.1 + r.3 && right > r.0 && bottom > r.1 {
                 d.overlays.push((r, effect));
             }
-        }
+            true
+        });
     }
 
     pub(super) fn tint(&self, area: Rect, tint: [u8; 4]) {
@@ -574,11 +586,16 @@ fn queued_icons_clip_tints_and_preserve_their_order() {
         overlays: vec![],
         dim: false,
     };
+    // Covering the entire picture discards even its queued effects.
+    let muted = [3, 14, 39, 116];
+    skin.details.borrow_mut().push(row(0));
+    skin.tint(Rect(1, 0, 2, 1), muted);
+    skin.overlay(Rect(1, 0, 5, 1), Overlay::Cover);
+    assert!(skin.details.borrow().is_empty());
     // A window covers the left half of a lower icon. Its disabled
     // control must leave the visible part of that icon untouched.
     skin.details.borrow_mut().push(row(0));
     skin.overlay(Rect(0, 0, 4, 2), Overlay::Cover);
-    let muted = [3, 14, 39, 116];
     skin.tint(Rect(1, 0, 2, 1), muted);
     // Hover followed by shading on a subset of a trade row.
     skin.details.borrow_mut().push(row(1));

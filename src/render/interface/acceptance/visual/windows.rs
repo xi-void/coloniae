@@ -86,6 +86,25 @@ fn review_windows(review_set: Review) {
             ui.set_rate(1);
             let mut review = |ui: &Interface, camera: Camera, name: &str| {
                 let rgb = scene.draw_play(camera, 0, &run, &flags, &workers, ui);
+                if profile == "cozy" && matches!(review_set, Review::Icons) {
+                    if let Some(win) = ui.desktop.front().filter(|w| w.view == View::Goods) {
+                        // Caption outlines used to overwrite the top border.
+                        // Check the final pixels after scaled text is composited.
+                        for row in 0..win.group().rows().len() {
+                            let bar = win.bar(row);
+                            let edge = bar.offset(1, 0, bar.2 - 2, 1);
+                            let Rect(x, y, w, h) = ui.layout.physical(edge);
+                            for line in y..y + h {
+                                let start = (line * size.w + x) as usize;
+                                let strip = &rgb[start..start + w as usize];
+                                assert!(
+                                    strip.iter().all(|&p| p == strip[0]),
+                                    "{lang:?} {name} row {row}"
+                                );
+                            }
+                        }
+                    }
+                }
                 capture(lang, size, &format!("{profile}-{name}"), rgb);
                 eprintln!(
                     "{profile} {size:?} {name} {:08x}",
@@ -823,11 +842,17 @@ fn icon_windows(
             (Action::Page(Page::Reserve), "reserve"),
         ] {
             let menu = ui.menu().unwrap();
-            let Some(b) = menu.buttons.iter().find(|b| b.action == action) else {
-                break;
-            };
+            let button = menu.buttons.iter().find(|b| b.action == action);
+            if action == Action::Page(Page::Reserve) && site != l.depot().position {
+                assert!(button.is_none(), "{name} has a reserve page");
+                continue;
+            }
+            let b = button.unwrap_or_else(|| panic!("{name} missing {suffix} control"));
             click(ui, run, &mut cam, flags, menu.absolute(b.rect).center());
             assert!(ui.menu().unwrap().mode == Policy::Stop);
+            if let Action::Page(page) = action {
+                assert!(ui.menu().unwrap().page == page, "{name} {suffix}");
+            }
             draw(ui, &format!("{name}-{suffix}"));
         }
         assert!(ui.dismiss());

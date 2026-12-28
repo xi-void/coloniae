@@ -187,3 +187,57 @@ The final 1920 × 1080 walkthrough opened the English Game menu above
 Harbor 8,36 during expedition preparation, disabled both audio settings
 and dismissed the overlapping menu. The ship button remained dim and
 unavailable. The release returned to the launcher and exited normally.
+
+## Final review · 28 December 2026
+
+The working tree was clean at published commit `f6f89dc`. Review covered
+its 26 paths against `93e37d4`, including tests, reports and the three
+PNGs. All three still matched the supplied archive byte for byte.
+This follow-up introduces no new art. The provenance restriction stands.
+
+* **Low · redundant work.** A fully covered picture still reached
+  `Skin::finish`, which cloned its pixels, cleared them and drew a
+  transparent result. An opaque cover now removes that entry from the
+  queue. Partial covers and tints retain paint order. The compositor
+  regression checks removal after a queued tint and the existing partial
+  overlap cases.
+* **Low · missing assertions.** The depot walkthrough could stop early
+  if a required button disappeared. It now requires Stop and the workers
+  page, checks the selected page and requires reserves only at HQ. The
+  icon matrix also tests every distribution gauge's top edge after
+  compositing scaled captions in both languages.
+
+**Observed native behavior.** With private X11, state and save copies,
+the release loaded Roman IV at tick 112386 through the 640 × 480 Cozy
+launcher. The walkthrough changed food and tool priorities, switched
+distribution tabs, opened Military, selected Stop and cycled HQ pages.
+End Game returned to the launcher. At 1920 × 1080 the release opened
+Harbor 8,36, selected Stop and the workers page and began an expedition.
+After covering the controls with Game menu, switching from English to
+German and dismissing the menu, the ship action remained dim. This run
+exited normally. Physical display acceptance remains open.
+
+In an isolated pack, omitting `window_icons` kept the older pack usable.
+A missing inventory dependency and a 1× file substituted at 2× each
+failed with the expected error. The Gold inventory ignored the malformed
+optional pack.
+
+The final release inventory reported three window sheets for each of
+three landscapes, all marked Unverified. Repeat the frame command
+above with `visual_sakura_windows visual_sakura_inventory` appended.
+The combined review build matched the `f6f89dc` SHA-256 baseline for
+**420 of 420 frames** (198 Gold, 222 Cozy). The two icon checks also
+passed without the developed save. All 24 focused visual checks passed.
+The 100,000-tick profile comparisons retained the three save CRC32s
+reported above.
+
+The display benchmarks ran on isolated 1920 × 1080 Xvfb. Automatic
+selection fell back to MIT-SHM because that server lacks DRI3, so the
+first GL-only assertion failed. Explicit software OpenGL passed all
+readbacks at 533 × 333, 971 × 797 and 1920 × 1080. This leaves hardware
+presentation unverified.
+
+```sh
+S2_PRESENT=gl LIBGL_ALWAYS_SOFTWARE=true LP_NUM_THREADS=1 S2_GL_VERIFY=1 S2_TIMING=1 \
+  cargo test --release --locked --lib gl_pixels -- --ignored --nocapture
+```
