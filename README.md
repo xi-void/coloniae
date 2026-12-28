@@ -897,6 +897,8 @@ as below, run the focused profile checks using
 For the test-only AI tournament, offline graphical observer, CSV definitions
 and checkpoint comparisons, see [M016.1 benchmarks](docs/M016_1_AI_BENCHMARKS.md).
 The [investigation](docs/M016_1_AI_COMPARISON.md) links all four audits.
+The [campaign CPU barrier checks](docs/CAMPAIGN_BARRIERS.md) compare
+Roman X placement and continuation against the pre-correction build.
 
 Run the standard checks and the headless clock benchmark from the repository root.
 

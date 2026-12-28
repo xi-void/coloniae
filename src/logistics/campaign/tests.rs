@@ -244,14 +244,17 @@ fn coastal_map<const N: usize>(
             .to_vec(),
         ..Default::default()
     };
-    let stock = GoldStart {
+    let (mut n, mut l, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();
+    test(&mut n, &mut l, &mut c)
+}
+
+fn fixture_stock() -> GoldStart {
+    GoldStart {
         priorities: Priorities::new([10; 12], [70; 32], [0; 31]),
         scripts: crate::assets::Scripts::fixture().into(),
         inventory: Inventory::default(),
         speeds: [[8; 4], [16; 4], [20; 4]],
-    };
-    let (mut n, mut l, mut c) = Campaign::start(&mut world, &rules, spec, stock).unwrap();
-    test(&mut n, &mut l, &mut c)
+    }
 }
 
 #[test]
@@ -597,6 +600,7 @@ fn mail_enemy_spread_reports_real_human_loss_once() {
     })
 }
 
+mod barriers;
 mod seafaring;
 
 #[test]

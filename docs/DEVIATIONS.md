@@ -734,3 +734,18 @@ food, tools and arms from individual materials. Cozy raises distribution
 row captions by four logical pixels. These changes leave the installed
 Gold layout and all input rectangles in place. The [handler evidence](ARCHAEOLOGY.md#m0175c1--window-actions-and-pictures)
 and matched native checks cover this boundary.
+
+## Campaign computer strategy
+
+**Intentional engineering deviation.** The independent controller can
+outperform Gold within the [mission rules](ARCHITECTURE.md#campaign-rules-and-computer-strategy).
+Do not imitate poor decisions or compensate for better play. Judge scripted
+pacing by action legality and event conditions. Exact territorial and
+combat outcomes may differ.
+
+The [barrier correction](CAMPAIGN_BARRIERS.md) removes the old hex and
+civilian exclusions. Gold's AI checked the ground request. Native placement
+also checks at commit to protect other planning paths. Squared integer
+comparisons preserve the strict result on Gold maps and avoid floating
+point and intermediate overflow. The legacy reader honors the active
+Gold records without imposing a ten-barrier limit on native scenarios.

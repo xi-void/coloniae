@@ -2599,3 +2599,58 @@ use the same installation as M017.5c.
 the gauge border. The same small face lifted four logical pixels clears
 it in both languages. This is a Cozy adjustment. No new DOSBox comparison
 was made for the artwork.
+
+## Campaign CPU barriers · 28 December 2026
+
+**Verified original behavior.** Paths below refer to the reconstructed
+German sources. The installed German Gold executable has SHA-256
+`9af818e837b1b34db72fe2e055e54f111a5258465d347915835488ad73051392`.
+Executable locations here are file offsets.
+
+* `game/setupmenu.cpp:668,697,726–733` clears the records on a new start.
+  Campaign settings load before the map commands in
+  `game/main.cpp:300–306`. `game/missions.cpp:166–200,591–606`,
+  `game/script.cpp:354–378` and `include/cntrl.hpp:19,86–90,121`
+  establish the order, width and vacancy test. Each declaration writes
+  unsigned 16-bit radius, column and row into the first of ten slots
+  with radius zero. A zero leaves that slot reusable. Excess commands
+  have no effect. Compare `S2.EXE` at `0xa8706–0xa873c`.
+  The records are global. They have no owner, alliance mask, event
+  switch or expiry. `game/gamefile.cpp:670–686` saves and loads them as
+  part of the control block.
+* `game/mapquery.cpp:292–304` tests the union of active records.
+  `game/cursor.cpp:68–85,473–489` normalizes the candidate once.
+  `CURSOR::Distance` at lines 263–274 subtracts the stored coordinates
+  directly, squares the absolute integer deltas and returns the square
+  root as an unsigned short. Rows and columns have equal weight.
+  Stagger, height, projection and shorter paths across either seam
+  play no part. The executable squares 32-bit deltas at `0xa6070`,
+  takes the square root at `0x118a03` and truncates toward zero
+  (rounding control at `0x118a0c`, rounding at `0x118a1d`).
+  `InBarrier` at `0xed31c` skips inactive records and continues on
+  unsigned greater **or equal** at `0xed368`. For valid map inputs this
+  gives exactly `dx² + dy² < radius²`. A point at (6,8) relative to a
+  radius-ten center is permitted. A point at (7,7) is inside.
+* The sole call found is `HOUSE_GROUND_REQUEST_NOTE::CanBuild` in
+  `game/houseground.cpp:52–70,233–255`. It checks an AI building node
+  after ownership and military proximity, before testing the southeast
+  flag. Group 3 gates the call at `0xeece9` and `0xeed11`.
+  `game/gametabs.cpp:265–276` and the installed building records
+  at `0x1cb60c` identify types 25–28, Barracks, Guardhouse, Watchtower
+  and Fortress. There is no corresponding veto for civilian sites,
+  lookouts, catapults, human orders, roads, movement, supply or combat.
+  Scripted houses go directly through `game/missions.cpp:213–220`.
+  See also the ordinary construction path at `game/trans.cpp:702–746`.
+
+**Observed original behavior.** DOSBox Staging 0.83.0 ran a disposable
+German installation. New Roman X and VI starts and a fresh-process
+reload and resave of X produced 578-byte control files. Reading ten
+little-endian triples at byte `0xad` matched both X declarations before
+and after reload and exactly the first ten of eleven in VI.
+
+**Unresolved uncertainty.** The DOS saves verify activation and lifetime.
+Individual AI rejections at boundary nodes were established from source
+and executable inspection. No live DOS trace of those decisions or
+claim about overflow in malformed third-party scripts is intended.
+See the [native comparison](CAMPAIGN_BARRIERS.md) and
+[RttR differences](RTTR_COMPARISON.md#campaign-cpu-barriers).

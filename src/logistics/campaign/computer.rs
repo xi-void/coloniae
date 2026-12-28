@@ -84,7 +84,8 @@ impl Planner {
         );
         centers.reverse();
         let military = kind.garrison() > 0;
-        // Score a local frontier, respecting directional alliances and barriers.
+        // Score legal sites against the directed alliance row. The scenario
+        // constraints belong to plan_site and its placement recheck.
         let goals: Vec<_> = spec
             .actors
             .iter()
@@ -100,13 +101,6 @@ impl Planner {
             #[cfg(test)]
             if let Some(a) = &mut audit {
                 a.nodes += 1;
-            }
-            if spec
-                .barriers
-                .iter()
-                .any(|&(p, r)| distance(w, n, p) <= i32::from(r))
-            {
-                continue;
             }
             let Ok((_, to, _)) = l.plan_site(net, owner, n, kind) else {
                 continue;

@@ -391,6 +391,12 @@ remaining dependencies. Numbered historical reports keep their original scope.
 
 ### M016 · AI development, economic planning and expansion
 
+**Scenario authority applies at every stage.** Keep scripted constraints
+and pacing in the [shared simulation checks](ARCHITECTURE.md#campaign-rules-and-computer-strategy).
+The native AI can play more effectively within them. The
+[Gold CPU barrier correction](CAMPAIGN_BARRIERS.md) is a narrow exception
+to the AI pause. M016.2–M016.9 remain deferred.
+
 **Permanent rule for all stages.** A computer never leaves a team or
 attacks an outgoing ally with conventional forces. Only explicit human
 action under the scenario's rules may dissolve an alliance. M015 fire

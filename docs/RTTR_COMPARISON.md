@@ -208,3 +208,30 @@ apply to `src/logic/map_objects/bob.cc:707–742` at the same revision.
 Render-time interpolation avoids display-rate dependence. Native play
 retains Gold's destination-relative step, elevation rounding and sprite
 phase, reusing the existing walker projection. No external code was used.
+
+## Campaign CPU barriers
+
+**Secondary-reference behavior.** The local revisions and license
+observations [above](#scope-and-provenance) apply. In s25client
+`ae98f3f4`, paths below are relative to `libs/s25main/`.
+`lua/LuaWorld.cpp:101–104` delegates to `world/GameWorldBase.cpp:724–732`.
+The set includes the center and complete rings through the requested
+radius. `world/MapBase.h:83–86,118–165` and `world/MapBase.cpp:32–84`
+use staggered, wrapping neighbors. The result is an inclusive hexagon.
+
+[Merri's distance reference](https://v5.settlers2.net/reference/concepts/distance/)
+correctly distinguishes this geometry and the Borderland resource check
+from Gold. There is an important consequence for actual construction.
+`ai/aijh/AIResourceMap.cpp:97–100` filters Borderland scores, and
+`AIPlayerJH.cpp:958–963` in that directory uses this resource for the
+four military types. It can therefore influence military selection.
+`Jobs.cpp:95–153` also supports a supplied position without a search,
+including the Lua route in `AIPlayerJH.cpp:2109–2128`. A scoring filter
+alone cannot enforce an invariant on every placement.
+
+In `data/RTTR/campaigns/roman/`, `MISS209.lua:153–176` reinstates the two
+zones on start and restore. `MISS205.lua:192–202` specifies all eleven
+VI records. Gold activates ten. The libsiedler2 checkout at `62d848df`
+has no equivalent AI check. No code, team conventions or campaign
+changes were imported. See the [German evidence](ARCHAEOLOGY.md#campaign-cpu-barriers--28-december-2026)
+and [native rule](CAMPAIGN_BARRIERS.md).

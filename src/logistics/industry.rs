@@ -358,6 +358,11 @@ impl Logistics {
         }
         let world = net.base.world;
         let n = world.wrap(at);
+        // Check the house, not its southeast flag. Both speculative sites
+        // and actual placement pass here, regardless of the planner.
+        if kind.garrison() > 0 && self.computer_barriers.iter().any(|b| b.contains(n)) {
+            return Err(SiteError::InvalidSite);
+        }
         let gate = world.neighbour(n, Direction::SouthEast);
         if player != self.depot.owner
             || [n, gate]

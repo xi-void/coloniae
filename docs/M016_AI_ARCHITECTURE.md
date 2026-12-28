@@ -9,6 +9,15 @@ shipping, renderer and saves. Extend the controller in small steps.
 
 ## Boundaries that apply in every milestone
 
+* **Permanent scenario rule.** Preserve authored starts, events, pacing
+  and constraints in the [simulation validators](ARCHITECTURE.md#campaign-rules-and-computer-strategy).
+  Check them in every plan and again when applying any action, including
+  retries and restored orders. Use [CPU barriers](CAMPAIGN_BARRIERS.md)
+  as the construction regression. Free Play uses its own scenario.
+  Improve economy, infrastructure, logistics, military production and
+  expansion within those limits. Stronger opposition is welcome. Never
+  add handicaps, waste, bonuses or difficulty compensation to match
+  historical AI choices, territory, speed or combat outcomes.
 * **Permanent diplomacy rule.** Only explicit, successful, scenario-legal
   human action may end an established alliance. Never let a computer leave
   a team, clear another player's links, change a treaty or target an ally

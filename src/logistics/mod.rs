@@ -212,6 +212,9 @@ pub struct Logistics {
     pub(crate) works: Works,
     #[serde(skip)]
     disabled: u32,
+    // Shared immutable scenario input, rebound from the verified base on load.
+    #[serde(skip)]
+    computer_barriers: std::sync::Arc<[crate::assets::mission::ComputerBarrier]>,
     #[serde(skip)]
     contest: bool,
     #[serde(skip)]
@@ -302,6 +305,7 @@ impl Logistics {
                 local_posts: Default::default(),
                 history: History::default(),
                 disabled: 0,
+                computer_barriers: Default::default(),
                 contest: false,
                 shipyards: Default::default(),
                 yard_events: Vec::new(),

@@ -285,6 +285,11 @@ impl Campaign {
                     failures += 1
                 }
             }
+            // SET_HOUSE is scenario setup. Bind restrictions only after
+            // those orders, before any autonomous construction can run.
+            if i != 0 {
+                l.computer_barriers = spec.barriers.clone();
+            }
             l.disabled = !spec.enabled;
             l.contest = true;
             teams.push((net, l));

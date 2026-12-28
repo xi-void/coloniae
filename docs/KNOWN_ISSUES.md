@@ -110,6 +110,17 @@ does not establish an error in native palette conversion.
 
 ## M016.1 · Computer economies and combat
 
+The [barrier correction](CAMPAIGN_BARRIERS.md) supersedes the M016.1
+audit's description of an inclusive hex filter on every project. Saved
+sites remain in place. Subsequent choices can diverge from old runs.
+Direct DOS observation of individual site rejections and a full Roman X
+playthrough remain open.
+
+In the [Roman X comparison](CAMPAIGN_BARRIERS.md#observed-native-expansion),
+the existing planner selected a legal quarry with no stone in range.
+Player 1 ran out of starting stone. Resource-aware site selection
+remains deferred with M016. It must preserve the scenario restrictions.
+
 The [current controller](M016_1_CURRENT_AI_AUDIT.md) can repeatedly
 attempt the same impossible project. It does not plan surveys, mines,
 weapons, new warehouses or maritime development. Recruitment from initial

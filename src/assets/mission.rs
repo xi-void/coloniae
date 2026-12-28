@@ -4,7 +4,24 @@ use crate::{
     logistics::{BuildingKind, Inventory},
     world::Node,
 };
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ComputerBarrier {
+    pub center: Node,
+    pub radius: u16,
+}
+
+impl ComputerBarrier {
+    /// Gold's InBarrier tests floor(sqrt(dx² + dy²)) < radius. Only the
+    /// building node is canonicalized. Neither row stagger nor seams enter
+    /// CURSOR::Distance. Widen before squaring the unsigned RTX arguments.
+    pub(crate) fn contains(self, site: Node) -> bool {
+        let dx = i64::from(site.x) - i64::from(self.center.x);
+        let dy = i64::from(site.y) - i64::from(self.center.y);
+        dx * dx + dy * dy < i64::from(self.radius).pow(2)
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Start {
@@ -49,7 +66,7 @@ pub struct Mission {
     pub bobs: u8,
     pub(crate) fingerprint: u32,
     pub(crate) actors: Vec<Start>,
-    pub(crate) barriers: Vec<(Node, u8)>,
+    pub(crate) barriers: Arc<[ComputerBarrier]>,
     pub(crate) animals: Vec<(Node, u8)>,
     pub(crate) enabled: u32,
     pub(crate) events: BTreeMap<u8, Event>,
@@ -212,6 +229,7 @@ impl Mission {
             ..Default::default()
         };
         let mut player = 0;
+        let mut barriers = Vec::new();
         for (line, raw) in data.split(|&v| v == 10).enumerate() {
             let raw = raw.split(|&v| matches!(v, b'#' | 26)).next().unwrap();
             let bad = || invalid(format!("invalid Gold mission command at line {}", line + 1));
@@ -268,7 +286,21 @@ impl Mission {
                 ("!GLOBAL_SET_COMPUTER_ALLIANCE", &[a, b]) => {
                     m.actors.get_mut(a as usize).ok_or_else(bad)?.allies |= mask(&[b], 7)? as u8
                 }
-                ("!GLOBAL_SET_COMPUTER_BARRIER", &[r, x, y]) => m.barriers.push((at(x, y), ix(r)?)),
+                ("!GLOBAL_SET_COMPUTER_BARRIER", &[r, x, y]) => {
+                    // LoadMission fills the first vacant slot. Roman VI
+                    // declares eleven. This is specific to the Gold reader.
+                    const GOLD_BARRIER_SLOTS: usize = 10;
+                    let radius = u16::try_from(r).map_err(|_| bad())?;
+                    if x < 0 || y < 0 {
+                        return Err(bad());
+                    }
+                    if radius != 0 && barriers.len() < GOLD_BARRIER_SLOTS {
+                        barriers.push(ComputerBarrier {
+                            center: at(x, y),
+                            radius,
+                        });
+                    }
+                }
                 ("!SET_ACT_PLAYER", &[p]) if (p as usize) < total => player = p as usize,
                 ("!SET_HOUSE", &[24, x, y]) => {
                     if participant.hq.replace(at(x, y)).is_some() {
@@ -362,6 +394,7 @@ impl Mission {
                 _ => return Err(bad()),
             }
         }
+        m.barriers = barriers.into();
         if m.map == 0
             || m.actors.iter().any(|p| p.hq.is_none())
             || m.active.iter().any(|id| !m.events.contains_key(id))
@@ -383,6 +416,27 @@ impl Mission {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gold_computer_barriers_fill_vacant_slots_in_script_order() {
+        let mut script = String::from("!GLOBAL_SET_MAP 200\n!SET_HOUSE 24 4 8\n");
+        for x in 0..=11 {
+            let radius = if x == 0 { 0 } else { 300 };
+            script.push_str(&format!("!GLOBAL_SET_COMPUTER_BARRIER {radius} {x} 7\n"));
+        }
+        let m = Mission::parse(1, script.as_bytes()).unwrap();
+        assert_eq!(m.barriers.len(), 10);
+        for (x, b) in (1..=10).zip(m.barriers.iter()) {
+            assert_eq!(b.center, Node { x, y: 7 });
+            assert_eq!(b.radius, 300);
+        }
+        assert!(!ComputerBarrier {
+            center: Node { x: 65535, y: 65535 },
+            radius: 65535
+        }
+        .contains(Node { x: 0, y: 0 }));
+    }
+
     #[test]
     fn bounded_script_accepts_comments_but_rejects_bad_ids_and_broken_edges() {
         let parse = |extra: &str| {
@@ -406,6 +460,9 @@ mod tests {
             "!MET_ADD_AS_ACT_EVENT 2",
             "!MET_DIRECT_EVENT 1 4 0 0",
             "!SET_ACT_PLAYER 4",
+            "!GLOBAL_SET_COMPUTER_BARRIER -1 4 8",
+            "!GLOBAL_SET_COMPUTER_BARRIER 10 -1 8",
+            "!GLOBAL_SET_COMPUTER_BARRIER 65536 4 8",
             "!MET_DIRECT_EVENT 1 255 0 0\n!MET_DIRECT_EVENT 1 255 1 0",
             "!SET_HOUSE 24 6 6",
         ] {

@@ -592,6 +592,32 @@ effects on input, visible poses and campaign transitions. `--silent` and headles
 need no audio device. See [the source map](M009_CAMPAIGN.md) for known
 limits, particularly independent resource overlays, orders and capture.
 
+### Campaign rules and computer strategy
+
+**Permanent M016 principle.** The scenario owns the starting conditions,
+scripted actions, event timing, permissions, directed alliances and site
+restrictions. The independent native AI chooses how to use the legal
+opportunities. It may improve production, logistics, infrastructure,
+military preparation and expansion. A harder campaign is an accepted
+consequence. Never add delays, inefficient decisions, free resources
+or compensating handicaps to reproduce Gold's performance. Preserve
+scripted pacing without requiring the same decisions, borders or battles.
+
+Enforce each restriction at the shared simulation operation that commits
+the action. Previews and speculative searches use the same test. A new
+planner, fallback, cached candidate or restored order must pass it again.
+Keep authored starting orders separate from autonomous work. Free Play
+inherits only the rules its own scenario supplies.
+
+For [computer barriers](CAMPAIGN_BARRIERS.md), the Gold reader resolves
+the active records. Once each rival's starting buildings are in place,
+its economy shares that immutable slice. The home economy has none.
+`Logistics::check_site_rules` checks the canonical military building
+node on both `plan_site` and `found_site`. The construction planner still
+scores legal candidates with ordinary wrapped hex distance. Rebind the
+slice from the validated scenario on load, without serializing a second
+copy or retroactively removing earlier buildings.
+
 ### M010 startup and session lifetime
 
 A bare invocation enters `startup::run`. Explicit CLI modes and a standalone
