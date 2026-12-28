@@ -385,6 +385,9 @@ remaining dependencies. Numbered historical reports keep their original scope.
 | M017.5c · Cozy inventory and illustrations | [Stock pictures, launcher glove and building placement](M017_5C_COZY_INVENTORY.md). Ready for manual review. Installed national buildings and contextual hands remain in use. |
 | M017.5c.1 · Cozy window icons | [Game menu, charts, settings and depot controls](M017_5C_1_WINDOW_ICONS.md). Manual review pending. Portraits remain separate. |
 | M017.5d · Cozy roads and construction | [Greenland surfaces, helpers, activity buttons and cursors](M017_5D_ROADS_AND_HELPERS.md). Manual review pending. M016.2–M016.9 remain paused. |
+| M017.5d.1 · Cozy production controls | [Workshop gears and stopped badge](M017_5D_1_PRODUCTION.md). Both states verified at 1×, 2× and 3×. The shipyard selector, coin delivery and depot policies remain separate. |
+| M017.5d.2 · Cozy building controls | [Shipyard order and coin delivery](M017_5D_2_E_CONTROLS_AND_TYPE.md). Reuses stock and window art. Manual check passed. |
+| M017.5e · Cozy typography | [Nunito Bold reading face](M017_5D_2_E_CONTROLS_AND_TYPE.md). Eczar headings, independent C and S overlays. Manual check passed. Dense map labels can overlap at 25% zoom. |
 | M017.6 · Cozy main menu and living background | [Native launcher, scene format and X270 checks](M017_6_COZY_MENU.md). Opt-in review build. Manual visual acceptance pending. Earlier environmental, interface and AI checks remain open. |
 | M017.7 · Cozy setup and save browsers | [Four native screens and settlement previews](M017_7_COZY_BROWSERS.md). Includes failed launch recovery and checks for changed slots. Individual chapter art and community campaign execution remain open. |
 

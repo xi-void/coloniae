@@ -102,6 +102,31 @@ the existing terrain cache handle edits, grade changes, zoom and pan.
 Only the opt-in Greenland pack supplies RGBA roads. Neither map picking
 nor the network reads a visual binding.
 
+### M017.5d.1 · Production controls
+
+The [workshop switch](M017_5D_1_PRODUCTION.md) reads
+`management().producing(flag)` when the menu refreshes. The shared
+picture key identifies the current state and retains the installed IO
+number. The release command requests the opposite state. The gauge reads
+productivity independently. The Cozy painter reuses the gear picture
+and, when stopped, the existing inventory badge. Both use the same
+logical press offset before scaling. No new pack binding is needed.
+
+### M017.5d.2 and M017.5e · Building controls and type
+
+The [shipyard and military pictures](M017_5D_2_E_CONTROLS_AND_TYPE.md)
+read the campaign order and delivery setting respectively. The shipyard
+keys retain their IO discriminants. The full military sprites have a
+separate fallback. Neither control reads the production rate or stock.
+
+The optional HUD reading face uses physical output pixels. Window text
+uses the existing detail queue so a later window can cover or dim it.
+The object pass paints building text into the world before the desktop.
+The live frame key includes language and UI scale while labels are on.
+The preferred scale sets the map type even when a tall window changes
+the temporary desktop size. Bounded caches retain rendered text across
+frames. The compositor clips the cached image to the map inset in place.
+
 ### M015.6 · World camera
 
 The [camera](M015_6_CAMERA_ZOOM.md) stores its center in sixths of a native

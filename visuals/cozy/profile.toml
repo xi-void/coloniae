@@ -9,6 +9,7 @@ inventory = "inventory"
 window_icons = "window-icons"
 construction = "construction"
 font = "menu/eczar.ttf"
+reading_font = "fonts/nunito-bold.ttf"
 
 [roads]
 greenland = "construction"

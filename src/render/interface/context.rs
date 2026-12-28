@@ -62,8 +62,12 @@ pub(super) enum Shared {
     Increase = 120,
     Decrease = 121,
     Expedition = 158,
+    ProductionEnabled = 178,
+    ProductionStopped = 179,
     Export = 193,
     Stop = 194,
+    ShipMode = 200,
+    BoatMode = 201,
     Apply = 205,
 }
 
@@ -660,7 +664,11 @@ impl Menu {
                     let ship = c.building_ships(n);
                     self.button(
                         Rect(x, h - 47, 48, 32),
-                        Icon::Io(if ship { 200 } else { 201 }),
+                        Icon::Shared(if ship {
+                            Shared::ShipMode
+                        } else {
+                            Shared::BoatMode
+                        }),
                         519,
                         Action::Stay(Command::Campaign(Order::Ships(n))),
                     );
@@ -669,7 +677,11 @@ impl Menu {
                 let on = l.management().producing(flag);
                 self.button(
                     Rect(x, h - 47, 32, 32),
-                    Icon::Io(if on { 178 } else { 179 }),
+                    Icon::Shared(if on {
+                        Shared::ProductionEnabled
+                    } else {
+                        Shared::ProductionStopped
+                    }),
                     545,
                     stay(Manage::Production(flag, !on)),
                 );
@@ -1592,6 +1604,12 @@ mod installed_buildings {
                 assert!(headless.checkpoint() == run.checkpoint());
                 ui.after_load();
                 open!(site);
+                let menu = ui.menu().unwrap();
+                let switch = menu.buttons.iter().find(|b| b.tip == 545).unwrap();
+                assert!(matches!(
+                    switch.icon,
+                    Icon::Shared(Shared::ProductionEnabled)
+                ));
                 let stop = Command::Manage(Manage::Production(f, false));
                 order!(act!(Action::Stay(stop)), stop.clone());
                 assert!(!run.logistics().unwrap().management().producing(f));
@@ -1754,6 +1772,12 @@ mod installed_buildings {
         }
         apply(&mut run, Command::Manage(Manage::Production(flag, false)));
         ui.input(&run, &mut c, &flags, None, false, false);
+        let menu = ui.menu().unwrap();
+        let switch = menu.buttons.iter().find(|b| b.tip == 545).unwrap();
+        assert!(matches!(
+            switch.icon,
+            Icon::Shared(Shared::ProductionStopped)
+        ));
         let resume = Command::Manage(Manage::Production(flag, true));
         let p = button(&ui, Action::Stay(resume.clone()));
         assert_eq!(
@@ -1891,6 +1915,8 @@ mod installed_buildings {
             assert_eq!(click(&mut ui, &run, &mut c, &flags, center), None);
             let menu = ui.menu().unwrap();
             assert_eq!(menu.title, HOUSE + kind as usize);
+            // This settlement has no Roman campaign ship orders.
+            assert!(!menu.buttons.iter().any(|b| b.tip == 519));
             if kind == Catapult {
                 assert_eq!(b.stock[Material::Stone as usize], 4);
                 assert!(!menu.buttons.iter().any(|button| button.tip == 545));
@@ -1958,6 +1984,25 @@ mod installed_buildings {
             }
             assert!(ui.menu().is_none());
             assert!(before == run.checkpoint());
+            if kind.garrison() > 0 {
+                let flag = run.logistics().unwrap().building_at(at).unwrap().flag;
+                for _ in 0..2 {
+                    assert_eq!(click(&mut ui, &run, &mut c, &flags, center), None);
+                    let on = run.logistics().unwrap().management().coins(flag);
+                    let menu = ui.menu().unwrap();
+                    let coin = menu.buttons.iter().find(|b| b.tip == 273).unwrap();
+                    assert!(matches!(coin.icon, Icon::Coin(value) if value == on));
+                    let target = menu.absolute(coin.rect).center();
+                    let cmd = Command::Manage(Manage::Coins(flag, !on));
+                    assert_eq!(
+                        click(&mut ui, &run, &mut c, &flags, target),
+                        Some(cmd.clone())
+                    );
+                    apply(&mut run, cmd);
+                    assert_eq!(run.logistics().unwrap().management().coins(flag), !on);
+                    assert!(ui.dismiss());
+                }
+            }
         }
         // Full frames include the corrected M015.5 stone border and corner figures.
         assert_eq!(

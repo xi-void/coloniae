@@ -746,6 +746,25 @@ supplied strips and patches, with a single blend on the triangle seam.
 The changes affect pixels only. The existing road permissions, promotion,
 travel, building access and saved state remain authoritative.
 
+## M017.5d.1 · Cozy production controls
+
+**Intentional engineering deviation.** [Cozy](M017_5D_1_PRODUCTION.md)
+retains the gears beneath a small upper-right cross when production
+stops. The installed stopped picture uses a large cross. Gold and packs
+without window icons retain the installed pictures. The existing native
+resume action for a stopped legacy catapult shares the stopped picture
+until the player resumes it. A running catapult has no switch.
+
+## M017.5d.2 and M017.5e · Cozy controls and typography
+
+**Intentional engineering deviation.** [Cozy](M017_5D_2_E_CONTROLS_AND_TYPE.md)
+shows a boat or ship for the selected order. A crossed coin shows
+disabled deliveries. Nunito Bold replaces selected bitmap text and
+uses an outlined, scale-dependent map layout with separate name and
+status rows. The three productivity bands retain their thresholds.
+These changes affect only presentation. Gold retains installed button
+pictures, glyphs, palette indices and baselines.
+
 ## Campaign computer strategy
 
 **Intentional engineering deviation.** The independent controller can

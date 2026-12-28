@@ -147,8 +147,23 @@ With inventory enabled, `window_icons = "window-icons"` adds the
 `window-2x.png` and `window-3x.png` at 192 × 144, 384 × 288 and
 576 × 432 respectively. Each sheet holds eight columns and six rows.
 Keep the centered glyph padding and the [cell order](../src/render/interface/paint/icons.rs).
-Omit this binding for the earlier window pictograms. A declared set
-must be complete.
+The [production control](M017_5D_1_PRODUCTION.md) shares window cell 22
+with the productivity metric. When stopped it also uses the Stop cross
+from inventory cell 62. The shipyard uses inventory cell 30 for a boat
+and window cell 15 for a ship. Coin delivery uses inventory cell 15,
+with the same cross when disabled. Omit `window_icons` for the installed
+controls and earlier pictograms. A declared set must be complete.
+
+With windows enabled, the optional
+`reading_font = "fonts/nunito-bold.ttf"` entry in `[hud]`
+selects the [reading face](M017_5D_2_E_CONTROLS_AND_TYPE.md) for Sakura
+windows and building labels. The existing `font` entry supplies the
+display face. Each path is relative to the pack and each file has a
+512 KiB limit. Omit `reading_font` for the previous type. A declared
+font must exist and parse. A HUD without windows keeps the installed
+glyphs and omits the unused reading face from the asset inventory.
+Keep the [Nunito licence](../visuals/cozy/fonts/OFL-Nunito.txt)
+with the supplied font.
 
 With windows enabled, `construction = "construction"` in `[hud]` selects
 [map controls and contextual hands](M017_5D_ROADS_AND_HELPERS.md). The

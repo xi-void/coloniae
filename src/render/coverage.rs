@@ -540,7 +540,10 @@ impl Catalog {
                         Role::Pointer | Role::Scroll => C::Cursors,
                         Role::Shell | Role::Face | Role::Amber | Role::Parchment => C::Interface,
                         r if r >= Role::Goods && r < Role::Text => C::Icons,
-                        Role::Text => C::Fonts,
+                        // Both caption and map text fall back to bitmap glyphs
+                        // without the window skin. Keep validating the file on load.
+                        Role::Reading if !hud.windows() => continue,
+                        Role::Text | Role::Reading => C::Fonts,
                         _ => C::Interface,
                     };
                     let id = a.external(category, format!("hud.{name}"), path, origin);
@@ -555,7 +558,7 @@ impl Catalog {
                 .as_ref()
                 .is_some_and(|h| h.window_icons(24).is_some());
             for (key, s) in &art.sprites {
-                if window_icons && *key == "iocon_012" {
+                if window_icons && matches!(*key, "iocon_012" | "iocon_300" | "iocon_301") {
                     continue;
                 }
                 if windows && *key == "iobob_00" {
@@ -585,7 +588,7 @@ impl Catalog {
                     && !matches!(*key,
                         0..=2 | 7 | 14 | 18 | 25 | 27 | 47 | 49..=52 | 58
                         | 67..=69 | 76..=78 | 90..=92 | 100 | 161..=170
-                        | 178 | 179 | 186..=189 | 195 | 200 | 201
+                        | 186..=189 | 195
                     )
                 {
                     continue;

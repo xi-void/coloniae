@@ -1769,7 +1769,7 @@ fn blit_art(
     dye: Option<u32>,
 ) {
     let id = dst.trace.as_ref().map_or(0, |t| t.sprite(art));
-    blit_level(dst, art, (x, y), dye, id, 255);
+    blit_level(dst, art, (x, y), dye, id, 255, 0);
 }
 
 // These are target percentages of the fully covered body, not additional
@@ -1794,7 +1794,7 @@ fn blit_marker(
         dst.ink.resize(dst.len(), 0);
     }
     let id = dst.trace.as_ref().map_or(0, |t| t.sprite(marker));
-    blit_level(dst, marker, at, None, id, opacity);
+    blit_level(dst, marker, at, None, id, opacity, 0);
 }
 
 fn blit_level(
@@ -1804,15 +1804,16 @@ fn blit_level(
     dye: Option<u32>,
     id: u32,
     opacity: u32,
+    inset: i32,
 ) {
     use crate::assets::visual::over;
     let [ax, ay] = art.anchor;
     let (left, top) = (x - ax, y - ay);
     let stride = dst.stride();
-    let x0 = left.max(0);
-    let x1 = (left + art.w as i32).min(dst.size.w);
-    let y0 = top.max(0);
-    let y1 = (top + (art.pixels.len() / art.w) as i32).min(dst.size.h);
+    let x0 = left.max(inset);
+    let x1 = (left + art.w as i32).min(dst.size.w - inset);
+    let y0 = top.max(inset);
+    let y1 = (top + (art.pixels.len() / art.w) as i32).min(dst.size.h - inset);
     if x0 >= x1 || y0 >= y1 {
         return;
     }

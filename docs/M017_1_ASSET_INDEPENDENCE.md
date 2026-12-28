@@ -18,6 +18,14 @@ Even a hypothetical pack with every current role filled would still
 need that adapter. The engine can build and run synthetic tests without
 commercial data.
 
+The [building controls and reading face](M017_5D_2_E_CONTROLS_AND_TYPE.md)
+reuse existing Cozy pictograms and add a licensed font. Complete packs
+draw shipyard mode, production and coin delivery without installed
+button pictures. The adapter still loads IO and RESOURCE. Building names,
+status messages, document text, artwork for individual buildings and
+the fixed-cell bitmap fonts still need the installation. These milestones
+leave the startup requirement and publishing settings in place.
+
 The four Greenland meadows come from [independent Rust brush
 work](../examples/greenland/meadows.rs). The supplied botanical close-up
 guided petal shapes, leaf sizes, color pairings and negative space. No

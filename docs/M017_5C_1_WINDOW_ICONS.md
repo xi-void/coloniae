@@ -56,6 +56,44 @@ cases and verifies that the cached picture stays unchanged.
 | HQ, warehouse and harbor | Export and Stop choose the mode. Apply Page toggles that policy on the current page. The small inventory marks and live totals use M017.5c. HQ reserves disable all three policy actions. Expedition stays conditional and dims during preparation. Rename remains a conditional text action. Info, Ledger, Demolish and M017.5b Go To follow the building menu. |
 | Other shared controls | Stock uses Ledger. Watch, other buildings and demolition share matching actions. Attack strength uses the shields. Attack counts and reserve steps use standalone signs. Trade and vessel selectors use the actual stock item, navigation arrows and amount controls. Post and Fleet keep the M017.5b pagers, filters, Go To, bin and anchor even when unavailable. |
 
+## M017.5d.1 · Workshop production
+
+The [production button](M017_5D_1_PRODUCTION.md) shows the current
+state even at 0%. Enabled workshops show the steel and brass gears from
+window cell 22. Stopped workshops add the red cross from inventory
+cell 62 in the upper right. Both layers move together on press.
+Clicking toggles production. Gold and packs without the window icons
+retain IO 178 for enabled and 179 for stopped.
+
+## M017.5d.2 · Shipyard and coin delivery
+
+The 48 × 32 selector follows the shipyard's current order. A rowboat
+uses the Boat ware and a sailing vessel uses the Expedition picture.
+Production remains a separate switch. The selector only appears where
+the current campaign permits it.
+
+The 32 × 32 military switch displays the Coin ware. A red cross in
+the upper right indicates that new deliveries are disabled. The setting
+is independent of the coins already stored or in transit.
+
+Both controls use existing artwork. Gold and profiles without window
+icons keep IO 200 (ship), IO 201 (boat), full 301 (coins enabled) and
+full 300 (coins disabled).
+
+## M017.5e · Reading type
+
+The optional HUD `reading_font` field selects the [reading face](M017_5D_2_E_CONTROLS_AND_TYPE.md).
+Cozy uses Nunito Bold for centered control captions, stock totals, workshop
+percentages and map labels. The [licence](../visuals/cozy/fonts/OFL-Nunito.txt)
+accompanies the font. Eczar remains the window title face.
+Older profiles can omit `reading_font` to keep the previous rendering.
+A declared font must load.
+
+At 1920 × 1080 with Auto selected and 100% zoom, map names target
+17 pixels and status uses 15 pixels. C and S keep separate rows.
+The cached glyph image includes the navy outline. Opening a tall window
+does not change those sizes. Gold keeps its original glyphs and baselines.
+
 ## Remaining installed draws
 
 These are deliberate retentions with the complete Cozy profile. The
@@ -69,11 +107,10 @@ moves to the new check mark.
 | Activity, construction and roads | IO 0, 1, 7, 18, 27 and 52 select action tabs. 49–51 and 58 distinguish construction sizes. 52 and 76 place flags or finish roads, 47 and 77 start land and water roads, 2 and 78 order the geologist and scout, 100 removes a flag, 14 removes a road and 92 cancels a draft. These are specific map actions. |
 | Display and Watch | 90 observes, 161 toggles house labels and 162 returns home. Watch uses 18, 25 and 91 for zoom, following and window size. No equivalent pictures are supplied for these modes. |
 | Map | 67–69 and 90 control ownership, buildings, roads and magnification. The map marker uses shape 23. These preserve layer and location cues. |
-| Attack and military buildings | 7 issues the attack and 186–189 choose count presets. Full sprites 300 and 301 switch coin delivery. These commands differ from adjusting a setting or choosing a warehouse policy. |
-| Workshops and shipyard | 178 and 179 show the production switch. 200 and 201 show shipyard mode. The audio and storage switches have other meanings. |
+| Attack | 7 issues the attack and 186–189 choose count presets. |
 | Building statistics, construction, workshops and Post | 170 marks campaign-locked buildings. Building choices and illustrations retain national house art and shadows. Post can also show the actual ship. |
 | Fleet | 163–168 set six headings, 169 orders landing and 195 recalls. Ordinary arrows would lose the hex directions. The portrait uses boat art. The closely spaced onboard manifest uses miniature carried wares and national worker figures. Selectable cargo uses inventory cells. |
-| Statistics, victory, diary and mission | Player portraits, team colours, alliance markings and identity lookup remain for separate review. Story art includes `cast_01` and `cast_14`. Localized labels, document glyphs, graph numerals and text-only options such as MIDI, CD and file controls retain their existing typography. |
+| Statistics, victory, diary and mission | Player portraits, team colours, alliance markings and identity lookup remain for separate review. Story art includes `cast_01` and `cast_14`. Localized strings still come from the installed text. Document glyphs, fixed-coordinate text, player strips and graph scales retain their existing typography. |
 
 Gold-only branches still draw the installed toolbar, menu art and
 launcher controls. The Cozy frame, toolbar, hand and existing special

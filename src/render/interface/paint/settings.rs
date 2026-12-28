@@ -543,6 +543,16 @@ impl Desk<'_> {
             Rect(x + 2, y + 2, w - 4, h - 4),
         );
     }
+    pub(super) fn productivity_bar(&mut self, r: Rect, value: u8) {
+        self.bar(r, value);
+        let text = format!("{value}%");
+        // The reading face centers actual ink in the gauge. SLIDER's
+        // bitmap baseline uses CANVAS::Center one logical pixel lower.
+        if !self.reading(text.as_bytes(), r, 11, skin::IVORY) {
+            self.label(text.as_bytes(), r.offset(0, 1, r.2, r.3), true);
+        }
+    }
+
     pub(super) fn bar(&mut self, r: Rect, v: u8) {
         let (width, color) = bar_fill(r.2, v);
         if self.skin().is_some() {
@@ -610,6 +620,38 @@ impl Desk<'_> {
     }
 
     pub(super) fn draw_caption(
+        &mut self,
+        text: &[u8],
+        r: Rect,
+        small: bool,
+        print: Option<(i32, i32, u8)>,
+        fixed: Option<u8>,
+        heading: Option<&crate::assets::Glyphs>,
+    ) {
+        // Explicit CANVAS coordinates and character cells keep their own metrics.
+        if print.is_none() && r.2 > 8 {
+            let px = if heading.is_some() {
+                15
+            } else if small {
+                11
+            } else {
+                12
+            };
+            let ink = match fixed.unwrap_or(1) {
+                3 | 19 | 26 => skin::INK,
+                98 => 0xffc7cddd,
+                136 | 137 => 0xffff9489,
+                45 => 0xff8ff1bc,
+                _ => skin::IVORY,
+            };
+            if self.reading(text, r, px, ink) {
+                return;
+            }
+        }
+        self.bitmap_caption(text, r, small, print, fixed, heading);
+    }
+
+    pub(super) fn bitmap_caption(
         &mut self,
         text: &[u8],
         r: Rect,

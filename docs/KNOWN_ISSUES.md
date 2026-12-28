@@ -5,7 +5,7 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
-## M017.5a–d · Sakura review
+## M017.5a–e · Sakura review
 
 Artwork provenance review for the [Sakura HUD](M017_5A_SAKURA_HUD.md),
 [windows](M017_5B_SAKURA_WINDOWS.md), [stock atlases](M017_5C_COZY_INVENTORY.md),
@@ -15,6 +15,13 @@ transitions, road junctions and helper contrast on a physical display.
 Winterland and Wasteland still use installed road surfaces. The harbor
 control cell is reserved. The real harbor choice uses national building
 art. Review disabled and selected controls at fractional interface scales.
+Check the [production cross](M017_5D_1_PRODUCTION.md) on a physical
+display at small interface sizes. The gears and badge reuse the existing
+window and inventory sheets under the same provenance review.
+Review the [shipyard selector, coin badge and reading face](M017_5D_2_E_CONTROLS_AND_TYPE.md)
+on a physical display. Very close building centers at low camera zoom
+can crowd both map rows. Nunito has its own OFL notice. The existing
+atlas review remains open.
 Several content icons, portraits, bitmap fonts and object
 previews still require the installed edition. National variations are
 outside this pass.

@@ -2675,3 +2675,46 @@ targets and flag placement. `POINTER::Create` and `POINTER::Event` in
 pressed, road and captured scrolling states. The [Cozy review](M017_5D_ROADS_AND_HELPERS.md)
 records the separate supplied anchors and RGBA presentation.
 These are source findings. No new DOS pixel comparison was made.
+
+## M017.5d.1 · Production switch
+
+**Verified original behavior.** In `game/bldwin.cpp:357–446`, the workshop
+branch places a 32 × 32 control at (90, 147) or (144, 147) after the
+campaign shipyard selector. It checks readiness and the first product
+slot, with a forester exception. The stopped flag selects IO 179 when
+set and IO 178 when clear. The gauge reads productivity separately.
+`include/gametext.hpp:253` assigns tip 545. The command handler at
+`game/bldwin.cpp:596–621` flips the flag and updates the picture.
+The shipyard mode has its own command and IO 200/201. Military buildings
+use IO 300/301 for coins. Store actions are separate controls.
+
+`game/controls.cpp:203–303,566–615` covers hover, capture, release,
+tip clearing and the centered icon draw. The one-pixel press translation
+of [Cozy pictures](M017_5D_1_PRODUCTION.md) belongs to the native skin.
+
+**Observed original behavior.** German Gold 1.51 under DOSBox Staging
+0.83.0, using a disposable Roman II copy, showed gears in the Schmiede
+at 0%. Clicking the control replaced them with a large red cross. A
+second click restored the gears. The gauge stayed at 0% throughout.
+This observation covers the state convention. The pixel comparisons
+use the native Gold renderer before and after the change.
+
+## M017.5d.2 and M017.5e · Building controls and type
+
+**Verified original behavior.** The ready-building branch in
+`game/bldwin.cpp:408–450` places the 48 × 32 campaign shipyard selector
+before the production button. IO 200 represents ships and 201 boats.
+A military post uses a single 32 × 32 switch. Its enabled and disabled
+pictures are full IO 301 and 300 respectively. The handler at
+`game/bldwin.cpp:596–621` changes the order independently and switches
+military delivery without consulting the visible coin count. The native
+[shipyard implementation](M013_SHIPYARD.md) and existing ware handling
+remain authoritative for the result of those commands.
+
+The [label audit](#building-names-status-and-depot-policies) traces
+`game/desktop.cpp:646–652`, `game/mapview.cpp:1203–1239` and
+`game/mapdraw.cpp:1203–1210`. A status row keeps its position when
+names are off. Unstaffed and stopped workshops precede the percentage.
+The three productivity bands begin at 0, 15 and 50 percent. The
+[Nunito sizes and colours](M017_5D_2_E_CONTROLS_AND_TYPE.md) belong
+to Cozy. This pass compares native Gold with the preceding native build.

@@ -11,6 +11,7 @@ use std::{collections::BTreeMap, fs::File};
 pub(super) struct Spec {
     directory: String,
     font: String,
+    reading_font: Option<String>,
     windows: Option<String>,
     inventory: Option<String>,
     window_icons: Option<String>,
@@ -68,6 +69,7 @@ pub(crate) enum Role {
     Window2,
     Window3,
     Text,
+    Reading,
     Activity(Control, usize),
 }
 
@@ -153,6 +155,7 @@ pub(crate) struct Art {
     spec: Spec,
     images: BTreeMap<Role, Image>,
     pub font: Font,
+    pub reading_font: Option<Font>,
     pub construction: Option<Construction>,
 }
 
@@ -182,12 +185,17 @@ impl Art {
             }
             images.insert(role, image);
         }
-        let bytes = read(root, &spec.font, 512 * 1024)?;
-        let font = Font::from_bytes(bytes, fontdue::FontSettings::default()).map_err(invalid)?;
+        let load_font = |path: &str| {
+            let bytes = read(root, path, 512 * 1024)?;
+            Font::from_bytes(bytes, fontdue::FontSettings::default()).map_err(invalid)
+        };
+        let font = load_font(&spec.font)?;
+        let reading_font = spec.reading_font.as_deref().map(load_font).transpose()?;
         Ok(Self {
             spec,
             images,
             font,
+            reading_font,
             construction,
         })
     }
@@ -210,5 +218,11 @@ impl Art {
             .sprites()
             .map(|(role, name, path, _, _)| (role, name, path, self.spec.origin))
             .chain([(Text, "text", self.spec.font.clone(), self.spec.origin)])
+            .chain(
+                self.spec
+                    .reading_font
+                    .iter()
+                    .map(|path| (Reading, "reading", path.clone(), self.spec.origin)),
+            )
     }
 }

@@ -529,6 +529,23 @@ fn visual_coverage_filters_are_reversible() {
             "{:?}",
             report.lines().find(|l| l.contains(",Missing,"))
         );
+        for id in [
+            "iocon_178",
+            "iocon_179",
+            "iocon_200",
+            "iocon_201",
+            "iocon_300.full",
+            "iocon_301.full",
+        ] {
+            assert_eq!(
+                report.contains(&format!(",{id},")),
+                visuals.profile() == VisualProfile::Gold
+            );
+        }
+        assert_eq!(
+            report.contains(",Fonts,hud.reading,fonts/nunito-bold.ttf,"),
+            visuals.profile() == VisualProfile::Cozy
+        );
         if visuals.profile() == VisualProfile::Cozy {
             for name in [
                 "corner-top-left",
@@ -945,6 +962,7 @@ fn visual_sakura_input() {
     assert!(run.checkpoint() == before);
 }
 
-mod windows;
-
 mod construction;
+mod production;
+mod reading;
+mod windows;

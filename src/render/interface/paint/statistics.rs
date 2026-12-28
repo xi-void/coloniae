@@ -58,6 +58,9 @@ impl Desk<'_> {
                     self.slot(2298, pos);
                     self.stock_icon(item, pos);
                     self.slot(2299, (pos.0, pos.1 + 18));
+                    if self.stock_count(number, pos.0, pos.1) {
+                        return;
+                    }
                     self.caption(
                         number.to_string().as_bytes(),
                         win.area,
@@ -95,12 +98,7 @@ impl Desk<'_> {
                 } else if visible {
                     let rate = run.logistics().unwrap().productivity_rates()[k];
                     let gauge = r.offset(33, 12, 70, 12);
-                    self.bar(gauge, rate);
-                    self.label(
-                        format!("{rate}%").as_bytes(),
-                        gauge.offset(0, 1, 70, 12),
-                        true,
-                    );
+                    self.productivity_bar(gauge, rate);
                 }
                 return;
             }
@@ -167,7 +165,10 @@ impl Desk<'_> {
             }
             let tag = r.offset(0, 46, 33, 12);
             self.swatch(tag, color(p));
-            self.label(if p == 0 { b"#1" } else { b"Comp" }, tag, true);
+            // The player strip uses indexed team colours. Preserve
+            // the contrasting bitmap edge on these tiny swatches.
+            let name: &[u8] = if p == 0 { b"#1" } else { b"Comp" };
+            self.bitmap_caption(name, tag, true, None, None, None);
         }
     }
 

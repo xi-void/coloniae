@@ -34,24 +34,39 @@ impl Interface {
         };
         let mut desk = Desk { dst, gfx, ui: self };
         if self.house_names {
-            desk.map_text(&self.art.labels[&(HOUSE + kind)], x, y - 24, YELLOW);
+            let name = &self.art.labels[&(HOUSE + kind)];
+            if !desk.world_label(name, (x, y), true, skin::IVORY) {
+                desk.map_text(name, x, y - 24, YELLOW);
+            }
         }
         if let Some(b) = building.filter(|_| self.house_status) {
-            desk.building_status(run, b, x, y - 16);
+            desk.building_status(run, b, x, y);
         }
     }
 }
 
 impl Desk<'_> {
+    fn status_line(&mut self, text: &[u8], x: i32, y: i32, color: u8) {
+        let rgba = match color {
+            RED => 0xffff9489,
+            5 => 0xffffbe60,
+            45 => 0xff8ff1bc,
+            _ => 0xffffd681,
+        };
+        if !self.world_label(text, (x, y), false, rgba) {
+            self.map_text(text, x, y - 16, color);
+        }
+    }
+
     fn building_status(&mut self, run: &Replay, b: &Building, x: i32, y: i32) {
         let l = run.logistics().unwrap();
         let labels = &self.ui.art.labels;
         if b.stage != Stage::Ready {
-            self.map_text(&labels[&549], x, y, YELLOW);
+            self.status_line(&labels[&549], x, y, YELLOW);
         } else if b.kind.store() {
             // An occupied store has no second line.
         } else if !b.staffed() {
-            self.map_text(&labels[&544], x, y, RED);
+            self.status_line(&labels[&544], x, y, RED);
         } else if b.kind.garrison() != 0 {
             let at = b.position;
             let extra = run
@@ -59,10 +74,10 @@ impl Desk<'_> {
                 .map_or_else(|| l.local_ranks(at), |c| c.ranks(at));
             let count = l.stationed(b, extra).iter().sum::<usize>();
             if let Some(text) = self.ui.art.garrisons.get(count) {
-                self.map_text(text, x, y, YELLOW);
+                self.status_line(text, x, y, YELLOW);
             }
         } else if !l.management().producing(b.flag) {
-            self.map_text(&labels[&546], x, y, RED);
+            self.status_line(&labels[&546], x, y, RED);
         } else if b.kind.shows_productivity() {
             let value = b.productivity;
             let mut line = [0; 6];
@@ -70,7 +85,7 @@ impl Desk<'_> {
             write!(tail, "({value}%)").expect("u8 fits three digits");
             let remaining = tail.len();
             let used = line.len() - remaining;
-            self.map_text(&line[..used], x, y, settings::productivity_color(value));
+            self.status_line(&line[..used], x, y, settings::productivity_color(value));
         }
     }
 

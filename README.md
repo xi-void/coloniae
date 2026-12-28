@@ -44,6 +44,13 @@ Look in the upper right of a slot for Stop and the lower right for Export.
 The [Cozy window icons](docs/M017_5C_1_WINDOW_ICONS.md) connect the
 goods in Merchandise to the current Transport order. In Tools and Military,
 the lower-right sign shows which way each button moves the setting.
+In a workshop, click the [gears](docs/M017_5D_1_PRODUCTION.md) to stop
+or resume production. A red cross in the upper right means production
+is stopped. Plain gears mean it is enabled, even at 0% productivity.
+In a Roman campaign shipyard, the [boat or sailing ship](docs/M017_5D_2_E_CONTROLS_AND_TYPE.md)
+shows the current order. At a military post, a crossed coin means new
+deliveries are off. Press **C** for building names and **S** for status.
+Cozy uses Nunito Bold for these lines and Eczar for window titles.
 
 Dismiss the opening diary to see the oaks west of the camp and the
 wildflowers above it. Look southeast for [Cozy Greenland granite](docs/M017_4B_GRANITE.md).
@@ -884,7 +891,9 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [roads and construction checks](docs/M017_5D_ROADS_AND_HELPERS.md),
+See the [building controls and typography checks](docs/M017_5D_2_E_CONTROLS_AND_TYPE.md),
+[production control comparisons](docs/M017_5D_1_PRODUCTION.md),
+[roads and construction checks](docs/M017_5D_ROADS_AND_HELPERS.md),
 [window icon comparisons](docs/M017_5C_1_WINDOW_ICONS.md),
 [inventory and cursor checks](docs/M017_5C_COZY_INVENTORY.md),
 [Cozy browser checks](docs/M017_7_COZY_BROWSERS.md), [Cozy launcher checks](docs/M017_6_COZY_MENU.md),
@@ -1061,6 +1070,8 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M017.5b](docs/M017_5B_SAKURA_WINDOWS.md) | Cozy in-game windows, Post actions and map scrolling |
 | [M017.5c](docs/M017_5C_COZY_INVENTORY.md) | Cozy stock, launcher glove and centered building illustrations |
 | [M017.5c.1](docs/M017_5C_1_WINDOW_ICONS.md) | Cozy actions, priority controls and statistical charts |
+| [M017.5d.1](docs/M017_5D_1_PRODUCTION.md) | Production gears and stop badge |
+| [M017.5d.2 and M017.5e](docs/M017_5D_2_E_CONTROLS_AND_TYPE.md) | Cozy shipyard and coin controls, Nunito Bold labels and quantities |
 | [M017.6](docs/M017_6_COZY_MENU.md) | Cozy main menu, scene format, Gold comparison and X270 measurements |
 | [M017.7](docs/M017_7_COZY_BROWSERS.md) | Campaigns, Free Play, Player Setup and Load Game |
 | [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |

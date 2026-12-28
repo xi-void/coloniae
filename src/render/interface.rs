@@ -175,6 +175,7 @@ pub(super) struct MapOverlays {
     aid: bool,
     names: bool,
     status: bool,
+    label_style: Option<(UiScale, crate::assets::Language)>,
     preview: bool,
     pub(super) omit_helper: Option<Node>,
 }
@@ -457,6 +458,8 @@ impl Interface {
             aid: self.aid,
             names: self.house_names,
             status: self.house_status,
+            label_style: (self.house_names || self.house_status)
+                .then(|| (self.ui_scale(), self.language())),
             preview,
             omit_helper,
         }

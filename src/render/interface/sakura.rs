@@ -18,8 +18,12 @@ struct Piece {
 }
 
 pub(super) fn draw(dst: &mut Surface, role: Role, image: &Level, at: Point) {
+    draw_inset(dst, role, image, at, 0);
+}
+
+pub(super) fn draw_inset(dst: &mut Surface, role: Role, image: &Level, at: Point, inset: i32) {
     let id = dst.trace.as_ref().map_or(0, |t| t.hud_source(role));
-    super::super::blit_level(dst, image, at, None, id, 255);
+    super::super::blit_level(dst, image, at, None, id, 255, inset);
 }
 
 fn height(l: &Level) -> i32 {

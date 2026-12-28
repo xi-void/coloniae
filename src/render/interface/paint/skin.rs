@@ -9,11 +9,15 @@ pub(super) const IVORY: u32 = 0xffffedbf;
 const GOLD: u32 = 0xffffcd64;
 pub(super) const INK: u32 = 0xff351603;
 
+mod reading;
+
 type Cache<K> = RefCell<BTreeMap<K, Rc<Level>>>;
 #[derive(Default)]
 pub(in crate::render::interface) struct Skin {
     images: Cache<(Role, i32, i32)>,
     labels: Cache<(String, i32, i32, u32)>,
+    reading: RefCell<reading::Lines>,
+    map_labels: RefCell<reading::Lines>,
     details: RefCell<Vec<Detail>>,
     cells: Cache<(Role, usize, usize, bool)>,
 }
@@ -153,13 +157,24 @@ fn slices(src: &Image, w: usize, h: usize, shell: bool) -> Level {
 }
 
 fn typeset(font: &fontdue::Font, text: &str, width: i32, px: i32, color: u32) -> Level {
+    raster_text(font, text, width, px, color, 0)
+}
+
+fn raster_text(
+    font: &fontdue::Font,
+    text: &str,
+    width: i32,
+    px: i32,
+    color: u32,
+    padding: i32,
+) -> Level {
     let measure = |px| {
         text.chars()
             .map(|ch| font.metrics(ch, px).advance_width)
             .sum::<f32>()
     };
     let px = px as f32;
-    let px = px * (width as f32 / measure(px).max(1.)).min(1.);
+    let px = px * ((width - padding).max(1) as f32 / measure(px).max(1.)).min(1.);
     let mut pen = 0_f32;
     let mut top = 0;
     let mut bottom = 0;

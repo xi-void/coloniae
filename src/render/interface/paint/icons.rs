@@ -3,7 +3,7 @@
 use super::super::{context::Shared, mail::PostAction, options::Control};
 use super::*;
 use crate::assets::visual::{construction::Control as Tool, hud::Role};
-use crate::logistics::{Job, Material, PriorityGroup, StockItem};
+use crate::logistics::{Job, Material, Policy, PriorityGroup, StockItem};
 
 // Supplied windows.json order. Cell 31 is the unused alternate victory.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -278,6 +278,28 @@ fn activity_picture(page: Page, icon: Icon, action: &Action) -> Option<Picture> 
     Some(Activity(tool))
 }
 
+fn shared_picture(shared: Shared) -> Picture {
+    match shared {
+        Shared::Go => Reuse(Role::Go),
+        Shared::Help => Window(Info),
+        Shared::Demolish => Window(Demolish),
+        Shared::Page => Window(Ledger),
+        Shared::Export => Window(ExportMode),
+        Shared::Stop => Window(StopMode),
+        Shared::Apply => Window(ApplyPage),
+        Shared::Expedition => Window(Expedition),
+        Shared::ProductionEnabled | Shared::ProductionStopped => Window(Productivity),
+        Shared::ShipMode => Window(Expedition),
+        Shared::BoatMode => ware(Material::Boat),
+        Shared::Confirm => Window(Confirm),
+        Shared::Cancel => Window(Cancel),
+        Shared::Decrease => Window(Minus),
+        Shared::Increase => Window(Plus),
+        Shared::Weak => Window(LowerRank),
+        Shared::Strong => Window(HigherRank),
+    }
+}
+
 impl Desk<'_> {
     pub(super) fn window_icons(&self) -> bool {
         self.skin().is_some()
@@ -377,23 +399,23 @@ impl Desk<'_> {
     }
 
     pub(super) fn shared_icon(&mut self, shared: Shared, r: Rect, down: bool) {
-        let picture = match shared {
-            Shared::Go => Reuse(Role::Go),
-            Shared::Help => Window(Info),
-            Shared::Demolish => Window(Demolish),
-            Shared::Page => Window(Ledger),
-            Shared::Export => Window(ExportMode),
-            Shared::Stop => Window(StopMode),
-            Shared::Apply => Window(ApplyPage),
-            Shared::Expedition => Window(Expedition),
-            Shared::Confirm => Window(Confirm),
-            Shared::Cancel => Window(Cancel),
-            Shared::Decrease => Window(Minus),
-            Shared::Increase => Window(Plus),
-            Shared::Weak => Window(LowerRank),
-            Shared::Strong => Window(HigherRank),
-        };
-        self.draw_picture(picture, None, r, down);
+        self.draw_picture(shared_picture(shared), None, r, down);
+        if shared == Shared::ProductionStopped {
+            self.stop_mark(r, down);
+        }
+    }
+
+    pub(super) fn coin_delivery_icon(&mut self, on: bool, r: Rect, down: bool) {
+        self.draw_picture(ware(Material::Coin), None, r, down);
+        if !on {
+            self.stop_mark(r, down);
+        }
+    }
+
+    // Only the mark is shared with inventory. Its policy is unrelated.
+    fn stop_mark(&mut self, r: Rect, down: bool) {
+        let (x, y) = r.center();
+        self.stock_badge(Policy::Stop, (x, y + i32::from(down)));
     }
 
     pub(super) fn step_symbol(&mut self, up: bool, r: Rect, down: bool) {
@@ -408,6 +430,19 @@ impl Desk<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shipyard_mode_and_production_have_independent_pictures() {
+        for (key, id, picture) in [
+            (Shared::ShipMode, 200, Window(Expedition)),
+            (Shared::BoatMode, 201, ware(Material::Boat)),
+            (Shared::ProductionEnabled, 178, Window(Productivity)),
+            (Shared::ProductionStopped, 179, Window(Productivity)),
+        ] {
+            assert_eq!(key as u8, id);
+            assert!(shared_picture(key) == picture);
+        }
+    }
 
     #[test]
     fn documents_and_audio_follow_the_control_and_host_state() {

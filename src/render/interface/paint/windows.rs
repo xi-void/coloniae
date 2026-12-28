@@ -72,7 +72,9 @@ impl<'a> Desk<'a> {
             } else {
                 [3, 14, 39, 116]
             };
-            if (self.window_icons() || self.ui.construction().is_some())
+            if (self.window_icons()
+                || self.ui.construction().is_some()
+                || self.reading_font().is_some())
                 && self.ui.size != self.ui.layout.world
             {
                 skin.tint(self.ui.layout.physical(Rect(x, y, w, h)), rgba);
@@ -358,6 +360,9 @@ impl<'a> Desk<'a> {
                         }
                     }
                     let value = values[key];
+                    if self.stock_count(u32::from(value), cx, cy) {
+                        continue;
+                    }
                     self.caption(
                         value.to_string().as_bytes(),
                         content,
@@ -447,10 +452,14 @@ impl<'a> Desk<'a> {
                 }
                 Icon::Coin(on) => {
                     self.bevel(r, 0, down, hover);
-                    self.sprite(
-                        &art.sprites[if on { "iocon_301" } else { "iocon_300" }],
-                        r.center(),
-                    );
+                    if self.window_icons() {
+                        self.coin_delivery_icon(on, r, down);
+                    } else {
+                        self.sprite(
+                            &art.sprites[if on { "iocon_301" } else { "iocon_300" }],
+                            r.center(),
+                        );
+                    }
                 }
                 Icon::Shared(key) => {
                     let selected = selected
@@ -624,13 +633,7 @@ impl<'a> Desk<'a> {
             return top;
         }
         let gauge = area.offset(59, 31, 106, 16);
-        self.bar(gauge, b.productivity);
-        // SLIDER uses CANVAS::Center at half the inner height (5 px).
-        self.label(
-            format!("{}%", b.productivity).as_bytes(),
-            gauge.offset(0, 1, 106, 16),
-            true,
-        );
+        self.productivity_bar(gauge, b.productivity);
         top
     }
 }
