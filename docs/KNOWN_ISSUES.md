@@ -118,8 +118,9 @@ playthrough remain open.
 
 In the [Roman X comparison](CAMPAIGN_BARRIERS.md#observed-native-expansion),
 the existing planner selected a legal quarry with no stone in range.
-Player 1 ran out of starting stone. Resource-aware site selection
-remains deferred with M016. It must preserve the scenario restrictions.
+Player 1 ran out of starting stone. This is a
+[mandatory M016.2 regression](MILESTONES.md#m0162--roman-x-quarry-placement)
+for resource-aware site selection. AI development remains paused.
 
 The [current controller](M016_1_CURRENT_AI_AUDIT.md) can repeatedly
 attempt the same impossible project. It does not plan surveys, mines,

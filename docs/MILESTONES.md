@@ -428,7 +428,7 @@ may supply a legitimate scenario start to isolate a later stage.
 
 | Stage and prerequisites | Separate exit test |
 |---|---|
-| M016.2 · Siting and expansion, after M017.5 | On each of the three seeds, the workable timber control must saw new boards by 25k. A blocked site must yield to a second feasible project. On a constrained pass fixture gain staffed usable land without occupying the only viable large plot with a small house. Reject every illegal foundation. Hidden-state twins must issue identical new placement orders. Count visits and bound them per tick. |
+| M016.2 · Siting and expansion, after M017.5 | Pass the [mandatory Roman X quarry regression](#m0162--roman-x-quarry-placement). On each of the three seeds, the workable timber control must saw new boards by 25k. A blocked site must yield to a second feasible project. On a constrained pass fixture gain staffed usable land without occupying the only viable large plot with a small house. Reject every illegal foundation. Hidden-state twins must issue identical new placement orders. Count visits and bound them per tick. |
 | M016.3 · Roads and logistics, after .2 | Replay all 56 corridor cells. Match or beat unsplit bulk completion on each staffed control and report single-load latency and staffing costs. Demonstrate a useful parallel path, depot access without the HQ and recovery after a cut with no lost, duplicated or teleported goods. An unchanged impossible link must not trigger repeated full searches. |
 | M016.4 · Production and capacity, after .3 | Separate a cut route, missing tool, exhausted source and genuine capacity limit in four matched fixtures. Each feasible shortage must return to positive deliveries and output by 100k. A stalled producer must not induce duplicate factories. Show positive board and meal increments in each of the last two 25k windows of a sustainable economy. |
 | M016.5 · Survey and extraction, after .4 | On each viable mining fixture, record a physical survey, sign, legal mine and delivered ore by 100k. After exhaustion deliver from a second discovered deposit by 250k. Hidden ore changes may not change pre-survey orders. An ore-free map must stop repeating failed searches until new evidence appears. |
@@ -442,6 +442,24 @@ applicable, a fixed replay, a failure case and a comparison against .1.
 Use documented fixtures with feasible starting resources for positive
 gates. Preserve negative controls and report every stalled or defeated
 seat. The gates are test targets, never gameplay deadlines or bonuses.
+
+#### M016.2 · Roman X quarry placement
+
+**Mandatory regression for resource-aware site selection.** Replay
+[Roman X](CAMPAIGN_BARRIERS.md#reproduce-the-checks) with seed 1234,
+passive human and the corrected CPU barriers for 100,000 ticks. In the
+[failing run](CAMPAIGN_BARRIERS.md#observed-native-expansion), player 1
+placed a legal quarry at (55, 67). The nearest outcrop was ten steps
+away, beyond the quarry's eight-ring search. The quarry produced no
+stone and the settlement used all 120 starting stone by tick 50,000.
+
+To pass, the first quarry player 1 orders must have a legal site with
+known, reachable stone on the same continent within the normal work
+radius. Verify production and delivery of newly cut stone from that
+quarry during the replay. Keep military barriers in force and civilian
+placement legal inside them.
+Any productive site qualifies. The earlier (49, 67) site with 37 stone
+in range is a comparison point, never a scripted choice.
 
 ## Future extension work
 
