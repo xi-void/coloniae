@@ -35,7 +35,9 @@ read mail. **V** cycles speeds and **P** pauses. The clock shows the rate.
 The [Sakura windows](docs/M017_5B_SAKURA_WINDOWS.md) use the existing
 controls. Hold the right button on terrain to pan around the flower.
 Right-click a window to dismiss it. The ivory hand stays bright while
-you press a button.
+you press a button in the launcher or in play. The [Cozy stock pictures](docs/M017_5C_COZY_INVENTORY.md)
+follow the same order in every depot and the global Stock window.
+Look in the upper right of a slot for Stop and the lower right for Export.
 
 Dismiss the opening diary to see the oaks west of the camp and the
 wildflowers above it. Look southeast for [Cozy Greenland granite](docs/M017_4B_GRANITE.md).
@@ -875,7 +877,8 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [Cozy browser checks](docs/M017_7_COZY_BROWSERS.md), [Cozy launcher checks](docs/M017_6_COZY_MENU.md),
+See the [inventory and cursor checks](docs/M017_5C_COZY_INVENTORY.md),
+[Cozy browser checks](docs/M017_7_COZY_BROWSERS.md), [Cozy launcher checks](docs/M017_6_COZY_MENU.md),
 [campaign object and wildlife audit](docs/M017_4B_2_CAMPAIGN.md),
 [small scenery gallery and catapult replay](docs/M017_4B_1_SCENERY.md),
 [granite comparisons and quarry runs](docs/M017_4B_GRANITE.md),
@@ -1045,6 +1048,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M017.4b–M017.5](docs/MILESTONES.md#visual-overhaul) | Remaining environment, buildings, workers and national interface themes |
 | [M017.5a](docs/M017_5A_SAKURA_HUD.md) | Cozy Sakura frame, toolbar, clock and standard pointer |
 | [M017.5b](docs/M017_5B_SAKURA_WINDOWS.md) | Cozy in-game windows, Post actions and map scrolling |
+| [M017.5c](docs/M017_5C_COZY_INVENTORY.md) | Cozy stock, launcher glove and centered building illustrations |
 | [M017.6](docs/M017_6_COZY_MENU.md) | Cozy main menu, scene format, Gold comparison and X270 measurements |
 | [M017.7](docs/M017_7_COZY_BROWSERS.md) | Campaigns, Free Play, Player Setup and Load Game |
 | [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |

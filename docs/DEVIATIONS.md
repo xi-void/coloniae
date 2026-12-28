@@ -708,3 +708,18 @@ Cozy gesture without committing its release. The installed default keeps
 the [six original roles](ARCHAEOLOGY.md#m0175b--in-game-windows-and-captured-gestures).
 The Roman IV checks compare matched frames, input, cursor pixels and replay
 state. No timing, stock, order, navigation or save rule changes.
+
+## M017.5c · Cozy stock and placement
+
+**Intentional engineering deviation.** [Cozy](M017_5C_COZY_INVENTORY.md)
+uses the supplied stock art and small independent policy overlays.
+The launcher uses the same ivory hand as the HUD. Post and building
+windows center each static building by its visible body and move the
+shadow with it. The garrison shows coins between sword and shield and
+stationed ranks just above the controls. Workshop input rows follow the
+staffing line. Only these display rows move. Controls keep their targets.
+
+The Cozy breeder shows the animal as in the
+[original handler](ARCHAEOLOGY.md#m0175c--stock-order-and-building-illustrations).
+The existing Gold renderer retains its generic output field. Matched
+Gold frames, policy commands and replay checkpoints guard the boundary.

@@ -247,3 +247,55 @@ fn rotor_stays_on_the_axle_for_a_full_turn() {
     }
     assert!(hub.windows(2).any(|p| p[0] != p[1]));
 }
+
+#[test]
+#[ignore = "installed German Gold and external Cozy menu"]
+fn visual_sakura_menu_pointer() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut menu = Startup::localized(&root, Language::En).unwrap();
+    let mut shell = CozyMenu::load(Path::new("visuals/cozy")).unwrap();
+    shell.enter(&mut menu, None);
+    for index in [3, 6] {
+        menu.set_resolution(index);
+        let size = Resolution::ALL[index];
+        let time = Duration::ZERO;
+        shell.animated = false;
+        shell.cursor(None);
+        let plain = shell.draw(&mut menu, time).to_vec();
+        let point = (size.w / 2, size.h / 2);
+        let tip = (point.1 * size.w + point.0) as usize;
+        shell.input(&mut menu, Some(point), false, false);
+        let hover = shell.draw(&mut menu, time).to_vec();
+        assert_ne!(plain[tip], hover[tip]);
+        shell.input(&mut menu, Some(point), true, false);
+        assert!(hover == shell.draw(&mut menu, time));
+        shell.input(&mut menu, Some((size.w - 1, size.h - 1)), false, false);
+        assert_eq!(shell.draw(&mut menu, time)[tip], plain[tip]);
+        assert!(!shell.cursor(None));
+        assert!(plain == shell.draw(&mut menu, time));
+
+        // The GL pass ends with precisely the same premultiplied samples
+        // and fingertip as the software pass, even with a cached foreground.
+        shell.animated = true;
+        assert!(shell.cursor(Some(point)));
+        let hand = shell.hand.as_ref().unwrap();
+        let pixels = hand.pixels.clone();
+        let at = [
+            (point.0 - hand.tip[0]) as f32,
+            (point.1 - hand.tip[1]) as f32,
+        ];
+        for _ in 0..2 {
+            let Pixels::Composed(_, layers) = shell.compose(&mut menu, time, true) else {
+                panic!()
+            };
+            assert_eq!(
+                layers
+                    .iter()
+                    .filter(|d| Arc::ptr_eq(&d.pixels, &pixels))
+                    .count(),
+                1
+            );
+            assert_eq!(layers.last().unwrap().at, at);
+        }
+    }
+}

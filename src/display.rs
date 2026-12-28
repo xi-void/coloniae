@@ -164,6 +164,7 @@ impl Video {
                 buttons: Default::default(),
                 scaling: self.overrides.scaling.unwrap_or(self.settings.scaling),
                 persist_fullscreen: self.overrides.fullscreen.is_none(),
+                system_cursor: true,
             });
         }
         let screen = self.screen.as_mut().unwrap();
@@ -175,7 +176,7 @@ impl Video {
             screen.logical = logical;
         }
         screen.window.set_title(title);
-        screen.window.set_cursor_visibility(cursor);
+        screen.system_cursor(cursor);
         screen.presses.borrow_mut().clear();
         Ok(screen)
     }
@@ -207,8 +208,17 @@ pub struct Screen {
     buttons: [Button; 2],
     wm: wm::Manager,
     persist_fullscreen: bool,
+    system_cursor: bool,
 }
 impl Screen {
+    pub fn system_cursor(&mut self, visible: bool) {
+        // minifb creates a new X11 cursor each time it hides the pointer.
+        if self.system_cursor != visible {
+            self.window.set_cursor_visibility(visible);
+            self.system_cursor = visible;
+        }
+    }
+
     pub fn take_presses(&self) -> Vec<Press> {
         std::mem::take(&mut *self.presses.borrow_mut())
     }

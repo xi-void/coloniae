@@ -39,7 +39,7 @@ impl std::str::FromStr for VisualProfile {
 #[derive(Clone, Default)]
 pub struct Visuals {
     sets: Option<[Option<Arc<Pack>>; 3]>,
-    pub(super) hud: Option<Arc<hud::Art>>,
+    pub(crate) hud: Option<Arc<hud::Art>>,
 }
 
 impl Visuals {

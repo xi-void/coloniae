@@ -7,6 +7,7 @@ use crate::{
 };
 use minifb::Key;
 use s2_gl_present::{Decal, Pixels, Transform};
+use std::sync::Arc;
 mod browser;
 mod campaigns;
 mod library;
@@ -100,7 +101,58 @@ struct State {
     resume: bool,
 }
 
+struct Hand {
+    height: i32,
+    reference: i32,
+    pixels: Arc<Vec<u32>>,
+    width: usize,
+    tip: [i32; 2],
+}
+
+impl Hand {
+    fn new(art: &visual::hud::Art, height: i32, reference: i32) -> Self {
+        let glove = sakura::glove(art, height, reference);
+        Self {
+            height,
+            reference,
+            pixels: Arc::new(glove.pixels),
+            width: glove.w,
+            tip: glove.anchor,
+        }
+    }
+
+    fn draw(&self, scene: &mut Scene, size: Resolution, point: Point, defer: bool) {
+        let (x, y) = (point.0 - self.tip[0], point.1 - self.tip[1]);
+        if defer {
+            scene.decals.push(Decal {
+                pixels: self.pixels.clone(),
+                width: self.width,
+                at: [x as f32, y as f32],
+                zoom: 1.,
+                transform: Transform::Flat,
+            });
+            return;
+        }
+        for (dy, row) in self.pixels.chunks_exact(self.width).enumerate() {
+            let py = y + dy as i32;
+            if !(0..size.h).contains(&py) {
+                continue;
+            }
+            for (dx, &src) in row.iter().enumerate() {
+                let px = x + dx as i32;
+                if (0..size.w).contains(&px) {
+                    let dst = &mut scene.pixels[(py * size.w + px) as usize];
+                    *dst = visual::over(src, *dst);
+                }
+            }
+        }
+    }
+}
+
 pub struct CozyMenu {
+    hud: Option<Arc<visual::hud::Art>>,
+    hand: Option<Hand>,
+    cursor: Option<Point>,
     scene: Scene,
     browser: Browser,
     painter: Painter,
@@ -118,6 +170,11 @@ pub struct CozyMenu {
 
 impl CozyMenu {
     pub fn load(directory: &Path) -> io::Result<Self> {
+        let visuals = visual::Visuals::load(visual::VisualProfile::Cozy, directory)?;
+        Self::with_visuals(directory, &visuals)
+    }
+
+    pub fn with_visuals(directory: &Path, visuals: &visual::Visuals) -> io::Result<Self> {
         let root = visual::directory(directory)?;
         let name = |lang| -> io::Result<_> {
             Ok(Catalog::load(lang)?
@@ -125,6 +182,9 @@ impl CozyMenu {
                 .to_owned())
         };
         Ok(Self {
+            hud: visuals.hud.clone(),
+            hand: None,
+            cursor: None,
             scene: Scene::load(&root)?,
             painter: Painter::load(&root)?,
             browser: Browser::new(root),
@@ -139,6 +199,13 @@ impl CozyMenu {
             right: false,
             last: None,
         })
+    }
+
+    // Input movement controls keyboard focus. Sample the drawing position
+    // independently on key-only frames and after a viewport change.
+    pub fn cursor(&mut self, point: Option<Point>) -> bool {
+        self.cursor = point;
+        point.is_some() && self.hud.is_some()
     }
 
     pub fn state_directory(&mut self, dir: Option<PathBuf>) {
@@ -296,6 +363,7 @@ impl CozyMenu {
         left: bool,
         right: bool,
     ) -> Option<StartAction> {
+        self.cursor(point);
         let moved = self.pointer != point;
         self.pointer = point;
         let cancel = right && !self.right;
@@ -449,11 +517,31 @@ impl CozyMenu {
                     zoom: 1.,
                     transform: Transform::Flat,
                 });
-                return Pixels::Composed(&self.scene.pixels, &self.scene.decals);
+            } else {
+                self.painter.overlay(&mut self.scene.pixels);
             }
-            self.painter.overlay(&mut self.scene.pixels);
         }
-        Pixels::Rgb(&self.scene.pixels)
+
+        // Neither the frozen background nor the panel cache owns the cursor.
+        if let (Some(art), Some(point)) = (&self.hud, self.cursor) {
+            let reference = menu.scale.reference(size, (0, 0)).h;
+            if self
+                .hand
+                .as_ref()
+                .is_none_or(|h| (h.height, h.reference) != (size.h, reference))
+            {
+                self.hand = Some(Hand::new(art, size.h, reference));
+            }
+            self.hand
+                .as_ref()
+                .unwrap()
+                .draw(&mut self.scene, size, point, defer);
+        }
+        if defer {
+            Pixels::Composed(&self.scene.pixels, &self.scene.decals)
+        } else {
+            Pixels::Rgb(&self.scene.pixels)
+        }
     }
 }
 

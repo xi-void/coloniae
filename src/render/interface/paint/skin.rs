@@ -2,6 +2,7 @@
 //! Cache only resampled sources and type. Live panels are never snapshots.
 use super::*;
 use crate::assets::visual::{hud::Role, over, scale, Image, Level};
+use crate::logistics::{Policy, StockItem};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 pub(super) const IVORY: u32 = 0xffffedbf;
@@ -14,6 +15,7 @@ pub(in crate::render::interface) struct Skin {
     images: Cache<(Role, i32, i32)>,
     labels: Cache<(String, i32, i32, u32)>,
     details: RefCell<Vec<Detail>>,
+    stock: Cache<(usize, bool)>,
 }
 
 struct Detail {
@@ -190,6 +192,110 @@ impl<'a> Desk<'a> {
                 dim: false,
             });
         }
+    }
+
+    // The installed order determines the worker key. Atlas cell 31 is empty.
+    pub(super) fn stock_icon(&mut self, item: StockItem, pos: Point) {
+        if self.stock_art() {
+            let cell = match item {
+                StockItem::Ware(m) => m as usize,
+                StockItem::Worker(j) => 32 + j as usize,
+            };
+            self.stock_cell(cell, pos, false);
+        } else {
+            let art = &self.ui.art;
+            let slot = match item {
+                StockItem::Ware(m) => art.wares[m as usize],
+                StockItem::Worker(j) => art.jobs.iter().find(|&&(k, _)| k == j as usize).unwrap().1,
+            };
+            self.slot(slot, pos);
+        }
+    }
+
+    fn stock_size(&self) -> usize {
+        (24 * self.ui.layout.world.h / self.ui.size.h) as usize
+    }
+
+    pub(super) fn stock_art(&self) -> bool {
+        self.skin().is_some()
+            && self
+                .ui
+                .art
+                .theme
+                .hud
+                .as_ref()
+                .is_some_and(|h| h.stock(self.stock_size()).is_some())
+    }
+
+    pub(super) fn stock_badge(&mut self, policy: Policy, pos: Point) -> bool {
+        if !self.stock_art() {
+            return false;
+        }
+        let cell = match policy {
+            Policy::Stop => 62,
+            Policy::Export => 63,
+        };
+        self.stock_cell(cell, pos, false);
+        true
+    }
+
+    pub(super) fn stock_cell(&mut self, cell: usize, pos: Point, dim: bool) {
+        let size = self.stock_size();
+        let hud = self.ui.art.theme.hud.as_ref().unwrap();
+        let role = hud.stock(size).unwrap();
+        // One Skin per layout. Filter each padded cell in isolation. For the
+        // badges, crop the middle 12x12 into its own quadrant of the well.
+        let mut cache = self.skin().unwrap().stock.borrow_mut();
+        let image = cache
+            .entry((cell, false))
+            .or_insert_with(|| {
+                let src = hud.image(role);
+                let step = src.w / 8;
+                let (margin, out) = if cell >= 62 {
+                    (step / 4, size / 2)
+                } else {
+                    (0, size)
+                };
+                let edge = step - 2 * margin;
+                let rect = [
+                    cell % 8 * step + margin,
+                    cell / 8 * step + margin,
+                    edge,
+                    edge,
+                ];
+                Rc::new(src.level(rect, [out; 2], [0; 2], None))
+            })
+            .clone();
+        let image = if dim {
+            cache
+                .entry((cell, true))
+                .or_insert_with(|| {
+                    Rc::new(Level {
+                        w: image.w,
+                        pixels: image.pixels.iter().map(|&c| scale(c, 72)).collect(),
+                        mask: vec![],
+                        anchor: [0; 2],
+                    })
+                })
+                .clone()
+        } else {
+            image
+        };
+        drop(cache);
+        let mut r = self
+            .ui
+            .layout
+            .physical(Rect(pos.0 - 12, pos.1 - 12, 24, 24));
+        if cell >= 62 {
+            let half = (size / 2) as i32;
+            r = r.offset(
+                r.2 - half,
+                if cell == 62 { 0 } else { r.3 - half },
+                half,
+                half,
+            );
+        }
+        self.detail(role, image, r);
     }
 
     pub(super) fn illustration(&mut self, role: Role, r: Rect) {

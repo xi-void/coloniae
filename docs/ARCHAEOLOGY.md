@@ -2550,3 +2550,31 @@ second layer when the view supplies one. At 1920 × 1080 with a 125%
 UI, rounding a captured (913, 391) through the logical window grid
 also returned (912, 392). The Sakura drag now retains its exact output
 coordinate for release. Ordinary window targets still follow the grid.
+
+## M017.5c · Stock order and building illustrations
+
+**Verified original behavior.** In the German reconstruction,
+`game/bldwin.cpp:499–522,663–691,808–975` ties the hovered cell, policy
+and picture to the installed job order. Stop uses picture 204 above
+the center and Export uses 203 below. Both can apply. The reserve list
+and stationed soldiers have separate rank orders. The breeder uses the
+donkey picture directly at lines 895–905. The generic output field
+alone would select water in the installed German data.
+`game/statswin.cpp:1011–1136` shows totals in the shared stock grid.
+
+**Verified file evidence.** Reading the German executable's order at
+file offset `0x1cb498` puts the breeder at zero-based position 11,
+shipwright at 21, geologist at 22 and donkey at 24. Ranks occupy 25–29.
+The last row contains only the three senior ranks. The renderer uses
+the existing loader for this mapping.
+
+**Verified original behavior.** `game/postwin.cpp:450–546` combines
+the national picture and its adjacent shadow at a common anchor
+35 pixels above the bottom. Text starts at 25 and the optional
+building name at 45. The building window also uses fixed anchors.
+`game/mouse.cpp:651–835` handles pointer drawing and restoration.
+
+**Intentional engineering deviation.** [Cozy](M017_5C_COZY_INVENTORY.md)
+measures the visible building within the free area, confines policy
+marks to their cell and shares the HUD pointer with the launcher.
+The comparisons are native. No new DOSBox observation is claimed.

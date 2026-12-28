@@ -5,15 +5,21 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
-## M017.5a–b · Sakura review
+## M017.5a–c · Sakura review
 
-Artwork provenance review for the [Sakura HUD](M017_5A_SAKURA_HUD.md)
-and [windows](M017_5B_SAKURA_WINDOWS.md) remains open. Check small
+Artwork provenance review for the [Sakura HUD](M017_5A_SAKURA_HUD.md),
+[windows](M017_5B_SAKURA_WINDOWS.md) and [stock atlases](M017_5C_COZY_INVENTORY.md)
+remains open. Check small
 lettering at 75%, long custom names and the transition to installed
 road and wait hands. Review disabled and selected controls on a physical
 display. Several content icons, portraits, bitmap fonts and object
 previews still require the installed edition. National variations are
 outside this pass.
+
+The launcher passed focus and viewport checks on a private X11 display.
+Physical desktop and hardware GPU review remain open. The native Gold donkey
+breeder still shows the generic output picture. Cozy uses the donkey
+shown by the reconstructed handler.
 
 ## M017.7 · Cozy browser review
 

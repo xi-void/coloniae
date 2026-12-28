@@ -505,7 +505,15 @@ impl Catalog {
                     a.shape(C::Interface, "IO", key.to_string(), s);
                 }
             }
+            let stock = art
+                .theme
+                .hud
+                .as_ref()
+                .is_some_and(|h| h.stock(24).is_some());
             for (key, s) in &art.icons {
+                if stock && matches!(key, 203 | 204) {
+                    continue;
+                }
                 if art.theme.hud.is_some() && matches!(key, 32 | 174 | 65 | 41 | 44 | 146) {
                     continue;
                 }

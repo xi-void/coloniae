@@ -31,6 +31,30 @@ fn mirror(l: &mut Level) {
     }
 }
 
+fn filtered(art: &Art, role: Role, cell: [usize; 4], size: [usize; 2]) -> Level {
+    let mut l = art.image(role).level(cell, size, [0, 0], None);
+    // Ignore the very faint extraction noise outside the silhouettes.
+    // Drawing and picking use exactly the same remaining samples.
+    for pixel in &mut l.pixels {
+        if *pixel >> 24 < 24 {
+            *pixel = 0;
+        }
+    }
+    l
+}
+
+pub(super) fn glove(art: &Art, height: i32, reference: i32) -> Level {
+    let unit = |n| ((n * height + reference / 2) / reference) as usize;
+    // Follow the pointing diagonal to the first solid pixel *after*
+    // filtering. A rounded source hotspot can land in air at 75%.
+    let mut glove = filtered(art, Pointer, [5, 5, 169, 183], [unit(29), unit(31)]);
+    let tip = (0..glove.w)
+        .find(|i| glove.pixels[i * (glove.w + 1)] >> 24 > 128)
+        .unwrap_or(0);
+    glove.anchor = [tip as i32; 2];
+    glove
+}
+
 struct Design<'a> {
     art: &'a Art,
     layout: &'a Layout,
@@ -43,15 +67,7 @@ impl Design<'_> {
 
     fn crop(&self, role: Role, cell: [usize; 4], w: i32, h: i32) -> Level {
         let size = [self.unit(w) as usize, self.unit(h) as usize];
-        let mut l = self.art.image(role).level(cell, size, [0, 0], None);
-        // Ignore the very faint extraction noise outside the silhouettes.
-        // Drawing and picking use exactly the same remaining samples.
-        for pixel in &mut l.pixels {
-            if *pixel >> 24 < 24 {
-                *pixel = 0;
-            }
-        }
-        l
+        filtered(self.art, role, cell, size)
     }
 
     fn frame(&self) -> Vec<Piece> {
@@ -294,13 +310,6 @@ impl Hud {
                 &d.crop(Unread, [5, 5, 185, 149], 24, 18),
             ),
         ];
-        // Follow the pointing diagonal to the first solid pixel *after*
-        // filtering. A rounded source hotspot can land in air at 75%.
-        let mut glove = d.crop(Pointer, [5, 5, 169, 183], 29, 31);
-        let tip = (0..glove.w)
-            .find(|i| glove.pixels[i * (glove.w + 1)] >> 24 > 128)
-            .unwrap_or(0);
-        glove.anchor = [tip as i32; 2];
         let scroll = art.windows().then(|| {
             let mut l = d.crop(Scroll, [0, 0, 255, 248], 30, 29);
             // Pixel centres in the uncropped source are (127.5, 123.5).
@@ -312,7 +321,7 @@ impl Hud {
             buttons,
             mail_frame,
             envelopes,
-            pointer: glove,
+            pointer: glove(art, layout.world.h, layout.reference.h),
             scroll,
             windows: art.windows().then(super::paint::skin::Skin::default),
             shift: u(1),

@@ -5,6 +5,10 @@ use super::*;
 #[test]
 #[ignore = "installed Roman IV, optional private siege save"]
 fn visual_sakura_windows() {
+    review_windows(false);
+}
+
+fn review_windows(inventory: bool) {
     use crate::logistics::{mail::Mailbox, Logistics};
     let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
     let path = "DATA/MAPS/MISS203.WLD";
@@ -67,6 +71,10 @@ fn visual_sakura_windows() {
                     crc32fast::hash(bytemuck::cast_slice(rgb))
                 );
             };
+            if inventory {
+                inventory_windows(&mut ui, &run, &flags, cam, review);
+                continue;
+            }
             let sample = |ui: &mut Interface, camera: &mut Camera, p, left, right| {
                 assert!(ui
                     .input(&run, camera, &flags, Some(p), left, right)
@@ -405,4 +413,241 @@ fn visual_sakura_watch_on_indexed_landscape() {
     // Indexed terrain must clear the RGBA shell underneath the inset.
     let (x, y) = area.center();
     assert_eq!(dst.ink[(y * size.w + x) as usize], 0);
+}
+
+#[test]
+#[ignore = "installed Roman IV, optional private siege save"]
+fn visual_sakura_inventory() {
+    review_windows(true);
+}
+
+fn inventory_windows(
+    ui: &mut Interface,
+    run: &Replay,
+    flags: &FlagSprites,
+    cam: Camera,
+    mut review: impl FnMut(&Interface, Camera, &str),
+) {
+    use crate::logistics::{Job, Manage, Material, StockItem};
+    use context::{Action, Page};
+
+    fn check_cells(ui: &Interface, flag: FlagId, people: bool) {
+        let m = ui.menu().unwrap();
+        let cells = m
+            .buttons
+            .iter()
+            .filter(|b| matches!(b.icon, context::Icon::Cell));
+        let mut count = 0;
+        for (i, b) in cells.enumerate() {
+            let (item, tip) = if people {
+                let key = ui.art.jobs[i].0;
+                (StockItem::Worker(Job::ALL[key]), 120 + key)
+            } else {
+                (StockItem::Ware(Material::ALL[i]), i)
+            };
+            assert_eq!(b.tip, context::NAMES + tip);
+            let order = Manage::Storage(flag, item, m.mode);
+            assert!(
+                m.hit(m.absolute(b.rect).center()) == Some(Action::Stay(Command::Manage(order)))
+            );
+            count += 1;
+        }
+        assert_eq!(count, if people { 30 } else { 31 });
+    }
+
+    let mut camera = cam;
+    let home = run.logistics().unwrap().depot().position;
+    let l = run.logistics().unwrap();
+    let mail = l.mailbox();
+    use BuildingKind::*;
+    let mut cases = vec![("HQ".to_string(), home)];
+    for kind in [
+        Harbor,
+        Storehouse,
+        Farm,
+        Guardhouse,
+        Barracks,
+        Watchtower,
+        Fortress,
+        IronMine,
+        Metalworks,
+        Bakery,
+        DonkeyBreeder,
+    ] {
+        if let Some(b) = l
+            .buildings()
+            .filter(|b| b.kind == kind && b.stage == Stage::Ready)
+            .min_by_key(|b| b.position != Node { x: 8, y: 36 })
+        {
+            cases.push((format!("{kind:?}"), b.position));
+        }
+    }
+    if let Some(b) = l.buildings().find(|b| b.stage != Stage::Ready) {
+        cases.push(("Site".into(), b.position));
+    }
+    for (name, node) in cases {
+        while ui.dismiss() {}
+        ui.inspect(run, node, (110, 240));
+        let m = ui.menu().expect("visible player building");
+        if let Some(depot) = l.depot_at(node) {
+            assert!(m.page == Page::Stock(false));
+            check_cells(ui, depot.flag, false);
+        }
+        review(ui, cam, &name);
+        for suffix in ["people", "reserve"] {
+            let Some(b) = ui
+                .menu()
+                .unwrap()
+                .buttons
+                .iter()
+                .find(|b| matches!(b.action, Action::Page(Page::Stock(true) | Page::Reserve)))
+            else {
+                break;
+            };
+            let center = ui.menu().unwrap().absolute(b.rect).center();
+            click(ui, run, &mut camera, flags, center);
+            if suffix == "people" {
+                assert!(ui.menu().unwrap().page == Page::Stock(true));
+                check_cells(ui, l.depot_at(node).unwrap().flag, true);
+            } else {
+                assert!(ui.menu().unwrap().page == Page::Reserve);
+            }
+            review(ui, cam, &format!("{name}-{suffix}"));
+        }
+    }
+    while ui.dismiss() {}
+    ui.desktop.toggle(View::Inventory, &ui.art);
+    let area = ui.desktop.front().unwrap().area;
+
+    review(ui, cam, "global");
+    click(
+        ui,
+        run,
+        &mut camera,
+        flags,
+        area.offset(50, 323, 64, 32).center(),
+    );
+    assert_eq!(ui.desktop.front().unwrap().page, 1);
+    review(ui, cam, "global-people");
+    while ui.dismiss() {}
+    ui.post_key(Key::N, false, run, &mut camera);
+
+    for _ in 0..mail.letters.len() {
+        if ui.desktop.post.current(mail).unwrap().0.notice == crate::logistics::mail::Notice::NoOre
+        {
+            review(ui, cam, "mine");
+            if ui.sakura.is_some() {
+                // Same notification and artwork, a taller caption.
+                let text = ui.art.labels.get_mut(&481).unwrap();
+                let original = text.clone();
+                text.extend_from_slice(b"@...");
+                review(ui, cam, "mine-long");
+                ui.art.labels.insert(481, original);
+            }
+            break;
+        }
+        ui.post_action(mail::PostAction::Previous, run, &mut camera, false);
+    }
+}
+
+#[test]
+#[ignore = "installed Roman IV and external Cozy inventory"]
+fn visual_sakura_storage_badges() {
+    use crate::logistics::{Job, Manage, Policy, StockItem};
+    use context::{Action, Page};
+
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let m = Map::load(&root.join("DATA/MAPS/MISS203.WLD")).unwrap();
+    let gfx = Graphics::load(&root, m.set).unwrap().with_visuals(&cozy());
+    let flags = FlagSprites::load(&root, m.set).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let item = StockItem::Worker(Job::Geologist);
+    for (size, scale) in [
+        (Resolution::ALL[3], UiScale::Auto),
+        (Resolution::ALL[3], UiScale::Smaller),
+        (Resolution::ALL[6], UiScale::Large),
+    ] {
+        let mut world = Map::load(&root.join("DATA/MAPS/MISS203.WLD"))
+            .unwrap()
+            .world;
+        let mut run = Replay::with_hq(
+            &mut world,
+            gfx.rules(),
+            m.start.unwrap(),
+            stock.clone(),
+            1234,
+        )
+        .unwrap();
+        let depot = run.logistics().unwrap().depot();
+        let (home, flag) = (depot.position, depot.flag);
+        let mut cam = Camera::at_site(run.world(), run.network(), home).with_resolution(size);
+        let mut ui = Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
+        ui.set_ui_scale(scale);
+        ui.inspect(&run, home, (100, 240));
+        ui.fit_ui(false);
+        let button = |ui: &Interface, action| {
+            let menu = ui.menu().unwrap();
+            let b = menu.buttons.iter().find(|b| b.action == action).unwrap();
+            menu.absolute(b.rect).center()
+        };
+        let page = button(&ui, Action::Page(Page::Stock(true)));
+        click(&mut ui, &run, &mut cam, &flags, page);
+        let index = ui
+            .art
+            .jobs
+            .iter()
+            .position(|&(j, _)| j == Job::Geologist as usize)
+            .unwrap();
+        let (x, y) = context::stock_pos(index);
+        let well = ui.menu().unwrap().area.offset(14 + x, 23 + y, 24, 24);
+        let point = ui.layout.screen(well.center());
+        let cell = ui.layout.physical(well);
+        let draw = |ui: &Interface, run: &Replay, cam| {
+            let mut dst = Surface::world(size, Some(crate::assets::visual::shadow()));
+            ui.draw(&mut dst, &gfx, cam, run, (&flags, None), || None);
+            dst.ink
+        };
+        for mode in [Policy::Export, Policy::Stop] {
+            let target = button(&ui, Action::Mode(mode));
+            click(&mut ui, &run, &mut cam, &flags, target);
+            let order = ui.input(&run, &mut cam, &flags, Some(point), true, false);
+            assert_eq!(
+                order,
+                Some(Command::Manage(Manage::Storage(flag, item, mode)))
+            );
+            assert_eq!(
+                ui.input(&run, &mut cam, &flags, Some(point), false, false),
+                None
+            );
+            ui.input(&run, &mut cam, &flags, None, false, false);
+            let before = draw(&ui, &run, cam);
+            run.schedule(
+                Stamp {
+                    tick: run.simulation().ticks() + 1,
+                    sequence: 0,
+                },
+                order.unwrap(),
+            )
+            .unwrap();
+            run.step();
+            let after = draw(&ui, &run, cam);
+            let mut changed = 0;
+            for (i, (a, b)) in before.iter().zip(after).enumerate() {
+                if *a == b {
+                    continue;
+                }
+                let p = (i as i32 % size.w, i as i32 / size.w);
+                if ui.layout.physical(ui.menu().unwrap().area).contains(p) {
+                    assert!(cell.contains(p) && p.0 >= cell.center().0);
+                    assert_eq!(p.1 < cell.center().1, mode == Policy::Stop);
+                    changed += 1;
+                }
+            }
+            assert!(changed > 0);
+        }
+        let management = run.logistics().unwrap().management();
+        for policy in [Policy::Stop, Policy::Export] {
+            assert!(management.policy(flag, item, policy));
+        }
+    }
 }

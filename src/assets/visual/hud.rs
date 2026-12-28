@@ -11,6 +11,7 @@ pub(super) struct Spec {
     directory: String,
     font: String,
     windows: Option<String>,
+    inventory: Option<String>,
     #[serde(default)]
     origin: Origin,
 }
@@ -57,6 +58,9 @@ pub(crate) enum Role {
     Mission,
     Bin,
     Go,
+    Stock1,
+    Stock2,
+    Stock3,
     Text,
 }
 
@@ -108,10 +112,17 @@ const WINDOWS: &[(Role, &str, usize, usize)] = &[
     (Go, "go-to", 160, 96),
 ];
 
+const STOCK: &[(Role, &str, usize, usize)] = &[
+    (Stock1, "stock-1x", 192, 192),
+    (Stock2, "stock-2x", 384, 384),
+    (Stock3, "stock-3x", 576, 576),
+];
+
 impl Spec {
     fn sprites(&self) -> impl Iterator<Item = (Role, &'static str, String, usize, usize)> + '_ {
         std::iter::once((&self.directory, SPRITES))
             .chain(self.windows.iter().map(|directory| (directory, WINDOWS)))
+            .chain(self.inventory.iter().map(|directory| (directory, STOCK)))
             .flat_map(|(directory, roles)| {
                 roles.iter().map(move |&(role, name, w, h)| {
                     (role, name, format!("{directory}/{name}.png"), w, h)
@@ -130,6 +141,9 @@ impl Art {
     pub(super) fn load(root: &File, spec: Spec) -> Result<Self> {
         // Fixed canvases get a separate, exact allowance. Reject oversized
         // headers before allocating their pixel buffer.
+        if spec.inventory.is_some() && spec.windows.is_none() {
+            return Err(invalid("inventory requires the Sakura window set"));
+        }
         let mut images = BTreeMap::new();
         for (role, _, path, w, h) in spec.sprites() {
             let image = Image::open(root, &path, &mut (w * h))?;
@@ -147,6 +161,10 @@ impl Art {
     }
     pub fn windows(&self) -> bool {
         self.spec.windows.is_some()
+    }
+    pub fn stock(&self, pixels: usize) -> Option<Role> {
+        self.spec.inventory.as_ref()?;
+        Some(STOCK[(pixels.saturating_sub(1) / 24).min(STOCK.len() - 1)].0)
     }
     pub fn sources(&self) -> impl Iterator<Item = (Role, &'static str, String, Origin)> + '_ {
         self.spec

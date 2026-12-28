@@ -49,6 +49,26 @@ the frame under its map before copying the indexed pixels and any
 optional color layer.
 No visual resource, cache or gesture is part of the save or replay.
 
+### M017.5c · Stock, building illustrations and launcher pointer
+
+The [inventory binding](M017_5C_COZY_INVENTORY.md) extends the window
+set. A stock cell uses the same material or installed job key as the
+existing quantity, tooltip and policy. Each layout filters individual
+atlas cells once at output density. Empty input places reuse a dim copy.
+The window stack clips these details. Policy marks occupy independent
+quadrants of the original well. Counts and policy remain live.
+
+Post and building painters pass the space between text, content rows
+and controls to a shared portrait painter. It measures the opaque runs
+of the static national picture at the largest fitting cached scale and
+translates its shadow by the same amount. Map anchors stay independent.
+
+The launcher shares the HUD glove filter and hotspot. It samples the
+focused viewport independently of menu selection. Software draws the
+hand over the completed frame and OpenGL appends a final decal. Cached
+pages contain no hand. The display changes system cursor visibility
+only when ownership changes.
+
 ### M015.6 · World camera
 
 The [camera](M015_6_CAMERA_ZOOM.md) stores its center in sixths of a native

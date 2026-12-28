@@ -79,14 +79,27 @@ impl Desk<'_> {
                 }
                 _ => flags,
             };
-            for i in [slot + 1, slot] {
-                if let Some(shape) = nation.shape(i) {
-                    self.sprite(shape, (r.0 + 115, r.1 + 127));
+            let name =
+                (m.notice == Enabled).then(|| &art.labels[&(65536 + 50 + usize::from(kind))]);
+            if self.skin().is_some() {
+                // A custom harbour name occupies the first 20 pixels. The
+                // message starts below it and the timestamp starts at 144.
+                let mut end = self.post_lines(r, text, 25);
+                if let Some(name) = name {
+                    end = self.post_lines(r, name, (end + 2).max(45));
                 }
-            }
-            self.post_lines(r, text, 25);
-            if m.notice == Enabled {
-                self.post_lines(r, &art.labels[&(65536 + 50 + usize::from(kind))], 45);
+                let top = end + 3;
+                self.building_portrait(nation, slot, r.offset(12, top, r.2 - 24, 144 - top - 3));
+            } else {
+                for i in [slot + 1, slot] {
+                    if let Some(shape) = nation.shape(i) {
+                        self.sprite(shape, (r.0 + 115, r.1 + 127));
+                    }
+                }
+                self.post_lines(r, text, 25);
+                if let Some(name) = name {
+                    self.post_lines(r, name, 45);
+                }
             }
         } else {
             if let Some(shape) = &self.gfx.boats[12] {
@@ -143,10 +156,12 @@ impl Desk<'_> {
         );
     }
 
-    fn post_lines(&mut self, r: Rect, text: &[u8], y: i32) {
-        for (index, row) in text.split(|&v| v == b'@').enumerate() {
+    fn post_lines(&mut self, r: Rect, text: &[u8], y: i32) -> i32 {
+        let mut end = y;
+        for row in text.split(|&v| v == b'@') {
             if self.skin().is_some() {
-                let top = y + index as i32 * 13;
+                let top = end;
+                end += 13;
                 // Keep the text clear of the branch on the upper left.
                 let (left, right) = if top < 64 { (71, 46) } else { (20, 20) };
                 self.lettering(
@@ -159,9 +174,11 @@ impl Desk<'_> {
             }
             let width = settings::text_width(&self.ui.art.font, row);
             let right = r.0 + (r.2 - width) / 2 + width;
-            let position = (right, r.1 + y + index as i32 * 11, 26);
+            let position = (right, r.1 + end, 26);
+            end += 11;
             self.draw_caption(row, r, false, Some(position), None, None);
         }
+        end
     }
 
     pub(super) fn mission_hint(&mut self, win: &Window, run: &Replay) {

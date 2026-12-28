@@ -4,6 +4,7 @@ use super::*;
 use crate::assets::theme::{Ornament as O, Panel as P, END_CAP, INSET};
 mod labels;
 mod mail;
+mod portrait;
 mod settings;
 pub(super) mod skin;
 pub(super) mod startup;

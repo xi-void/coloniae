@@ -305,14 +305,7 @@ impl<'a> Desk<'a> {
                     let (held, wanted) = l.management().reserve(i);
                     let pos = y + 120 + 30 * i32::from(i);
                     self.slot(2298, (x + 33, pos));
-                    self.slot(
-                        art.jobs
-                            .iter()
-                            .find(|&&(j, _)| j == 22 + usize::from(i))
-                            .unwrap()
-                            .1,
-                        (x + 33, pos),
-                    );
+                    self.stock_icon(StockItem::Worker(Job::RANKS[usize::from(i)]), (x + 33, pos));
                     self.caption(
                         format!("{held}/{wanted}").as_bytes(),
                         content,
@@ -332,24 +325,23 @@ impl<'a> Desk<'a> {
                     stock.wares()
                 };
                 for i in 0..values.len() {
-                    let (key, slot) = if workers {
-                        art.jobs[i]
-                    } else {
-                        (i, art.wares[i])
-                    };
-                    let (dx, dy) = stock_pos(i);
-                    let cx = x + 26 + dx;
-                    let cy = y + 35 + dy;
-                    self.slot(2298, (cx, cy));
-                    self.slot(slot, (cx, cy));
-                    self.slot(2299, (cx, cy + 18));
+                    let key = if workers { art.jobs[i].0 } else { i };
                     let item = if workers {
                         StockItem::Worker(Job::ALL[key])
                     } else {
                         StockItem::Ware(Material::ALL[key])
                     };
+                    let (dx, dy) = stock_pos(i);
+                    let cx = x + 26 + dx;
+                    let cy = y + 35 + dy;
+                    self.slot(2298, (cx, cy));
+                    self.stock_icon(item, (cx, cy));
+                    self.slot(2299, (cx, cy + 18));
                     for (mode, icon, dy) in [(Policy::Stop, 204, -7), (Policy::Export, 203, 7)] {
                         if l.management().policy(depot.flag, item, mode) {
+                            if self.stock_badge(mode, (cx, cy)) {
+                                continue;
+                            }
                             // Clip at BLDPIC's top edge. The first Stop
                             // mark otherwise intrudes into the title bar.
                             let picture = m.area.offset(11, 22, w - 22, h - 34);
@@ -369,27 +361,42 @@ impl<'a> Desk<'a> {
                 if let Some(b) = l.building_at(m.node) {
                     let ready = b.stage == Stage::Ready;
                     let slot = 250 + 5 * l.picture(b.kind);
-                    for i in [slot + 1, slot] {
-                        if let Some(shape) = flags.shape(i) {
-                            self.sprite(shape, (x + 119, y + if ready { 111 } else { 131 }));
+                    let cozy = self.skin().is_some();
+                    if !cozy {
+                        for i in [slot + 1, slot] {
+                            if let Some(shape) = flags.shape(i) {
+                                self.sprite(shape, (x + 119, y + if ready { 111 } else { 131 }));
+                            }
                         }
                     }
-                    if ready && b.kind.garrison() > 0 {
-                        self.garrison(
-                            m.area,
+                    let mut bottom = m.buttons.iter().map(|b| b.rect.1).min().unwrap_or(h - 12);
+                    let top = if ready && b.kind.garrison() > 0 {
+                        let ranks = l.stationed(
                             b,
-                            l.stationed(
-                                b,
-                                run.campaign()
-                                    .map_or_else(|| l.local_ranks(m.node), |c| c.ranks(m.node)),
-                            ),
+                            run.campaign()
+                                .map_or_else(|| l.local_ranks(m.node), |c| c.ranks(m.node)),
                         );
+                        // The coin and rank rows are illustrations. Place them
+                        // above and below the house, outside the action buttons.
+                        let soldier_y = if cozy { bottom - 16 } else { 110 };
+                        self.garrison(m.area, b, ranks, soldier_y);
+                        bottom = soldier_y - 12;
+                        52
                     } else if ready {
-                        self.workshop(m.area, b);
+                        self.workshop(m.area, b)
                     } else {
                         // BLDPIC::Draw shows the commissioned house at every
                         // stage. The material stacks and frame belong on the map.
-                        self.label(&art.labels[&505], m.area.offset(11, 43, 216, 12), false);
+                        let label = m.area.offset(11, 43, 216, 12);
+                        self.label(&art.labels[&505], label, false);
+                        label.1 + label.3 - y
+                    };
+                    if cozy {
+                        self.building_portrait(
+                            flags,
+                            slot,
+                            m.area.offset(11, top + 2, w - 22, bottom - top - 4),
+                        );
                     }
                 }
             }
@@ -482,36 +489,29 @@ impl<'a> Desk<'a> {
         self.tip_line(r, run, fixed);
     }
 
-    fn garrison(&mut self, area: Rect, b: &crate::logistics::Building, ranks: [usize; 5]) {
-        use crate::logistics::Material;
-        let art = &self.ui.art;
+    fn garrison(
+        &mut self,
+        area: Rect,
+        b: &crate::logistics::Building,
+        ranks: [usize; 5],
+        soldier_y: i32,
+    ) {
         for (x, m) in [(28, Material::Sword), (206, Material::Shield)] {
             let pos = (area.0 + x, area.1 + 39);
             self.slot(2298, pos);
-            self.slot(art.wares[m as usize], pos);
+            self.stock_icon(StockItem::Ware(m), pos);
         }
         let coin = Material::Coin;
         let coins = i32::from(b.kind.capacity(coin));
         let soldiers = i32::from(b.kind.garrison());
-        for (n, offset) in [(coins, 72), (soldiers, 110)] {
-            let x = area.0 + 124 - 11 * n;
-            let y = area.1 + offset;
-            if offset == 72 {
-                for j in 0..n {
-                    self.slot(art.wares[coin as usize], (x + j * 22, y));
-                }
-            }
-            for _ in 0..3 {
-                self.tint(Rect(x - 12, y - 12, 22 * n, 24), &self.gfx.shadow);
-            }
-            if offset == 72 {
-                for j in 0..i32::from(b.stock[coin as usize]) {
-                    self.slot(art.wares[coin as usize], (x + j * 22, y));
-                }
-            } else {
-                self.soldier_row((x, y), soldiers as usize, ranks);
-            }
+        let coin_y = if self.skin().is_some() { 39 } else { 72 };
+        let row = |n, y| (area.0 + 124 - 11 * n, area.1 + y);
+        self.material_row(coin, row(coins, coin_y), coins, b.stock[coin as usize], 22);
+        let (x, y) = row(soldiers, soldier_y);
+        for _ in 0..3 {
+            self.tint(Rect(x - 12, y - 12, 22 * soldiers, 24), &self.gfx.shadow);
         }
+        self.soldier_row((x, y), soldiers as usize, ranks);
     }
 
     fn soldier_row(&mut self, (x, y): Point, capacity: usize, ranks: [usize; 5]) {
@@ -521,17 +521,44 @@ impl<'a> Desk<'a> {
             .rev()
             .flat_map(|(job, count)| std::iter::repeat_n(job, count));
         for (i, job) in row.take(capacity).enumerate() {
-            if let Some(&(_, icon)) = self.ui.art.jobs.iter().find(|&&(id, _)| id == job as usize) {
-                self.slot(icon, (x + 22 * i as i32, y));
+            self.stock_icon(StockItem::Worker(job), (x + 22 * i as i32, y));
+        }
+    }
+
+    fn material_row(&mut self, ware: Material, (x, y): Point, count: i32, held: u8, pitch: i32) {
+        let item = StockItem::Ware(ware);
+        let full = i32::from(held).min(count);
+        // In the indexed path the three shade passes darken the actual icons.
+        // Physical details are composited later, so cache a dim copy for empty places.
+        let installed = !self.stock_art();
+        if installed {
+            for j in 0..count {
+                self.stock_icon(item, (x + pitch * j, y));
+            }
+        }
+        for _ in 0..3 {
+            self.tint(Rect(x - 12, y - 12, pitch * count, 24), &self.gfx.shadow);
+        }
+        for j in 0..full {
+            self.stock_icon(item, (x + pitch * j, y));
+        }
+        if !installed {
+            for j in full..count {
+                self.stock_cell(ware as usize, (x + pitch * j, y), true);
             }
         }
     }
 
-    fn workshop(&mut self, area: Rect, b: &crate::logistics::Building) {
+    fn workshop(&mut self, area: Rect, b: &crate::logistics::Building) -> i32 {
         let art = &self.ui.art;
         let k = b.kind;
         let entry = &art.catalogue[k as usize];
         let mine = k.size() == Size::Mine;
+        // The icon wells finish below the productivity gauge. The optional
+        // staffing line uses an additional nine pixels below them.
+        let mut top = if b.staffed() { 52 } else { 61 };
+        let first = if self.skin().is_some() { top + 14 } else { 72 };
+        let pitch = if self.skin().is_some() { 26 } else { 28 };
         for (i, &id) in entry.inputs.iter().take_while(|&&id| id != 255).enumerate() {
             let Some(&ware) = k.inputs().iter().find(|&&w| w as u8 == id) else {
                 continue;
@@ -544,39 +571,32 @@ impl<'a> Desk<'a> {
                 } else {
                     -12 * count
                 };
-            let y = area.1 + 72 + if mine { 0 } else { 28 * i as i32 };
-            let slot = art.wares[id as usize];
-            for j in 0..count {
-                self.slot(slot, (x + 24 * j, y));
-            }
-            for _ in 0..3 {
-                self.tint(Rect(x - 12, y - 12, 24 * count, 24), &self.gfx.shadow);
-            }
-            for j in 0..i32::from(b.stock[id as usize]).min(count) {
-                self.slot(slot, (x + 24 * j, y));
-            }
+            let y = area.1 + first + if mine { 0 } else { pitch * i as i32 };
+            top = y + 12 - area.1;
+            self.material_row(ware, (x, y), count, b.stock[id as usize], 24);
         }
-        let job = art
-            .jobs
-            .iter()
-            .find(|&&(id, _)| id == k.job() as usize)
-            .unwrap()
-            .1;
         let pos = (area.0 + 28, area.1 + 39);
         self.slot(2298, pos);
-        self.slot(job, pos);
+        self.stock_icon(StockItem::Worker(k.job()), pos);
         if !b.staffed() {
             self.label(&art.labels[&544], area.offset(11, 49, 216, 12), false);
         }
         for (i, &ware) in entry.outputs.iter().take_while(|&&w| w != 255).enumerate() {
             let pos = (area.0 + 196 - 24 * i as i32, area.1 + 39);
             self.slot(2298, pos);
-            self.slot(art.wares[ware as usize], pos);
+            // BLDPIC draws the animal here, bypassing the generic ware
+            // field. Keep the existing indexed fallback unchanged.
+            let output = if k == BuildingKind::DonkeyBreeder && self.stock_art() {
+                StockItem::Worker(Job::Donkey)
+            } else {
+                StockItem::Ware(Material::ALL[ware as usize])
+            };
+            self.stock_icon(output, pos);
         }
         // BLDWIN::Setup ends the catapult controls at the inventory and
         // helper. There is no percentage or slider for a siege engine.
         if k == BuildingKind::Catapult {
-            return;
+            return top;
         }
         let gauge = area.offset(59, 31, 106, 16);
         self.bar(gauge, b.productivity);
@@ -586,6 +606,7 @@ impl<'a> Desk<'a> {
             gauge.offset(0, 1, 106, 16),
             true,
         );
+        top
     }
 }
 

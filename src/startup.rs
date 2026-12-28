@@ -52,7 +52,7 @@ impl Launcher {
     fn screen<'a>(&self, video: &'a mut Video) -> Result<&'a mut display::Screen> {
         if let Some(cozy) = &self.cozy {
             let size = Resolution::ALL[self.menu.resolution()];
-            video.open(cozy.title(&self.menu), size, false)
+            video.open(cozy.title(&self.menu), size, true)
         } else {
             video.open("Settlers2-RS  |  Gold", Resolution::VGA, false)
         }
@@ -101,15 +101,9 @@ impl Launcher {
         let mut frames = 0;
         let mut wheel = display::Wheel::default();
         let mut current = self.menu.resolution();
-        let mut screen = if let Some(cozy) = &self.cozy {
-            video.open(cozy.title(&self.menu), Resolution::ALL[current], true)?
-        } else {
-            self.screen(video)?
-        };
+        let mut screen = self.screen(video)?;
         while screen.begin_frame() {
-            if self.cozy.is_some() && !screen.window.is_active() {
-                std::thread::sleep(Duration::from_millis(100));
-            }
+            let active = self.cozy.is_none() || screen.window.is_active();
             let presses = screen.take_presses();
             let mut used = false;
             for press in presses {
@@ -142,7 +136,7 @@ impl Launcher {
                 }
             }
             if !used {
-                let point = screen.mouse();
+                let point = screen.mouse().filter(|_| active);
                 let (left, right) = screen.buttons(point.is_some());
                 audio.pointer(left && point.is_some());
                 let action = if let Some(cozy) = &mut self.cozy {
@@ -161,11 +155,13 @@ impl Launcher {
             if current != self.menu.resolution() {
                 current = self.menu.resolution();
                 audio.set_size(current);
-                if let Some(cozy) = &self.cozy {
-                    screen = video.open(cozy.title(&self.menu), Resolution::ALL[current], true)?;
+                if self.cozy.is_some() {
+                    screen = self.screen(video)?;
                 }
             }
             if let Some(cozy) = &mut self.cozy {
+                let owns_pointer = cozy.cursor(screen.mouse().filter(|_| active));
+                screen.system_cursor(!owns_pointer);
                 let before = Instant::now();
                 let instant = self.epoch.elapsed();
                 let pixels = cozy.compose(&mut self.menu, instant, screen.has_gpu());
@@ -190,6 +186,9 @@ impl Launcher {
                         screen.present(cozy.draw(&mut self.menu, instant))?
                     }
                     _ => {}
+                }
+                if !active {
+                    std::thread::sleep(Duration::from_millis(100));
                 }
             } else {
                 screen.present(self.menu.draw())?;
@@ -318,7 +317,7 @@ fn shell(options: &display::Options) -> Option<CozyMenu> {
     }
     match options
         .pack_directory()
-        .and_then(|dir| Ok(CozyMenu::load(&dir)?))
+        .and_then(|dir| Ok(CozyMenu::with_visuals(&dir, &options.visuals)?))
     {
         Ok(mut menu) => {
             menu.state_directory(missions::state_dir());

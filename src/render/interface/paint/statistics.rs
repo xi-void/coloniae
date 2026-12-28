@@ -2,7 +2,7 @@
 //! stock and building views need a current count. Graphs read saved rows.
 use super::super::settings::Window;
 use super::*;
-use crate::logistics::{BuildingKind, History};
+use crate::logistics::{BuildingKind, History, Job, Material, StockItem};
 
 pub(super) fn available(run: &Replay, kind: BuildingKind) -> bool {
     run.campaign()
@@ -48,15 +48,15 @@ impl Desk<'_> {
             if let Part::Inspect(i) = part {
                 if view == Inventory {
                     let totals = totals.as_deref().expect("overview window");
-                    let (id, number) = if win.page == 0 {
-                        (art.wares[i], totals.wares[i])
+                    let (item, number) = if win.page == 0 {
+                        (StockItem::Ware(Material::ALL[i]), totals.wares[i])
                     } else {
-                        let (key, id) = art.jobs[i];
-                        (id, totals.workers[key])
+                        let key = art.jobs[i].0;
+                        (StockItem::Worker(Job::ALL[key]), totals.workers[key])
                     };
                     let pos = (r.0 + 11, r.1 + 14);
                     self.slot(2298, pos);
-                    self.slot(id, pos);
+                    self.stock_icon(item, pos);
                     self.slot(2299, (pos.0, pos.1 + 18));
                     self.caption(
                         number.to_string().as_bytes(),

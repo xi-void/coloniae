@@ -41,7 +41,7 @@ impl UiScale {
             Self::Largest => b"150%",
         }
     }
-    fn reference(self, world: Resolution, minimum: Point) -> Resolution {
+    pub(super) fn reference(self, world: Resolution, minimum: Point) -> Resolution {
         let lines = match self {
             Self::Original => return world,
             Self::Auto | Self::Normal => 480,
