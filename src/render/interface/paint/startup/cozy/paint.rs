@@ -1,6 +1,8 @@
 use super::*;
+mod panels;
 use crate::assets::visual::{over, scale};
 use fontdue::Font;
+pub(super) use panels::Grid;
 use std::{fs::File, sync::Arc};
 
 // All anchors are measured in the prototype's 480-line design space.
@@ -136,12 +138,14 @@ impl Painter {
                 Face::Normal,
             );
         }
-        self.spans.clear();
+        Self::scan(&mut self.spans, &ink);
+    }
+    fn scan(spans: &mut Vec<(usize, usize)>, ink: &Ink) {
+        spans.clear();
         for (y, row) in ink.pixels.chunks_exact(ink.stride).enumerate() {
             if let Some(start) = row.iter().position(|&p| p != 0) {
                 let end = row.iter().rposition(|&p| p != 0).unwrap() + 1;
-                self.spans
-                    .push((y * ink.stride + start, y * ink.stride + end));
+                spans.push((y * ink.stride + start, y * ink.stride + end));
             }
         }
     }
@@ -253,6 +257,9 @@ impl Ink<'_> {
                 false,
             );
         }
+        self.blossom(x, y, s);
+    }
+    fn blossom(&mut self, x: i32, y: i32, s: f32) {
         // Five notched petals, with a bright heart and a darker lower rim.
         for j in -11..=10 {
             for i in -11..=11 {
@@ -287,7 +294,7 @@ impl Ink<'_> {
     }
 
     fn button(&mut self, l: &Layout, top: i32, focus: bool) {
-        let k = l.s.round() as i32;
+        let k = (l.s.round() as i32).max(1);
         for y in 0..l.height {
             let limit = l.extent(y);
             let t = y as f32 / l.height as f32;

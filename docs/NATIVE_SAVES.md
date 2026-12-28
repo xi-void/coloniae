@@ -608,3 +608,15 @@ old due tick if the saved target owner still holds the tile. The stone
 has already been spent. Never infer additional ammunition, targets or
 previous misses from usage counters. Earlier binaries cannot read v16.
 Keep an older backup for those builds.
+
+## M017.7 · Optional settlement pictures
+
+A successful interactive slot save can add a sibling `.s2rs.preview`
+outside the installation. It contains only the camera view of the world.
+The [Cozy browser](M017_7_COZY_BROWSERS.md#save-pictures) checks its
+length, version and fingerprints. The snapshot and `.info` transaction
+is independent. Pictures are optional, local and safe to omit when
+copying or recovering a slot. Previous-slot backups retain their
+existing snapshot and metadata arrangement. The Cozy load browser uses
+the snapshot fingerprint even when a picture is absent. If the file
+changes under an open preview, select again from the refreshed list.

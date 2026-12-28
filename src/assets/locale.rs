@@ -235,7 +235,15 @@ mod tests {
                 assert!(
                     matches!(
                         k.as_str(),
-                        "ship.expedition" | "trade.route_name" | "common.standard"
+                        "ship.expedition"
+                            | "trade.route_name"
+                            | "common.standard"
+                            | "browser.winterland"
+                            | "browser.team"
+                            | "browser.computer"
+                            | "browser.normal"
+                            | "browser.name"
+                            | "browser.world9"
                     ),
                     "untranslated {k}"
                 )

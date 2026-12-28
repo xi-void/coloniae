@@ -9,7 +9,7 @@ use crate::{
 };
 use std::{io::Read, path::Path};
 
-pub(super) fn cast_record(exe: &[u8], id: u8) -> Result<(u8, u8, &str)> {
+pub(crate) fn cast_record(exe: &[u8], id: u8) -> Result<(u8, u8, &str)> {
     let offset = 0x1c81e0 + usize::from(id) * 12;
     let row = exe
         .get(offset..offset + 12)

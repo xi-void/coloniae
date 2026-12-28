@@ -4,7 +4,7 @@ pub use locale::Language;
 mod edition;
 pub(crate) use edition::records;
 pub use edition::{effect_metadata, Edition};
-mod free;
+pub(crate) mod free;
 mod graphics;
 pub(crate) mod visual;
 pub use visual::{VisualProfile, Visuals};

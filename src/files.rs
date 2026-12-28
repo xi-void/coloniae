@@ -1,5 +1,6 @@
 //! Native file UI. Host-only state is deliberately outside Replay.
 mod metadata;
+mod preview;
 use metadata::Info;
 use minifb::Key;
 use settlers2_rs::assets::Map;
@@ -23,6 +24,7 @@ pub struct Files {
     saved_at: u64,
     numbers: [u64; ENTRY_COUNT],
     count: u64,
+    picture: Option<(PathBuf, u32)>,
 }
 
 pub enum ResultAction {
@@ -89,6 +91,12 @@ fn description(number: u64, title: &[u8], tick: u64) -> Vec<u8> {
     label.extend_from_slice(title);
     label.extend_from_slice(format!("'-{}:{:02}", minutes / 60, minutes % 60).as_bytes());
     label
+}
+
+// The same canonical bytes identify the slot in its metadata, picture
+// and the load browser, including earlier formats after decoding.
+pub fn fingerprint(save: &Save) -> io::Result<u32> {
+    Ok(crc32fast::hash(&save.encode()?))
 }
 
 pub fn startup(
@@ -158,6 +166,7 @@ impl Files {
             saved_at: 0,
             numbers: [0; ENTRY_COUNT],
             count: 0,
+            picture: None,
         };
         if files.dir.is_some() {
             files.index();
@@ -334,6 +343,8 @@ impl Files {
             );
             if let Err(e) = info.write(&path) {
                 eprintln!("Snapshot saved but slot metadata was not saved: {e}");
+            } else {
+                self.picture = Some((path, info.fingerprint));
             }
             Ok(())
         })
@@ -541,6 +552,13 @@ mod tests {
         f.action(&mut d, FileAction::Use(9), &mut run, true)
             .unwrap();
         let first = fs::read(&manual).unwrap();
+        let pictured = f.browse().pop().unwrap().fingerprint;
+        assert_eq!(pictured, Some(crc32fast::hash(&first)));
+        // A missing metadata file must not lose the identity of a legacy slot.
+        let other = f.path(0).unwrap();
+        fs::write(&other, &first).unwrap();
+        assert_eq!(f.browse()[0].fingerprint, pictured);
+        fs::remove_file(other).unwrap();
         assert_eq!(f.saved_at, 481);
         assert_eq!(f.clock.elapsed, 0);
         assert_eq!(
@@ -576,6 +594,7 @@ mod tests {
             panic!("missing load request")
         };
         assert_eq!(save.scenario(), Scenario::Economy);
+        assert_ne!(Some(fingerprint(&save).unwrap()), pictured);
         f.restore_interval(&path, &save);
         run = save.resume(&run).unwrap();
         assert_eq!(before, run.checkpoint());

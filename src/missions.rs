@@ -30,6 +30,10 @@ fn read_progress(file: &Path, world: bool) -> io::Result<u16> {
     read_bits(file, world, 1)
 }
 
+pub fn roman_completed() -> io::Result<u16> {
+    read_bits(&profile(false)?.with_extension("completed"), false, 0)
+}
+
 pub fn world_completed() -> io::Result<u16> {
     read_bits(&profile(true)?.with_extension("completed"), true, 0)
 }

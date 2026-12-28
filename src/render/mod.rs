@@ -10,9 +10,9 @@ pub use resolution::Resolution;
 use resolution::Surface;
 mod interface;
 pub use interface::{
-    Aid, AudioSettings, CozyMenu, FileAction, FileDialog, FileEntry, FileMode, HostRequest,
-    Interface, Interval, StartAction, StartScreen, Startup, UiScale, AUTO_SLOT, ENTRY_COUNT,
-    SLOT_COUNT,
+    Aid, AudioSettings, CozyMenu, CozySave, FileAction, FileDialog, FileEntry, FileMode,
+    HostRequest, Interface, Interval, StartAction, StartScreen, Startup, UiScale, AUTO_SLOT,
+    ENTRY_COUNT, SLOT_COUNT,
 };
 mod lava;
 mod occupancy;

@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod cozy;
-pub use cozy::CozyMenu;
+pub use cozy::{CozyMenu, CozySave};
 mod draw;
 mod maps;
 
@@ -91,6 +91,7 @@ fn roman_selection(recorded: u16) -> (u16, u8) {
 }
 
 pub struct Startup {
+    root: PathBuf,
     gfx: Graphics,
     ui: Interface,
     pages: BTreeMap<u16, Picture>,
@@ -161,6 +162,7 @@ impl Startup {
             ui: Interface::with_resolution(art, Resolution::VGA),
             pages,
             atlas: Atlas::load(&root)?,
+            root,
             maps,
             canvas: Surface::new(Resolution::VGA, 0),
             frame: vec![0; 640 * 480],

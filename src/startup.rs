@@ -40,8 +40,22 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    fn screen(video: &mut Video) -> Result<&mut display::Screen> {
-        video.open("Settlers2-RS  |  Gold", Resolution::VGA, false)
+    pub fn check_snapshot(&self, save: &settlers2_rs::sim::replay::save::Save) -> Result<()> {
+        if let Some(expected) = self.cozy.as_ref().and_then(CozyMenu::expected_snapshot) {
+            if files::fingerprint(save)? != expected {
+                return Err("selected save changed while browsing".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn screen<'a>(&self, video: &'a mut Video) -> Result<&'a mut display::Screen> {
+        if let Some(cozy) = &self.cozy {
+            let size = Resolution::ALL[self.menu.resolution()];
+            video.open(cozy.title(&self.menu), size, false)
+        } else {
+            video.open("Settlers2-RS  |  Gold", Resolution::VGA, false)
+        }
     }
     pub fn loading(
         &mut self,
@@ -52,9 +66,9 @@ impl Launcher {
         chapter: Option<(bool, u8)>,
     ) -> Result<()> {
         let title = Map::read_title(path).unwrap_or_default();
-        let screen = Self::screen(video)?;
+        let screen = self.screen(video)?;
         match self.menu.loading(root, set, chapter, self.phase, &title) {
-            Ok(picture) => screen.present(picture)?,
+            Ok(picture) => screen.present_at(Resolution::VGA, picture)?,
             Err(e) => eprintln!("Loading picture unavailable: {e}"),
         }
         self.phase = self.phase.wrapping_add(1);
@@ -63,7 +77,7 @@ impl Launcher {
 
     pub fn leave(&mut self, video: &mut Video) -> Result<()> {
         // Drain queued launch clicks before handing input to a fresh session.
-        let screen = Self::screen(video)?;
+        let screen = self.screen(video)?;
         loop {
             screen.drain_input();
             let w = &screen.window;
@@ -85,11 +99,12 @@ impl Launcher {
         let mut start = Instant::now();
         let mut paint = Duration::ZERO;
         let mut frames = 0;
+        let mut wheel = display::Wheel::default();
         let mut current = self.menu.resolution();
         let mut screen = if let Some(cozy) = &self.cozy {
             video.open(cozy.title(&self.menu), Resolution::ALL[current], true)?
         } else {
-            Self::screen(video)?
+            self.screen(video)?
         };
         while screen.begin_frame() {
             if self.cozy.is_some() && !screen.window.is_active() {
@@ -100,6 +115,12 @@ impl Launcher {
             for press in presses {
                 used = true;
                 let key = match press {
+                    Press::Text(c) => {
+                        if let Some(cozy) = &mut self.cozy {
+                            cozy.text(c)
+                        }
+                        continue;
+                    }
                     Press::Fullscreen => {
                         screen.toggle(audio)?;
                         continue;
@@ -125,6 +146,10 @@ impl Launcher {
                 let (left, right) = screen.buttons(point.is_some());
                 audio.pointer(left && point.is_some());
                 let action = if let Some(cozy) = &mut self.cozy {
+                    let delta = screen.window.get_scroll_wheel().map_or(0., |(_, y)| y);
+                    if let Some(up) = wheel.sample(delta, point.is_some()) {
+                        cozy.wheel(up)
+                    }
                     cozy.input(&mut self.menu, point, left, right)
                 } else {
                     self.menu.input(point, left, right)
@@ -208,6 +233,9 @@ impl Launcher {
                 fallback
             })
         };
+        if let Some(c) = &mut self.cozy {
+            c.roman_completed(read(missions::roman_completed(), 0))
+        }
         self.menu.progress(
             read(missions::progress(false), 1),
             read(missions::progress(true), 1),
@@ -292,7 +320,11 @@ fn shell(options: &display::Options) -> Option<CozyMenu> {
         .pack_directory()
         .and_then(|dir| Ok(CozyMenu::load(&dir)?))
     {
-        Ok(menu) => Some(menu),
+        Ok(mut menu) => {
+            menu.state_directory(missions::state_dir());
+            menu.roman_completed(missions::roman_completed().unwrap_or_default());
+            Some(menu)
+        }
         Err(e) => {
             eprintln!("Cozy menu unavailable, retaining installed launcher: {e}");
             None
@@ -385,6 +417,8 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
                 cozy.refresh_resume(
                     files.newest_matching(|source| compatible(&root, source).is_ok()),
                 );
+                cozy.open_saves(&mut host.menu, files.browse());
+                continue;
             }
             host.menu.open_load(files.open(FileMode::Load));
             continue;
@@ -415,7 +449,15 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
                     if loading_slot {
                         // A file can disappear or be replaced after preflight.
                         // Update the offer, but never silently load a different slot.
-                        cozy.refresh_resume(continue_slot(&root));
+                        let current = Files::new(&root, Path::new(""), true);
+                        cozy.refresh_resume(
+                            current.newest_matching(|p| compatible(&root, p).is_ok()),
+                        );
+                        if cozy.expected_snapshot().is_some() {
+                            host.menu.failed();
+                            cozy.open_saves(&mut host.menu, current.browse());
+                            continue;
+                        }
                     }
                     if let Some(dialog) = host.menu.dialog() {
                         // Only the dialog rectangle is composited over the bay.

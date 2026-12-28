@@ -5,8 +5,8 @@ fn menus_and_picking_follow_the_same_order() {
     let main = Page::Main.items(None);
     assert!(
         main == [
-            Item::Open(Page::Campaigns),
-            Item::Setup(StartScreen::Free),
+            Item::Browse(View::Chapters),
+            Item::Browse(View::Maps),
             Item::Load,
             Item::Open(Page::Options),
             Item::Open(Page::Confirm)
@@ -14,7 +14,7 @@ fn menus_and_picking_follow_the_same_order() {
     );
     let resume = Page::Main.items(Some(1));
     assert!(resume[0] == Item::Resume && resume[1..] == main);
-    assert_eq!(Page::Campaigns.items(None).len(), CAMPAIGNS.len() + 1);
+
     for mode in Resolution::ALL {
         let (w, h) = mode.size();
         for n in 2..=8 {
@@ -44,64 +44,88 @@ fn cozy_launcher_actions_and_uninterrupted_scene() {
     shell.enter(&mut menu, None);
     let at = Duration::from_secs(5);
     let before = shell.draw(&mut menu, at).to_vec();
-    let pointer = before.len() / 2;
     shell.key(&mut menu, Key::Enter);
-    let during = shell.draw(&mut menu, at);
-    for (a, b) in before
-        .as_chunks::<854>()
-        .0
-        .iter()
-        .zip(during.as_chunks::<854>().0)
-    {
-        assert_eq!(a[370..], b[370..]);
-    }
-    assert!(shell.draw(&mut menu, at + Duration::from_secs(1))[..pointer] != before[..pointer]);
-    shell.key(&mut menu, Key::Enter);
-    assert_eq!(menu.screen(), StartScreen::Roman);
+    let during = shell.draw(&mut menu, at).to_vec();
+    assert_ne!(before[50], during[50]); // dimmed
+    assert_ne!(shell.draw(&mut menu, at + Duration::from_secs(1)), during);
+    assert_eq!(shell.key(&mut menu, Key::Enter), None);
     assert_eq!(
         shell.key(&mut menu, Key::Enter),
         Some(StartAction::Campaign(false, 1))
     );
-    shell.input(&mut menu, None, false, true);
-    shell.input(&mut menu, None, false, false);
-    assert!(shell.page == Page::Campaigns);
-    shell.key(&mut menu, Key::Down);
-    shell.key(&mut menu, Key::Enter);
-    assert_eq!(menu.screen(), StartScreen::World);
-    assert_eq!(
-        shell.key(&mut menu, Key::Enter),
-        Some(StartAction::Campaign(true, 1))
-    );
-    menu.progress(1, 0b101, 0);
     shell.key(&mut menu, Key::Down);
     shell.key(&mut menu, Key::Down);
-    assert!(matches!(menu.keyboard, Some(Action::Go(StartScreen::Main))));
+    assert_eq!(menu.roman, 1); // wraps over the two available chapters
+    menu.progress(7, 0b101, 1);
+    shell.roman_completed(2);
+    assert_eq!(shell.browser.roman_completed, 2);
+    assert_eq!(menu.roman, 3);
+    shell.key(&mut menu, Key::Home);
+    assert_eq!(menu.roman, 1);
+    shell.key(&mut menu, Key::End);
+    assert_eq!(menu.roman, 3);
+    shell.draw(&mut menu, at);
+    for key in [Key::Tab, Key::Enter, Key::Down, Key::Enter] {
+        assert_eq!(shell.key(&mut menu, key), None);
+    }
+    assert!(shell.browser.world);
+    assert_eq!(menu.world, 3);
     shell.key(&mut menu, Key::Right);
+    assert_eq!(menu.world, 1);
+    shell.key(&mut menu, Key::Right);
+    shell.key(&mut menu, Key::Enter);
     assert_eq!(
         shell.key(&mut menu, Key::Enter),
         Some(StartAction::Campaign(true, 3))
     );
-    shell.key(&mut menu, Key::Escape);
-    shell.key(&mut menu, Key::Escape);
+    shell.input(&mut menu, None, false, true);
+    shell.input(&mut menu, None, false, false);
     assert_eq!(shell.draw(&mut menu, at), before);
     for down in [true, false] {
         shell.input(&mut menu, Some((174, 247)), down, false);
     }
-    assert_eq!(menu.screen(), StartScreen::Free);
-    // Switching to the keyboard before release must not toggle the row
-    // that was originally pressed in the embedded Free Play panel.
-    let roster = menu.free.active;
-    let player = Some((107 + 175, 100));
+    assert_eq!(shell.browser.view, Some(View::Maps));
+    for c in "karte01.wld".chars() {
+        shell.text(c)
+    }
+    shell.draw(&mut menu, at);
+    assert!(shell.browser.maps.selected.is_some());
+    // Both favourite buttons and each team's anchor must be reachable
+    // independently. Tab must keep advancing all the way to Next.
+    let tab_to_next = |shell: &mut CozyMenu, menu: &mut Startup| {
+        let mut visited = Vec::new();
+        loop {
+            assert_eq!(shell.key(menu, Key::Tab), None);
+            let target = shell.browser.focus.unwrap();
+            if target == browser::Target::Next {
+                break;
+            }
+            assert!(!visited.contains(&target), "focus loop at {target:?}");
+            visited.push(target);
+        }
+    };
+    tab_to_next(&mut shell, &mut menu);
+    shell.key(&mut menu, Key::Enter);
+    assert_eq!(shell.browser.view, Some(View::Players));
+    shell.draw(&mut menu, at);
+    tab_to_next(&mut shell, &mut menu);
+    let roster = shell.browser.setup;
+    let player = Some((151, 160));
     shell.input(&mut menu, player, true, false);
-    assert!(matches!(menu.pressed, Some(Action::Participate(0))));
+    assert!(shell.browser.held.is_some());
     shell.key(&mut menu, Key::Down);
     shell.input(&mut menu, player, false, false);
-    assert_eq!(menu.free.active, roster);
-    shell.input(&mut menu, None, false, false);
+    assert!(shell.browser.popup.is_none());
+    assert_eq!(shell.browser.setup, roster);
+    shell.key(&mut menu, Key::Escape);
+    assert_eq!(shell.browser.maps.filters.query, "karte01.wld");
+    shell.key(&mut menu, Key::Enter);
+    shell.key(&mut menu, Key::Enter);
     assert!(matches!(
         shell.key(&mut menu, Key::Enter),
         Some(StartAction::Play(..))
     ));
+    shell.key(&mut menu, Key::Escape);
     shell.key(&mut menu, Key::Escape);
     shell.key(&mut menu, Key::Down);
     assert_eq!(shell.key(&mut menu, Key::Enter), Some(StartAction::Load));
@@ -148,6 +172,58 @@ fn cozy_launcher_actions_and_uninterrupted_scene() {
     assert_eq!(shell.draw(&mut de, at), still);
     shell.animated = true;
     assert!(shell.draw(&mut de, at) != still);
+}
+
+#[test]
+#[ignore = "installed German Gold and external Cozy menu"]
+fn save_controls_follow_the_selected_slot_across_sort_and_refresh() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let mut menu = Startup::localized(&root, Language::En).unwrap();
+    let mut shell = CozyMenu::load(Path::new("visuals/cozy")).unwrap();
+    shell.enter(&mut menu, None);
+    let entries = |generation: u32| {
+        (0..10)
+            .map(|slot| CozySave {
+                slot,
+                fingerprint: Some(generation + slot as u32),
+                serial: slot as u64 + 1,
+                modified: None,
+                title: vec![b'A' + slot as u8],
+                map: Some("example.wld".into()),
+                mission: None,
+                tick: 0,
+                cast: None,
+                image: None,
+            })
+            .collect()
+    };
+    shell.open_saves(&mut menu, entries(10));
+    shell.draw(&mut menu, Duration::ZERO);
+    for key in [
+        Key::Down,
+        Key::Tab,
+        Key::Tab,
+        Key::Enter,
+        Key::Down,
+        Key::Enter,
+    ] {
+        assert_eq!(shell.key(&mut menu, key), None);
+    }
+    let saves = &shell.browser.saves;
+    assert_eq!(saves.selected_slot(), Some(8));
+    assert_eq!(saves.visible[saves.top + 4], 8);
+    assert_eq!(shell.expected_snapshot(), Some(18));
+    // Refresh after a failed launch must require an explicit new confirmation.
+    shell.open_saves(&mut menu, entries(20));
+    assert_eq!(menu.message, Some("browser.changed"));
+    assert_eq!(shell.expected_snapshot(), Some(28));
+    assert_eq!(shell.key(&mut menu, Key::Enter), None);
+    assert_eq!(shell.key(&mut menu, Key::Enter), Some(StartAction::Slot(8)));
+    shell.open_saves(&mut menu, Vec::new());
+    assert_eq!(menu.message, Some("browser.changed"));
+    assert_eq!(shell.expected_snapshot(), None);
+    assert_eq!(shell.key(&mut menu, Key::Enter), None);
+    assert_eq!(shell.key(&mut menu, Key::Enter), None);
 }
 
 #[test]

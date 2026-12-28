@@ -8,7 +8,7 @@ pub use files::{
     FileAction, FileDialog, FileEntry, FileMode, Interval, AUTO_SLOT, ENTRY_COUNT, SLOT_COUNT,
 };
 mod paint;
-pub use paint::startup::{CozyMenu, StartAction, StartScreen, Startup};
+pub use paint::startup::{CozyMenu, CozySave, StartAction, StartScreen, Startup};
 mod mail;
 mod minimap;
 mod options;

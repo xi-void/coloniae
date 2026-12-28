@@ -33,7 +33,7 @@ impl Info {
         let fingerprint = u32::from_le_bytes(bytes[13..17].try_into().ok()?);
         (number > 0
             && number <= i64::MAX as u64
-            && fingerprint == crc32fast::hash(&snapshot.encode().ok()?))
+            && fingerprint == super::fingerprint(snapshot).ok()?)
         .then_some(Self {
             number,
             interval,

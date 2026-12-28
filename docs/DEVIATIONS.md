@@ -670,3 +670,18 @@ software pointer and original language default. Existing setup controls
 remain authoritative for chapter unlocks, world selection, rosters and
 save slots. Verify profile round trips, saved settings, compatible slot
 selection and the fixed Gold region checks before accepting the artwork.
+
+## M017.7 · Cozy setup screens and slot thumbnails
+
+**Intentional engineering deviation.** The [Cozy browsers](M017_7_COZY_BROWSERS.md)
+combine campaign pages and open map search before the roster. They add
+favourites, scrolling, enlarged terrain, translated introductions,
+names and timestamps, sorting and preview pictures. The World campaign
+retains its mask as a clickable region selector. Human placement, fixed
+colour slots, team rules and computer policies stay with FreeConfig.
+Gold keeps its installed menu and in-session save controls. Successful
+interactive writes can produce a private auxiliary picture in either
+visual profile. Removing it has no effect on load or continuation.
+The Cozy browser refreshes stale entries if the slot changes between
+selection and loading. This prevents a different settlement from
+opening under the old label.

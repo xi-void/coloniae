@@ -22,6 +22,12 @@ Language** to switch, or **Animated background** to hold the bay still.
 ./target/release/settlers2-rs --visual-profile cozy --campaign 1
 ```
 
+In the [Cozy browsers](docs/M017_7_COZY_BROWSERS.md), choose a campaign
+or type a map name in **Free Play**. Click the preview to enlarge it.
+Use **Player Setup → Game rules** for alliances, victory, visibility and
+starting order. **Load Game** shows settlement screenshots for new saves.
+Existing saves work without a picture.
+
 Dismiss the opening diary to see the oaks west of the camp and the
 wildflowers above it. Look southeast for [Cozy Greenland granite](docs/M017_4B_GRANITE.md).
 Both the single and twin peaks give way to low boulders as the stonemason
@@ -31,8 +37,8 @@ two sizes of animal skeleton. [Cozy Greenland vegetation](docs/M017_4_VEGETATION
 uses the pink sakura only for cherry trees. The wind continues during pause.
 Pan west for the [Cozy shoreline](docs/M017_3_SHORELINE.md).
 The surf keeps moving when you press P to pause. To watch
-[Cozy lava](docs/M017_3_LAVA.md), choose **Freies Spiel →
-Abenteuerland** (karte12) and set **Aufklärung** to **Aus**. Pan
+[Cozy lava](docs/M017_3_LAVA.md), choose **Free Play →
+Adventure Land** (karte12) and set **Game rules → Visibility** to **Map revealed**. Pan
 northwest from the first start to the basin near (83,66) or the
 [downhill currents](docs/M017_3_DOWNHILL.md) near (73,72).
 Use Page Up to see the higher-density artwork at 150% and 200%.
@@ -860,7 +866,7 @@ The isolated `--roads` fixture has no settlement.
 
 ## Verify
 
-See the [Cozy launcher checks](docs/M017_6_COZY_MENU.md),
+See the [Cozy browser checks](docs/M017_7_COZY_BROWSERS.md), [Cozy launcher checks](docs/M017_6_COZY_MENU.md),
 [campaign object and wildlife audit](docs/M017_4B_2_CAMPAIGN.md),
 [small scenery gallery and catapult replay](docs/M017_4B_1_SCENERY.md),
 [granite comparisons and quarry runs](docs/M017_4B_GRANITE.md),
@@ -1029,6 +1035,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M017.4](docs/M017_4_VEGETATION.md) | Cozy Greenland vegetation, harvest stages and coverage |
 | [M017.4b–M017.5](docs/MILESTONES.md#visual-overhaul) | Remaining environment, buildings, workers and national interface themes |
 | [M017.6](docs/M017_6_COZY_MENU.md) | Cozy main menu, scene format, Gold comparison and X270 measurements |
+| [M017.7](docs/M017_7_COZY_BROWSERS.md) | Campaigns, Free Play, Player Setup and Load Game |
 | [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |
 | [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |
 | [M019 · proposed](docs/MILESTONES.md#future-extension-work) | Economy, gameplay and presentation extensions |

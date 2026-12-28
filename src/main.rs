@@ -591,6 +591,9 @@ fn session(
     let mut speed = Speed::Normal;
     let loaded = if let Some(source) = load_path.as_deref() {
         let (save, map) = files::startup(source, root, map_file)?;
+        if let Some(host) = launcher.as_ref() {
+            host.check_snapshot(&save)?;
+        }
         map_file = Some(map);
         hq = true;
         chapter = save.mission();
@@ -1026,6 +1029,14 @@ fn session(
                 audio.campaign(&replay);
                 match files.after_tick(&mut replay, economy) {
                     Ok(true) => {
+                        files.capture(
+                            &replay,
+                            camera,
+                            size,
+                            &gfx,
+                            (sprites.as_ref().unwrap(), workers.as_ref().unwrap()),
+                            ((now - started).as_millis() / 150) as usize,
+                        );
                         if let Some(d) = desktop.as_mut().and_then(|ui| ui.files.as_mut()) {
                             d.entries[AUTO_SLOT] = files.entry(AUTO_SLOT);
                         }
@@ -1261,6 +1272,14 @@ fn session(
                         ui.files = None;
                         block_pointer = true;
                         if matches!(outcome, ResultAction::Saved) {
+                            files.capture(
+                                &replay,
+                                camera,
+                                size,
+                                &gfx,
+                                (sprites.as_ref().unwrap(), workers.as_ref().unwrap()),
+                                ((now - started).as_millis() / 150) as usize,
+                            );
                             notice = Some((now, "host.saved"));
                         }
                     }

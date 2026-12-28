@@ -217,6 +217,21 @@ impl Save {
         })
     }
 
+    /// Host metadata only. The live mission specification is not serialized.
+    pub fn player_cast(&self, root: &Path) -> Option<u8> {
+        let c = self.campaign.as_ref()?;
+        if let Some(config) = &c.free {
+            return config.roster().next().map(|(_, cast)| cast);
+        }
+        let mission = if c.world_mode() {
+            crate::assets::Mission::world(root, c.chapter())
+        } else {
+            crate::assets::Mission::scripted(root, c.chapter())
+        }
+        .ok()?;
+        mission.actors.first().map(|a| a.cast)
+    }
+
     pub fn mission(&self) -> Option<(bool, u8)> {
         self.campaign
             .as_ref()

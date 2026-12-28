@@ -261,7 +261,13 @@ impl Screen {
     }
 
     pub fn present(&mut self, frame: &[u32]) -> minifb::Result<()> {
-        let view = self.viewport();
+        self.present_at(self.logical, frame)
+    }
+
+    // A temporary loading picture can have a different source size. Changing
+    // its viewport must not resize the window or change input coordinates.
+    pub fn present_at(&mut self, size: Resolution, frame: &[u32]) -> minifb::Result<()> {
+        let view = Viewport::new(size, self.window.get_size(), self.scaling);
         if self
             .output
             .present_gl(&mut self.window, view, s2_gl_present::Pixels::Rgb(frame))

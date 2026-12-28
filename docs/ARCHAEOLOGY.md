@@ -2448,3 +2448,28 @@ bay. The retained setup pages use their existing native controls. Cozy's
 wind, shadow projection and reconstructed scenery are art decisions.
 No DOS behavior is inferred from them. The verification compares a
 native baseline and existing reference regions, with no new DOS capture.
+
+## M017.7 · Campaigns, map selection and save loading
+
+**Verified original behavior.** Reviewed the reconstructed German
+`game/setupmenu.cpp` command dispatch (400–577), StartWorld,
+StartUnlimited and StartCampaign (644–749), human promotion and roster
+order (1375–1421), DrawWorld and MaskAt (1815–1845), and
+`game/gamefile.cpp` LoadHeader (707 onward). The World picker maps
+pixels to mission numbers. A change of region does not start play.
+Free Play accepts a map header and resolves the human before launch.
+The twelve leaders determine nation and computer parameters. See
+[the roster and alliance audit](M013_FREE_PLAY.md) and
+[the save UI trace](GOLD_SAVE_INTERFACE.md).
+
+**Observed file evidence.** The installed German directories contain
+ten Roman maps, nine World maps and thirty Free Play WLDs. The shifted
+AKARTE08 still fails the plain WORLD reader. The English installation
+has separate chapter and map captions. This review used the existing
+source reconstruction and retail files read-only. No new DOS capture
+or second-engine behavior is claimed.
+
+**Intentional engineering deviation.** [M017.7](M017_7_COZY_BROWSERS.md)
+only changes the opt-in launch flow and optional host presentation
+metadata. The prototype's sample nations, team numbers, map positions,
+campaign history and settlements supply no gameplay evidence.

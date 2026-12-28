@@ -79,7 +79,7 @@ impl Mission {
         Ok(())
     }
 
-    pub(super) fn map_start(header: &[u8], player: usize) -> Result<Option<Node>> {
+    pub(crate) fn map_start(header: &[u8], player: usize) -> Result<Option<Node>> {
         if player >= 7 || header.len() < 84 {
             return Err(invalid("invalid map start index"));
         }

@@ -1456,3 +1456,23 @@ identity. A regular frame releases the texture slots. The optional
 program is linked on the first layered menu frame.
 Scene resources stay outside the terrain registry, coverage
 ledger, simulation, gameplay generator, save files and replay.
+
+## M017.7 · Cozy browser foreground
+
+[Browser](../src/render/interface/paint/startup/cozy/browser.rs) owns
+transient choices, active dropdown, list offsets, pointer capture and
+per-map drafts. The shared painter records the targets of visible controls
+as it composes a premultiplied foreground. One centered transform drives
+both paint and hit tests. Resizing, language, interaction and page changes
+invalidate this layer. Background time continues independently. Both
+software and layered output reuse the same foreground. The loading
+picture uses a separate VGA source viewport so the Cozy window keeps
+its size even if session construction fails.
+
+The map catalogue opens headers and lazily caches up to 16 terrain rasters.
+The campaign catalogue checks installed sources. The launcher keeps the
+native progress bits and revalidates every launch. The host supplies
+read-only slot summaries and checks the chosen snapshot against the
+displayed fingerprint before resuming. A separate world renderer
+captures the committed tick. Save bytes and replay state never contain thumbnails,
+UI choices, pack paths or cache keys. See [the file contracts](M017_7_COZY_BROWSERS.md).

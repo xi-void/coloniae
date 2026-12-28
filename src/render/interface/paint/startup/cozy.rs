@@ -7,13 +7,17 @@ use crate::{
 };
 use minifb::Key;
 use s2_gl_present::{Decal, Pixels, Transform};
+mod browser;
+mod campaigns;
+mod library;
 mod paint;
+pub use browser::CozySave;
+use browser::{Browser, View};
 use paint::{Layout, Painter};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Main,
-    Campaigns,
     Options,
     Language,
     Resolution,
@@ -23,7 +27,7 @@ enum Page {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Item {
     Open(Page),
-    Setup(StartScreen),
+    Browse(View),
     Resume,
     Load,
     Language(Language),
@@ -35,16 +39,10 @@ enum Item {
     Back,
 }
 
-const CAMPAIGNS: &[(StartScreen, &str)] = &[
-    (StartScreen::Roman, "startup.roman"),
-    (StartScreen::World, "startup.world"),
-];
-
 impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Main => "startup.title",
-            Self::Campaigns => "startup.campaigns",
             Self::Options => "startup.options",
             Self::Language => "settings.language",
             Self::Resolution => "startup.resolution",
@@ -61,14 +59,13 @@ impl Page {
                     out.push(Resume)
                 }
                 out.extend([
-                    Open(Self::Campaigns),
-                    Setup(StartScreen::Free),
+                    Browse(View::Chapters),
+                    Browse(View::Maps),
                     Load,
                     Open(Self::Options),
                     Open(Self::Confirm),
                 ]);
             }
-            Self::Campaigns => out.extend(CAMPAIGNS.iter().map(|(page, _)| Setup(*page))),
             Self::Options => out.extend([
                 Open(Self::Language),
                 Open(Self::Resolution),
@@ -105,6 +102,7 @@ struct State {
 
 pub struct CozyMenu {
     scene: Scene,
+    browser: Browser,
     painter: Painter,
     last: Option<State>,
     languages: [String; 2],
@@ -129,6 +127,7 @@ impl CozyMenu {
         Ok(Self {
             scene: Scene::load(&root)?,
             painter: Painter::load(&root)?,
+            browser: Browser::new(root),
             languages: [name(Language::En)?, name(Language::De)?],
             page: Page::Main,
             items: Page::Main.items(None),
@@ -142,7 +141,44 @@ impl CozyMenu {
         })
     }
 
+    pub fn state_directory(&mut self, dir: Option<PathBuf>) {
+        self.browser.maps.read_favorites(dir)
+    }
+    pub fn roman_completed(&mut self, bits: u16) {
+        self.browser.roman_completed = bits & 1023;
+    }
+    pub fn open_saves(&mut self, m: &mut Startup, data: Vec<CozySave>) {
+        let previous = self.expected_snapshot();
+        self.browser.open(m, View::Saves);
+        let s = &mut self.browser.saves;
+        let keep = s.selected_slot();
+        s.data = data;
+        s.filter(keep);
+        if previous.is_some() && (keep != s.selected_slot() || previous != self.expected_snapshot())
+        {
+            m.message = Some("browser.changed");
+        }
+    }
+
+    /// Only a choice from the pictured list is tied to a displayed snapshot.
+    /// Continue keeps its independent slot preflight.
+    pub fn expected_snapshot(&self) -> Option<u32> {
+        if self.browser.view != Some(View::Saves) {
+            return None;
+        }
+        let saves = &self.browser.saves;
+        saves.data[saves.selected?].fingerprint
+    }
+    pub fn text(&mut self, ch: char) {
+        self.browser.text(ch)
+    }
+    pub fn wheel(&mut self, up: bool) {
+        if self.browser.view.is_some() {
+            self.browser.scroll(if up { -1 } else { 1 })
+        }
+    }
     pub fn enter(&mut self, menu: &mut Startup, resume: Option<usize>) {
+        self.browser.change(None);
         self.resume = resume;
         let options = menu.page == StartScreen::Options;
         if !matches!(menu.page, StartScreen::Victory { .. }) {
@@ -213,7 +249,7 @@ impl CozyMenu {
                 };
                 self.show(p, focus);
             }
-            Setup(p) => menu.go(p),
+            Browse(view) => self.browser.open(menu, view),
             Load => return Some(StartAction::Load),
             Resume => return self.resume.map(StartAction::Slot),
             Language(lang) => {
@@ -235,36 +271,10 @@ impl CozyMenu {
 
     pub fn key(&mut self, menu: &mut Startup, key: Key) -> Option<StartAction> {
         self.held = None;
+        if self.browser.view.is_some() {
+            return self.browser.key(menu, key);
+        }
         if menu.page != StartScreen::Main || menu.ui.files.is_some() {
-            if menu.ui.files.is_none()
-                && matches!(menu.page, StartScreen::World | StartScreen::Free)
-            {
-                // These two panels have extra Cozy shortcuts. Match the
-                // press cancellation performed by Startup::key before them.
-                menu.pressed = None;
-                menu.message = None;
-                match key {
-                    Key::Up | Key::Down => {
-                        menu.navigate(key == Key::Up);
-                        return None;
-                    }
-                    Key::Enter | Key::NumPadEnter => {
-                        return menu.apply(menu.keyboard.unwrap_or(Action::Start))
-                    }
-                    Key::Left | Key::Right if menu.page == StartScreen::World => {
-                        menu.keyboard = Some(Action::Start);
-                        let dir = if key == Key::Left { 8 } else { 1 };
-                        for _ in 0..9 {
-                            menu.world = (menu.world - 1 + dir) % 9 + 1;
-                            if menu.unlocked[1] & (1 << (menu.world - 1)) != 0 {
-                                break;
-                            }
-                        }
-                        return None;
-                    }
-                    _ => {}
-                }
-            }
             return menu.key(key);
         }
         menu.message = None;
@@ -290,6 +300,12 @@ impl CozyMenu {
         self.pointer = point;
         let cancel = right && !self.right;
         self.right = right;
+        if self.browser.view.is_some() {
+            let grid = paint::Grid::new(menu);
+            return self
+                .browser
+                .input(menu, point.map(|p| grid.local(p)), left, right, cancel);
+        }
         if menu.page != StartScreen::Main || menu.ui.files.is_some() {
             let panel = Panel::new(menu.size());
             if cancel {
@@ -343,12 +359,7 @@ impl CozyMenu {
             Item::Open(p) => tr(p.title()),
             Item::Resume => tr("startup.resume"),
             Item::Load => tr("startup.load"),
-            Item::Setup(StartScreen::Free) => tr("startup.free"),
-            Item::Setup(p) => tr(CAMPAIGNS
-                .iter()
-                .find(|(page, _)| *page == p)
-                .expect("registered campaign")
-                .1),
+            Item::Browse(view) => tr(view.title()),
             Item::Language(lang) => &self.languages[usize::from(lang == Language::De)],
             Item::Size(n) => return mode(n),
             Item::Scale => {
@@ -402,7 +413,15 @@ impl CozyMenu {
                 error: menu.message,
                 resume: self.resume.is_some(),
             };
-            if self.last != Some(state) {
+            if self.browser.view.is_some() {
+                if self.browser.dirty || self.last != Some(state) {
+                    self.browser.prepare(menu);
+                    self.painter.browser(menu, &mut self.browser);
+                    self.browser.dirty = false;
+                    self.last = Some(state);
+                }
+            } else if self.browser.dirty || self.last != Some(state) {
+                self.browser.dirty = false;
                 let rows = self
                     .items
                     .iter()
@@ -438,8 +457,7 @@ impl CozyMenu {
     }
 }
 
-// The chapter, world, roster, map and save pickers retain their own
-// coordinate system. Blit only the dialog when it sits over the shell.
+// Victory and legacy dialogs retain their own coordinate system.
 struct Panel {
     stride: usize,
     left: i32,

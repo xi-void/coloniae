@@ -5,14 +5,23 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M017.7 · Cozy browser review
+
+Check VGA text, long names and nearby flags when reviewing additional
+art for [the new screens](M017_7_COZY_BROWSERS.md). A valid header or
+terrain picture cannot guarantee HQ placement. With the default roster
+the community samples Trio.swd and TueranTuer.SWD failed the existing
+HQ check. The shifted AKARTE08 layout remains unsupported. Old slots
+may lack a screenshot. The in-game file dialog remains the Gold window.
+
 ## M017.6 · Cozy launcher review
 
 The [bay](M017_6_COZY_MENU.md) is a layered illustration. Four-to-three
 desktops keep the mill and lose part of the open water. Review lattice
 shimmer at VGA, relief around moving branches and mooring lines, and
-the reconstructed sky and dome. The chapter, roster, world and file
-controls still use installation artwork. Choosing a language reloads
-those resources and may briefly stall presentation. With a missing or
+the reconstructed sky and dome. M017.7 supersedes the embedded setup
+pickers. Choosing a language reloads those resources and may briefly
+stall presentation. With a missing or
 invalid menu pack the installed launcher remains available. The X270
 averaged 56.3 FPS at 720p and 51.3 FPS at Full HD in the first hardware
 measurements. Sustained 60 FPS remains open. Profile and language
