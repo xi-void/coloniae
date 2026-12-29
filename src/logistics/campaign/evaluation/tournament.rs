@@ -155,7 +155,10 @@ fn step(run: &mut Replay, pilot: &mut Option<computer::Planner>) {
         run.automate_home(|c, net, l, rng| {
             if c.defeated & 1 == 0 {
                 if l.depots().next().is_some() {
-                    mind.think(net, l, &c.spec, c.spec.actors[0].allies);
+                    mind.think(net, l);
+                    // The test pilot acts after Campaign::advance. Publish a new
+                    // foundation before a checkpoint, as for any other seat.
+                    c.sync_occupancy(net, l);
                 }
                 c.free_attacks(net, l, 0, rng);
             }
@@ -227,6 +230,10 @@ fn run_case(dir: &Path, root: &Path, case: &str, seed: u32, report: &mut Report)
         assert_eq!(snap.metrics.len(), nations.len());
         run = Save::decode(&snap.native).unwrap().resume(&run).unwrap();
         PLAYERS.set(snap.metrics);
+        let c = run.campaign().unwrap();
+        for j in 0..nations.len() {
+            record(j as u8, |s| s.last_fallen = c.casualties(j));
+        }
         pilot = snap.pilot;
     } else {
         PLAYERS.set((0..nations.len()).map(|_| Metrics::default()).collect());
@@ -364,4 +371,207 @@ fn alliance_endurance_and_observation_are_replay_safe() {
             assert!(measured.iter().all(|s| s.attacks == 0));
         }
     }
+}
+
+#[test]
+#[ignore = "requires German Gold campaign and economy files"]
+fn roman_x_first_quarry_cuts_and_delivers_known_stone() {
+    let root = env::var_os("S2_DATA").unwrap();
+    let root = Path::new(&root);
+    let (mut w, rules, spec) = scenario(root, "roman10");
+    let mut run = Replay::mission(
+        &mut w,
+        &rules,
+        spec,
+        GoldStart::load(root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut log = DecisionLog::new(3);
+    let mut first = None;
+    let mut pilot = None;
+    log.observing(|| {
+        for tick in 1..=100_000 {
+            step(&mut run, &mut pilot);
+            let c = run.campaign().unwrap();
+            assert!(c.allied(1, 0) && c.allied(1, 2) && c.allied(2, 1));
+            if first.is_some() {
+                continue;
+            }
+            let r = &c.rivals[0];
+            let Some(b) = r
+                .economy
+                .buildings()
+                .find(|b| b.kind == BuildingKind::Quarry)
+            else {
+                continue;
+            };
+            assert_ne!(b.stage, Stage::Ready);
+            let net = Network {
+                base: run.network().base,
+                state: r.topology.clone(),
+            };
+            let at = b.position;
+            let gate = net.flag(b.flag).unwrap().position;
+            assert_eq!(net.queries().owner(at), Some(1));
+            assert_eq!(net.queries().owner(gate), Some(1));
+            let world = run.world();
+            let available = fields::nearby(world, at, 8)
+                .filter(|&n| {
+                    world.get(Layer::Continent, n) == world.get(Layer::Continent, at)
+                        && fields::stone(net.queries().object(n))
+                })
+                .take(2)
+                .any(|n| {
+                    c.domain.origins.iter().any(|(&origin, &(side, radius))| {
+                        side == 1 && territory::distance(world, origin, n) <= i32::from(radius) + 2
+                    }) && forestry::trail(&net, gate, n).is_some()
+                });
+            assert!(available, "first quarry at {at:?} on tick {tick}");
+            first = Some(at);
+        }
+    });
+    let at = first.expect("no quarry foundation");
+    let c = run.campaign().unwrap();
+    let l = &c.rivals[0].economy;
+    assert!(l.production_stats().quarried > 0);
+    let mut cuts = BTreeMap::new();
+    let mut delivered = 0;
+    let mut civilian_inside = 0;
+    let mut military = 0;
+    for stats in &log.0[1..] {
+        assert!(stats.build.peak > 0 && stats.build.peak <= computer::MAX_VISITS);
+        for event in &stats.events {
+            let parts: Vec<_> = event.split(',').collect();
+            let action = parts[2];
+            if !(action.starts_with("found_") || action.starts_with("stone_")) {
+                continue;
+            }
+            let n = Node {
+                x: parts[3].parse().unwrap(),
+                y: parts[4].parse().unwrap(),
+            };
+            if let Some(name) = action.strip_prefix("found_") {
+                let inside = c.spec.barriers.iter().any(|zone| zone.contains(n));
+                if matches!(name, "Barracks" | "Guardhouse" | "Watchtower" | "Fortress") {
+                    assert!(!inside, "{event}");
+                    military += 1;
+                } else if inside {
+                    civilian_inside += 1;
+                }
+            } else if parts[1] == "1" && n == at {
+                let tick = parts[0].parse::<u64>().unwrap();
+                let id = parts[5];
+                if action == "stone_cut" {
+                    assert!(cuts.insert(id, tick).is_none());
+                } else {
+                    assert_eq!(action, "stone_received");
+                    assert!(cuts.remove(id).is_some_and(|t| t < tick));
+                    delivered += 1;
+                }
+            }
+        }
+    }
+    assert!(military > 0 && civilian_inside > 0 && delivered > 0);
+    eprintln!("first quarry {at:?}, {delivered} matched receipts, {military} military orders, {civilian_inside} civilians inside");
+}
+
+#[test]
+#[ignore = "requires German Gold economy files"]
+fn workable_timber_control_saws_fresh_logs_on_all_seeds() {
+    let root = env::var_os("S2_DATA").unwrap();
+    let root = Path::new(&root);
+    for seed in [1234, 42, 8675309] {
+        let (mut w, rules, mut spec) = scenario(root, "rich");
+        spec.benchmark_leaders(root).unwrap();
+        let mut run = Replay::mission(
+            &mut w,
+            &rules,
+            spec,
+            GoldStart::load(root, Stock::Normal).unwrap(),
+            seed,
+        )
+        .unwrap();
+        let mut pilot = Some(computer::Planner::default());
+        for _ in 0..25_000 {
+            step(&mut run, &mut pilot);
+        }
+        let count = run.logistics().unwrap().economy().fresh_sawn;
+        assert!(count > 0, "seed {seed}");
+        eprintln!("rich seed {seed} sawed {count} fresh boards");
+    }
+}
+
+/// A normal Free Play base, with no benchmark roster or fingerprint edits.
+/// Optional private native snapshots for manual inspection under --load.
+#[test]
+#[ignore = "requires German Gold game files"]
+fn academy_on_der_ring() {
+    let root = std::path::PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut map = Map::load(&root.join(RING)).unwrap();
+    let mut config = FreeConfig::default();
+    config.active = 1;
+    config.explore = false;
+    let spec = config.mission(&root, RING).unwrap();
+    let rules = WorldRules::load(&root).unwrap();
+    let mut run = Replay::mission(
+        &mut map.world,
+        &rules,
+        spec,
+        GoldStart::load(&root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut mind = computer::Planner::default();
+    let mut captured = [false; 3];
+    for t in 1..=250000 {
+        run.step();
+        if t % 40 != 0 {
+            continue;
+        }
+        run.automate_home(|c, net, l, _| {
+            mind.think(net, l);
+            c.sync_occupancy(net, l);
+        });
+        let l = run.logistics().unwrap();
+        let Some(b) = l.buildings().find(|b| b.kind == BuildingKind::Academy) else {
+            continue;
+        };
+        let (here, _) = l.trainees(b.flag);
+        let phases = [
+            b.stage == Stage::Construction && (40..75).contains(&b.progress()),
+            here.iter().sum::<u8>() == ACADEMY_CAPACITY && b.stock[Material::Coin as usize] > 0,
+            l.workers()
+                .any(|w| w.job == Job::General && w.duty == Duty::Returning),
+        ];
+        for i in 0..3 {
+            if captured[i] || !phases[i] {
+                continue;
+            }
+            captured[i] = true;
+            let name = ["site", "training", "graduate"][i];
+            eprintln!(
+                "{name} tick {t} HQ {:?} academy {:?} inside {here:?}",
+                l.depot.position, b.position
+            );
+            let data = native(&run, RING);
+            let saved = Save::decode(&data).unwrap();
+            assert!(saved.resume(&run).unwrap().checkpoint() == run.checkpoint());
+            if let Some(folder) = env::var_os("S2_ACADEMY_CAPTURE") {
+                fs::File::create_new(Path::new(&folder).join(format!("{name}.s2rs")))
+                    .unwrap()
+                    .write_all(&data)
+                    .unwrap();
+            }
+        }
+        if captured == [true; 3] {
+            return;
+        }
+    }
+    let l = run.logistics().unwrap();
+    panic!(
+        "missing academy phases {captured:?}, output {:?}, recruits {}",
+        l.production_stats().produced,
+        l.counts().trained
+    );
 }

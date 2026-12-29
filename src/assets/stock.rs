@@ -81,7 +81,10 @@ impl GoldStart {
 // The executable was already checked by WorldRules. Compare each supported
 // contract with the packed 27-byte BLDTYPE and 8-byte Roman jobInfo record.
 fn validate_industries(exe: &[u8]) -> Result<()> {
-    for k in BuildingKind::ALL {
+    for k in BuildingKind::ALL
+        .into_iter()
+        .filter(|&k| k != BuildingKind::Academy)
+    {
         let i = 0x1cb60c + 27 * k as usize;
         let row = exe
             .get(i..i + 27)

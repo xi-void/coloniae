@@ -41,6 +41,12 @@ impl Logistics {
         self.works.wake.material(Material::Stone);
         self.works.vacant.remove(&f);
         self.works.garrisons.remove(&f);
+        self.works.academy_targets.remove(&f);
+        if let Some(class) = self.works.academies.remove(&f) {
+            for id in class {
+                self.dismiss(net, id);
+            }
+        }
         for consumers in &mut self.works.consumers {
             consumers.remove(&f);
         }
@@ -583,7 +589,10 @@ impl Logistics {
                     self.works.carcasses.remove(&target);
                     self.wildlife.release(target);
                 }
-                if let Some(b) = self.works.buildings.get_mut(&f) {
+                if let Some(class) = self.works.academies.get_mut(&f) {
+                    class.remove(&id);
+                    self.update_class(f);
+                } else if let Some(b) = self.works.buildings.get_mut(&f) {
                     b.assigned = None;
                     b.home = false;
                     b.manned = false;

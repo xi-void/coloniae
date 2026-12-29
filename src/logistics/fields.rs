@@ -87,7 +87,10 @@ pub(super) fn next_growth(row: i32, tick: u64) -> u64 {
     let first = 2 + 6 * (y / 2) + 4 * (y % 2);
     first + tick.saturating_sub(first).div_ceil(FIELD_PERIOD) * FIELD_PERIOD
 }
-fn stone(obj: u16) -> bool {
+pub(super) const QUARRY_RADIUS: usize = 8;
+pub(super) const QUARRY_CHOICES: usize = 2;
+
+pub(super) fn stone(obj: u16) -> bool {
     obj & 0xfc00 == 0xcc00 && obj & 7 != 0
 }
 fn ripe(obj: u16) -> bool {
@@ -225,7 +228,7 @@ impl Logistics {
         let _role = crate::profile::role(b.kind.job());
         let (mut work, radius, limit) = match b.kind {
             BuildingKind::Forester => (Plant, 6, 8),
-            BuildingKind::Quarry => (Quarry, 8, 2),
+            BuildingKind::Quarry => (Quarry, QUARRY_RADIUS, QUARRY_CHOICES),
             BuildingKind::Hunter => (Shoot(Direction::East), 21, 1),
             BuildingKind::Fishery => (Fish(Direction::East), 8, 3),
             BuildingKind::Farm => (Harvest, 2, 3),

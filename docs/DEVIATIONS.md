@@ -802,3 +802,58 @@ also checks at commit to protect other planning paths. Squared integer
 comparisons preserve the strict result on Gold maps and avoid floating
 point and intermediate overflow. The legacy reader honors the active
 Gold records without imposing a ten-barrier limit on native scenarios.
+
+**M016.2 · Intentional engineering deviation.** Native siting ranks
+observable surface yield, space and prospective territorial gain. It can
+reject a legal but unproductive quarry and try another project immediately.
+Gold's regional information, random plan gates and historical construction
+sequence do not constrain these preferences. The [regressions](M016_2_VERIFICATION.md)
+check ordinary site and road legality, worker access, staffed expansion,
+hidden inputs, physical stone delivery and continuation. A saved game
+can develop differently after the next review. Costs, land claims,
+campaign events and treaties retain their shared rules.
+
+**M016.3 · Intentional engineering deviation.** The controller uses
+actual backlogs, crew cost and demand destinations to decide whether
+to split a segment or add a bypass. It can reconnect working groups
+with internal links, and remembers closed approaches until relevant
+observations change. These strategic choices can change order timing
+and subsequent gameplay RNG consumption. Construction permissions,
+staff dispatch, transport cost, route choice for goods, promotion and
+diplomacy retain their existing rules. The [road tests](M016_3_VERIFICATION.md)
+compare latency, throughput, staffing, cuts and saved continuations.
+
+**M016.4 · Intentional engineering deviation.** Use observed vacancies,
+accessible unreserved supplies, physical orders, construction bills and
+two intervals of the player's production statistics when choosing
+additional capacity. Focus the ordinary tool weights on an unmet job.
+A dry well or empty fishing ground can justify a different catchment
+without consulting hidden deposits. Keep the existing recipes, mine meal
+alternatives, worker conversion, dispatch, draw and travel rules. Changed
+projects can change later RNG consumption. See the [capacity controls](M016_4_VERIFICATION.md).
+
+**M016.5 · Intentional engineering deviation.** Replace the privileged
+mineral totals available to Gold's strategic planner with dated evidence
+from the same geologist order available to the player. Keep a record
+of visits after signs disappear. Mine placement scores the strength
+and location of observed signs. An unobserved deposit may be missed,
+and an old report may be stale. Rivals now advance real expeditions,
+which can change subsequent gameplay draws, traffic and battle outcomes.
+Recruitment, terrain rules, construction costs, extraction, meals and
+delivery use the existing simulation. See [survey tests](M016_5_VERIFICATION.md)
+and [save compatibility](NATIVE_SAVES.md#surveys-v17).
+
+**M016.6 · Intentional gameplay extension.** The Military Academy is a
+large civilian producer with a target of zero to twelve soldiers and
+up to four individual advances per coin. Its addition to
+normal play is explicitly authorized for all human and computer players.
+Charge four boards and five stones, the watchtower stone bill with a large
+military building's board bill. Accept two coins. Request a warehouse
+delivery only when no coin is inbound. Direct mint output can fill
+another free slot. Require both fortress and mint permission in classic scripts.
+Use the supplied Roman gateway for all nations until separate art exists.
+It adds no post, sight, claim or exclusion ring. A dedicated class can
+outperform a neglected garrison. Actual warehouse stock, travel and
+training time still limit graduates. Computer planning may change later
+draws and outcomes through real projects and movements. See the
+[controls and measurements](M016_6_VERIFICATION.md).

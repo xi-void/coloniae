@@ -2750,3 +2750,109 @@ lines. `game/controls.cpp:985–1011` selects the font and positions the
 line using its height. `game/font.cpp:115–149` draws each glyph at the
 supplied origin. The letters in a caption do not set its vertical origin.
 The [Cozy comparison](M017_5E_BASELINES.md) uses native frames.
+
+## M016.2 · Construction and surface stone · 29 December 2026
+
+**Verified original behavior.** Building on the [M016.1 Gold trace](M016_1_GOLD_AI.md),
+`game/plan_master.cpp:163–193` uses regional stone and checks nearby
+quarries. `game/houseground.cpp:52–116,145–153` distinguishes military
+restrictions from ordinary ground suitability and rechecks the order.
+`game/buildings.cpp:137,1849–1876,2008–2054` ties the quarry to a
+same-continent search out to ring eight with at most two matches.
+An unsuccessful search can exhaust the building. Ground suitability
+alone says nothing about actual output.
+
+**Installed file evidence.** The German Roman X script and map match
+the [barrier investigation](CAMPAIGN_BARRIERS.md#roman-x--das-letzte-tor).
+The three directed alliance commands and two military exclusions remain
+separate. The authored fortress at the southern center predates AI work.
+
+**Intentional engineering deviation.** The [native study](M016_2_VERIFICATION.md)
+tests visible yield and walks before placing the building. It uses no
+underground lookup or foreign HQ objective. Its scores are independent
+engineering choices. The [secondary comparisons](M016_1_AI_COMPARISON.md)
+remain architectural context. No new DOS runtime observation or
+claim of matching historical placement decisions is made.
+
+## M016.3 · Land transport · 29 December 2026
+
+**Verified original behavior.** The [Gold investigation](M016_1_GOLD_AI.md)
+and [handler recheck](M016_3_VERIFICATION.md#reference-checks) distinguish
+store access in `transnet.cpp`, detour proposals in `trans_net_master.cpp`
+and intermediate flag attempts in `flagconnect.cpp`. Building a road
+and promoting it by use remain transport mechanics. **Observed native
+behavior.** Six stalled M016.2 economies had lost all dispatch points.
+A seventh retained inventory but had a cut network. The new planner
+compares viable connections and actual queues within those mechanics.
+
+## M016.4 · Production and capacity · 29 December 2026
+
+**Verified original behavior.** Rechecked the [Gold audit](M016_1_GOLD_AI.md).
+The tool and food branches in `game/buildplan.cpp:221–310` post requests
+for dependent trades. `game/priority.cpp:367–409` compares the need for
+tools with existing workers and stock. `game/trans.cpp:1168–1172` calls
+the adjustment periodically for computer players. A posted request or
+count of buildings does not establish delivered production.
+
+**Observed native behavior.** In the [matched fixtures](M016_4_VERIFICATION.md#matched-shortages)
+a functioning well kept the M016.3 delivery count positive even while
+the bakery had no baker and the iron mine had no meal. The repeated test
+follows the tool into employment and bread into actual mine consumption.
+The decision to scale a busy supplier is an engineering choice.
+
+## M016.5 · Survey and extraction · 29 December 2026
+
+**Verified original behavior.** Rechecked the [field work evidence](M012_EXPEDITIONS.md).
+In the reconstructed German sources, `game/mapaimer.cpp:352–356,376–382,418–426`
+links the flag and the survey area. `game/aimer.cpp:326–397` evaluates
+the chosen spot and encodes a sign. `game/owner.cpp:293–303,365–454`
+ages signs. `game/buildings.cpp:2117–2242` checks food and searches
+the mine's center and two rings for the matching material. A productive
+batch withdraws one unit. `game/buildplan.cpp:178–261` relates different
+mines to other trades.
+
+**Intentional engineering deviation.** Gold's strategic
+[map query](M016_1_GOLD_AI.md) can sum unreported deposits. The native
+[computer survey](M016_5_VERIFICATION.md) uses the player's physical
+geologist and remembers the sign class and date. The choice of search
+area, ranking and memory duration is independent strategy. No new DOSBox
+timing comparison was made.
+
+## M016.6 · Recruitment, promotion and defense · 29 December 2026
+
+**Verified original behavior.** Rechecked the reconstructed German handlers
+against the existing [management trace](M012_MANAGEMENT.md). In
+`game/trans.cpp:1190–1251` each store recruits from its own helpers,
+beer and paired swords and shields. Apply the recruitment percentage to
+the smallest usable count before helper growth. The native warehouse
+also excludes reserved goods. The installed German 1.51 computer rows at
+`0x1ce274 + 358 × profile + 188` request 100 percent recruitment and
+50 percent strength preference on each of the four profiles.
+
+`game/buildings.cpp:1283–1285` advances training by size. At a garrison
+review `game/garrison.cpp:379–403,498–521` checks for more than 20,
+resets the counter and, with a coin available, advances one soldier
+from each occupied rank below general, highest first. A successful pass
+spends exactly one coin. `game/bldwin.cpp:977–1021,1121` shows rank icons
+and the southeast direction. The native posts retain the gate fighter
+exception, occupied positions and original withdrawal behavior.
+
+**Secondary-reference behavior.** RttR `ae98f3f48`, GPL-2.0-or-later,
+`libs/s25main/ai/aijh/AIPlayerJH.cpp:1397–1401` uses coin switches.
+Its `BuildingPlanner.cpp:329` considers competing demands for coal.
+Widelands `c5ceba0488`, GPL-2.0-or-later,
+`src/ai/defaultai.cc:121–131` receives training notifications.
+`src/logic/map_objects/tribes/trainingsite.cc:225–252,316` separates
+the requested roster from the site maximum, includes soldiers in transit
+and initializes the target to the maximum. That distinction inspired
+the adjustable 0–12 roster. Our four-rank promotion pass remains separate
+from the number of people the building can hold. These are
+engineering comparisons only. No upstream implementation, staffing model
+or resource ratio was imported.
+
+**Intentional gameplay extension.** Gold has no Academy. Its cost, class
+size, automation, permission mapping and temporary national art are native
+choices or supplied design requirements. The prototype's roster scheduling
+provides a reference for ideal supply. All journeys, gate delays, loads
+and training intervals come from the live game. No DOSBox comparison can
+establish an original Academy appearance or behavior.

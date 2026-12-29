@@ -70,7 +70,7 @@ impl Desk<'_> {
                     return;
                 }
                 let kind = if view == Buildings {
-                    charts.houses[30 - i]
+                    charts.houses[charts.houses.len() - 1 - i]
                 } else {
                     charts.producers[i]
                 };

@@ -1,150 +1,162 @@
-//! The Gold wood plan asks for a sawmill, two cutters and a forester.
+//! Review one settlement district per turn. Proposals own no land or wares.
 //! Submit sites and roads through exactly the same checks as human edits.
 use super::*;
-use crate::world::Road;
-use territory::distance;
+use crate::world::{Road, Size};
+use siting::Survey;
+
+mod mining;
+pub(crate) use mining::Prospect;
+mod production;
+mod siting;
+mod transport;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(super) struct Planner {
     reconsider: u64,
     attempts: u64,
+    #[serde(skip)]
+    roads: transport::Searches,
 }
+
+// Work limits are per due turn, including misses. A failed trial must
+// leave room for a different project in the same district.
+const TRIALS: usize = 16;
+const PER_KIND: usize = 4;
+
+// One 14-ring observation, the inner nine site rings, at most sixteen
+// different kinds. Each trial can recheck an eight-ring catchment and
+// walk at most the observed disk (including the center).
+#[cfg(test)]
+pub(super) const MAX_VISITS: usize = 630
+    + 270
+    + TRIALS * 270 * (630 + 1)
+    + TRIALS * (216 + 631)
+    + transport::MAX_VISITS
+    + mining::MAX_VISITS;
+
 impl Planner {
-    pub fn think(&mut self, net: &mut Network, l: &mut Logistics, spec: &Mission, allies: u8) {
-        use BuildingKind::*;
+    pub fn think(&mut self, net: &mut Network, l: &mut Logistics) {
         if l.tick < self.reconsider {
             return;
         }
-        #[cfg(test)]
-        let _evaluation = evaluation::decision(l.depot.owner, evaluation::Category::Build);
-        self.reconsider = l.tick + 240;
         let owner = l.depot.owner;
-        // A mission may already have requested a group of isolated houses.
-        let isolated: Vec<_> = l
-            .buildings()
-            .filter(|b| {
-                net.flag(b.flag)
-                    .is_some_and(|j| j.exits.iter().all(Option::is_none))
-            })
-            .map(|b| (b.flag, b.position))
-            .collect();
-        for (f, n) in isolated {
-            let to = net.flag(f).unwrap().position;
-            if let Some((id, path)) = road(net, l, to, n) {
-                if link(net, owner, id, &path, f).is_some() {
+        #[cfg(test)]
+        let _evaluation = evaluation::decision(owner, evaluation::Category::Build);
+        self.reconsider = l.tick.saturating_add(240);
+
+        let service = transport::Service::new(net, l);
+        if self.roads.maintain(net, l, &service) {
+            return;
+        }
+        // A depot without boards may still be able to equip a worker.
+        // Rotate over sources even when a district has no feasible project.
+        let stores = l.depots().count();
+        if stores == 0 {
+            return;
+        }
+        let origin = l
+            .depots()
+            .nth((l.tick / 240) as usize % stores)
+            .unwrap()
+            .flag;
+        let review = production::Review::observe(net, l, origin);
+        review.tools(l);
+        review.defense(net, l);
+        if self.mining(net, l, &service, &review, origin, stores) {
+            return;
+        }
+        let plan = review.projects(net, l);
+        let depot = l.store(origin);
+        if plan.is_empty() {
+            return;
+        }
+
+        // Use the existing saved cursor. Only occupied posts extend the
+        // search. No foreign starting coordinates or home fog are inputs.
+        let mut centers = vec![(depot.position, 12)];
+        centers.extend(
+            l.buildings()
+                .filter(|b| {
+                    b.kind.garrison() != 0
+                        && b.stage == Stage::Ready
+                        && b.staffed()
+                        && net.walk_component(b.flag) == net.walk_component(origin)
+                })
+                .map(|b| (b.position, usize::from(b.kind.radius()) + 2)),
+        );
+        let turn = self.attempts as usize;
+        self.attempts = self.attempts.wrapping_add(1);
+        let (anchor, sight) = centers[turn % centers.len()];
+        let survey = Survey::new(net, l, anchor, sight);
+        #[cfg(test)]
+        let mut checks = crate::profile::search("ai_check", anchor);
+        let mut remaining = TRIALS;
+        let mut projects = plan.into_iter();
+        while let Some(kind) = projects.next() {
+            #[cfg(test)]
+            evaluation::record(owner, |s| s.intent = Some(kind));
+            let mut ranked = survey.rank(net, kind, review.supplier(net, l, kind));
+            // Rotate the tail so isolated high scores cannot permanently
+            // hide another site. Leave each later project at least one trial.
+            let trials = PER_KIND.min(remaining - projects.len());
+            if ranked.len() > trials {
+                let tail = &mut ranked[trials - 1..];
+                let offset = turn / centers.len() % tail.len();
+                tail.rotate_left(offset);
+            }
+            let mut tried = 0;
+            for n in ranked {
+                if tried == trials {
+                    break;
+                }
+                #[cfg(test)]
+                if let Some(a) = &mut checks {
+                    a.nodes += 1;
+                }
+                let Ok((_, to, _)) = l.plan_site(net, owner, n, kind) else {
+                    continue;
+                };
+                tried += 1;
+                remaining -= 1;
+                let Some((id, path)) = self.roads.access(net, l, &service, to, n) else {
+                    continue;
+                };
+                if kind == BuildingKind::Academy && (l.full(id) || service.spare(net, id) == 0) {
+                    continue;
+                }
+                if net.walk_component(id) != net.walk_component(origin) {
+                    continue;
+                }
+                let mut view = Network {
+                    base: net.base,
+                    state: net.state.clone(),
+                };
+                let mut trial = l.clone();
+                let Ok(f) = trial.found_site(&mut view, owner, n, kind) else {
+                    continue;
+                };
+                let Some(linked) = link(&view, owner, id, &path, f) else {
+                    continue;
+                };
+                view.state = linked;
+                if !survey.viable(&view, &trial, kind, n, to) {
+                    continue;
+                }
+                if l.found_site(net, owner, n, kind).is_ok() {
                     #[cfg(test)]
-                    evaluation::event(owner, l.tick, "reconnect", n, path.len());
+                    if let Some(mut a) = checks {
+                        a.hit = true;
+                    }
+                    #[cfg(test)]
+                    evaluation::placed(l, n, kind, path.len());
                     connect(net, l, id, path);
                     return;
                 }
             }
         }
-        // Preserve the usual HQ plan. After conquest start from a real
-        // supply of boards, in stable depot order.
-        let Some(center) = l
-            .depots()
-            .find(|d| (!l.has_headquarters() || d.flag == l.depot.flag) && d.stock.boards() != 0)
-            .map(|d| d.position)
-        else {
-            return;
-        };
-        if l.buildings().filter(|b| b.stage != Stage::Ready).count() >= 3 {
-            return;
-        }
-        let mut plan = [
-            Sawmill, Woodcutter, Woodcutter, Forester, Quarry, Guardhouse, Farm, Well, Mill,
-            Bakery, Fishery,
-        ]
-        .to_vec();
-        for b in l.buildings() {
-            if let Some(i) = plan.iter().position(|&k| k == b.kind) {
-                plan.remove(i);
-            }
-        }
-        let mut preferred = Guardhouse;
-        if !spec.permitted(preferred) {
-            preferred = Barracks
-        }
-        let kind = plan
-            .into_iter()
-            .find(|&k| spec.permitted(k))
-            .unwrap_or(preferred);
-        if !spec.permitted(kind) {
-            return;
-        }
-        #[cfg(test)]
-        evaluation::record(owner, |s| s.intent = Some(kind));
-        let w = net.base.world;
-        self.attempts += 1;
-        let mut centers = vec![center];
-        centers.extend(
-            l.buildings()
-                .filter(|b| b.kind.garrison() != 0 && b.staffed())
-                .map(|b| b.position),
-        );
-        centers.reverse();
-        let military = kind.garrison() > 0;
-        // Score legal sites against the directed alliance row. The scenario
-        // constraints belong to plan_site and its placement recheck.
-        let goals: Vec<_> = spec
-            .actors
-            .iter()
-            .enumerate()
-            .filter(|&(i, p)| i != owner as usize && allies & (1 << i) == 0 && p.hq.is_some())
-            .filter_map(|(_, p)| p.hq)
-            .collect();
-        let anchor = centers[self.attempts as usize % centers.len()];
-        #[cfg(test)]
-        let mut audit = crate::profile::search("ai_sites", (owner, anchor, kind));
-        let mut sites = Vec::new();
-        for n in fields::nearby(w, anchor, 9) {
-            #[cfg(test)]
-            if let Some(a) = &mut audit {
-                a.nodes += 1;
-            }
-            let Ok((_, to, _)) = l.plan_site(net, owner, n, kind) else {
-                continue;
-            };
-            let score = if military {
-                goals
-                    .iter()
-                    .map(|&g| distance(w, n, g))
-                    .min()
-                    .unwrap_or(-distance(w, n, center))
-            } else {
-                distance(w, n, anchor)
-            };
-            sites.push((score, n, to));
-        }
-        #[cfg(test)]
-        if let Some(mut a) = audit {
-            a.hit = !sites.is_empty();
-        }
-        sites.sort_by_key(|s| s.0);
-        for (_, n, to) in sites.into_iter().take(16) {
-            let Some((id, path)) = road(net, l, to, n) else {
-                continue;
-            };
-            let mut view = Network {
-                base: net.base,
-                state: net.state.clone(),
-            };
-            let mut plan = l.clone();
-            let Ok(f) = plan.found_site(&mut view, owner, n, kind) else {
-                continue;
-            };
-            if link(&view, owner, id, &path, f).is_none() {
-                continue;
-            }
-            if l.found_site(net, owner, n, kind).is_ok() {
-                #[cfg(test)]
-                evaluation::placed(l, n, kind, path.len());
-                connect(net, l, id, path)
-            }
-            return;
-        }
     }
 }
+
 fn connect(net: &mut Network, l: &mut Logistics, id: FlagId, path: Vec<Direction>) {
     let p = l.depot.owner;
     l.edit(net, p, Edit::Begin(id, Kind::Land))
@@ -172,54 +184,10 @@ fn link(
     }
     None
 }
-fn road(net: &Network, l: &Logistics, to: Node, house: Node) -> Option<(FlagId, Vec<Direction>)> {
-    #[cfg(test)]
-    let mut audit = crate::profile::search("ai_road", (l.depot.owner, to, house));
-    let q = net.queries();
-    let w = net.base.world;
-    let owner = l.depot.owner;
-    let mut queue = VecDeque::new();
-    let mut seen = BTreeSet::new();
-    for (id, n) in net.junctions() {
-        if n != to
-            && ((if l.has_headquarters() {
-                id == l.depot.flag
-            } else {
-                l.controls_store(id)
-            }) || net.flag(id)?.exits.iter().any(Option::is_some))
-        {
-            queue.push_back((id, n, vec![]));
-            seen.insert(n);
-        }
-    }
-    while let Some((id, n, path)) = queue.pop_front() {
-        #[cfg(test)]
-        if let Some(a) = &mut audit {
-            a.nodes += 1;
-        }
-        for d in Direction::ALL {
-            let next = w.neighbour(n, d);
-            if next == house
-                || seen.contains(&next)
-                || q.owner(next) != Some(owner)
-                || !q.road_step(n, d, Road::Land, owner)
-            {
-                continue;
-            }
-            let mut steps = path.clone();
-            steps.push(d);
-            if next == to {
-                #[cfg(test)]
-                if let Some(a) = &mut audit {
-                    a.hit = true;
-                }
-                return Some((id, steps));
-            }
-            if net.flag_at(next).is_none() {
-                seen.insert(next);
-                queue.push_back((id, next, steps))
-            }
-        }
-    }
-    None
+
+// Standalone transport controls have no campaign or building planner.
+#[cfg(test)]
+pub(in crate::logistics) fn review_transport(net: &mut Network, l: &mut Logistics) -> bool {
+    let service = transport::Service::new(net, l);
+    transport::Searches::default().maintain(net, l, &service)
 }

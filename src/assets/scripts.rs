@@ -79,7 +79,10 @@ impl Scripts {
         }
         let mut indoor = BTreeMap::new();
         let mut pictures = [0; 32];
-        for k in BuildingKind::ALL {
+        for k in BuildingKind::ALL
+            .into_iter()
+            .filter(|&k| k != BuildingKind::Academy)
+        {
             let i = k as usize;
             let pic = Reader(&exe[0x1cb60d + 27 * i..]).word()? as usize;
             if pic >= 40 {

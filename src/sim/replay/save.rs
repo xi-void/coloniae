@@ -27,6 +27,8 @@ const ITINERARIES: u16 = 13;
 const DIRECT: u16 = 14;
 const WATERWAYS: u16 = 15;
 const SIEGE: u16 = 16;
+const SURVEYS: u16 = 17;
+const ACADEMY: u16 = 18;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -118,7 +120,7 @@ fn check_map(name: &str) -> io::Result<()> {
 }
 
 // Appended independently of the v1 settlement and v2 campaign layouts.
-// Rival economies never receive human orders or expeditions.
+// Home expeditions remain here. Rival field work is in the survey extension.
 #[derive(Serialize, Deserialize, Default, PartialEq, Eq)]
 struct Interaction {
     management: crate::logistics::Management,
@@ -126,6 +128,21 @@ struct Interaction {
     lost: [u64; 31],
     posts: crate::logistics::campaign::Posts,
     alarms: crate::logistics::campaign::Alarms,
+}
+
+// Preserve the home pilot's memory for deterministic test tournaments.
+// Home assignments and the human queue already have v4/v5 records.
+#[derive(Serialize, Deserialize, Default, PartialEq, Eq)]
+struct RivalSurvey {
+    field: crate::logistics::campaign::FieldWork,
+    queue: std::collections::VecDeque<(FlagId, Job)>,
+    prospect: crate::logistics::campaign::Prospect,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Surveys {
+    home: crate::logistics::campaign::Prospect,
+    rivals: Vec<RivalSurvey>,
 }
 
 /// Per-settlement fields appended after the complete v5 payload. Include
@@ -518,6 +535,83 @@ impl Save {
             } else {
                 (version, payload)
             };
+        let (version, payload) = if let Some(session) = self.campaign.as_deref().filter(|c| {
+            self.logistics.prospect != Default::default()
+                || c.opponents().any(|l| {
+                    l.field != Default::default()
+                        || !l.field_orders.is_empty()
+                        || l.prospect != Default::default()
+                })
+        }) {
+            let records = Surveys {
+                home: self.logistics.prospect.clone(),
+                rivals: session
+                    .opponents()
+                    .map(|l| RivalSurvey {
+                        field: l.field.clone(),
+                        queue: l.field_orders.clone(),
+                        prospect: l.prospect.clone(),
+                    })
+                    .collect(),
+            };
+            let extra = codec().serialize(&records).map_err(invalid)?;
+            let mut extended = Vec::with_capacity(5 + extra.len() + payload.len());
+            extended.push(version as u8);
+            extended.extend((extra.len() as u32).to_le_bytes());
+            extended.extend(extra);
+            extended.extend(payload);
+            (SURVEYS, extended)
+        } else {
+            (version, payload)
+        };
+        // The extra enum value is never sent under a classic version.
+        let academy = std::iter::once(&self.logistics)
+            .chain(self.campaign.iter().flat_map(|c| c.opponents()))
+            .any(|l| l.buildings().any(|b| b.kind == BuildingKind::Academy))
+            || self.pending.values().any(|cmd| {
+                matches!(
+                    cmd,
+                    Command::Academy { .. }
+                        | Command::Found {
+                            kind: BuildingKind::Academy,
+                            ..
+                        }
+                )
+            });
+        let orders: Vec<_> = self
+            .campaign
+            .iter()
+            .flat_map(|c| c.opponents())
+            .map(|l| l.management().computer_orders())
+            .collect();
+        let (version, payload) = if academy || orders.iter().any(|m| *m != Default::default()) {
+            let mut extra = codec().serialize(&orders).map_err(invalid)?;
+            // Optional sparse tail. The original v18 header without it
+            // restores every school at its default capacity.
+            let targets: Vec<_> = std::iter::once(&self.logistics)
+                .chain(self.campaign.iter().flat_map(|c| c.opponents()))
+                .enumerate()
+                .flat_map(|(side, l)| {
+                    l.works
+                        .academy_targets
+                        .iter()
+                        .map(move |(&f, &n)| (side as u8, f, n))
+                })
+                .collect();
+            if !targets.is_empty() {
+                codec()
+                    .serialize_into(&mut extra, &targets)
+                    .map_err(invalid)?;
+            }
+            let mut extended = Vec::with_capacity(5 + extra.len() + payload.len());
+            extended.push(version as u8);
+            extended.extend((extra.len() as u32).to_le_bytes());
+            extended.extend(extra);
+            extended.extend(payload);
+            (ACADEMY, extended)
+        } else {
+            (version, payload)
+        };
         if payload.len() > LIMIT {
             return Err(invalid("save exceeds size limit"));
         }
@@ -553,9 +647,11 @@ impl Save {
                 | DIRECT
                 | WATERWAYS
                 | SIEGE
+                | SURVEYS
+                | ACADEMY
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 16"
+                "unsupported native save version {version}, expected 1 through 18"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -566,6 +662,49 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
+        let (version, payload, orders) = if version == ACADEMY {
+            let [inner, a, b, c, d, rest @ ..] = payload else {
+                return Err(invalid("missing academy inner version"));
+            };
+            if !(VERSION..=SURVEYS).contains(&u16::from(*inner)) {
+                return Err(invalid("invalid academy inner version"));
+            }
+            let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+            let (records, body) = rest
+                .split_at_checked(len)
+                .ok_or_else(|| invalid("bad academy length"))?;
+            let mut tail = records;
+            let orders: Vec<crate::logistics::Management> =
+                codec().deserialize_from(&mut tail).map_err(invalid)?;
+            let targets: Vec<(u8, FlagId, u8)> = if tail.is_empty() {
+                Vec::new()
+            } else {
+                codec().deserialize(tail).map_err(invalid)?
+            };
+            (u16::from(*inner), body, Some((orders, targets)))
+        } else {
+            (version, payload, None)
+        };
+        let (version, payload, surveys) = if version == SURVEYS {
+            let [inner, a, b, c, d, rest @ ..] = payload else {
+                return Err(invalid("truncated survey records"));
+            };
+            let inner = u16::from(*inner);
+            if !(CAMPAIGN..=SIEGE).contains(&inner) {
+                return Err(invalid("invalid survey inner version"));
+            }
+            let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+            let (extra, body) = rest
+                .split_at_checked(len)
+                .ok_or_else(|| invalid("bad survey length"))?;
+            (
+                inner,
+                body,
+                Some(codec().deserialize::<Surveys>(extra).map_err(invalid)?),
+            )
+        } else {
+            (version, payload, None)
+        };
         let (version, payload, siege) = if version == SIEGE {
             let [inner, a, b, c, d, rest @ ..] = payload else {
                 return Err(invalid("truncated siege records"));
@@ -796,6 +935,55 @@ impl Save {
         }
         check_map(&snapshot.map)?;
         // Ordered maps must not hide duplicate keys or noncanonical entries.
+        if let Some((orders, targets)) = orders {
+            let mut previous = None;
+            for (side, f, places) in targets {
+                if previous >= Some((side, f)) {
+                    return Err(invalid("unordered academy targets"));
+                }
+                previous = Some((side, f));
+                let l = std::iter::once(&mut snapshot.logistics)
+                    .chain(
+                        snapshot
+                            .campaign
+                            .iter_mut()
+                            .flat_map(|c| c.rival_states_mut().map(|(_, l)| l)),
+                    )
+                    .nth(usize::from(side))
+                    .ok_or_else(|| invalid("invalid academy owner"))?;
+                l.works.academy_targets.insert(f, places);
+            }
+            let mut sides = snapshot
+                .campaign
+                .iter_mut()
+                .flat_map(|c| c.rival_states_mut());
+            for value in orders {
+                let (_, l) = sides
+                    .next()
+                    .ok_or_else(|| invalid("extra military orders"))?;
+                if value != value.computer_orders() || !l.restore_management(value) {
+                    return Err(invalid("invalid military orders"));
+                }
+            }
+            if sides.next().is_some() {
+                return Err(invalid("missing military orders"));
+            }
+        }
+        if let Some(records) = surveys {
+            let session = snapshot
+                .campaign
+                .as_mut()
+                .ok_or_else(|| invalid("surveys without campaign"))?;
+            if records.rivals.len() != session.opponents().count() {
+                return Err(invalid("wrong number of survey records"));
+            }
+            snapshot.logistics.prospect = records.home;
+            for ((_, l), saved) in session.rival_states_mut().zip(records.rivals) {
+                l.field = saved.field;
+                l.field_orders = saved.queue;
+                l.prospect = saved.prospect;
+            }
+        }
         if let Some(records) = siege {
             let session = snapshot
                 .campaign

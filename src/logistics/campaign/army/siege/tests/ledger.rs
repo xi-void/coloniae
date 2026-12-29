@@ -1,5 +1,5 @@
 //! Slot 7, side 1. Count living soldiers independently of the casualty log.
-//! The two posts lose both resident workers and rank-only reinforcements.
+//! Distinguish the lost resident worker from rank-only reinforcements.
 use super::*;
 
 fn ranks(run: &Replay) -> [u32; 5] {
@@ -20,6 +20,7 @@ pub(super) struct Ledger {
     retired: BTreeSet<WorkerId>,
     debris: BTreeSet<Node>,
     misses: usize,
+    flag_hits: usize,
 }
 
 impl Ledger {
@@ -31,6 +32,7 @@ impl Ledger {
             retired: BTreeSet::new(),
             debris: BTreeSet::new(),
             misses: 0,
+            flag_hits: 0,
         }
     }
 
@@ -90,15 +92,16 @@ impl Ledger {
             eprintln!("{tick} hit {:?} rank={rank} numbered={numbered} resident={resident:?} remaining={inside:?} living={expected:?}", s.target);
         } else {
             self.misses += 1;
-            // The Roman IV guardhouse entrance can also be struck. Its
-            // flag occupies a separate layer and blocks the rock deposit.
-            if tick == 115698 {
-                eprintln!("{tick} flag {:?}", s.landing);
-                assert_eq!(s.landing, Node { x: 89, y: 35 });
-                assert!(c.rivals[0].topology.flag(s.landing).is_some());
-                assert_eq!(before.network().queries().object(s.landing), 0);
-                assert_eq!(after.network().queries().object(s.landing), 0);
-                assert!(next.rivals[0].topology.flag(s.landing).is_some());
+            // This flag already overlays a stone decoration in the home
+            // view. The miss must leave both the flag and object unchanged.
+            if tick == 116994 {
+                self.flag_hits += 1;
+                assert_eq!(s.landing, Node { x: 89, y: 43 });
+                for run in [before, after] {
+                    let q = run.network().queries();
+                    assert_eq!(q.flag(s.landing).unwrap().owner, 1);
+                    assert_eq!(q.object(s.landing), crate::world::SMALL_STONES);
+                }
             } else {
                 let new = self.debris.insert(s.landing);
                 assert_eq!(
@@ -131,9 +134,9 @@ impl Ledger {
         );
         assert_eq!(self.opening, [37, 17, 4, 0, 3]);
         assert_eq!(trained(run), self.trained);
-        assert_eq!(self.lost, [15, 1, 0, 0, 0]);
-        assert_eq!(ranks(run), [22, 16, 4, 0, 3]);
+        assert_eq!(self.lost, [23, 1, 0, 0, 0]);
+        assert_eq!(ranks(run), [14, 16, 4, 0, 3]);
         assert_eq!(self.retired, BTreeSet::from([WorkerId(282)]));
-        assert_eq!((self.misses, self.debris.len()), (15, 4));
+        assert_eq!((self.misses, self.flag_hits, self.debris.len()), (7, 1, 3));
     }
 }

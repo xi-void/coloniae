@@ -12,12 +12,12 @@ impl BuildingKind {
     pub(in crate::logistics) fn in_statistics(self) -> bool {
         // Shipyards show a percentage but lack the inStats flag. An
         // ordered worker there leaves the site's current rate alone.
-        self.shows_productivity() && self != Shipyard
+        self.shows_productivity() && !matches!(self, Shipyard | Academy)
     }
 
     /// The chart includes the shipyard and omits two flagged kinds.
     pub fn in_productivity_chart(self) -> bool {
-        self.shows_productivity() && !matches!(self, DonkeyBreeder | Smelter)
+        self.shows_productivity() && !matches!(self, DonkeyBreeder | Smelter | Academy)
     }
 
     fn sampled_productivity(self) -> bool {
@@ -72,7 +72,9 @@ impl Works {
         // The HQ has an ID in Gold but no native BuildingKind variant.
         self.starting_rates[24] == 0
             && BuildingKind::ALL.into_iter().all(|kind| {
-                let rate = self.starting_rates[kind as usize];
+                let Some(&rate) = self.starting_rates.get(kind as usize) else {
+                    return kind == Academy;
+                };
                 rate == 0 || (rate <= 100 && kind.sampled_productivity())
             })
     }

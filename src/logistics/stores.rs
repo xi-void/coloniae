@@ -200,6 +200,16 @@ impl Logistics {
             let (arrivals, trained) = depot.replenish(share, complete, percent);
             self.counts.arrivals += u64::from(arrivals);
             self.counts.trained += u64::from(trained);
+            #[cfg(test)]
+            if trained != 0 {
+                campaign::evaluation::event(
+                    depot.owner,
+                    self.tick,
+                    "recruited",
+                    depot.position,
+                    usize::from(trained),
+                );
+            }
             for m in KIT {
                 self.works.production.used[m as usize] += u64::from(trained);
             }
@@ -285,7 +295,7 @@ impl Logistics {
                 b.training = 0;
                 if b.stock[coin] > 0 {
                     let outside = gate_defender(b.position);
-                    for i in (0..Job::RANKS.len() - 1).rev() {
+                    promoted = academy::promotion_pass(|i| {
                         // Only train a soldier of the defender's rank if a
                         // second one is actually inside. Ties are fungible.
                         if outside == Some(i as u8)
@@ -293,31 +303,22 @@ impl Logistics {
                                 + ranks.iter().filter(|&&r| r == i as u8).count()
                                 < 2
                         {
-                            continue;
+                            return false;
                         }
                         if w.job == Job::RANKS[i] {
                             w.job = Job::RANKS[i + 1];
                         } else if let Some(rank) = ranks.iter_mut().find(|r| **r == i as u8) {
                             *rank += 1;
                         } else {
-                            continue;
+                            return false;
                         }
-                        #[cfg(test)]
-                        if Job::RANKS[i + 1] == Job::General {
-                            campaign::evaluation::record(self.depot.owner, |s| {
-                                s.generals += 1;
-                                s.first.general.get_or_insert(self.tick);
-                            });
-                        }
-                        promoted += 1;
-                    }
+                        true
+                    });
                 }
             }
-            if promoted != 0 {
-                b.stock[coin] -= 1;
-                self.works.production.used[coin] += 1;
-                self.works.production.promotions += promoted;
-            }
+            self.works
+                .production
+                .charge_training(b, promoted, self.depot.owner, self.tick);
             let trained = w.job == Job::General && ranks.iter().all(|&rank| rank == 4);
             if promoted != 0 || trained != b.fully_trained {
                 b.fully_trained = trained;

@@ -233,3 +233,24 @@ fn reclassification_and_casualty_restore_demand_while_a_site_is_supplied() {
         assert_eq!(l.counts.recruited, 2);
     });
 }
+
+#[test]
+fn roster_includes_reinforcement_after_resident_and_claim_are_lost() {
+    super::super::tests::synthetic(|net, l, c| {
+        let at = Node { x: 19, y: 14 };
+        super::evacuation_tests::staffed_site(net, l, at, BuildingKind::Barracks);
+        c.casualty(l, 0, at, 0);
+        let before = Overview::count(l, l, Some(c));
+        let other = Overview::count(l, &c.rivals[0].economy, Some(c));
+        c.military.posts.ranks.insert(at, vec![0]);
+        assert!(!c.domain.origins.contains_key(&at));
+        let mut expected = before;
+        expected.workers[Job::Private as usize] += 1;
+        assert_eq!(Overview::count(l, l, Some(c)), expected);
+        assert_eq!(Overview::count(l, &c.rivals[0].economy, Some(c)), other);
+        c.domain
+            .origins
+            .insert(at, (0, BuildingKind::Barracks.radius()));
+        assert_eq!(Overview::count(l, l, Some(c)), expected);
+    });
+}

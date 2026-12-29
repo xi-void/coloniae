@@ -1,0 +1,274 @@
+//! Mirror the same supplied district into the home pilot and rival seats.
+//! Neither side starts with a soldier, ore, metal, kit or coin.
+use super::*;
+use crate::{assets::mission::Start, world::Ground};
+use BuildingKind::*;
+use Material::*;
+
+const POST: Node = Node { x: 36, y: 24 };
+fn district(side: usize, sustained: bool) -> (World, WorldRules, Mission) {
+    let mut w = World::new(72, 48).unwrap();
+    let mut rules = WorldRules::uniform_fixture(Ground::Meadow);
+    rules.grounds[1] = Ground::Mountain1;
+    w.plane_mut(Layer::Resources).fill(0x27);
+    let at = |n: Node| (72 * n.y + n.x) as usize;
+    let mut sites = vec![(POST, Guardhouse)];
+    for (p, kind, tag) in [
+        (Node { x: 25, y: 24 }, CoalMine, 0x47),
+        (Node { x: 30, y: 19 }, IronMine, 0x4f),
+        (Node { x: 30, y: 29 }, GoldMine, 0x57),
+        (Node { x: 25, y: 29 }, CoalMine, 0x47),
+        (Node { x: 35, y: 19 }, CoalMine, 0x47),
+    ]
+    .into_iter()
+    .take(if sustained { 5 } else { 3 })
+    {
+        use Direction::*;
+        for (layer, n) in [
+            (Layer::Lower, p.adjacent(NorthEast)),
+            (Layer::Right, p),
+            (Layer::Lower, p),
+            (Layer::Right, p.adjacent(West)),
+            (Layer::Lower, p.adjacent(NorthWest)),
+            (Layer::Right, p.adjacent(NorthWest)),
+        ] {
+            w.plane_mut(layer)[at(n)] = 1;
+        }
+        for n in fields::nearby(&w, p, 2).chain([p]).collect::<Vec<_>>() {
+            w.plane_mut(Layer::Resources)[at(n)] = tag;
+        }
+        sites.push((p, kind));
+    }
+    if sustained {
+        // Distinct ridges. Only the original five mines are scripted.
+        // Leave the entire central construction district on meadow.
+        for center in fields::nearby(&w, Node { x: 30, y: 24 }, 9)
+            .chain(fields::nearby(&w, POST, 8))
+            .collect::<Vec<_>>()
+        {
+            let at_home = territory::distance(&w, Node { x: 30, y: 24 }, center);
+            if at_home < 7 || territory::distance(&w, POST, center) < 4 || center.x >= 42 {
+                continue;
+            }
+            let tag = match center.y {
+                ..=18 => 0x4f,
+                30.. => 0x57,
+                _ => 0x47,
+            };
+            for layer in [Layer::Lower, Layer::Right] {
+                w.plane_mut(layer)[at(center)] = 1;
+            }
+            w.plane_mut(Layer::Resources)[at(center)] = tag;
+        }
+    }
+    let mut stock = Inventory::default();
+    for (m, n) in [
+        (Board, 100),
+        (Stone, 100),
+        (Bread, 2000),
+        (Water, 300),
+        (Grain, 200),
+    ] {
+        stock.wares[m as usize] = n;
+    }
+    for (j, n) in [
+        (Job::Helper, 70),
+        (Job::Builder, 5),
+        (Job::Miner, 30),
+        (Job::Geologist, 1),
+        (Job::Minter, 1),
+        (Job::Founder, 1),
+        (Job::Armorer, 1),
+        (Job::Brewer, 1),
+    ] {
+        stock.workers[j as usize] = n;
+    }
+    let mut actors = vec![
+        Start {
+            hq: Some(Node { x: 30, y: 24 }),
+            stock,
+            sites,
+            ..Default::default()
+        },
+        Start {
+            hq: Some(Node { x: 51, y: 24 }),
+            ..Default::default()
+        },
+    ];
+    actors.swap(0, side);
+    let enabled = [
+        Smelter, Mint, Armory, Brewery, Fortress, IronMine, CoalMine, GoldMine,
+    ]
+    .into_iter()
+    .fold(0, |mask, k| mask | (1 << k as usize));
+    (
+        w,
+        rules,
+        Mission {
+            actors,
+            chapter: 1,
+            enabled,
+            ..Default::default()
+        },
+    )
+}
+
+fn subject<'a>(run: &'a Replay, side: usize) -> &'a Logistics {
+    if side == 0 {
+        run.logistics().unwrap()
+    } else {
+        &run.campaign().unwrap().rivals[0].economy
+    }
+}
+
+fn passage(side: usize, sustained: bool) {
+    let end = 250000;
+    let (mut w, rules, spec) = district(side, sustained);
+    let mut run = Replay::mission(&mut w, &rules, spec, fixture_stock(), 1234).unwrap();
+    assert_eq!(run.campaign().unwrap().initial_failures, 0);
+    let mut pilot = computer::Planner::default();
+    let mut lost = None;
+    let mut reinforced = None;
+    let mut new_general = None;
+    let mut replaced = None;
+    let mut previous = 0;
+    let mut late = [0; 3];
+    for t in 1..=end {
+        run.step();
+        if side == 0 && t % 40 == 0 {
+            run.automate_home(|c, net, l, _| {
+                pilot.think(net, l);
+                c.sync_occupancy(net, l);
+            });
+        }
+        let l = subject(&run, side);
+        let c = run.campaign().unwrap();
+        let p = l.production_stats();
+        let post = l.building_at(POST).unwrap();
+        let stationed = l.stationed(post, c.ranks(POST));
+        let recruits = l.counts().trained;
+        let home = l.management().reserve(0).0;
+        if t % 25000 == 0 || t == end {
+            let output =
+                [Coal, Ore, Gold, Iron, Sword, Shield, Beer, Coin].map(|m| p.produced[m as usize]);
+            let mut generals = 0;
+            evaluation::record(side as u8, |s| generals = s.generals);
+            if t >= 200000 {
+                late[((t - 200000) / 25000) as usize] = generals;
+            }
+            eprintln!("sustained={sustained} generals={generals} seat={side} t={t} produced={output:?} spent={} recruits={recruits} promotions={} home={home} front={stationed:?} schools={} first={new_general:?} loss={lost:?} reinforcement={reinforced:?} replacement={replaced:?}",p.used[Coin as usize],p.promotions,l.works.academies.len());
+        }
+        if t % 1000 == 0 || t == end {
+            let totals = Overview::count(run.logistics().unwrap(), l, Some(c));
+            let fallen = c.casualties(side).unwrap();
+            assert_eq!(
+                Job::RANKS
+                    .into_iter()
+                    .map(|j| totals.workers[j as usize])
+                    .sum::<u32>()
+                    + fallen,
+                recruits as u32
+            );
+            for m in [Coal, Ore, Gold, Iron, Sword, Shield, Beer, Coin] {
+                let i = m as usize;
+                assert_eq!(
+                    p.produced[i],
+                    p.used[i] + u64::from(totals.wares[i]),
+                    "{m:?} at {t}"
+                );
+            }
+            for m in [Sword, Shield, Beer] {
+                assert_eq!(p.used[m as usize], recruits);
+            }
+        }
+        if t == 25000 || t == 50000 {
+            let bytes = Save::capture(&run, "MISS200.WLD", Scenario::Settlement)
+                .unwrap()
+                .encode()
+                .unwrap();
+            let restored = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+            assert!(restored.checkpoint() == run.checkpoint());
+            run = restored;
+            continue;
+        }
+        if new_general.is_none()
+            && l.workers()
+                .any(|a| a.job == Job::General && a.duty == Duty::Returning)
+        {
+            new_general = Some(t);
+        }
+        if lost.is_none()
+            && l.depot.stock.workers[Job::General as usize] > 0
+            && home > 0
+            && stationed.iter().sum::<usize>() == 3
+        {
+            // One controlled loss through the combat ledger. The opponent
+            // gets no special attack order and the replacements must walk.
+            let rank = stationed.iter().position(|&n| n > 0).unwrap();
+            assert_eq!(c.flag_bands(run.world(), run.logistics().unwrap())(POST), 2);
+            evaluation::record(side as u8, |s| s.landings.clear());
+            previous = recruits;
+            lost = Some(t);
+            run.automate_home(|c, _, home, _| c.casualty(home, side as u8, POST, rank as u8));
+        } else if lost.is_some() {
+            assert!(home >= 1);
+            if recruits > previous {
+                replaced.get_or_insert(t);
+            }
+            let mut arrived = false;
+            evaluation::record(side as u8, |s| arrived = s.landings.contains(&POST));
+            if arrived && stationed[4] > 0 && stationed.iter().sum::<usize>() == 3 {
+                reinforced.get_or_insert(t);
+            }
+        }
+    }
+    if sustained {
+        assert!(late.windows(2).all(|a| a[0] < a[1]), "{late:?}");
+    }
+    assert!(new_general.is_some() && lost.is_some() && reinforced.is_some() && replaced.is_some());
+}
+
+#[test]
+#[ignore = "three 250k military economies"]
+fn academy_defense_soak() {
+    for (side, sustained) in [(0, true), (1, true), (0, false)] {
+        evaluation::DecisionLog::new(2).observing(|| passage(side, sustained));
+    }
+}
+
+#[test]
+#[ignore = "training capacity under two coin budgets"]
+fn academy_capacity_tracks_demand() {
+    for budget in [2, 64] {
+        let (mut w, rules, mut spec) = district(1, true);
+        spec.actors[1].stock.wares[Coin as usize] = budget;
+        spec.actors[1].stock.workers[Job::Private as usize] = 60;
+        let mut run = Replay::mission(&mut w, &rules, spec, fixture_stock(), 1234).unwrap();
+        let mut last = 0;
+        let mut peak = 0;
+        for t in 1..=50000 {
+            run.step();
+            let l = subject(&run, 1);
+            let schools = l.works.academies.len();
+            if t % 240 == 0 {
+                let active = l
+                    .works
+                    .academies
+                    .keys()
+                    .map(|&f| l.trainees(f).0.iter().sum::<u8>())
+                    .sum::<u8>();
+                peak = peak.max(active);
+            }
+            if t % 10000 == 0 || schools != last {
+                eprintln!("capacity budget={budget} t={t} schools={schools} stock={} privates={} generals={} produced={} spent={} occupants={:?}",
+                    l.depot.stock.wares[Coin as usize],l.depot.stock.workers[Job::Private as usize], l.depot.stock.workers[Job::General as usize], l.production_stats().produced[Coin as usize],l.production_stats().used[Coin as usize],
+                    l.works.academies.keys().map(|f|l.trainees(*f)).collect::<Vec<_>>());
+                last = schools;
+            }
+        }
+        let l = subject(&run, 1);
+        assert!(l.depot.stock.workers[Job::General as usize] >= 40);
+        assert_eq!(l.management().reserve(0), (1, 1));
+        assert_eq!(peak, if budget == 2 { 12 } else { 24 });
+    }
+}

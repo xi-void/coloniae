@@ -5,7 +5,9 @@ use crate::{
 };
 use Direction::*;
 
-fn harvestable(object: u16) -> bool {
+pub(super) const CUT_RADIUS: usize = 6;
+
+pub(super) fn harvestable(object: u16) -> bool {
     let kind = (object >> 6) & 15;
     object & 0xfc38 == 0xc430 && kind <= 8 && kind != 5
 }
@@ -36,6 +38,7 @@ pub(super) fn trail(net: &Network, from: Node, to: Node) -> Option<VecDeque<Dire
         Some(MAX_WALK),
         #[cfg(test)]
         audit,
+        |_| true,
         |n| (n == to).then_some(()),
     )
     .map(|(_, path)| path)
@@ -55,8 +58,30 @@ pub(super) fn trail_to<T>(
         limit,
         #[cfg(test)]
         crate::profile::search("rescue", (from, limit)),
+        |_| true,
         destination,
     )
+}
+
+/// Prove a worker route using only the terrain the planner has observed.
+/// As in trail(), the destination itself can be impassable.
+pub(super) fn known_trail(
+    net: &Network,
+    from: Node,
+    known: impl Fn(Node) -> bool,
+    destination: impl FnMut(Node) -> bool,
+) -> bool {
+    let mut target = destination;
+    search_trail(
+        net,
+        from,
+        Some(MAX_WALK),
+        #[cfg(test)]
+        crate::profile::search("ai_walk", from),
+        known,
+        |n| target(n).then_some(()),
+    )
+    .is_some()
 }
 
 fn search_trail<T>(
@@ -64,6 +89,7 @@ fn search_trail<T>(
     from: Node,
     limit: Option<usize>,
     #[cfg(test)] mut audit: Option<crate::profile::Search>,
+    known: impl Fn(Node) -> bool,
     mut destination: impl FnMut(Node) -> Option<T>,
 ) -> Option<(T, VecDeque<Direction>)> {
     #[cfg(test)]
@@ -111,7 +137,7 @@ fn search_trail<T>(
         }
         for d in Direction::ALL {
             let n = world.neighbour(at, d);
-            if n == from || seen[index(n)].is_some() {
+            if n == from || seen[index(n)].is_some() || !known(n) {
                 continue;
             }
             seen[index(n)] = Some(d);
@@ -154,7 +180,7 @@ impl Logistics {
         let mut audit = crate::profile::search("resource", b.position);
         let mut trees = Vec::new();
         let mut busy = false;
-        'search: for radius in 1..=6 {
+        'search: for radius in 1..=CUT_RADIUS {
             p = world.neighbour(p, NorthWest);
             for d in Direction::ALL {
                 for _ in 0..radius {
@@ -428,6 +454,10 @@ impl Logistics {
                 let b = self.works.buildings.get_mut(&f).unwrap();
                 // Only an ordered worker takes the last per-kind sample.
                 // Returning after a job or delivery preserves the site's rate.
+                #[cfg(test)]
+                if !b.manned && b.kind.garrison() > 0 && w.job == Job::General {
+                    campaign::evaluation::record(self.depot.owner, |s| s.landings.push(b.position));
+                }
                 if !b.manned && self.depot.owner == 0 {
                     if b.kind.garrison() > 0 {
                         self.mailbox.building(self.tick, mail::Notice::Occupied, b);
@@ -446,7 +476,9 @@ impl Logistics {
                     let gained = super::depot::extend(net, site, self.depot.owner, b.kind.radius());
                     self.depot.land = self.depot.land.saturating_add(gained);
                 }
-                if sight > 0 {
+                if b.kind == BuildingKind::Academy {
+                    self.works.index(f);
+                } else if sight > 0 {
                     self.works.revealed.insert(site);
                     self.works
                         .revealed

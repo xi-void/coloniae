@@ -92,12 +92,23 @@ impl History {
 
 /// Read-only totals for the goods, personnel and building overviews.
 /// The headquarters has its own ID, separate from BuildingKind.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Overview {
     pub wares: [u32; 31],
     pub workers: [u32; 30],
-    pub buildings: [u32; 32],
-    pub sites: [u32; 32],
+    pub buildings: [u32; 33],
+    pub sites: [u32; 33],
+}
+
+impl Default for Overview {
+    fn default() -> Self {
+        Self {
+            wares: [0; 31],
+            workers: [0; 30],
+            buildings: [0; 33],
+            sites: [0; 33],
+        }
+    }
 }
 
 impl Overview {

@@ -119,6 +119,18 @@ impl Default for Management {
 }
 
 impl Management {
+    /// The original seven percentages are always rebound from the
+    /// scenario. Save only orders the native controller may issue.
+    pub(crate) fn computer_orders(&self) -> Self {
+        Self {
+            stopped: self.stopped.clone(),
+            no_coins: self.no_coins.clone(),
+            held: self.held,
+            wanted: self.wanted,
+            ..Default::default()
+        }
+    }
+
     pub(super) fn computer_mood(&mut self, settings: [u8; 7]) {
         self.military = settings;
     }
@@ -281,9 +293,7 @@ impl Logistics {
                 } else {
                     set.insert(f);
                     // A porter that has left already owns a physical load.
-                    self.cancel_requests(|v, _| {
-                        v.to_building && v.target == f && (v.material == Material::Coin) == coins
-                    });
+                    self.cancel_requests(|v, _| v.to_building && v.target == f);
                 }
             }
             Manage::Storage(f, _, policy)

@@ -75,9 +75,10 @@ fn roman_iv_waterway_trace() {
     let mut twin = resume_copy(&run);
     let mut checkpoints = 0;
     let mut elapsed = 0;
-    // With restored wildlife, 6887 is flour. Follow the first fish
-    // carried across the water to a gold mine in this continuation.
-    let fish = WareId(6897);
+    // Trace the first fish ferried to the gold mine. The survey
+    // continuation sends earlier fish to the harbor instead.
+    let fish = WareId(6903);
+    let mut across = None;
     let mut last = None;
     let mut received = false;
     let mut doorway = None;
@@ -119,7 +120,8 @@ fn roman_iv_waterway_trace() {
                 assert!(carried.contains(&fish));
                 let (f, stock, inbound) = doorway.unwrap();
                 let b = l.building(f).unwrap();
-                assert_eq!(l.tick, 86034);
+                assert_eq!(across, Some(f));
+                assert_eq!(l.tick, 86242);
                 assert_eq!(b.kind, BuildingKind::GoldMine);
                 assert_eq!(b.stock[Material::Fish as usize], stock + 1);
                 assert_eq!(b.inbound[Material::Fish as usize] + 1, inbound);
@@ -144,7 +146,7 @@ fn roman_iv_waterway_trace() {
                 assert_eq!(w.duty, Duty::Recruit(r));
             }
         }
-        for (r, tick) in [(water[0], 83586), (water[1], 84030)] {
+        for (r, tick) in [(water[0], 83586), (water[1], 84032)] {
             assert_eq!(l.load.staffed(r), l.tick >= tick);
         }
         for &r in &water {
@@ -170,6 +172,7 @@ fn roman_iv_waterway_trace() {
                     directions.insert(w.goal.unwrap());
                 }
                 if c == fish {
+                    across = Some(l.wares[&c].target);
                     assert_eq!(l.wares[&c].material, Material::Fish);
                     assert!(run
                         .network()

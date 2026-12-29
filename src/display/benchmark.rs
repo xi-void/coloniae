@@ -768,18 +768,32 @@ fn service_ticks() {
         } else {
             other.push(elapsed);
         }
-        // Full save CRCs include the six restored bears and their RNG
-        // draws. M017.4b.2 records the earlier service continuation.
+        // The first sample still predates P1's replacement quarry.
+        // Subsequent full save CRCs include the new order and its road.
+        if tick == 36_481 {
+            let rival = run.campaign().unwrap().opponents().next().unwrap();
+            let site = rival.building_at(Node { x: 99, y: 29 }).unwrap();
+            assert_eq!(site.kind, BuildingKind::Quarry);
+            assert!(rival
+                .buildings()
+                .any(|b| b.kind == BuildingKind::Quarry && b.exhausted));
+        }
         let expected = match tick {
             36_477 => 0xd727_599a,
-            36_621 => 0xcee7_6fa4,
-            37_163 => 0x1520_d990,
+            36_621 => 0xe8af_7826,
+            37_163 => 0xeb25_1c40,
             _ => continue,
         };
         let bytes = Save::capture(&run, &file, scenario)
             .unwrap()
             .encode()
             .unwrap();
+        if tick == 37_163 {
+            let rival = run.campaign().unwrap().opponents().next().unwrap();
+            assert!(rival
+                .expeditions()
+                .any(|w| w.job == crate::logistics::Job::Geologist));
+        }
         assert_eq!(crc32fast::hash(&bytes), expected, "tick {tick}");
         let restored = Save::decode(&bytes).unwrap().resume(&base).unwrap();
         assert!(run.checkpoint() == restored.checkpoint());

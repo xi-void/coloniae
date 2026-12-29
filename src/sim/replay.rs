@@ -71,6 +71,10 @@ pub enum Command {
         remove_flag: bool,
     },
     Maritime(Box<crate::logistics::campaign::MaritimeOrder>),
+    Academy {
+        entrance: FlagId,
+        places: u8,
+    },
 }
 
 impl Command {
@@ -78,6 +82,7 @@ impl Command {
         matches!(
             self,
             Self::Maritime(_)
+                | Self::Academy { .. }
                 | Self::Manage(_)
                 | Self::Demolish { .. }
                 | Self::Campaign(
@@ -197,6 +202,14 @@ impl<'a> Replay<'a> {
                 .map_err(|_| "Gebäude abgerissen, Flagge bleibt")?;
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn settlement_turn<T>(
+        &mut self,
+        turn: impl FnOnce(&mut Network, &mut Logistics) -> T,
+    ) -> T {
+        turn(&mut self.network, self.logistics.as_mut().unwrap())
     }
 
     #[cfg(test)]
@@ -387,6 +400,14 @@ impl<'a> Replay<'a> {
                     self.network
                         .queries()
                         .road_step(from, direction, road, player),
+                ),
+                Command::Academy { entrance, places } => Outcome::Campaign(
+                    self.logistics
+                        .as_mut()
+                        .filter(|_| self.campaign.as_ref().is_none_or(|c| !c.halted()))
+                        .is_some_and(|l| l.set_academy_target(&self.network, 0, entrance, places))
+                        .then_some(())
+                        .ok_or("Auftrag nicht möglich"),
                 ),
                 Command::Manage(order) => Outcome::Campaign(
                     self.logistics

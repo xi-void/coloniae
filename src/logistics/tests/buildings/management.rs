@@ -3,6 +3,7 @@ use Policy::{Export, Stop};
 use StockItem::{Ware as Goods, Worker as Person};
 
 mod redistribution;
+mod transport;
 
 fn order(run: &mut Replay, cmd: Manage) {
     assert_eq!(

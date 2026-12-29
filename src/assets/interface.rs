@@ -69,7 +69,8 @@ impl Charts {
             }
             Ok(list)
         };
-        let houses = order(0x1ce094, 31)?;
+        let mut houses = order(0x1ce094, 31)?;
+        houses.insert(0, BuildingKind::Academy);
         let producers = order(0x1cb480, 20)?;
         let mut groups = [(0, 0); 14];
         for (i, g) in groups.iter_mut().enumerate() {
@@ -318,7 +319,7 @@ impl InterfaceArt {
             .unwrap()
             .spans
             .retain(|span| (-8..8).contains(&span.y));
-        let buildings = shapes::pictures(&read(&root.join("DATA/MBOB/ROM_ICON.LST"))?, 50)?;
+        let mut buildings = shapes::pictures(&read(&root.join("DATA/MBOB/ROM_ICON.LST"))?, 50)?;
         let portraits = (0..12)
             .map(|id| {
                 let (_, _, name) = super::free::cast_record(&exe, id)?;
@@ -458,6 +459,41 @@ impl InterfaceArt {
             });
             help.push(help_lines(&source, id as u16)?);
         }
+        let picture = super::academy::PICTURE;
+        buildings.resize_with(picture, || None);
+        buildings.push(Some(super::academy::sprite(&gfx.palette, true, false)?));
+        catalogue.push(CatalogueEntry {
+            picture,
+            size: crate::world::Size::Large,
+            military: false,
+            locked: false,
+            inputs: [crate::logistics::Material::Coin as u8, 255, 255, 255],
+            outputs: [255; 2],
+        });
+        let name: &[u8] = match language {
+            Language::De => b"Milit\x84rakademie",
+            Language::En => b"Military Academy",
+        };
+        labels.insert(
+            65536 + 50 + crate::logistics::BuildingKind::Academy as usize,
+            name.to_vec(),
+        );
+        help.push(match language {
+            Language::De => vec![
+                b"Zw\x94lf Soldaten k\x94nnen hier".to_vec(),
+                b"ausgebildet werden. Eine".to_vec(),
+                b"M\x81nze bef\x94rdert je einen".to_vec(),
+                b"Soldaten pro Rang. Gener\x84le".to_vec(),
+                b"kehren ins Lager zur\x81ck.".to_vec(),
+            ],
+            Language::En => vec![
+                b"Twelve soldiers can train".to_vec(),
+                b"here. One coin promotes".to_vec(),
+                b"one soldier of each rank.".to_vec(),
+                b"Generals return to a".to_vec(),
+                b"warehouse.".to_vec(),
+            ],
+        });
         for topic in [1001, 1003, 1008, 1007, 1010] {
             help.push(help_lines(&source, topic)?);
         }

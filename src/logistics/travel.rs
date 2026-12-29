@@ -98,13 +98,20 @@ impl Logistics {
                         if material == Material::Log {
                             d.logs.push_front(tree)
                         }
-                        // A stopped or exhausted customer can have lost
-                        // eligibility during the return from a full flag.
+                        // A blocked delivery is back in stock. Recheck
+                        // the school order before reserving its coin again.
+                        // Garrison coins retain their military order rules.
                         let v = &self.wares[&id];
                         if v.to_building
-                            && material != Material::Coin
                             && self.building(v.target).is_some_and(|b| {
-                                b.stage == Stage::Ready
+                                if b.stage != Stage::Ready {
+                                    return false;
+                                }
+                                if b.kind == BuildingKind::Academy {
+                                    return !self.management().producing(b.flag)
+                                        || self.academy_target(b.flag) == 0;
+                                }
+                                material != Material::Coin
                                     && (!self.management().ordering(b.flag) || b.exhausted)
                             })
                         {
@@ -223,7 +230,20 @@ impl Logistics {
                 }
             }
             Duty::RecoverBoat { rowing: false } => return self.walk_home(net, w),
-            Duty::Homeless(timer) => return self.seek_shelter(net, w, timer, rng),
+            Duty::Homeless(timer) => {
+                let survives = self.seek_shelter(net, w, timer, rng);
+                #[cfg(test)]
+                if !survives && Job::RANKS.contains(&w.job) {
+                    campaign::evaluation::event(
+                        self.depot.owner,
+                        self.tick,
+                        "soldier_unsheltered",
+                        w.node,
+                        w.job as usize - Job::Private as usize,
+                    );
+                }
+                return survives;
+            }
         }
         true
     }

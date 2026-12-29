@@ -360,6 +360,7 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
         let start = run.simulation().ticks();
         assert_eq!(start, 53567);
         let mut replay = Save::decode(&bytes).unwrap().resume(&base).unwrap();
+        let mut second_capture = None;
         for dt in 0..=3600 {
             let c = run.campaign().unwrap();
             let e = c.opponents().next().unwrap();
@@ -368,7 +369,12 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                 let i = Material::Stone as usize;
                 let gun = e.building_at(Node { x: 41, y: 16 }).unwrap();
                 assert_eq!(gun.kind, BuildingKind::Catapult);
-                assert_eq!(gun.stock[i], if (46..369).contains(&dt) { 3 } else { 4 });
+                // In the survey continuation the replacement arrives nine
+                // ticks later. The launch, hit and first captures are unchanged.
+                if dt == 240 {
+                    assert!(e.expeditions().any(|w| w.job == Job::Geologist));
+                }
+                assert_eq!(gun.stock[i], if (46..378).contains(&dt) { 3 } else { 4 });
                 assert_eq!(e.production_stats().used[i], u64::from(dt >= 46));
                 assert_eq!(c.casualties(0), Some(u32::from(dt >= 115)));
                 assert_eq!(
@@ -438,21 +444,19 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                         .is_some());
                 }
             }
-            if size == 6 && (1628..=1629).contains(&dt) {
-                assert_eq!(
-                    run.logistics()
-                        .unwrap()
-                        .buildings()
-                        .any(|b| b.position == second),
-                    dt == 1629
-                );
+            // Track the first change of ownership across the whole replay.
+            if size == 6 && run.logistics().unwrap().building_at(second).is_some() {
+                second_capture.get_or_insert(dt);
             }
             if (capture - 1..=capture + 1).contains(&dt)
                 || matches!(dt, 46 | 67 | 114 | 115 | 119 | 1628 | 1629 | 1630)
                 || matches!(
                     dt,
                     0 | 1
+                        | 240
                         | 300
+                        | 377
+                        | 378
                         | 518
                         | 574
                         | 580
@@ -466,6 +470,9 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
                         | 884
                         | 943
                         | 1200
+                        | 1612
+                        | 1613
+                        | 1614
                         | 1644
                         | 1645
                         | 1646
@@ -514,6 +521,9 @@ fn miss201_capture_loaded_junction_and_survive_hq_loss() {
             }
             run.step();
             replay.step();
+        }
+        if size == 6 {
+            assert_eq!(second_capture, Some(1645));
         }
     }
     eprintln!("Nubian defender remaining motion units {walks:?}, fight frames {fighting}");

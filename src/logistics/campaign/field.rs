@@ -390,6 +390,16 @@ impl Logistics {
         self.take_employee(source, job);
         let id = self.send_from(net, source, Duty::Expedition, None);
         self.workers.get_mut(&id).unwrap().job = job;
+        #[cfg(test)]
+        if job == Job::Geologist {
+            evaluation::event(
+                self.depot.owner,
+                self.tick,
+                "geologist",
+                net.flag(flag).unwrap().position,
+                id.0 as usize,
+            );
+        }
         self.field.active.insert(
             id,
             Assignment {
@@ -406,6 +416,9 @@ impl Logistics {
         net: &Network,
     ) -> Result<(), &'static str> {
         let world = net.base.world;
+        if !self.prospect.valid(world, self.tick) {
+            return Err("invalid survey memory");
+        }
         if self.field_orders.iter().any(|&(f, job)| {
             !matches!(job, Job::Geologist | Job::Scout)
                 || net.flag(f).is_none_or(|j| j.flag.owner != self.depot.owner)
@@ -432,7 +445,11 @@ impl Logistics {
         for (id, a) in &self.field.active {
             let w = &self.workers[id];
             let mut last = w.node;
-            if net.flag(a.flag).is_none_or(|j| j.flag.owner != w.owner)
+            // Combat can remove a flag after this tick's field pass. Its
+            // ID is never reused. The next pass dismisses the specialist
+            // before looking up the destination or advancing the script.
+            if !net.allocated_flag(a.flag)
+                || net.flag(a.flag).is_some_and(|j| j.flag.owner != w.owner)
                 || !matches!(w.job, Job::Geologist | Job::Scout)
                 || w.cargo.is_some()
                 || w.pickup.is_some()
@@ -646,6 +663,15 @@ impl Logistics {
                 expires: expiry(n, self.tick),
             },
         );
+        self.prospect.report(n, kind, size, self.tick);
+        #[cfg(test)]
+        evaluation::event(
+            self.depot.owner,
+            self.tick,
+            "sign",
+            n,
+            usize::from(kind) * 3 + usize::from(size),
+        );
         if kind == 5 {
             return false;
         }
@@ -683,6 +709,9 @@ impl Logistics {
                 return w.waiting != Some(Wait::Disconnected);
             }
             w.walk = None;
+            if w.job == Job::Geologist && a.surveys == 0 {
+                self.prospect.arrive(net, center, self.depot.owner);
+            }
         }
 
         // Walking is delegated to the ordinary worker interpolation. Never

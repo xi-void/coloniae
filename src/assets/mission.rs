@@ -219,7 +219,7 @@ impl Mission {
         self.actors.len()
     }
     pub fn permitted(&self, k: BuildingKind) -> bool {
-        self.enabled & (1 << k as usize) != 0
+        k.enabled(self.enabled)
     }
     fn parse(chapter: u8, data: &[u8]) -> Result<Self> {
         let mut m = Self {

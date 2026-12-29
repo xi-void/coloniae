@@ -601,7 +601,11 @@ fn mail_enemy_spread_reports_real_human_loss_once() {
 }
 
 mod barriers;
+mod defense;
+mod mining;
+mod production;
 mod seafaring;
+mod siting;
 
 #[test]
 #[ignore = "requires installed Gold missions"]

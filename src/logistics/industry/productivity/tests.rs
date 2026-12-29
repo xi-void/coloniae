@@ -62,13 +62,13 @@ fn product_and_statistics_tables_are_distinct() {
         .into_iter()
         .filter(|k| k.shows_productivity())
         .collect();
-    assert_eq!(displayed.len(), 22);
+    assert_eq!(displayed.len(), 23);
     assert_eq!(
         displayed
             .into_iter()
             .filter(|k| !k.sampled_productivity())
             .collect::<Vec<_>>(),
-        [DonkeyBreeder, Smelter, Shipyard]
+        [DonkeyBreeder, Smelter, Shipyard, Academy]
     );
     for k in [
         Forester, Lookout, Catapult, Barracks, Fortress, Harbor, Storehouse,

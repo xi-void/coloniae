@@ -39,13 +39,22 @@ impl Domain {
             && self.signs.iter().all(|(n, &k)| inside(n) && k <= 5)
     }
 }
+pub(super) fn direct(a: Node, b: Node) -> i32 {
+    let r = b.y - a.y;
+    let q = b.x - a.x - b.y.div_euclid(2) + a.y.div_euclid(2);
+    r.abs().max(q.abs()).max((q + r).abs())
+}
 pub(super) fn distance(w: &World, a: Node, b: Node) -> i32 {
     let mut best = i32::MAX;
     for dx in [-w.width(), 0, w.width()] {
         for dy in [-w.height(), 0, w.height()] {
-            let r = b.y + dy - a.y;
-            let q = b.x + dx - a.x - (b.y + dy).div_euclid(2) + a.y.div_euclid(2);
-            best = best.min(r.abs().max(q.abs()).max((q + r).abs()));
+            best = best.min(direct(
+                a,
+                Node {
+                    x: b.x + dx,
+                    y: b.y + dy,
+                },
+            ));
         }
     }
     best

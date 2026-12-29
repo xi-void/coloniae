@@ -663,8 +663,8 @@ For [computer barriers](CAMPAIGN_BARRIERS.md), the Gold reader resolves
 the active records. Once each rival's starting buildings are in place,
 its economy shares that immutable slice. The home economy has none.
 `Logistics::check_site_rules` checks the canonical military building
-node on both `plan_site` and `found_site`. The construction planner still
-scores legal candidates with ordinary wrapped hex distance. Rebind the
+node on both `plan_site` and `found_site`. The [construction planner](#m0162--construction-and-expansion)
+uses wrapped resource searches and estimates non-wrapping territorial spread. Rebind the
 slice from the validated scenario on load, without serializing a second
 copy or retroactively removing earlier buildings.
 
@@ -1202,8 +1202,7 @@ and reproducible inventory exports. The [coverage design](M017_1_VISUAL_ARCHITEC
 keeps source identity attached to clipped draws and preserves the
 existing terrain cache, UI and replay boundary.
 
-Complete [M017.2–M017.5](MILESTONES.md#visual-overhaul) before resuming
-M016.2–M016.9. The [M018–M021 proposal](MODDING_ARCHITECTURE.md) covers
+The optional [M017 work](MILESTONES.md#visual-overhaul) is paused. The [M018–M021 proposal](MODDING_ARCHITECTURE.md) covers
 general packages, gameplay extensions, maps and scenarios, then evaluation
 of optional scripting. The cosmetic loader does not settle those formats.
 
@@ -1592,6 +1591,168 @@ Private checkpoints wrap a native save, home controller and deterministic
 counters. Normal saves retain their existing format. The optional GTK
 viewer reads CSV only. The [future design](M016_AI_ARCHITECTURE.md)
 separates player knowledge, shared services, planner memory and validation.
+
+## M016.2 · Construction and expansion
+
+[Planner](../src/logistics/campaign/computer.rs) retains its saved review
+tick and attempt counter. One eligible owner reviews every 240 ticks at
+its existing color offset. The counter rotates through the supplying
+depot and staffed military origins. Each review discards its temporary
+[local observations](../src/logistics/campaign/computer/siting.rs).
+The planner receives no scenario roster. The sample covers only the
+selected origin's sight disk. A warehouse without
+its own sight contributes owned land only. The controller does not use
+the human's exploration set, foreign starts, concealed deposits or fish
+amounts for placement.
+
+Deduct reservations and uncovered construction bills before comparing
+the opening projects. Consider alternatives in the same review, including
+a barracks if a guardhouse is unaffordable. Require an available soldier
+for expansion. Actual settlement code owns reservations, dispatch,
+supplies, employment and occupation. Estimate gain from unowned terrain
+within the prospective post's spread and visible from the current origin.
+Only occupation changes the frontier.
+
+The speculative site uses the ordinary validator, then a trial road
+and worker search with the proposed obstacles present. A small project
+must leave the last legal farm plot usable. Commit through `found_site`
+and `Logistics::edit`. Failed probes consume deterministic work without
+advancing the RNG or changing the map. The [measurements](M016_2_VERIFICATION.md)
+distinguish search visits from full review CPU time. No save extension
+or host inputs are required. Existing buildings retain their positions.
+
+## M016.3 · Roads and transportation
+
+[Transport planning](../src/logistics/campaign/computer/transport.rs)
+runs in the existing settlement review before siting. Reuse the walking
+index for crew access. Every ready depot counts, including a warehouse in
+a component without the HQ. A deployed boat can move freight but cannot
+deliver a land carrier. Price outstanding staffing orders in the source
+component. Rank detached groups by their buildings, unfinished projects
+and waiting goods. Try a high-priority attachment and rotate the second
+slot over alternative gates.
+
+Reverse land searches test edges in construction order on owned ground.
+A failed search records the closed boundary and ineligible terminal flags.
+Recheck those dependencies even if the topology revision has not changed.
+A structural edit invalidates the memo. It is absent from save bytes and
+equality, and skipping a proven failure consumes the same trial slot.
+
+Group actual queued goods by outgoing segment and use their recipients,
+waiting times, export commitments and road use to evaluate a bypass or
+new flags. Recheck edits on a trial topology, then apply the same
+`Logistics::edit` commands as the player. The existing transport system
+retires old assignments, updates routes and staffs the new segments.
+See the [controls and limits](M016_3_VERIFICATION.md).
+
+## M016.4 · Production and capacity planning
+
+The [economic review](../src/logistics/campaign/computer/production.rs)
+runs in the existing construction turn after road maintenance. Review a
+rotating depot and its walking component. Count the unreserved stock
+there and deduct outstanding construction bills once. A cut, blocked
+door, incoming worker, exhausted source, paid shipment and missing
+tool imply different actions. Keep an existing investment in the count
+even across a cut. Let the road planner handle the disconnected group.
+
+Observe normal hiring eligibility and typed inputs. A missing tool can
+lead to a smelter, metalworks and ordinary tool priority commands.
+Weight changes use the same owner-checked steps as player orders.
+Additional capacity needs observed pressure, staff, supply, mature
+working sites and two completed output samples. Production history and
+workplace rates are existing gameplay records. UI sampling, host time
+and benchmark counters provide no decision inputs.
+
+All observations are transient. The two saved planner counters, campaign
+rules and native save layout are unchanged. Recheck the combined
+project and its road through the [siting and transport checks](M016_3_VERIFICATION.md).
+See [capacity measurements and limits](M016_4_VERIFICATION.md).
+
+## M016.5 · Survey and extraction
+
+The [planner](../src/logistics/campaign/computer/mining.rs) reviews
+one local district after road repair on a due construction turn.
+[Production review](../src/logistics/campaign/computer/production.rs)
+supplies allowable mine types, actual inputs, workers and commitments.
+The controller sees owned mountain terrain and its own dated reports.
+Only the field worker interprets a buried resource for a sign. The
+existing mine batch consumes the matching deposit and a meal.
+
+A survey can reuse a reachable flag or create a legal road connection
+at a prospective entrance. The ordinary order queue, specialist hiring,
+warehouse door, walking and digging determine the result. Rival field
+actors run in their owner's network after the economy step. They have no
+access to home campaign triggers or discovery letters. Arrival records
+the search area. Sign creation supplies mineral evidence. Expiration
+removes the public marker while the owner remembers the report.
+A mine's actual exhaustion clears reports of that type within reach.
+Temporary inactivity, a lost road and missing food do not clear them.
+Territorial losses can remove a survey flag after the field pass.
+The next field pass recalls active specialists before using a missing
+destination. A checkpoint in between retains the historical flag ID
+and the worker's motion, preserving the timing of the return.
+
+[Version 17](NATIVE_SAVES.md#surveys-v17) carries the per-owner records.
+The [verification](M016_5_VERIFICATION.md) matches ware IDs between
+extraction and receipt, checks the hidden-information boundary and
+accounts for bounded work. Diagnostics run only in test builds.
+
+## M016.6 · Recruitment, promotion and defense
+
+The Military Academy is an intentional gameplay extension. It uses a
+large civilian footprint, southeast door, leveling, construction and
+ordinary coin deliveries. It has no territorial or garrison role. The
+new catalogue entry follows all Gold IDs. Maps keep their original
+permission mask. The Academy requires permission for both the fortress
+and mint. The temporary shared Roman picture lives outside the installed
+national picture tables.
+
+[Classes](../src/logistics/academy.rs) index existing workplace journeys
+by flag and worker ID. An approach claims a position immediately. The
+ordinary warehouse dispatch pass considers the least represented available
+rank in the connected district, counting both present and incoming
+soldiers. A school has up to twelve places. Each additional class
+gets a chance to fill its first four positions before a larger class
+claims more replacements. A school can enroll without a coin. The
+first dispatch can also reserve a coin through the normal delivery
+queue. The regular coin pulse handles replenishment. No class can
+draw an HQ reserve or recruit a helper. The local occupancy command
+immediately releases excess orders and sends residents home, preferring
+to keep distinct ranks. Zero releases everyone. The production switch
+pauses both training and enrollment while retaining the class.
+A porter who cannot deposit a coin at a full departure flag returns it
+to stock. If the class has since been paused or set to zero, the porter
+releases its reservation. Coins already on the road can still arrive.
+
+The 48-frame practice pass and 32-frame review share the existing clock.
+A descending promotion pass returns the ranks advanced. A nonempty
+result charges one coin for at most four distinct rank advances.
+Garrisons retain their gate exception. A class
+changes the jobs of indoor workers in place and releases a general
+through the door on a return journey. Disrupted orders, returns and
+loss of the workplace use ordinary route repair and evacuation. On
+[load](NATIVE_SAVES.md#military-academy-v18) rebuild the index from the
+workers, validate occupancy and restore rival management switches.
+
+The controller extends the existing district review. Check accessible
+stocks, competing food, tools, actual crews, mining reports and mature
+output before opening or duplicating a line. Maintain a private at HQ
+when industry can support recruitment. Release trainees for vacant
+posts and close enrollment without funding or a mint. Require a mature
+class with at least eleven inside, additional soldiers and a funded
+mining and minting chain before expansion. Use local production and coin
+switches to limit surpluses and favor training over small posts. When
+a general is available to reinforce a computer garrison, prefer exposed
+vacancies. Respect the ordinary staffing target, rank preference,
+dispatch checks and road walk. When a contested post loses its resident
+and territorial claim, the census can still attribute reinforcements to
+the surviving physical post. Counting those ranks has no effect on the
+claim, garrison staffing or promotion. Attack selection remains separate.
+
+The [verification](M016_6_VERIFICATION.md) counts new generals at
+promotion, coin receipts at the destination and arrivals at the post.
+Only test builds record events. The [reporter](../tools/ai_military.py)
+joins them with the existing tournament samples outside the simulation.
 
 ## M017.6 · Cozy launcher
 

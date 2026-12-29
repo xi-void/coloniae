@@ -122,7 +122,7 @@ tent and rock off their better alignment. Isolate DOS scan conversion
 before changing sampling. The measured display brightness difference
 does not establish an error in native palette conversion.
 
-## M016.1 · Computer economies and combat
+## M016 · Computer economies and combat
 
 The [barrier correction](CAMPAIGN_BARRIERS.md) supersedes the M016.1
 audit's description of an inclusive hex filter on every project. Saved
@@ -130,15 +130,94 @@ sites remain in place. Subsequent choices can diverge from old runs.
 Direct DOS observation of individual site rejections and a full Roman X
 playthrough remain open.
 
-In the [Roman X comparison](CAMPAIGN_BARRIERS.md#observed-native-expansion),
-the existing planner selected a legal quarry with no stone in range.
-Player 1 ran out of starting stone. This is a
-[mandatory M016.2 regression](MILESTONES.md#m0162--roman-x-quarry-placement)
-for resource-aware site selection. AI development remains paused.
+The [Roman X comparison](CAMPAIGN_BARRIERS.md#observed-native-expansion)
+exposed a legal quarry with no stone in range. [M016.2](M016_2_VERIFICATION.md)
+checks a reachable outcrop and verifies new stone receipts. Existing saves
+keep previously ordered sites, including unproductive quarries.
 
-The [current controller](M016_1_CURRENT_AI_AUDIT.md) can repeatedly
-attempt the same impossible project. It does not plan surveys, mines,
-weapons, new warehouses or maritime development. Recruitment from initial
+The controller can skip a blocked project and revisit a district later.
+It still samples one local area at a time. Newly observed ground, a walk
+outside the sample or congestion can change eventual productivity. Water
+at the coast gives no evidence of fish stock.
+
+[M016.3](M016_3_VERIFICATION.md) can repair a severed group with internal
+roads. Its local search can miss a long detour, a new junction
+on the interior of a road or a path requiring demolition. A trapped store
+or loss of every dispatch point can still end a settlement's growth.
+In the [M016.3 comparison](M016_3_VERIFICATION.md#matched-tournament),
+three stalls remained, all following loss of the only HQ. Starting the
+new controller from the six older 50k saves still left seven stalls.
+The seven-player stress match moved fewer goods by 100k. A cold search
+memo can change the observer's path work counts after load, even with
+identical state hashes, events and economics.
+
+[M016.6](M016_6_VERIFICATION.md) intentionally adds a shared Roman
+Military Academy to normal play. Other national illustrations, a separate
+productivity chart entry and comparison on a physical display remain
+open. Earlier binaries cannot read the conditional [v18 wrapper](NATIVE_SAVES.md#military-academy-v18).
+Old saves retain the existing world and orders. Subsequent computer
+decisions can produce different histories.
+
+An occupied class can still wait for a coin or spend one with fewer
+than four ranks present. A reserve, a full door, a long walk or a
+competing garrison can delay rotation. Enrollment continues without
+coins. Stopping work holds the class. Set the target to zero to send
+trainees home. A delivery already on the road can still arrive.
+If the departure flag is full, a coin carried back into storage is
+available again when the class is paused or its target is zero.
+The computer favors training while the treasury is low and assigns
+generals to vacancies. It does not recall a full garrison merely to
+rotate its occupants. Recruitment after a death and a replacement
+reaching an exposed post are different events. A first promotion or
+even growing recruitment totals alone cannot establish late output.
+Finite mines, food, missing personnel, isolated depots and loss of the
+last headquarters can each end the chain. In the twelve-place
+comparison, 44,001 occupied class reviews had no coin. Only one of
+six installed economies promoted a general in both final 25k windows
+through 250k. A second school was demonstrated in a supplied district,
+but no matched seat finished with two. The larger classes improved
+graduate counts while spending more coins per graduate. Gold garrison
+occupation and promotion rules remain unchanged.
+A reinforcement can remain at a post whose territorial origin has
+lapsed. Its physical roster is counted while it waits for a resident.
+The seven-player run stayed within a tick, but attack assessment still
+produced long outliers in tournament games.
+
+[M016.5 surveys](M016_5_VERIFICATION.md) sample a district. They can
+miss an isolated deposit. A report can outlive a sign and become stale.
+A visit suppresses another trip to the same patch. A new claim outside
+the patch can reopen exploration. Spent mines remain on the map and a
+replacement needs ordinary equipment and crew. A staffed, unexhausted
+mine can still have no food. In the 48 games, 18 automated seats had
+fewer than six meals at 100k and three had none. More goods arrived but
+mean delivery time and failed supply attempts increased. No new iron
+bars were produced in those matches. All four [endpoint stalls](M016_5_VERIFICATION.md#stalls-and-losses)
+followed loss of the only HQ. Earlier executables cannot load the
+[conditional survey extension](NATIVE_SAVES.md#surveys-v17).
+
+[M016.4](M016_4_VERIFICATION.md) can order another quarry near observed
+stone, or try a different well or fishing ground after exhaustion.
+A blind replacement can fail. The planner leaves spent sites in place.
+It cannot escape a tool shortage with no metal, crew or means of making
+the missing tool. Production history groups foods together. Local
+staffing, buffers, blockers and activity qualify that signal. A busy
+workshop can still be limited by a shared route or warehouse gate.
+In Roman III seed 42 P1's farm had no field and its fishery ran dry.
+Stored meals lasted, but no new meals were made in the last 25k.
+Five [M016.4 settlements stalled](M016_4_VERIFICATION.md#stalls-and-territorial-losses)
+after losing their only HQ, up from three in M016.3. The two additional
+losses were Der Ring free-for-all P3 on seeds 1234 and 42.
+In the separate [seven-player run](M016_4_VERIFICATION.md#sequential-x270-controls)
+P3 lost a woodcutter and the surviving cutter's flag held the same eight
+stranded logs from the 50k sample through 100k. The sawmill stopped
+while meal production continued. Stored boards masked the loss.
+
+In the [M016.2 comparison](M016_2_VERIFICATION.md#failures-at-100k),
+seven seats stalled. Six of those had lost every depot. Player 1 in
+Roman X reached 61 posts but gained only 68 cells over the preceding
+build, while mean delivery time more than doubled. On some maps a post
+can claim little usable land relative to its supply and staffing costs.
+The controller still lacks new warehouse and maritime planning. Recruitment from initial
 stock and high building counts can mask the absence of sustainable
 industry. Free-game attack scoring sees hidden positions and reserves.
 Home and rival field defense differ. See the [baseline](M016_1_AI_BENCHMARKS.md)
@@ -382,18 +461,10 @@ and timing of the original cuts remain unverified.
   barracks through the entire gate exchange. Ordinary walking previously
   selected the Roman body for every nation. See the [reproduction and
   evidence](M013_SAVE_INTEGRITY.md).
-* **Confirmed computer planner limitation.** In a long Freies Spiel, log
-  building choices and blocked attempts after the initial economy is ready.
-  `Planner::think` in `src/logistics/campaign/computer.rs` revisits isolated
-  entrances first. Every 240 ticks it can consider new work if it has
-  boards and fewer than three unfinished sites. It subtracts existing
-  buildings from a short list (sawmill, two woodcutters, forester, quarry,
-  guardhouse, farm, well, mill, bakery, fishery), skipping forbidden types.
-  It then prefers Guardhouse, falling back to Barracks. This limits recovery
-  from shortages and adaptation to local resources and enemy pressure.
-  Schedule a dedicated AI development and verification pass with repeated
-  map, seed and leader combinations, disrupted supply and long games.
-  No planner changes are part of the conquest pass.
+* **Computer construction.** The short opening plan and the limit of
+  three unfinished projects remain. The [M016.2 results](M016_2_VERIFICATION.md)
+  supersede the earlier single-project selection and guardhouse fallback.
+  Continue checking disrupted supply, worker availability and long games.
 
 ## M013 · Dispatch and military interaction
 

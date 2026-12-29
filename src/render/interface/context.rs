@@ -517,7 +517,9 @@ impl Menu {
         let (w, h, flag) = if store {
             (167, 416, l.depot_at(n).unwrap().flag)
         } else {
-            (226, 194, b.unwrap().flag)
+            let b = b.unwrap();
+            let academy = b.kind == BuildingKind::Academy && page == Page::Workshop;
+            (226, if academy { 278 } else { 194 }, b.flag)
         };
         self.area.2 = w;
         self.area.0 = self.area.0.clamp(0, (self.size.w - w).max(0));
@@ -643,6 +645,25 @@ impl Menu {
             }
         } else if page == Page::Workshop {
             let k = b.unwrap().kind;
+            if k == BuildingKind::Academy {
+                let target = l.academy_target(flag);
+                for (x, up) in [(65, false), (137, true)] {
+                    let places = if up {
+                        target + 1
+                    } else {
+                        target.wrapping_sub(1)
+                    };
+                    let action = if places <= crate::logistics::ACADEMY_CAPACITY {
+                        Action::Stay(Command::Academy {
+                            entrance: flag,
+                            places,
+                        })
+                    } else {
+                        Action::Disabled
+                    };
+                    self.button(Rect(x, 195, 24, 24), Icon::Sign(up), self.title, action);
+                }
+            }
             if k.garrison() > 0 {
                 let on = l.management().coins(flag);
                 self.button(
@@ -1039,7 +1060,7 @@ mod tests {
                     menu.hit(first),
                     Some(Action::Page(Page::Build(Size::Small)))
                 ));
-                for (size, total) in [(Size::Small, 9), (Size::Medium, 13), (Size::Large, 4)] {
+                for (size, total) in [(Size::Small, 9), (Size::Medium, 13), (Size::Large, 5)] {
                     menu.change(&run, &art, Page::Build(size));
                     let houses = menu
                         .buttons
@@ -1803,7 +1824,7 @@ mod installed_buildings {
         let at = Node { x: 22, y: 16 };
         let hq = Node { x: 16, y: 16 };
         let mut frames = Vec::new();
-        assert_eq!(BuildingKind::ALL.len(), 31);
+        assert_eq!(BuildingKind::ALL.len(), 32);
         for (i, &kind) in BuildingKind::ALL.iter().enumerate() {
             assert_eq!(kind as usize, if i < 24 { i } else { i + 1 });
             let pic = ui.art.catalogue[kind as usize].picture;

@@ -77,7 +77,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 through [v16](#siege-v16).
+Otherwise reject the older version. The reader accepts v1 through [v18](#military-academy-v18).
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -615,6 +615,43 @@ has already been spent. Never infer additional ammunition, targets or
 previous misses from usage counters. Earlier binaries cannot read v16.
 Keep an older backup for those builds.
 
+## Surveys v17
+
+The [survey controller](M016_5_VERIFICATION.md) can have a flag order
+waiting for dispatch, a worker in the field, temporary signs and private
+knowledge of previously visited terrain. The old interaction and dispatch
+records cover only the home settlement. An expedition worker in a rival's
+ordinary roster needs its matching assignment on load.
+
+Use v17 only when a campaign has survey memory or rival field work,
+including pending orders. Inside the normal length and CRC envelope,
+store the inner campaign version byte (2–16), the little-endian u32
+extension length, the extension and the entire inner payload. A siege
+in progress can therefore have outer version 17 and inner version 16.
+
+The bounded codec stores home controller memory (for the tournament
+pilot), then a vector in rival order including defeated settlements.
+Each entry contains the existing field assignment and sign data, the
+pending flag and job queue, and that owner's survey memory. Memory
+contains an optional order position, a set of visited mountain cells
+and a map from reported position to mine kind, strength and report tick.
+No resource plane is stored here. Home orders and live home field work
+continue to use the existing records.
+
+Territorial loss removes queued orders immediately. If it happens after
+the field pass, an active specialist can still reference a removed flag
+until the next pass. Accept a previously allocated ID for that worker.
+The simulation never reuses IDs and checks the flag before acting.
+Reject unallocated IDs and flags held by another owner. Preserve the
+original recall tick, worker ID, equipment, position and motion.
+
+Reject an invalid inner version, truncated extension, absent campaign
+or inconsistent roster count. Restore before ordinary validation, which
+checks coordinates, sign lifetime, worker and flag references, assignment
+state, report kind, strength and time. Versions 1–16 start without
+computer survey history. No map query reconstructs past discoveries.
+Older executables cannot open v17. Keep a pre-survey backup for them.
+
 ## M017.7 · Optional settlement pictures
 
 A successful interactive slot save can add a sibling `.s2rs.preview`
@@ -626,3 +663,33 @@ copying or recovering a slot. Previous-slot backups retain their
 existing snapshot and metadata arrangement. The Cozy load browser uses
 the snapshot fingerprint even when a picture is absent. If the file
 changes under an open preview, select again from the refreshed list.
+
+## Military Academy v18
+
+A v18 wrapper has one inner version byte (1 through 17), a little-endian
+u32 record length, serialized opponent management records in roster order
+and the complete inner payload. The ordinary length, checksum, codec
+limit and canonical re-encoding checks include the new records. Require
+exactly one record per rival including defeated seats. Only production
+and coin switches and HQ reserve orders are kept there. The scenario
+rebinds the seven original military percentages. Human controls remain
+in the existing management extension.
+
+After the opponent records, an optional vector in the same record area
+contains only non-default occupancy targets in ascending (seat, flag)
+order. Seat zero is the home economy. Each entry holds a u8 seat,
+a flag ID and a u8 target from 0 to 11. Check seat, ordering, workplace
+and roster size. Absence means twelve places. A pending occupancy command
+also selects v18. Existing command numbers stay unchanged.
+
+The Academy is appended to the building enumeration, with native ID 32.
+The original 32 catalogue entries including HQ retain their numbers.
+Use the wrapper for a live or pending Academy or any changed rival
+orders. Earlier saves without these features keep their historical
+encoding. Older executables cannot read the wrapper.
+
+Ready academies have no ordinary employee. Rebuild each roster from
+workplace worker IDs. Validate the current target (at most twelve), rank, approach,
+entrance, indoor position, occupancy flags and coin capacity. A graduate
+is an ordinary returning general. No duplicate personnel list, synthetic
+output ware or second training clock is serialized.

@@ -615,7 +615,7 @@ fn hauptauswahl_statistics_share_windows_but_never_change_the_settlement() {
         for (dx, dy, view, w, h) in [
             (32, 92, View::General, 252, 336),
             (74, 92, View::Production, 252, 310),
-            (116, 92, View::Buildings, 187, 370),
+            (116, 92, View::Buildings, 187, 402),
             (158, 92, View::Inventory, 167, 370),
             (39, 140, View::Productivity, 246, 376),
         ] {
@@ -687,7 +687,7 @@ fn hauptauswahl_statistics_share_windows_but_never_change_the_settlement() {
             }
             if view != View::Productivity {
                 let info_y = match view {
-                    View::Buildings => 310,
+                    View::Buildings => 342,
                     View::Inventory => 334,
                     _ => h - 32,
                 };

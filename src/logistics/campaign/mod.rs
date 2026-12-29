@@ -2,6 +2,9 @@
 mod army;
 mod computer;
 #[cfg(test)]
+pub(super) use computer::review_transport;
+pub(crate) use computer::Prospect;
+#[cfg(test)]
 pub(crate) mod evaluation;
 mod field;
 mod free;
@@ -170,12 +173,12 @@ impl Campaign {
         self.spec.tent
     }
     pub fn permits(&self, k: BuildingKind) -> bool {
-        self.enabled & (1 << k as usize) != 0
+        k.enabled(self.enabled)
     }
     pub fn opponents(&self) -> impl Iterator<Item = &Logistics> {
         self.rivals.iter().map(|r| &r.economy)
     }
-    pub(super) fn count_campaign_units(&self, _home: &Logistics, side: u8, totals: &mut Overview) {
+    pub(super) fn count_campaign_units(&self, home: &Logistics, side: u8, totals: &mut Overview) {
         if side == 0 {
             self.maritime.count_expeditions(totals);
             for (_, rank, _) in self.defenders() {
@@ -185,6 +188,14 @@ impl Campaign {
         for b in self.armies().iter().filter(|b| b.attacker == side) {
             totals.add_rank(b.rank);
         }
+        // A reinforcement can arrive after the resident falls. The
+        // physical post still owns those ranks even if the territorial
+        // claim lapses at the end of combat. No new defender is created.
+        let army = if side == 0 {
+            home
+        } else {
+            &self.rivals[usize::from(side) - 1].economy
+        };
         for (at, ranks) in &self.military.posts.ranks {
             let owner = self
                 .domain
@@ -192,7 +203,12 @@ impl Campaign {
                 .get(at)
                 .copied()
                 .or_else(|| self.domain.origins.get(at).map(|&(s, _)| s));
-            if owner == Some(side) {
+            if owner == Some(side)
+                || (owner.is_none()
+                    && army
+                        .building_at(*at)
+                        .is_some_and(|b| b.kind.garrison() > 0 && b.stage == Stage::Ready))
+            {
                 for &rank in ranks {
                     totals.add_rank(rank);
                 }
@@ -494,6 +510,9 @@ impl Campaign {
                 economy.evacuation.searched = l.evacuation.searched;
                 let deaths =
                     economy.advance_economy(view, tick, frame, rng, Some(&self.military.posts));
+                // Use the ordinary expedition phase in this owner's map.
+                // Rival reports cannot trigger home discoveries or letters.
+                economy.advance_field(view, None, rng);
                 l.evacuation.searched = std::mem::take(&mut economy.evacuation.searched);
                 // TRANS calls a board every tenth tick. BLACK_BOARD::Tick
                 // runs its master agents only when the low three bits also
@@ -507,9 +526,7 @@ impl Campaign {
                     && self.defeated & (1 << player) == 0
                     && tick % 40 == u64::from(slot)
                 {
-                    let initial = self.spec.actors[usize::from(player)].allies;
-                    let allies = self.free.map_or(initial, |f| f.allies(player, initial));
-                    mind.think(view, economy, &self.spec, allies);
+                    mind.think(view, economy);
                 }
                 deaths
             });

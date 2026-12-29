@@ -238,12 +238,13 @@ pub enum BuildingKind {
     Lookout,
     Well,
     Catapult,
+    Academy,
 }
 use BuildingKind::*;
 
 pub(crate) const FOOD: &[Material] = &[Fish, Bread, Ham];
 impl BuildingKind {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Woodcutter,
         Forester,
         Quarry,
@@ -275,7 +276,17 @@ impl BuildingKind {
         Lookout,
         Well,
         Catapult,
+        Academy,
     ];
+
+    /// Classic scripts have exactly 32 permissions (including HQ). Training
+    /// requires both the large military and coin-production unlocks.
+    pub(crate) fn enabled(self, mask: u32) -> bool {
+        match self {
+            Academy => Fortress.enabled(mask) && Mint.enabled(mask),
+            _ => mask & (1 << self as usize) != 0,
+        }
+    }
     pub fn store(self) -> bool {
         matches!(self, Storehouse | Harbor)
     }
@@ -327,6 +338,7 @@ impl BuildingKind {
             Fortress => "Festung",
             Lookout => "Aussichtsturm",
             Catapult => "Katapult",
+            Academy => "Militärakademie",
             Woodcutter => "Holzfäller",
             Sawmill => "Sägewerk",
             Fishery => "Fischer",
@@ -348,17 +360,17 @@ impl BuildingKind {
         match self {
             Woodcutter | Forester | Quarry | Hunter | Fishery | Well | Barracks | Guardhouse
             | Lookout => Size::Small,
-            Farm | PigFarm | DonkeyBreeder | Harbor | Fortress => Size::Large,
+            Farm | PigFarm | DonkeyBreeder | Harbor | Fortress | Academy => Size::Large,
             IronMine | GoldMine | GraniteMine | CoalMine => Size::Mine,
             _ => Size::Medium,
         }
     }
     pub fn cost(self, ware: Material) -> u8 {
         match (self, ware) {
-            (Storehouse | Harbor | Fortress | Lookout | Catapult, Board) => return 4,
+            (Storehouse | Harbor | Fortress | Lookout | Catapult | Academy, Board) => return 4,
             (Watchtower, Board) => return 3,
             (Guardhouse | Shipyard | Storehouse, Stone) => return 3,
-            (Watchtower, Stone) => return 5,
+            (Watchtower | Academy, Stone) => return 5,
             (Harbor, Stone) => return 6,
             (Fortress, Stone) => return 7,
             _ => {}
@@ -382,7 +394,7 @@ impl BuildingKind {
             Brewery => Job::Brewer,
             // Stores retain their builder rather than ordering another worker.
             Storehouse | Harbor => Job::Builder,
-            Barracks | Guardhouse | Watchtower | Fortress => Job::Private,
+            Barracks | Guardhouse | Watchtower | Fortress | Academy => Job::Private,
             Lookout => Job::Scout,
             Catapult => Job::Helper,
             Woodcutter => Job::Woodcutter,
@@ -409,7 +421,7 @@ impl BuildingKind {
             Mint => &[Gold, Coal],
             Shipyard => &[Board],
             Catapult => &[Stone],
-            Barracks | Guardhouse | Watchtower | Fortress => &[Coin],
+            Barracks | Guardhouse | Watchtower | Fortress | Academy => &[Coin],
             Slaughterhouse => &[Pork],
             Smelter => &[Ore, Coal],
             Metalworks => &[Iron, Board],
@@ -427,6 +439,8 @@ impl BuildingKind {
                 Watchtower => 4,
                 _ => 6,
             }
+        } else if self == Academy {
+            2
         } else if self == Catapult {
             4
         } else if self.size() == Size::Mine {
@@ -444,7 +458,8 @@ impl BuildingKind {
             Brewery => 6,
             Catapult => 2,
             Armory => 12,
-            Storehouse | Harbor | Barracks | Guardhouse | Watchtower | Fortress | Lookout => 0,
+            Storehouse | Harbor | Barracks | Guardhouse | Watchtower | Fortress | Lookout
+            | Academy => 0,
             Woodcutter | Quarry | Hunter | Mint | Shipyard | Metalworks => 14,
             Smelter | IronMine | GoldMine | GraniteMine | CoalMine => 12,
             _ => 5,
@@ -472,7 +487,7 @@ impl BuildingKind {
             Brewery => Beer,
             Shipyard => Boat,
             Metalworks | Forester | DonkeyBreeder | Armory | Storehouse | Harbor | Barracks
-            | Guardhouse | Watchtower | Fortress | Lookout | Catapult => return None,
+            | Guardhouse | Watchtower | Fortress | Lookout | Catapult | Academy => return None,
         })
     }
 }
@@ -640,7 +655,7 @@ impl Priorities {
         self.overrides
             .get(&Input(k, w))
             .copied()
-            .unwrap_or(self.base[k as usize])
+            .unwrap_or(self.base[if k == Academy { Fortress } else { k } as usize])
     }
     pub(super) fn change(&mut self, which: Priority, up: bool) -> Option<u8> {
         let which = which.canonical()?;

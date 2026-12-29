@@ -3,6 +3,7 @@ use super::*;
 use BuildingKind::*;
 use Material::*;
 
+mod academy;
 mod ammunition;
 mod inputs;
 mod management;

@@ -1,4 +1,6 @@
 //! Physical workers, local inventories and flag-to-flag transport.
+mod academy;
+pub use academy::ACADEMY_CAPACITY;
 pub mod campaign;
 mod economy;
 mod fields;
@@ -202,6 +204,8 @@ pub struct Logistics {
     #[serde(skip)]
     pub(crate) field: campaign::FieldWork,
     #[serde(skip)]
+    pub(crate) prospect: campaign::Prospect,
+    #[serde(skip)]
     pub(crate) field_orders: VecDeque<(FlagId, Job)>,
     #[serde(skip)]
     pub(crate) lost: [u64; 31],
@@ -301,6 +305,7 @@ impl Logistics {
                 evacuation: Default::default(),
                 field: Default::default(),
                 field_orders: VecDeque::new(),
+                prospect: Default::default(),
                 lost: [0; 31],
                 local_posts: Default::default(),
                 history: History::default(),
@@ -672,6 +677,7 @@ impl Logistics {
         }
         if (frame + 4).is_multiple_of(32) {
             self.promote();
+            self.train_academies(net);
         }
         // TRANS::Tick retries unassigned freight after garrison processing.
         if (frame + 3).is_multiple_of(80) {

@@ -641,3 +641,22 @@ fn survey_on_opposite_shores_preserves_the_near_path_and_start() {
     assert!(nearby.len() < full.len());
     assert_eq!(reachable(&net, start, &[distant]).len(), 1);
 }
+
+#[test]
+fn active_expeditions_reject_never_allocated_flags() {
+    let mut w = World::new(32, 32).unwrap();
+    let rules = WorldRules::uniform_fixture(Ground::Meadow);
+    let mut stock = Inventory::default();
+    stock.workers[Job::Geologist as usize] = 1;
+    let mut run = setup(&mut w, &rules, stock);
+    assert_eq!(
+        send(&mut run, Command::Campaign(Order::Survey(END))),
+        Outcome::Campaign(Ok(()))
+    );
+    until_active(&mut run, 1);
+    run.settlement_turn(|net, l| {
+        assert!(l.validate_expeditions(net).is_ok());
+        l.field.active.values_mut().next().unwrap().flag = FlagId::UNASSIGNED;
+        assert!(l.validate_expeditions(net).is_err());
+    });
+}

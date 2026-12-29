@@ -4,8 +4,15 @@
 [M014 movement and logistics](M014_VERIFICATION.md) is complete.
 [M013](M013_VERIFICATION.md) campaign acceptance and outstanding presentation
 checks continue independently, including [shipping](M013_SEAFARING_VERIFICATION.md).
-[M016.1](M016_1_VERIFICATION.md) is complete. Prioritize the [visual overhaul](#visual-overhaul),
-then [M016.2 through M016.9](#upcoming-vanilla-work), then [general extensions](#future-extension-work).
+[M016.6 recruitment, promotion and defense](M016_6_VERIFICATION.md) adds
+the Military Academy as an intentional gameplay extension. Its adjustable
+twelve-person roster supports up to four promotions per coin. It builds on
+[M016.5 survey and extraction](M016_5_VERIFICATION.md),
+[M016.4 production and capacity](M016_4_VERIFICATION.md),
+[M016.3 roads and logistics](M016_3_VERIFICATION.md),
+[M016.2 siting](M016_2_VERIFICATION.md) and the [M016.1 audit](M016_1_VERIFICATION.md).
+The optional [visual overhaul](#visual-overhaul) is paused until further notice.
+[M016.7–M016.9](#upcoming-vanilla-work) remain separate stages before [general extensions](#future-extension-work).
 
 | Priority | What counts as complete |
 |---|---|
@@ -360,7 +367,7 @@ Manual camera and motion review remains open.
 
 ## Visual overhaul
 
-M017 interrupts the AI sequence after M016.1. Preserve the original
+M017 is paused. Preserve the original
 presentation by default and test the same saves with optional artwork.
 The [installation inventory](M017_1_ASSET_INDEPENDENCE.md) tracks the
 remaining dependencies. Numbered historical reports keep their original scope.
@@ -384,7 +391,7 @@ remaining dependencies. Numbered historical reports keep their original scope.
 | M017.5b · Cozy in-game windows | [Sakura skin, Post controls and captured scrolling](M017_5B_SAKURA_WINDOWS.md). Ready for manual review. Road and wait hands, content artwork and national variations remain separate. |
 | M017.5c · Cozy inventory and illustrations | [Stock pictures, launcher glove and building placement](M017_5C_COZY_INVENTORY.md). Ready for manual review. Installed national buildings and contextual hands remain in use. |
 | M017.5c.1 · Cozy window icons | [Game menu, charts, settings and depot controls](M017_5C_1_WINDOW_ICONS.md). Manual review pending. Portraits remain separate. |
-| M017.5d · Cozy roads and construction | [Greenland surfaces, helpers, activity buttons and cursors](M017_5D_ROADS_AND_HELPERS.md). Manual review pending. M016.2–M016.9 remain paused. |
+| M017.5d · Cozy roads and construction | [Greenland surfaces, helpers, activity buttons and cursors](M017_5D_ROADS_AND_HELPERS.md). Manual review pending. |
 | M017.5d.1 · Cozy production controls | [Workshop gears and stopped badge](M017_5D_1_PRODUCTION.md). Both states verified at 1×, 2× and 3×. The shipyard selector, coin delivery and depot policies remain separate. |
 | M017.5d.2 · Cozy building controls | [Shipyard order and coin delivery](M017_5D_2_E_CONTROLS_AND_TYPE.md). Reuses stock and window art. Manual check passed. |
 | M017.5e · Cozy typography | [Nunito Bold reading face](M017_5D_2_E_CONTROLS_AND_TYPE.md). Eczar headings, independent C and S overlays. The initial typography and [window baseline correction](M017_5E_BASELINES.md) passed manual review. Dense map labels can overlap at 25% zoom. |
@@ -398,8 +405,8 @@ remaining dependencies. Numbered historical reports keep their original scope.
 **Scenario authority applies at every stage.** Keep scripted constraints
 and pacing in the [shared simulation checks](ARCHITECTURE.md#campaign-rules-and-computer-strategy).
 The native AI can play more effectively within them. The
-[Gold CPU barrier correction](CAMPAIGN_BARRIERS.md) is a narrow exception
-to the AI pause. M016.2–M016.9 remain deferred.
+[Gold CPU barrier correction](CAMPAIGN_BARRIERS.md) remains in force for
+all autonomous garrison placements.
 
 **Permanent rule for all stages.** A computer never leaves a team or
 attacks an outgoing ally with conventional forces. Only explicit human
@@ -421,22 +428,25 @@ all 16 cases at 25k and 100k on three seeds, selected 250k continuations,
 repeatable non-timing CSV, save/resume equality, legal human secession
 and zero AI treaty changes during allied bombardment and extended play.
 
-#### Planned stages after M017.5
+#### AI stages and review gates
 
-These are proposed review gates. No replacement planner has been enabled.
-Keep the order below. Put the smallest common observation, validation and
-work accounting changes in .2, before new planning depends on them.
-Build .4 against explicit material observations and scripted mines so
-autonomous surveys can follow independently. A military or naval fixture
-may supply a legitimate scenario start to isolate a later stage.
+[Siting verification](M016_2_VERIFICATION.md) covers the active construction
+planner, observation boundary and work counts. Keep later stages separate.
+The [production controls](M016_4_VERIFICATION.md) use explicit material
+observations and scripted mines. All four feasible shortages recovered
+and all three solo seeds produced boards and meals in both late windows.
+The [survey controls](M016_5_VERIFICATION.md) start without signs,
+survey flags or mines and follow the actual shipments from two ridges.
+A military or naval fixture may supply a legitimate scenario start to
+isolate a later stage.
 
 | Stage and prerequisites | Separate exit test |
 |---|---|
-| M016.2 · Siting and expansion, after M017.5 | Pass the [mandatory Roman X quarry regression](#m0162--roman-x-quarry-placement). On each of the three seeds, the workable timber control must saw new boards by 25k. A blocked site must yield to a second feasible project. On a constrained pass fixture gain staffed usable land without occupying the only viable large plot with a small house. Reject every illegal foundation. Hidden-state twins must issue identical new placement orders. Count visits and bound them per tick. |
-| M016.3 · Roads and logistics, after .2 | Replay all 56 corridor cells. Match or beat unsplit bulk completion on each staffed control and report single-load latency and staffing costs. Demonstrate a useful parallel path, depot access without the HQ and recovery after a cut with no lost, duplicated or teleported goods. An unchanged impossible link must not trigger repeated full searches. |
-| M016.4 · Production and capacity, after .3 | Separate a cut route, missing tool, exhausted source and genuine capacity limit in four matched fixtures. Each feasible shortage must return to positive deliveries and output by 100k. A stalled producer must not induce duplicate factories. Show positive board and meal increments in each of the last two 25k windows of a sustainable economy. |
-| M016.5 · Survey and extraction, after .4 | On each viable mining fixture, record a physical survey, sign, legal mine and delivered ore by 100k. After exhaustion deliver from a second discovered deposit by 250k. Hidden ore changes may not change pre-survey orders. An ore-free map must stop repeating failed searches until new evidence appears. |
-| M016.6 · Recruitment, promotion and defense, after .4–.5 | From no spare recruiting kits, produce and consume real kits, replace casualties and train at least one new general with accounted coins by 250k in a supplied fixture. Prove a threatened border receives reinforcement without stripping the required home garrison. Repeat with swapped seats. |
+| [M016.2 · Siting and expansion](M016_2_VERIFICATION.md) | Pass the [mandatory Roman X quarry regression](#m0162--roman-x-quarry-placement). On each of the three seeds, the workable timber control must saw new boards by 25k. A blocked site must yield to a second feasible project. On a constrained pass fixture gain staffed usable land without occupying the only viable large plot with a small house. Reject every illegal foundation. Hidden-state twins must issue identical new placement orders. Count visits and bound them per tick. |
+| [M016.3 · Roads and logistics, after .2](M016_3_VERIFICATION.md) | Replay all 56 corridor cells. Match or beat unsplit bulk completion on each staffed control and report single-load latency and staffing costs. Demonstrate a useful parallel path, depot access without the HQ and recovery after a cut with no lost, duplicated or teleported goods. An unchanged impossible link must not trigger repeated full searches. |
+| [M016.4 · Production and capacity, after .3](M016_4_VERIFICATION.md) | Separate a cut route, missing tool, exhausted source and genuine capacity limit in four matched fixtures. Each feasible shortage must return to positive deliveries and output by 100k. A stalled producer must not induce duplicate factories. Show positive board and meal increments in each of the last two 25k windows of a sustainable economy. |
+| [M016.5 · Survey and extraction, after .4](M016_5_VERIFICATION.md) | On each viable mining fixture, record a physical survey, sign, legal mine and delivered ore by 100k. After exhaustion deliver from a second discovered deposit by 250k. Hidden ore changes may not change pre-survey orders. An ore-free map must stop repeating failed searches until new evidence appears. |
+| [M016.6 · Recruitment, promotion and defense](M016_6_VERIFICATION.md), after .4–.5 | From no spare recruiting kits, produce and consume real kits, replace casualties and train at least one new general with accounted coins by 250k in a supplied fixture. Prove a threatened border receives reinforcement without stripping the required home garrison. Repeat with swapped seats. |
 | M016.7 · Attack coordination and siege, after .6 | Against a reachable weak post, stage a legal capture. On a repulsed sortie, preserve the reserve and reassess before retrying. Build, supply and fire an actual catapult. Repeat the allied lethal-shot regressions. Require zero hostile conventional orders against protected players on every seed. |
 | M016.8 · Ships and island economies, after .3–.7 | On a viable two-island fixture build a ship, found an overseas port and complete a physical outbound and return shipment by 250k. Restore mid-voyage and after a service cut. Reconcile all cargo and crews, preserve manual routes and detect a stranded island separately from a global shortage. |
 | M016.9 · Difficulty, optimization and integration, after .2–.8 | Replay the full baseline and swapped seats at each proposed level, all ten Roman and nine World starts, treaty tests and interrupted saves. Verify player access through normal German setup. Publish competence distributions, failures, tail CPU and memory on X270 for one, four and seven seats. Demonstrate sustained 8 Hz without growing debt, no starvation, no difficulty grants or hidden knowledge and identical future commands across reload and display/audio variants. |

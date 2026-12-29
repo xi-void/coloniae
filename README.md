@@ -561,7 +561,10 @@ encounters, rival losses and the original architecture of captured posts.
 [Version 10](docs/NATIVE_SAVES.md#evacuation-extension-v10) preserves HQ
 loss, wandering survivors and fading skeletons. [Version 15](docs/NATIVE_SAVES.md#waterway-service-v15)
 preserves boatman assignments and returns. [Version 16](docs/NATIVE_SAVES.md#siege-v16)
-preserves active siege cycles. This build reads v1–v16. Keep an older backup to play again on an earlier build.
+preserves active siege cycles. [Version 17](docs/NATIVE_SAVES.md#surveys-v17)
+keeps computer surveys and remembered discoveries.
+[Version 18](docs/NATIVE_SAVES.md#military-academy-v18) preserves
+academy games and computer management orders. This build reads v1–v18. Keep an older backup to play again on an earlier build.
 
 **Clicking and releasing on a row saves or loads immediately.** There is
 no second confirmation. Save offers ten manual rows. The number in a
@@ -675,6 +678,22 @@ harbor marker or proximity to a military site.
   A soldier must arrive to claim nearby neutral ground. **Aussichtsturm**
   needs a scout. The sandbox already displays the map. **Katapult** can
   stock ammunition and waits while there is no target.
+
+### Military Academy
+
+The **Militärakademie** is an intentional addition to German Gold. All
+nations can build it from the large house tab once both the mint and
+fortress are permitted. It costs four boards and five stones. Join its
+southeast flag to a warehouse by land. Keep coins and soldiers below
+general available there. Warehouses still recruit from helpers, beer,
+swords and shields. Use **−** and **+** beneath the three rows of
+soldiers to adjust the target from zero to twelve. It starts at twelve.
+Soldiers on the way count toward that target. The portraits show only
+soldiers inside. Lowering the target sends surplus soldiers home. Set it
+to zero to release the whole class. The ordinary production switch
+pauses training while retaining the class. Each coin promotes at most
+one soldier of each rank. Graduates walk back to a warehouse.
+An academy neither claims territory nor guards its surroundings.
 
 ### Inspect several buildings at once
 
@@ -916,6 +935,19 @@ and checkpoint comparisons, see [M016.1 benchmarks](docs/M016_1_AI_BENCHMARKS.md
 The [investigation](docs/M016_1_AI_COMPARISON.md) links all four audits.
 The [campaign CPU barrier checks](docs/CAMPAIGN_BARRIERS.md) compare
 Roman X placement and continuation against the pre-correction build.
+[M016.2 verification](docs/M016_2_VERIFICATION.md) follows the first
+quarry's stone through delivery and compares construction with M016.1.
+[M016.3 verification](docs/M016_3_VERIFICATION.md) traces the seven stalled
+settlements, compares staffed freight corridors and checks recovery after a cut.
+
+[M016.4 verification](docs/M016_4_VERIFICATION.md) compares matched
+shortages, tool and input deliveries, additional factory capacity and
+sustained food and board production.
+[M016.5 verification](docs/M016_5_VERIFICATION.md) traces geologists,
+reported minerals, mine construction, deliveries and replacement after depletion.
+[M016.6 verification](docs/M016_6_VERIFICATION.md) compares recruitment,
+promotion and defense. Run `python3 tools/ai_military.py DIR` on a complete
+new tournament directory for cumulative and interval measurements.
 
 Run the standard checks and the headless clock benchmark from the repository root.
 
@@ -1063,6 +1095,11 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M015.5 · interface](docs/M015_5_VERIFICATION.md) | Proportional desktop, Gold theme, German and English |
 | [M015.6](docs/M015_6_VERIFICATION.md) | Independent camera zoom and indexed rendering |
 | [M016.1 · complete](docs/M016_1_VERIFICATION.md) | AI investigation and baseline |
+| [M016.2](docs/M016_2_VERIFICATION.md) | Resource-aware construction and territorial expansion |
+| [M016.3](docs/M016_3_VERIFICATION.md) | Road access, repair, flag spacing and parallel freight routes |
+| [M016.4](docs/M016_4_VERIFICATION.md) | Production bottlenecks, tool supply and capacity planning |
+| [M016.5](docs/M016_5_VERIFICATION.md) | Computer surveys, extraction and replacement mines |
+| [M016.6](docs/M016_6_VERIFICATION.md) | Military Academy, recruiting supplies and frontier reinforcement |
 | [M017.1](docs/M017_1_VERIFICATION.md) | [Visual profiles](docs/M017_1_VISUAL_ARCHITECTURE.md) and opt-in Cozy artwork |
 | [M017.2](docs/M017_2_GREENLAND.md) | Greenland land materials, matched captures and asset inventory |
 | [M017.3 · shoreline](docs/M017_3_SHORELINE.md) | Rounded Greenland coasts and ambient surf in Cozy |
@@ -1077,7 +1114,7 @@ S2_BENCH_SIZE=854x480 S2_CASES=medium S2_RATES=1,2,4,8,16 S2_FRAMES=120 cargo te
 | [M017.5d.2 and M017.5e](docs/M017_5D_2_E_CONTROLS_AND_TYPE.md) | Cozy shipyard and coin controls, Nunito Bold labels and quantities |
 | [M017.6](docs/M017_6_COZY_MENU.md) | Cozy main menu, scene format, Gold comparison and X270 measurements |
 | [M017.7](docs/M017_7_COZY_BROWSERS.md) | Campaigns, Free Play, Player Setup and Load Game |
-| [M016.2–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Resume AI development after M017.5 |
+| [M016.7–M016.9](docs/MILESTONES.md#upcoming-vanilla-work) | Future AI stages. Optional M017 work is paused until further notice. |
 | [M018 · proposed](docs/MILESTONES.md#future-extension-work) | Modding infrastructure and profiles |
 | [M019 · proposed](docs/MILESTONES.md#future-extension-work) | Economy, gameplay and presentation extensions |
 | [M020 · proposed](docs/MILESTONES.md#future-extension-work) | Maps and scenarios |

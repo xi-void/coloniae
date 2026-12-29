@@ -328,6 +328,13 @@ impl Network<'_> {
         self.state.graph().component(flag, Water::Staffed, load)
     }
 
+    /// A carrier walking to a new segment cannot cross a water road.
+    pub(crate) fn walk_component(&self, flag: FlagId) -> usize {
+        self.state
+            .graph()
+            .component(flag, Water::Exclude, &Load::default())
+    }
+
     pub(crate) fn service_changed(&mut self) {
         if let Some(graph) = self.state.index.active() {
             graph.service_changed();

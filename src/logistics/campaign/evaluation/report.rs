@@ -53,10 +53,10 @@ impl Report {
                 "minerals,discovered,active_mines,exhausted,food,grain,meals,logs,boards,iron,gold,swords,shields,paths,misses,nodes,site_checks,intent,",
                 "first_timber,first_mine,first_food,first_expansion,first_recruit,first_promotion,first_general,first_attack,first_stall,first_recovery"
             )),
-            resources: Csv::open(dir,"resources.csv","case,seed,tick,player,material,inventory,depot_stock,produced,used,produced_min,used_min"),
+            resources: Csv::open(dir,"resources.csv","case,seed,tick,player,material,inventory,depot_stock,produced,used,produced_min,used_min,destroyed"),
             buildings: Csv::open(dir,"buildings.csv","case,seed,tick,player,kind,ready,sites"),
             events: Csv::open(dir,"decisions.csv","case,seed,tick,player,event,x,y,value"),
-            performance: Csv::open(dir,"performance.csv","case,seed,tick,player,category,calls,cpu_ns,mean_ns,max_ns,ticks_s,worst_tick_ns,process_peak_kib"),
+            performance: Csv::open(dir,"performance.csv","case,seed,tick,player,category,calls,cpu_ns,mean_ns,max_ns,ticks_s,worst_tick_ns,process_peak_kib,planner_visits,peak_planner_visits"),
         }
     }
 
@@ -93,11 +93,12 @@ impl Report {
                     };
                 writeln!(
                     self.resources.0,
-                    "{id},{m:?},{},{stocks},{},{used},{},{}",
+                    "{id},{m:?},{},{stocks},{},{used},{},{},{}",
                     totals.wares[i],
                     p.produced[i],
                     rate(p.produced[i]),
-                    rate(used)
+                    rate(used),
+                    l.demolition_losses()[i]
                 )
                 .unwrap();
             }
@@ -257,13 +258,15 @@ impl Report {
                 for (name, t) in [("build", &s.build), ("attack", &s.attack)] {
                     writeln!(
                         self.performance.0,
-                        "{id},{name},{},{},{},{},{:.1},{},{peak}",
+                        "{id},{name},{},{},{},{},{:.1},{},{peak},{},{}",
                         t.count,
                         t.total,
                         mean(t.total, t.count),
                         t.worst,
                         clock.steps as f64 * 1e9 / clock.elapsed.max(1) as f64,
-                        clock.worst
+                        clock.worst,
+                        t.visits,
+                        t.peak
                     )
                     .unwrap();
                 }

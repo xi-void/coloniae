@@ -59,6 +59,7 @@ impl Logistics {
         self.speeds = source.speeds;
         self.computer_barriers = source.computer_barriers.clone();
         self.works.scripts = source.works.scripts.clone();
+        self.restore_classes()?;
         self.unassigned = self
             .wares
             .iter()
@@ -197,7 +198,8 @@ impl Logistics {
                 || net.flag_at(w.neighbour(b.position, SouthEast)) != Some(f)
                 || net.queries().object(b.position) != 0x4000
                 || self.stores.contains_key(&f) != store
-                || works.vacant.contains(&f) != (b.assigned.is_none() && !store)
+                || works.vacant.contains(&f)
+                    != (b.assigned.is_none() && !store && !works.academies.contains_key(&f))
                 || assigned_elsewhere
                 || !b.valid_work(tick, w)
             {
@@ -356,7 +358,17 @@ impl Logistics {
                 }
                 Duty::Workplace(f, task) => {
                     let b = self.building(f).ok_or("missing workplace")?;
-                    if b.assigned != Some(id)
+                    if let Some(class) = self.works.academies.get(&f) {
+                        if !class.contains(&id)
+                            || !matches!(task, Task::Approach | Task::Enter | Task::Inside)
+                            || !Job::RANKS[..4].contains(&a.job)
+                            || a.cargo.is_some()
+                            || (task != Task::Approach && a.node != b.position)
+                            || (task == Task::Inside && a.motion.is_some())
+                        {
+                            return Err("invalid academy assignment");
+                        }
+                    } else if b.assigned != Some(id)
                         || !(a.job == b.job()
                             || b.kind.garrison() > 0
                                 && b.stage == Stage::Ready

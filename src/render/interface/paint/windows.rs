@@ -384,27 +384,56 @@ impl<'a> Desk<'a> {
                         }
                     }
                     let mut bottom = m.buttons.iter().map(|b| b.rect.1).min().unwrap_or(h - 12);
-                    let top = if ready && b.kind.garrison() > 0 {
-                        let ranks = l.stationed(
-                            b,
-                            run.campaign()
-                                .map_or_else(|| l.local_ranks(m.node), |c| c.ranks(m.node)),
-                        );
-                        // The coin and rank rows are illustrations. Place them
-                        // above and below the house, outside the action buttons.
-                        let soldier_y = if cozy { bottom - 16 } else { 110 };
-                        self.garrison(m.area, b, ranks, soldier_y);
-                        bottom = soldier_y - 12;
-                        52
-                    } else if ready {
-                        self.workshop(m.area, b)
-                    } else {
-                        // BLDPIC::Draw shows the commissioned house at every
-                        // stage. The material stacks and frame belong on the map.
-                        let label = m.area.offset(11, 43, 216, 12);
-                        self.label(&art.labels[&505], label, false);
-                        label.1 + label.3 - y
-                    };
+                    let top =
+                        if ready && b.kind.garrison() > 0 {
+                            let ranks = l.stationed(
+                                b,
+                                run.campaign()
+                                    .map_or_else(|| l.local_ranks(m.node), |c| c.ranks(m.node)),
+                            );
+                            // The coin and rank rows are illustrations. Place them
+                            // above and below the house, outside the action buttons.
+                            let soldier_y = if cozy { bottom - 16 } else { 110 };
+                            self.garrison(m.area, b, ranks, soldier_y);
+                            bottom = soldier_y - 12;
+                            52
+                        } else if ready && b.kind == BuildingKind::Academy {
+                            let (inside, _) = l.trainees(b.flag);
+                            self.workshop(m.area, b);
+                            for row in 0..3 {
+                                for _ in 0..3 {
+                                    self.tint(
+                                        Rect(x + 68, y + 112 + 26 * row, 88, 24),
+                                        &self.gfx.shadow,
+                                    );
+                                }
+                            }
+                            let ranks = Job::RANKS.into_iter().zip(inside).rev().flat_map(
+                                |(job, count)| std::iter::repeat_n(job, usize::from(count)),
+                            );
+                            for (i, job) in (0i32..12).zip(ranks) {
+                                self.stock_icon(
+                                    StockItem::Worker(job),
+                                    (x + 80 + 22 * (i % 4), y + 124 + 26 * (i / 4)),
+                                );
+                            }
+                            self.caption(
+                                l.academy_target(b.flag).to_string().as_bytes(),
+                                m.area.offset(89, 195, 48, 24),
+                                false,
+                                None,
+                            );
+                            bottom = 112;
+                            82
+                        } else if ready {
+                            self.workshop(m.area, b)
+                        } else {
+                            // BLDPIC::Draw shows the commissioned house at every
+                            // stage. The material stacks and frame belong on the map.
+                            let label = m.area.offset(11, 43, 216, 12);
+                            self.label(&art.labels[&505], label, false);
+                            label.1 + label.3 - y
+                        };
                     if cozy {
                         self.building_portrait(
                             flags,
@@ -614,6 +643,11 @@ impl<'a> Desk<'a> {
         self.stock_icon(StockItem::Worker(k.job()), pos);
         if !b.staffed() {
             self.label(&art.labels[&544], area.offset(11, 49, 216, 12), false);
+        }
+        if k == BuildingKind::Academy {
+            let pos = (area.0 + 196, area.1 + 39);
+            self.slot(2298, pos);
+            self.stock_icon(StockItem::Worker(Job::General), pos);
         }
         for (i, &ware) in entry.outputs.iter().take_while(|&&w| w != 255).enumerate() {
             let pos = (area.0 + 196 - 24 * i as i32, area.1 + 39);

@@ -305,9 +305,19 @@ impl Workers {
             }),
             sites: (0..4)
                 .map(|nation| {
-                    (0..32)
+                    let mut sites = (0..32)
                         .map(|k| SiteArt::read(&exe, nation, k))
-                        .collect::<Result<Vec<_>>>()
+                        .collect::<Result<Vec<_>>>()?;
+                    let mut academy = SiteArt::read(
+                        &exe,
+                        nation,
+                        crate::logistics::BuildingKind::Fortress as usize,
+                    )?;
+                    academy.door = (0, 0);
+                    academy.smoke = None;
+                    academy.animation = None;
+                    sites.push(academy);
+                    Ok(sites)
                 })
                 .collect::<Result<_>>()?,
             professions,

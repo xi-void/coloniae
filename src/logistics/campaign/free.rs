@@ -331,6 +331,16 @@ mod tests {
 
     const RING: &str = "DATA/MAPS4/KARTE01.WLD";
 
+    fn before_academy(bytes: &[u8]) -> (u16, &[u8]) {
+        let outer = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+        if outer == 18 {
+            let size = u32::from_le_bytes(bytes[19..23].try_into().unwrap()) as usize;
+            (u16::from(bytes[18]), &bytes[23 + size..])
+        } else {
+            (outer, &bytes[18..])
+        }
+    }
+
     #[test]
     fn free_roster_retains_colors_with_gaps_and_swaps_the_human() {
         let mut f = FreeConfig::default();
@@ -419,7 +429,15 @@ mod tests {
             .encode()
             .unwrap();
         let save = Save::decode(&bytes).unwrap();
-        assert_eq!(&bytes[8..10], &8u16.to_le_bytes());
+        let (outer, body) = before_academy(&bytes);
+        assert_eq!(
+            if outer == 17 {
+                u16::from(body[0])
+            } else {
+                outer
+            },
+            8
+        );
         assert_eq!(save.mission(), None);
         let base = Replay::mission(
             &mut b.world,
@@ -464,9 +482,9 @@ mod tests {
         )
         .unwrap();
         let mut peak = 0;
-        // A change in the dispatch order can move first contact. Save on
-        // the first actual loss, then compare the next 4,000 ticks.
-        let first = (1..=30000)
+        // Placement can move first contact. The M016.2 replay lost a post at 78,623.
+        // Save on that event and compare the next 4,000 ticks.
+        let first = (1..=100_000)
             .find(|_| {
                 run.step();
                 let session = run.campaign().unwrap();
@@ -475,13 +493,14 @@ mod tests {
                     .opponents()
                     .any(|l| l.demolition_losses().iter().any(|&v| v != 0))
             })
-            .expect("no rival demolition losses in the first 30,000 ticks");
+            .expect("no rival demolition losses in the first 100,000 ticks");
         println!("first rival loss at tick {first}");
         let bytes = Save::capture(&run, RING, Scenario::Settlement)
             .unwrap()
             .encode()
             .unwrap();
-        assert_eq!(&bytes[8..10], &9u16.to_le_bytes());
+        let (outer, body) = before_academy(&bytes);
+        assert_eq!((outer, body[0]), (17, 9));
         let mut twin = Save::decode(&bytes).unwrap().resume(&run).unwrap();
         assert!(twin.checkpoint() == run.checkpoint());
         for _ in 0..4000 {

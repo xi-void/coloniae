@@ -46,7 +46,13 @@ impl FlagSprites {
         let file = format!("{prefix}{name}_Z.LST");
         let count = if set == 2 && nation == 0 { 600 } else { 550 };
         let bytes = super::read(&root.join("DATA/MBOB").join(file))?;
-        let slots = parse(&bytes, count, List::National)?;
+        let mut slots = parse(&bytes, count, List::National)?;
+        let file = format!("GFX/PALETTE/PAL{}.BBM", set + 5);
+        let palette = super::graphics::dac(super::iff::palette(&super::read(&root.join(file))?)?);
+        slots.resize_with(250 + 5 * super::academy::PICTURE, || None);
+        slots.push(Some(super::academy::sprite(&palette, false, false)?));
+        slots.push(None);
+        slots.push(Some(super::academy::sprite(&palette, false, true)?));
         if slots[0].is_none() {
             return Err(invalid("missing national border stone"));
         }

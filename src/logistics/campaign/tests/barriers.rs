@@ -55,6 +55,8 @@ fn scenario(
     let rules = WorldRules::uniform_fixture(Ground::Meadow);
     let mut stock = Inventory::default();
     stock.wares[BOARD] = 20;
+    stock.wares[Material::Stone as usize] = 20;
+    stock.workers[Job::Private as usize] = 2;
     let spec = Mission {
         chapter: 1,
         enabled,
@@ -129,7 +131,7 @@ fn computer_barriers_allow_the_planner_to_build_industry() {
             if restricted { &zones } else { &[] },
             |net, _, c| {
                 c.rivals[0].on_map(net, |view, cpu, planner| {
-                    planner.think(view, cpu, &c.spec, 0);
+                    planner.think(view, cpu);
                     assert_eq!(
                         cpu.buildings().next().map(|b| b.kind),
                         (!restricted || kind == Sawmill).then_some(kind)

@@ -118,7 +118,8 @@ pub struct Building {
     pub built: [u8; 3],
     pub step: u8,
     pub started: Option<u64>,
-    /// Display statistic only. No production decision reads these counters.
+    /// Gold statistic. AI capacity planning may observe this rate.
+    /// It never sets recipe timing or output.
     pub productivity: u8,
     work_done: u8,
     pub completed: Option<u64>,
@@ -170,6 +171,15 @@ impl Building {
             / u32::from(self.cost(Material::Board) + self.cost(Material::Stone)))
         .min(100)
     }
+    fn practice(&mut self) {
+        if self.training < 100 {
+            self.training += match self.kind.size() {
+                Size::Small => 1,
+                Size::Medium => 2,
+                _ => 4,
+            };
+        }
+    }
     fn wants(&self, m: Material) -> bool {
         let i = m as usize;
         match self.stage {
@@ -182,7 +192,8 @@ impl Building {
             Stage::Ready => {
                 !self.exhausted
                     && !self.fully_trained
-                    && (self.kind.garrison() == 0 || self.manned)
+                    && (self.kind.garrison() == 0 && self.kind != BuildingKind::Academy
+                        || self.manned)
                     && self.stock[i] + self.inbound[i] < self.kind.capacity(m)
             }
         }
@@ -229,6 +240,12 @@ pub(crate) struct Works {
     pub(super) hunting: bool,
     pub(super) carcasses: BTreeSet<Node>,
     pub(super) wildlife_scan: u8,
+    /// Derived from ready buildings and workplace assignments on load.
+    #[serde(skip)]
+    pub(super) academies: BTreeMap<FlagId, BTreeSet<WorkerId>>,
+    /// Non-default occupancy orders are carried by the academy save extension.
+    #[serde(skip)]
+    pub(crate) academy_targets: BTreeMap<FlagId, u8>,
     pub(super) garrisons: BTreeSet<FlagId>,
     pub(super) revealed: BTreeSet<Node>,
     pub(super) claims: BTreeSet<Node>,
@@ -254,6 +271,8 @@ impl Works {
             vacant: BTreeSet::new(),
             wake: Default::default(),
             consumers: Default::default(),
+            academies: Default::default(),
+            academy_targets: Default::default(),
             garrisons: Default::default(),
             revealed: Default::default(),
             claims: BTreeSet::new(),
@@ -345,6 +364,10 @@ impl Logistics {
     ) -> Result<(Node, Node, bool), SiteError> {
         self.check_site_rules(net, player, at, kind, false)
     }
+    pub(super) fn building_permitted(&self, kind: BuildingKind) -> bool {
+        kind.enabled(!self.disabled)
+    }
+
     fn check_site_rules(
         &self,
         net: &Network,
@@ -353,7 +376,7 @@ impl Logistics {
         kind: BuildingKind,
         scripted: bool,
     ) -> Result<(Node, Node, bool), SiteError> {
-        if self.disabled & (1 << kind as usize) != 0 {
+        if !self.building_permitted(kind) {
             return Err(SiteError::Locked);
         }
         let world = net.base.world;
@@ -532,7 +555,7 @@ impl Logistics {
             self.works.index(f);
             return true;
         }
-        false
+        self.enroll(net)
     }
     pub(super) fn reserve_delivery(&mut self, source: FlagId, target: FlagId, m: Material) {
         let id = self.reserve(m, target, true, self.tick);
@@ -589,7 +612,7 @@ impl Logistics {
             }
         }
     }
-    // Only garrison coins use the 240-frame, single-inbound order pass.
+    // Garrison and academy coins use the 240-frame, single-inbound order pass.
     pub(super) fn request_nonindustrial(&mut self, net: &Network) {
         let m = Material::Coin;
         let mut orders = Vec::new();
@@ -630,9 +653,22 @@ impl Logistics {
 
     pub(super) fn receive(&mut self, id: WareId, f: FlagId) {
         #[cfg(test)]
-        campaign::evaluation::delivered(self.depot.owner, self.tick, id);
+        {
+            campaign::evaluation::extraction(self, id, true);
+            campaign::evaluation::delivered(self.depot.owner, self.tick, id);
+        }
         let ware = self.wares.remove(&id).unwrap();
         assert_eq!(ware.target, f);
+        #[cfg(test)]
+        if ware.material == Material::Coin && !self.controls_store(f) {
+            campaign::evaluation::event(
+                self.depot.owner,
+                self.tick,
+                "coin_received",
+                self.works.buildings[&f].position,
+                id.0 as usize,
+            );
+        }
         let i = ware.material as usize;
         if self.controls_store(f) {
             self.note_receipt(f, Receipt::Goods(id));
@@ -739,6 +775,8 @@ impl Logistics {
             },
         );
         w.cargo = Some(id);
+        #[cfg(test)]
+        campaign::evaluation::extraction(self, id, false);
     }
     pub(super) fn deposit_output(&mut self, net: &Network, w: &mut Worker, f: FlagId) -> bool {
         if self.full(f) {
@@ -796,7 +834,9 @@ impl Logistics {
         #[cfg(test)]
         campaign::evaluation::completed(self.depot.owner, self.tick, b);
         self.works.stats.built += 1;
-        if !b.kind.store() {
+        if b.kind == BuildingKind::Academy {
+            self.works.academies.insert(f, BTreeSet::new());
+        } else if !b.kind.store() {
             self.works.vacant.insert(f);
         }
         if b.kind.garrison() > 0 {
@@ -814,6 +854,18 @@ impl Logistics {
         let ids: Vec<_> = self.works.buildings.keys().copied().collect();
         for f in ids {
             let b = self.works.buildings.get_mut(&f).unwrap();
+            if b.kind == Academy && b.stage == Stage::Ready {
+                if update {
+                    b.finish_interval();
+                }
+                if b.staffed() && self.works.management.producing(f) {
+                    b.practice();
+                    if b.stock[Material::Coin as usize] != 0 {
+                        b.work_done += 2;
+                    }
+                }
+                continue;
+            }
             let Some(actor) = b.assigned else { continue };
             if b.stage == Stage::Construction {
                 let store = b.kind.store();
@@ -826,12 +878,8 @@ impl Logistics {
                 continue;
             }
             if b.stage == Stage::Ready && b.kind.garrison() > 0 {
-                if b.staffed() && b.training < 100 {
-                    b.training += match b.kind.size() {
-                        Size::Small => 1,
-                        Size::Medium => 2,
-                        _ => 4,
-                    };
+                if b.staffed() {
+                    b.practice();
                 }
                 continue;
             }
@@ -1010,6 +1058,17 @@ impl Logistics {
                 if self.depot.owner == 0 && !b.exhausted {
                     self.mailbox.exhausted(self.tick, b);
                 }
+                if kind.size() == Size::Mine {
+                    self.prospect.depleted(net.base.world, b.position, kind);
+                    #[cfg(test)]
+                    campaign::evaluation::event(
+                        self.depot.owner,
+                        self.tick,
+                        "mine_exhausted",
+                        b.position,
+                        kind as usize,
+                    );
+                }
                 b.mark_exhausted();
                 self.works.index(f);
                 self.cancel_requests(|v, _| v.to_building && v.target == f);
@@ -1046,7 +1105,11 @@ impl Logistics {
             .copied()
     }
     pub(crate) fn picture(&self, k: BuildingKind) -> usize {
-        self.works.scripts.pictures[k as usize]
+        if k == BuildingKind::Academy {
+            crate::assets::academy::PICTURE
+        } else {
+            self.works.scripts.pictures[k as usize]
+        }
     }
     pub(crate) fn work_pose(&self, w: &Worker) -> Option<PoseStep> {
         match w.duty {

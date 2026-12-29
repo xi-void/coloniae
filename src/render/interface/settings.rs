@@ -392,7 +392,7 @@ impl Window {
                     );
                     add(Inspect(i), r, 0, HOUSE + kind as usize);
                 }
-                add(Info, self.rect(18, 302, 30, 32), 3, 504);
+                add(Info, self.rect(18, 334, 30, 32), 3, 504);
             }
             Productivity => {
                 for (i, &kind) in art.charts.producers.iter().enumerate() {
@@ -658,7 +658,7 @@ impl Desktop {
             Map => self.minimap.size(),
             General => (252, 336),
             Production => (252, 310),
-            Buildings => (187, 370),
+            Buildings => (187, 402),
             Inventory => (167, 370),
             Productivity => (246, 376),
             Military => (168, 298),
@@ -878,11 +878,11 @@ impl Desktop {
                     }
                     Info => self.toggle(
                         Help(match view {
-                            Post => 37,
-                            Production => 34,
-                            General => 35,
-                            Buildings => 36,
-                            Inventory => 38,
+                            Post => 38,
+                            Production => 35,
+                            General => 36,
+                            Buildings => 37,
+                            Inventory => 39,
                             Transport => art.help.len() - 3,
                             Military => art.help.len() - 2,
                             Fleet => art.help.len() - 1,

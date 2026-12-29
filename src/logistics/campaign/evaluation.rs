@@ -18,6 +18,9 @@ struct Timing {
     count: u64,
     total: u64,
     worst: u64,
+    visits: usize,
+    peak: usize,
+    current: usize,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -69,6 +72,10 @@ pub(in crate::logistics) struct Metrics {
     attack: Timing,
     #[serde(skip)]
     events: Vec<String>,
+    #[serde(skip)]
+    pub(in crate::logistics) landings: Vec<Node>,
+    #[serde(skip)]
+    last_fallen: Option<u32>,
 }
 
 pub(in crate::logistics) fn record(side: u8, update: impl FnOnce(&mut Metrics)) {
@@ -86,9 +93,12 @@ pub(crate) fn deciding() -> bool {
 pub(crate) fn search(kind: &str, nodes: usize, hit: bool) {
     if let Some(side) = CURRENT.get() {
         record(side, |s| {
+            if kind.starts_with("ai_") {
+                s.build.current += nodes;
+            }
             if kind == "ai_sites" {
                 s.sites += nodes;
-            } else {
+            } else if !matches!(kind, "ai_score" | "ai_check" | "ai_fields" | "ai_mining") {
                 s.paths += 1;
                 s.misses += usize::from(!hit);
                 s.nodes += nodes;
@@ -119,6 +129,9 @@ impl Drop for Decision {
                 Category::Build => &mut s.build,
                 Category::Attack => &mut s.attack,
             };
+            assert!(time.current <= computer::MAX_VISITS);
+            time.visits += time.current;
+            time.peak = time.peak.max(std::mem::take(&mut time.current));
             time.count += 1;
             time.total += duration;
             time.worst = time.worst.max(duration);
@@ -126,7 +139,7 @@ impl Drop for Decision {
     }
 }
 
-pub(super) fn event(side: u8, tick: u64, action: &str, n: Node, value: usize) {
+pub(in crate::logistics) fn event(side: u8, tick: u64, action: &str, n: Node, value: usize) {
     record(side, |s| {
         s.events
             .push(format!("{tick},{side},{action},{},{},{value}", n.x, n.y))
@@ -156,6 +169,32 @@ pub(in crate::logistics) fn completed(side: u8, tick: u64, b: &Building) {
             s.first.mine.get_or_insert(tick);
         }
     });
+}
+
+// Record the actual ID at both ends. Warehouse reservations and other
+// producers cannot satisfy a quarry receipt by increasing aggregate stock.
+pub(in crate::logistics) fn extraction(l: &Logistics, id: WareId, delivered: bool) {
+    let ware = &l.wares[&id];
+    let Some(source) = l.building(ware.source) else {
+        return;
+    };
+    if source.kind.output() != Some(ware.material) {
+        return;
+    }
+    let action = match (source.kind, delivered) {
+        (BuildingKind::Quarry, false) => "stone_cut",
+        (BuildingKind::Quarry, true) => "stone_received",
+        (k, false) if k.size() == crate::world::Size::Mine => "mined",
+        (k, true) if k.size() == crate::world::Size::Mine => "mineral_received",
+        _ => return,
+    };
+    event(
+        l.depot.owner,
+        l.tick,
+        action,
+        source.position,
+        id.0 as usize,
+    );
 }
 
 pub(in crate::logistics) fn delivered(side: u8, tick: u64, id: WareId) {
@@ -283,7 +322,29 @@ impl Metrics {
 fn observe(run: &Replay) {
     let c = run.campaign().unwrap();
     for l in std::iter::once(run.logistics().unwrap()).chain(c.opponents()) {
-        record(l.depot.owner, |s| s.observe(l, c));
+        let owner = l.depot.owner;
+        record(owner, |s| {
+            s.observe(l, c);
+            let fallen = c.casualties(owner.into()).unwrap();
+            if let Some(old) = s.last_fallen.replace(fallen) {
+                if old < fallen {
+                    s.events
+                        .push(format!("{},{owner},casualty,0,0,{}", l.tick, fallen - old));
+                }
+            }
+            if !s.landings.is_empty() {
+                let mut band = c.flag_bands(run.world(), run.logistics().unwrap());
+                for at in s.landings.drain(..) {
+                    s.events.push(format!(
+                        "{},{owner},general_arrival,{},{},{}",
+                        l.tick,
+                        at.x,
+                        at.y,
+                        band(at)
+                    ));
+                }
+            }
+        });
     }
 }
 

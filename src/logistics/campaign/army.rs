@@ -153,6 +153,10 @@ impl Posts {
             if !r.trip.walk(w, REINFORCEMENT_TICKS) {
                 return true;
             }
+            #[cfg(test)]
+            if r.rank == 4 {
+                evaluation::record(r.side, |s| s.landings.push(r.destination));
+            }
             self.ranks.entry(r.destination).or_default().push(r.rank);
             false
         });
@@ -303,6 +307,11 @@ impl Posts {
             }
         }
         let mut requests = Vec::new();
+        let reinforce_frontier = player != 0
+            && army.management().prefer_strong()
+            && army
+                .depots()
+                .any(|d| d.stock.workers[Job::General as usize] > 0);
         for f in army.works.garrisons.clone() {
             let b = &army.works.buildings[&f];
             let at = b.position;
@@ -326,14 +335,18 @@ impl Posts {
                     }
                 }
             } else if want > total {
-                requests.push((total, f));
+                // The normal flag band is visible to the owner. Prefer
+                // urgent vacancies when a trained reserve is ready, using
+                // the same strength preference and warehouse gate.
+                let urgent = if reinforce_frontier { band } else { 0 };
+                requests.push((std::cmp::Reverse(urgent), total, f));
             }
         }
         // Each free warehouse can start a physical journey. Under
         // contention serve the least staffed posts first, then flag ID.
         // Unfilled demand is recalculated from live counts on the next pass.
         requests.sort_unstable();
-        for (_, f) in requests {
+        for (_, _, f) in requests {
             let Ok(src) = army.hiring(roads, f, Job::Private) else {
                 continue;
             };
@@ -852,7 +865,7 @@ impl Campaign {
             self.rivals[side as usize - 1].economy.history.won_fight();
         }
     }
-    fn casualty(&mut self, l: &mut Logistics, side: u8, at: Node, rank: u8) {
+    pub(super) fn casualty(&mut self, l: &mut Logistics, side: u8, at: Node, rank: u8) {
         let army = if side == 0 {
             l
         } else {

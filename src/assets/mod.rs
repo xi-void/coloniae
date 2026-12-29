@@ -1,4 +1,4 @@
-//! Read-only adapters. No asset paths or game data are compiled into the binary.
+//! Read-only adapters. No installation paths or proprietary game data are compiled into the binary.
 pub(crate) mod locale;
 pub use locale::Language;
 mod edition;
@@ -15,6 +15,7 @@ pub(crate) use interface::theme;
 pub(crate) mod startup;
 pub(crate) use interface::Glyphs;
 pub use interface::InterfaceArt;
+pub(crate) mod academy;
 mod iff;
 mod rules;
 mod scripts;

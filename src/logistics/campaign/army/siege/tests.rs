@@ -267,6 +267,26 @@ fn drift_spends_one_stone_and_preserves_both_allies() {
     })
 }
 
+// Isolate a flag over clear ground from other settlements' gameplay draws.
+#[test]
+fn drift_onto_a_foreign_flag_preserves_it_and_leaves_no_debris() {
+    synthetic(|net, l, c| {
+        let f = setup(net, l, c);
+        let gate = net.base.world.neighbour(POST, Direction::SouthEast);
+        let mut rng = GameplayRng::new(55);
+        volley(c, net, l, &mut rng, 0);
+        assert_eq!(c.siege.0[&(0, f)].landing, gate);
+        let check = |net: &Network, c: &Campaign| {
+            assert!(c.rivals[0].topology.flag(gate).is_some());
+            assert_eq!(net.queries().object(gate), 0);
+            assert_eq!(c.casualties(1), Some(0));
+        };
+        check(net, c);
+        volley(c, net, l, &mut rng, IMPACT);
+        check(net, c);
+    });
+}
+
 #[test]
 fn drift_leaves_fixed_decoration_through_impact_save_and_continuation() {
     synthetic(|net, l, c| {
@@ -331,7 +351,15 @@ fn resume<'a>(run: &Replay<'a>, name: &str) -> Replay<'a> {
         .encode()
         .unwrap();
     if !run.campaign().unwrap().siege.is_empty() {
-        assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 16);
+        let outer = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+        assert_eq!(
+            if outer == 17 {
+                u16::from(bytes[18])
+            } else {
+                outer
+            },
+            16
+        );
     }
     let restored = Save::decode(&bytes).unwrap().resume(run).unwrap();
     assert!(restored.checkpoint() == run.checkpoint());
@@ -707,7 +735,23 @@ fn roman_iv_siege_trace() {
         }
         land = c.rivals[0].economy.depot.land;
         if (launches == 1 && matches!(phase, Some(0 | 21 | 42 | 68 | 69 | 73 | 143)))
-            || matches!(tick, 112961 | 112962 | 113537 | 113538 | 115697 | 115698)
+            || matches!(
+                tick,
+                112961
+                    | 112962
+                    | 113537
+                    | 113538
+                    | 115841
+                    | 115842
+                    | 115265
+                    | 115266
+                    | 115697
+                    | 115698
+                    | 116705
+                    | 116706
+                    | 116993
+                    | 116994
+            )
             || step % 1000 == 0
             || step == ticks
         {
@@ -728,7 +772,7 @@ fn roman_iv_siege_trace() {
             (delivered, launches, previous, impacts, removals),
             (31, 31, 0, 31, 1)
         );
-        assert_eq!(run.campaign().unwrap().casualties(1), Some(16));
+        assert_eq!(run.campaign().unwrap().casualties(1), Some(24));
         assert_eq!((max_stock, peak), (3, 4));
     }
 }
