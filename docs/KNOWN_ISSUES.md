@@ -65,8 +65,8 @@ changes can be slow when the desktop is busy.
 [small scenery](M017_4B_1_SCENERY.md). The unnamed 0x11
 is provisional. The coverage ledger
 counts decoded play bindings and excludes launcher-only screens. The minimap,
-Wasteland and Winterland granite, units and interface still use installed
-art. Dense deposits may repeat a variant. The four rows per family
+Wasteland and Winterland granite, units and parts of the interface still
+use installed art. Dense deposits may repeat a variant. The four rows per family
 are fixed by node, including on bare ground where a few flowers can
 remain at a rock’s foot. Mixed edges without a replacement can show their original strip shape.
 
@@ -124,6 +124,13 @@ does not establish an error in native palette conversion.
 
 ## M016 · Computer economies and combat
 
+See [computer opponents](PLAYER_GUIDE.md#computer-opponents) for the
+current behavior. The [M016.1 baseline](M016_1_AI_BENCHMARKS.md) and
+subsequent comparisons below describe specific builds. The M016.6
+economy can produce recruiting supplies, train soldiers and reinforce
+posts. It still uses the earlier attack planner. Only the human player
+can [send more troops to an attack in progress](M013_FOLLOW_UP_ATTACKS.md).
+
 The [barrier correction](CAMPAIGN_BARRIERS.md) supersedes the M016.1
 audit's description of an inclusive hex filter on every project. Saved
 sites remain in place. Subsequent choices can diverge from old runs.
@@ -151,8 +158,9 @@ The seven-player stress match moved fewer goods by 100k. A cold search
 memo can change the observer's path work counts after load, even with
 identical state hashes, events and economics.
 
-[M016.6](M016_6_VERIFICATION.md) intentionally adds a shared Roman
-Military Academy to normal play. Other national illustrations, a separate
+[M016.6](M016_6_VERIFICATION.md) adds the [Military Academy](PLAYER_GUIDE.md#military-academy)
+to normal play for every nation. All use the Roman artwork.
+Other national illustrations, a separate
 productivity chart entry and comparison on a physical display remain
 open. Earlier binaries cannot read the conditional [v18 wrapper](NATIVE_SAVES.md#military-academy-v18).
 Old saves retain the existing world and orders. Subsequent computer

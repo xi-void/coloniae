@@ -2,6 +2,13 @@
 
 The preservation target is recognizable gameplay, including economic constraints. This log separates intentional decisions from incomplete coverage. Historical observations are in [ARCHAEOLOGY.md](ARCHAEOLOGY.md).
 
+For the effects in play, see [continuous workshop supply](PLAYER_GUIDE.md#keeping-workshops-supplied),
+[player-defined shipping routes](PLAYER_GUIDE.md#ships-and-trade-routes),
+[the Military Academy](PLAYER_GUIDE.md#military-academy) and
+[computer opponents](PLAYER_GUIDE.md#computer-opponents). These rules
+apply in both visual styles. Earlier entries describe their milestone's
+scope and can be superseded by later entries.
+
 | ID and status | Evidence and decision | Expected effect and verification |
 |---|---|---|
 | D01 · M001 | `game/main.cpp:319–340` polls a 60 Hz timer and discards residual time. `game/controls.cpp:3630` uses eight units per game second. Use an exact 125 ms accumulator with at most eight steps per pump and retained debt. Start at tick zero. | Consistent speed across redraw rates and stalls. Compare frame partitions, threshold, backlog and original poll calculation in sim tests. |

@@ -639,8 +639,10 @@ At a diary boundary the host returns outstanding ticks to the accumulator
 and stops adding elapsed time. Continue is a command on the next tick.
 The host records victory outside the installation and selects installed
 effects on input, visible poses and campaign transitions. `--silent` and headless simulation
-need no audio device. See [the source map](M009_CAMPAIGN.md) for known
-limits, particularly independent resource overlays, orders and capture.
+need no audio device. The [M009 source map](M009_CAMPAIGN.md) describes the
+first campaign build. See [the shared world](#m013--one-physical-map-across-settlements)
+and [follow-up attacks](M013_FOLLOW_UP_ATTACKS.md) for later changes to
+resource ownership, capture and combat orders.
 
 ### Campaign rules and computer strategy
 
@@ -1181,8 +1183,8 @@ searches with several possible destinations still use the full queue.
 See the [pacing investigation](M014_PACING.md),
 [frame cost follow-up](M014_FRAME_COSTS.md) and
 [verification record](M014_VERIFICATION.md) for measured costs
-and unresolved checks. [M015 and M016](MILESTONES.md#upcoming-vanilla-work)
-cover siege mechanics and AI respectively.
+and unresolved checks. [M015](M015_CATAPULTS.md) covers siege mechanics.
+[M016](MILESTONES.md#ai-stages-and-review-gates) covers computer strategy.
 
 ## Future extensions
 
@@ -1588,9 +1590,11 @@ can play the free-game home seat in tests. It has computer authority.
 Metrics and CPU clocks live in test-only thread-local state. Spatial
 and route probes run on snapshots outside authoritative decisions.
 Private checkpoints wrap a native save, home controller and deterministic
-counters. Normal saves retain their existing format. The optional GTK
-viewer reads CSV only. The [future design](M016_AI_ARCHITECTURE.md)
-separates player knowledge, shared services, planner memory and validation.
+counters. The observer adds no fields to normal saves. The optional GTK
+viewer reads CSV only. The [M016.1 proposal](M016_AI_ARCHITECTURE.md)
+predates the planner changes below. See [AI checks](TESTING.md#ai-and-campaigns)
+for the current tests and [native saves](NATIVE_SAVES.md#surveys-v17)
+for persistent survey and management state.
 
 ## M016.2 · Construction and expansion
 

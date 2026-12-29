@@ -1,5 +1,8 @@
 # Milestone roadmap
 
+See the [player guide](PLAYER_GUIDE.md) for playable features and
+[testing guide](TESTING.md) for installation checks and benchmarks.
+
 **[M015 siege warfare](M015_VERIFICATION.md#final-review) is implemented.**
 [M014 movement and logistics](M014_VERIFICATION.md) is complete.
 [M013](M013_VERIFICATION.md) campaign acceptance and outstanding presentation
@@ -53,11 +56,14 @@ They were reviewed and committed separately before M010.
 
 ### Current limits
 
-- **Partial integration.** Free games reuse campaign economies, military and AI.
-  Losing an HQ can still end a player's game before all buildings fall.
-  Intro and Credits are disabled. Expeditions and attacks have
-  [mouse controls](M012_PLAYER_INTERACTION.md). Fleet navigation and
-  combat behavior remain provisional. [M011](M011_AUDIO.md)
+- **Victory and defeat.** [HQ loss](M013_SAVE_INTEGRITY.md#territorial-survival-and-objectives)
+  ends the human player's World Campaign game. Roman chapters use scripted
+  objectives. Free Play domination counts remaining opposing completed
+  buildings, including isolated posts.
+- **Partial integration.** Intro and Credits are disabled. Players can
+  [reinforce an attack](M013_FOLLOW_UP_ATTACKS.md). Eligible Roman missions
+  also support [ships and trade routes](PLAYER_GUIDE.md#ships-and-trade-routes).
+  Fleet navigation and combat timing still need comparison. [M011](M011_AUDIO.md)
   adds the options panel, playback and visible work sounds. Per-cue
   timing and hardware fidelity still need comparison.
 - **Unverified in full play.** [Campaign fixtures](M009_VERIFICATION.md#verification-scope)
@@ -74,13 +80,14 @@ They were reviewed and committed separately before M010.
 ## Native saves and reproducible debugging
 
 The original unnumbered save milestone sits between M008 and M009. See
-the [player guide](../README.md#save-and-load), [format and validation](NATIVE_SAVES.md),
+the [player guide](PLAYER_GUIDE.md#save-and-load), [format and validation](NATIVE_SAVES.md),
 [initial verification](NATIVE_SAVES_VERIFICATION.md) and [Gold interface verification](GOLD_SAVE_INTERFACE.md).
 
-- Preserve v1 settlement saves and v2 campaign saves. Only snapshots
-  containing a future stamped `RoadTo` use [v3](NATIVE_SAVES.md#pending-road-command-extension-v3).
-  Retain ordinary v1/v2 output once those orders run. Menu and settings
-  work must preserve compatibility and the boundary between host and replay.
+- Preserve native v1–v18 compatibility. Select extensions only when needed,
+  including [v3 for pending road orders](NATIVE_SAVES.md#pending-road-command-extension-v3),
+  [v17 for surveys](NATIVE_SAVES.md#surveys-v17) and [v18 for Academies
+  and rival management orders](NATIVE_SAVES.md#military-academy-v18).
+  Keep host settings separate from replay state.
 - Save at a tick boundary. Retain the complete mutable settlement, future
   orders, identifiers, timers, scheduler and gameplay RNG. Rebind the
   installed map, scripts and rules after checking their fingerprints.
@@ -402,6 +409,14 @@ remaining dependencies. Numbered historical reports keep their original scope.
 
 ### M016 · AI development, economic planning and expansion
 
+**Implemented through M016.6.** Computer players manage roads, production,
+mining, recruitment, training and defense. They already launch attacks.
+See [what opponents can do](PLAYER_GUIDE.md#computer-opponents) and the
+[current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
+M016.7–M016.9 cover future attack coordination and siege planning, maritime
+expansion, difficulty and integration. The [tournament and observer](TESTING.md#ai-and-campaigns)
+are development tools.
+
 **Scenario authority applies at every stage.** Keep scripted constraints
 and pacing in the [shared simulation checks](ARCHITECTURE.md#campaign-rules-and-computer-strategy).
 The native AI can play more effectively within them. The
@@ -420,8 +435,8 @@ teams and computer pairs across combat, defeat and save restoration.
 The [native audit](M016_1_CURRENT_AI_AUDIT.md) and investigations of
 [Gold](M016_1_GOLD_AI.md), [Widelands](M016_1_WIDELANDS_AI.md) and
 [RTTR](M016_1_RTTR_AI.md) inform the [comparison](M016_1_AI_COMPARISON.md)
-and [proposed controller](M016_AI_ARCHITECTURE.md). The [runner and
-observer](M016_1_AI_BENCHMARKS.md) measure the current controller.
+and [original proposal](M016_AI_ARCHITECTURE.md). The [runner and
+observer report](M016_1_AI_BENCHMARKS.md) records the M016.1 baseline.
 Review the [per-seat baseline](M016_1_AI_BASELINE.csv), controlled road
 experiment and [verification](M016_1_VERIFICATION.md). Acceptance requires
 all 16 cases at 25k and 100k on three seeds, selected 250k continuations,
