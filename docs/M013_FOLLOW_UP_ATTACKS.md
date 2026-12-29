@@ -143,7 +143,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 cargo test --release --locked -- --include-ignored --nocapture
 cargo build --release --locked
-./target/release/settlers2-rs --resolution 854x480 --fullscreen --silent
+./target/release/coloniae --resolution 854x480 --fullscreen --silent
 ```
 
 Formatting, strict Clippy and the release build passed. The executable

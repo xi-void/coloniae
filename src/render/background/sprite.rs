@@ -186,7 +186,7 @@ impl Sprite {
     }
 
     pub fn enqueue(&self, out: &mut Vec<Decal>, v: View, wind: &Wind) {
-        use s2_gl_present::Transform;
+        use coloniae_gl_present::Transform;
         let at = [self.left(v), v.y(self.at[1] as f32)];
         let layer = |at, transform| Decal {
             pixels: self.tex.pixels.clone(),

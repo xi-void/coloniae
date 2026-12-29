@@ -156,8 +156,8 @@ frames=$(mktemp -d)
 S2_UI_FRAMES="$frames" cargo test --release --locked --lib -- --ignored --nocapture --test-threads=1 visual_construction visual_sakura_cursor_roles visual_coverage_filters visual_sakura_watch_on_indexed_landscape
 cargo test --release --locked -- --include-ignored --nocapture --test-threads=2
 cargo build --release --locked
-target/release/settlers2-rs --visual-profile cozy --asset-inventory "$frames/cozy.csv"
-target/release/settlers2-rs --visual-profile cozy --windowed --resolution 854x480 --silent
+target/release/coloniae --visual-profile cozy --asset-inventory "$frames/cozy.csv"
+target/release/coloniae --visual-profile cozy --windowed --resolution 854x480 --silent
 ```
 
 The [matched test](../src/render/interface/acceptance/visual/construction.rs)

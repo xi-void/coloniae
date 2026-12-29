@@ -1,15 +1,15 @@
 //! Native file UI. Host-only state is deliberately outside Replay.
 mod metadata;
 mod preview;
-use metadata::Info;
-use minifb::Key;
-use settlers2_rs::assets::Map;
-use settlers2_rs::render::{FileAction, FileDialog, FileMode, SLOT_COUNT};
-use settlers2_rs::render::{FileEntry, Interval, AUTO_SLOT, ENTRY_COUNT};
-use settlers2_rs::sim::replay::{
+use coloniae::assets::Map;
+use coloniae::render::{FileAction, FileDialog, FileMode, SLOT_COUNT};
+use coloniae::render::{FileEntry, Interval, AUTO_SLOT, ENTRY_COUNT};
+use coloniae::sim::replay::{
     save::{Save, Scenario},
     Replay,
 };
+use metadata::Info;
+use minifb::Key;
 #[cfg(test)]
 use std::env;
 use std::io;
@@ -135,7 +135,7 @@ impl Files {
         if !interactive {
             return Self::in_dir(root, map, None);
         }
-        let dir = crate::missions::state_dir().map(|p| p.join("saves"));
+        let dir = crate::user_data::state_dir().map(|p| p.join("saves"));
         Self::in_dir(root, map, dir)
     }
 
@@ -272,13 +272,13 @@ impl Files {
 
     // Called after the autosave check, once per completed tick. A failed
     // write or an interval change cannot restart the reminder clock.
-    pub fn reminder(&self, tick: u64) -> Option<settlers2_rs::logistics::Manage> {
+    pub fn reminder(&self, tick: u64) -> Option<coloniae::logistics::Manage> {
         let hour = match tick.checked_sub(self.saved_at)? {
             14_400 => false,
             28_800 => true,
             _ => return None,
         };
-        Some(settlers2_rs::logistics::Manage::RemindSave { hour })
+        Some(coloniae::logistics::Manage::RemindSave { hour })
     }
 
     pub fn restore_interval(&mut self, path: &Path, snapshot: &Save) {
@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn unsaved_time_uses_game_ticks_and_is_independent_of_autosave_preferences() {
-        use settlers2_rs::logistics::Manage;
+        use coloniae::logistics::Manage;
         let mut f = Files::in_dir(Path::new("root"), Path::new("map.wld"), None);
         f.saved_at = 111;
         f.clock.reset(Interval::Minutes15);
@@ -496,7 +496,7 @@ mod tests {
     #[test]
     #[ignore = "requires German Gold game files"]
     fn manual_slots_and_repeating_autosaves_are_independent_and_resume_exactly() {
-        use settlers2_rs::{
+        use coloniae::{
             logistics::{schedule_economy, GoldStart, Stock},
             world::WorldRules,
         };
@@ -519,7 +519,7 @@ mod tests {
             .resume(&run)
             .unwrap();
         let dir = env::temp_dir().join(format!(
-            "s2rs-gold-files-{}-{}",
+            "coloniae-gold-files-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -654,7 +654,7 @@ mod tests {
         // A cancelled or failed save must leave the live notice, the
         // reminder clock and unrelated mail intact. A successful manual
         // slot or autosave must remove it from both copies immediately.
-        use settlers2_rs::{
+        use coloniae::{
             logistics::Manage,
             sim::replay::{Command, Stamp},
         };

@@ -1,5 +1,5 @@
 //! Private, fixed-input captures. Keep the output outside the checkout.
-use settlers2_rs::{
+use coloniae::{
     assets::{
         FlagSprites, Graphics, InterfaceArt, Language, Map, Mission, VisualProfile, Visuals,
         Workers,

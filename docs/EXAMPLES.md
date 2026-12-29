@@ -28,13 +28,13 @@ play see the [player guide](PLAYER_GUIDE.md#controls).
 
 ```sh
 # Start with a planned network. You can continue playing and change settings.
-./target/release/settlers2-rs --economy
+./target/release/coloniae --economy
 
 # Start with just the HQ and its entrance. Choose the line for your edition.
 # German Gold
-./target/release/settlers2-rs --play --map DATA/MAPS3/AKARTE07.WLD
+./target/release/coloniae --play --map DATA/MAPS3/AKARTE07.WLD
 # English GOG
-./target/release/settlers2-rs --play --map DATA/MAPS3/OMAP07.WLD
+./target/release/coloniae --play --map DATA/MAPS3/OMAP07.WLD
 ```
 
 `--economy` selects AKARTE07 or its English counterpart OMAP07 automatically.
@@ -68,7 +68,7 @@ and [distribution](PLAYER_GUIDE.md#distribution-and-tools).
 ## Build the timber chain
 
 ```sh
-./target/release/settlers2-rs --timber
+./target/release/coloniae --timber
 ```
 
 Press **Enter** to start, **Tab** to toggle 16× playback, **Space** to pause
@@ -80,7 +80,7 @@ and construction uses four. Production
 continues while materials are available. Playback speed changes how much host
 time is fed to the 8 Hz clock. It never skips work.
 
-To build by hand, start `./target/release/settlers2-rs --hq` on the default
+To build by hand, start `./target/release/coloniae --hq` on the default
 map. Enable diagnostics with **F3**. **Shift+C** places a woodcutter's hut
 and **Shift+M** places a sawmill at the
 crosshair. Both use a flag one node southeast. A successful placement centers
@@ -97,7 +97,7 @@ for the equivalent road actions.
 ## Follow a board from the HQ
 
 ```sh
-./target/release/settlers2-rs --delivery
+./target/release/coloniae --delivery
 ```
 
 Press **Enter** to start. **Space** pauses or resumes. Leave the two
@@ -112,7 +112,7 @@ The board remains in a real slot on the last flag. This earlier demo deliberatel
 ends at a flag without a receiving building. Automatic recruitment at tick
 238 accounts for the change from 50 to 45 helpers in stock.
 
-For manual construction, run `./target/release/settlers2-rs --hq` and tap
+For manual construction, run `./target/release/coloniae --hq` and tap
 **F3 R 2 2 F R 2 2 F Shift+B** at the entrance. The road controls below also work here.
 **Shift+B** with diagnostics enabled requests one board for the selected connected land flag. Manual input
 timing changes the arrival tick. Try removing a road at an interior node
@@ -127,7 +127,7 @@ Even headless settlement runs use the work scripts. Save from the interactive de
 ## Try a road on MISS200
 
 ```sh
-./target/release/settlers2-rs --roads
+./target/release/coloniae --roads
 ```
 
 The original maps start unclaimed. This explicit test mode assigns unclaimed
@@ -159,16 +159,16 @@ for the complete command summary.
 
 ```sh
 # Inspect DATA/MAPS/MISS200.WLD in the terrain viewer
-./target/release/settlers2-rs --viewer
+./target/release/coloniae --viewer
 
 # Open a winter map. Choose the line for your edition.
 # German Gold
-./target/release/settlers2-rs --map DATA/MAPS4/KARTE02.WLD
+./target/release/coloniae --map DATA/MAPS4/KARTE02.WLD
 # English GOG
-./target/release/settlers2-rs --map DATA/MAPS4/MAP02.WLD
+./target/release/coloniae --map DATA/MAPS4/MAP02.WLD
 
 # Inspect the default start without a display
-./target/release/settlers2-rs --inspect 33 38
+./target/release/coloniae --inspect 33 38
 ```
 
 `--inspect X Y` wraps signed map coordinates and prints elevation, flags, ground

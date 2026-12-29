@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Coloniae II
+GenericName=Strategy Game
+Comment=Vexilla · Viae · Vici
+Exec=coloniae
+TryExec=coloniae
+StartupWMClass=coloniae
+Terminal=false
+Categories=Game;StrategyGame;

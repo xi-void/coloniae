@@ -7,7 +7,7 @@
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
 cargo build --release --locked
-./target/release/settlers2-rs --visual-profile cozy --resolution 1280x720
+./target/release/coloniae --visual-profile cozy --resolution 1280x720
 ```
 
 With no profile flag, start Gold as usual. **Options → Visual style**
@@ -149,7 +149,7 @@ export S2_SOUNDFONT="$HOME/.config/dosbox/soundfonts/SC-55.sf2"
 cargo test --release --locked -- --include-ignored --nocapture
 cargo build --release --locked
 S2_MENU_FRAMES=240 cargo run --release --locked --example cozy_menu
-S2_TIMING=1 ./target/release/settlers2-rs --silent --visual-profile cozy --resolution 1280x720
+S2_TIMING=1 ./target/release/coloniae --silent --visual-profile cozy --resolution 1280x720
 ```
 
 `S2_PRESENT=cpu` selects the software path. With hardware presentation,

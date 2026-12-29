@@ -925,7 +925,7 @@ cargo test --locked
 cargo build --release --locked
 cargo test --release --locked
 cargo test --release --locked --lib -- --ignored --nocapture --test-threads=1
-cargo test --release --locked --bin settlers2-rs --test installation -- --ignored --nocapture
+cargo test --release --locked --bin coloniae --test installation -- --ignored --nocapture
 S2_DATA="$EN" cargo test --release --locked --lib render::interface::acceptance -- --ignored
 S2_GL_VERIFY=1 S2_PRESENT=gl cargo test --release --locked --lib gl_pixels -- --ignored --nocapture
 git diff --check 0e3f89c
@@ -934,7 +934,7 @@ git diff --cached --stat
 
 Here `EN` is the installed English edition. Use the private-copy environment
 for the installation tests. For the smoke test run
-`target/release/settlers2-rs --silent --data "$EN" --fullscreen --resolution 1280x720`
+`target/release/coloniae --silent --data "$EN" --fullscreen --resolution 1280x720`
 and repeat against the German installation with `S2_PRESENT=cpu`.
 
 ## What remains open

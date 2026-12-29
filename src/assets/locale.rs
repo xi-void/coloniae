@@ -247,12 +247,16 @@ mod tests {
         let de = parse(Language::De.defaults()).unwrap();
         let en = parse(Language::En.defaults()).unwrap();
         compare(&de, &en).unwrap();
+        // The product name is the same in both languages.
+        assert_eq!(de["startup.title"], crate::DISPLAY_NAME);
+        assert_eq!(en["startup.title"], crate::DISPLAY_NAME);
         for (k, v) in &de {
             if v == &en[k] {
                 assert!(
                     matches!(
                         k.as_str(),
                         "ship.expedition"
+                            | "startup.title"
                             | "trade.route_name"
                             | "common.standard"
                             | "browser.winterland"

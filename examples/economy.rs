@@ -1,5 +1,5 @@
 //! Normal Gold start. Timing and memory sampling are outside the replay.
-use settlers2_rs::{
+use coloniae::{
     assets::Map,
     logistics::{schedule_economy, GoldStart, Material::*, Stock, ECONOMY_MAP},
     sim::replay::{

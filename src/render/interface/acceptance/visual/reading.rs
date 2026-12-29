@@ -128,7 +128,7 @@ fn visual_sakura_partial_hud_uses_installed_controls_and_labels() {
     use std::fs;
 
     let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
-    let dir = std::env::temp_dir().join(format!("s2-hud-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("coloniae-hud-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     fs::create_dir(dir.join("hud")).unwrap();
     for file in fs::read_dir("visuals/cozy/hud").unwrap() {

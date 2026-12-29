@@ -24,8 +24,8 @@ to return to the launcher, cancel to stay, or open Save. Exit the application
 from the main menu. P remains the player pause. Shift+F8 through Shift+F11
 retain the provisional campaign orders.
 
-Preferences live in `$XDG_CONFIG_HOME/settlers2-rs/config.toml`, falling back
-to `~/.config/settlers2-rs/config.toml`. A level or display change creates
+Preferences live in `$XDG_CONFIG_HOME/coloniae/config.toml`, falling back
+to `~/.config/coloniae/config.toml`. A level or display change creates
 the file. To edit it yourself, an audio section alone suffices. For example,
 
 ```toml

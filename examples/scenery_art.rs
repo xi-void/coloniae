@@ -1,8 +1,8 @@
 //! Offline M017.4b.1 packer. Read the supplied atlas, never installed pixels.
 //! Arguments: extracted source directory, new output directory. The generated
 //! TOML fragment goes to stdout. Only the scenery/ subdirectory ships.
+use coloniae::world::scenery::{decode, Group, DECOR};
 use serde::Deserialize;
-use settlers2_rs::world::scenery::{decode, Group, DECOR};
 use std::{
     collections::BTreeMap,
     env,

@@ -1,19 +1,12 @@
 //! Native campaign host. Never write the DOS directory or schedule sound as gameplay.
-use settlers2_rs::logistics::campaign::{Campaign, ResultState};
+use coloniae::logistics::campaign::{Campaign, ResultState};
 use std::{
-    env, fs,
+    fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
-pub fn state_dir() -> Option<PathBuf> {
-    env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")))
-        .map(|p| p.join("settlers2-rs"))
-}
 fn profile(world: bool) -> io::Result<PathBuf> {
-    Ok(state_dir()
+    Ok(crate::user_data::state_dir()
         .ok_or_else(|| io::Error::other("missing state directory"))?
         .join(if world {
             "world.progress"
@@ -90,7 +83,7 @@ fn record_victory(
 }
 
 fn write_progress(path: &Path, root: &Path, bits: u16) -> io::Result<()> {
-    let dir = settlers2_rs::sim::replay::save::state_directory(path.parent().unwrap(), root)?;
+    let dir = coloniae::sim::replay::save::state_directory(path.parent().unwrap(), root)?;
     let tmp = dir.join(format!(".campaign-{}.tmp", std::process::id()));
     let mut f = fs::OpenOptions::new()
         .create_new(true)
@@ -112,9 +105,10 @@ fn write_progress(path: &Path, root: &Path, bits: u16) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
     #[test]
     fn roman_victories_persist_separately_and_preserve_legacy_unlocks() {
-        let dir = env::temp_dir().join(format!("settlers2-roman-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("coloniae-roman-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let data = dir.join("original");
         fs::create_dir(&data).unwrap();
@@ -156,7 +150,7 @@ mod tests {
 
     #[test]
     fn native_progress_is_bounded_and_never_uses_installation() {
-        let dir = env::temp_dir().join(format!("settlers2-progress-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("coloniae-progress-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let data = dir.join("original");
         fs::create_dir(&data).unwrap();

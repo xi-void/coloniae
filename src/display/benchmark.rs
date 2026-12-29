@@ -7,8 +7,8 @@ use crate::{
     render::{Camera, Interface, Renderer, Resolution, Zoom},
     sim::{Pacer, TICK},
 };
+use coloniae_gl_present::Pixels;
 use minifb::{Key, MouseMode, Window, WindowOptions};
-use s2_gl_present::Pixels;
 use std::path::Path;
 #[path = "pump.rs"]
 mod pump;

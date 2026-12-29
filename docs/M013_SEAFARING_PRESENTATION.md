@@ -59,7 +59,7 @@ display. All coordinates below are logical pixels.
    RGB tip crop at (431,99) was identical before and after reload.
    The exit report gave center (8,36).
 
-**Release smoke through the launcher.** Run `target/release/settlers2-rs`
+**Release smoke through the launcher.** Run `target/release/coloniae`
 without arguments. On the isolated Intel OpenGL display choose
 **Spiel laden**, select the expedition copy and press L. Clicking
 (373,224) moved ahead of the ship into unknown water. With the window

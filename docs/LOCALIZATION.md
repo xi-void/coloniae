@@ -7,8 +7,8 @@ installer or its DOSBox directory.
 
 ```sh
 cargo build --release --locked
-target/release/settlers2-rs --data "$HOME/Games/settlers2"
-target/release/settlers2-rs --data "$HOME/Games/siedler2"
+target/release/coloniae --data "$HOME/Games/settlers2"
+target/release/coloniae --data "$HOME/Games/siedler2"
 ```
 
 The first command with `--data` runs the English GOG edition. The second runs
@@ -42,7 +42,7 @@ paths.
 ```sh
 export S2_DATA_DE=/path/to/german
 export S2_DATA_EN=/path/to/english
-target/release/settlers2-rs --data "$S2_DATA_EN"
+target/release/coloniae --data "$S2_DATA_EN"
 ```
 
 A missing secondary installation produces a diagnostic. Engine labels follow
@@ -98,7 +98,7 @@ portability of all saves.
    Width is the sum of bitmap advances. Character count alone is insufficient.
 
 ```sh
-S2_LOCALES="$PWD/locales" target/release/settlers2-rs --data "$HOME/Games/settlers2"
+S2_LOCALES="$PWD/locales" target/release/coloniae --data "$HOME/Games/settlers2"
 cargo test --locked --lib catalog_consistency
 S2_DATA="$HOME/Games/settlers2" cargo test --release --locked --lib installed_interface_matrix -- --ignored
 ```

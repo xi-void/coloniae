@@ -1,4 +1,8 @@
-# Settlers2-RS project conventions
+# Coloniae II project conventions
+
+*Vexilla · Viae · Vici*
+
+Coloniae II is an independent native Rust strategy game engine compatible with The Settlers II Gold Edition. Use `coloniae` for the Cargo package, executable and application directories. Preserve the [user data migration](docs/MIGRATION.md), existing `S2_*` environment variables and the native `.s2rs` format.
 
 Reproduce the Settlers II Gold experience on native Linux. Preserve gameplay semantics while removing implementation defects and bottlenecks. The reconstructed German Gold code is evidence for mechanics. Its data structures, polling artifacts, unsafe behavior and ceilings are not requirements.
 

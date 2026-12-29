@@ -110,7 +110,7 @@ target/release/examples/visual_matrix "$out/matrix"
 cargo build --release
 for profile in gold cozy
 do
-    target/release/settlers2-rs --visual-profile "$profile" --asset-inventory "$out/$profile.csv"
+    target/release/coloniae --visual-profile "$profile" --asset-inventory "$out/$profile.csv"
 done
 ```
 
@@ -196,7 +196,7 @@ both external PNG files byte for byte.
 
 ### Native client
 
-* Ran `target/release/settlers2-rs --data "$S2_DATA" --windowed --resolution 640x480 --silent`
+* Ran `target/release/coloniae --data "$S2_DATA" --windowed --resolution 640x480 --silent`
   with a private home and Xvfb display. The menu started in Original.
   Selected Cozy in Optionen, played the first Roman chapter, continued
   the diary and paused at tick 33. At the starting view, **Shift+F3**

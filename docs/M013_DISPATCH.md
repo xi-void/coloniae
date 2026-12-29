@@ -297,7 +297,7 @@ cargo build --release --locked
 S2_LARGE_SOAK=1 cargo test --release --locked --lib -- congestion_soak linked_mills --include-ignored --nocapture
 S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
 S2_FREE_TICKS=100000 cargo test --release --locked --lib free_settlements_resume_and_develop -- --ignored --nocapture
-S2_TIMING=1 target/release/settlers2-rs --fullscreen --resolution 854x480 --scaling sharp --silent --load "$S2_OCCUPATION_SAVE"
+S2_TIMING=1 target/release/coloniae --fullscreen --resolution 854x480 --scaling sharp --silent --load "$S2_OCCUPATION_SAVE"
 ```
 
 ## Installation regressions and economic trade-offs

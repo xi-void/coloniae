@@ -1,5 +1,5 @@
 //! Synthetic flat map for private scenery comparisons.
-use settlers2_rs::{assets::Map, world::Node};
+use coloniae::{assets::Map, world::Node};
 
 pub fn meadow(objects: impl Fn(Node) -> u16) -> Map {
     let mut bytes = b"WORLD_V1.0".to_vec();

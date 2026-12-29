@@ -30,7 +30,7 @@ do
     cargo run --release --locked --example "$example"
 done
 S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
-./target/release/settlers2-rs --play --data "$S2_DATA"
+./target/release/coloniae --play --data "$S2_DATA"
 ```
 
 Formatting, strict Clippy, release build and all seven examples passed.

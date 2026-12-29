@@ -263,7 +263,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 cargo test --release --locked --lib
 cargo test --release --locked --lib -- --ignored --nocapture
-cargo test --locked --bin settlers2-rs --test installation -- --ignored --nocapture
+cargo test --locked --bin coloniae --test installation -- --ignored --nocapture
 # With a separate, unobscured X11 display for readback
 S2_GL_VERIFY=1 S2_TIMING=1 S2_PRESENT=gl LIBGL_ALWAYS_SOFTWARE=true LP_NUM_THREADS=1 \
   cargo test --release --locked --lib gl_pixels -- --ignored --nocapture

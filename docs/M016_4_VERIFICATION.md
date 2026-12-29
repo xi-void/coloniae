@@ -500,7 +500,7 @@ S2_AI_CASES=solo,ffa,roman10 S2_AI_RESUME="$runs/prev" S2_AI_DIR="$runs/migrated
   for Linux x86_64. SHA-256
   `41bf72a13c0516291290bc303aa77d7523fb2d18fa807182f56420f2101e6ab6`
   matches the executable exercised under Xvfb with disposable XDG state.
-  Ran `target/release/settlers2-rs --campaign 10 --windowed --resolution 640x480 --silent`,
+  Ran `target/release/coloniae --campaign 10 --windowed --resolution 640x480 --silent`,
   dismissed the introduction, saved slot 1 at tick 74, restored it
   at 74, saved slot 2 at 125 and exited at 157. All 31 original German
   and 41 native save directory file checksums matched after the run.

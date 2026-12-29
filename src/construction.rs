@@ -1,10 +1,10 @@
 //! Host input for player zero. Resolve keys relative to consecutive ticks,
 //! but keep pointer edits anchored to the draft the player saw.
+use coloniae::render::Camera;
+use coloniae::roads::{Change, Edit, FlagId, Kind, Mode};
+use coloniae::sim::replay::{Command, Outcome, Replay, Stamp};
+use coloniae::world::{Direction, Node, World};
 use minifb::Key;
-use settlers2_rs::render::Camera;
-use settlers2_rs::roads::{Change, Edit, FlagId, Kind, Mode};
-use settlers2_rs::sim::replay::{Command, Outcome, Replay, Stamp};
-use settlers2_rs::world::{Direction, Node, World};
 use std::collections::VecDeque;
 
 const DIRECTIONS: [Key; 6] = [
@@ -139,7 +139,7 @@ impl Controls {
         let flag = net.flag_at(n);
         let edit = match key {
             Key::C | Key::M => {
-                use settlers2_rs::logistics::BuildingKind;
+                use coloniae::logistics::BuildingKind;
                 return Action::Schedule(Command::Found {
                     player: 0,
                     at: n,
@@ -338,8 +338,8 @@ impl Controls {
     }
 }
 
-pub fn status(l: &settlers2_rs::logistics::Logistics, paused: bool, demo: bool) -> String {
-    use settlers2_rs::logistics::{Duty, Location, Wait};
+pub fn status(l: &coloniae::logistics::Logistics, paused: bool, demo: bool) -> String {
+    use coloniae::logistics::{Duty, Location, Wait};
     let c = l.counts();
     let d = l.depot();
     let serving = l
@@ -399,8 +399,8 @@ pub fn status(l: &settlers2_rs::logistics::Logistics, paused: bool, demo: bool) 
     )
 }
 
-pub fn economy_status(l: &settlers2_rs::logistics::Logistics) -> String {
-    use settlers2_rs::logistics::Material::*;
+pub fn economy_status(l: &coloniae::logistics::Logistics) -> String {
+    use coloniae::logistics::Material::*;
     let p = l.production_stats();
     let made = |m| p.produced[m as usize];
     format!(
@@ -414,8 +414,8 @@ pub fn economy_status(l: &settlers2_rs::logistics::Logistics) -> String {
     )
 }
 
-pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool) -> String {
-    use settlers2_rs::logistics::{Blocker, Material, Stage};
+pub fn timber_status(l: &coloniae::logistics::Logistics, paused: bool) -> String {
+    use coloniae::logistics::{Blocker, Material, Stage};
     let e = l.economy();
     let phase = if paused {
         if l.tick() == 0 {
@@ -427,8 +427,7 @@ pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool) -> St
         w.waiting.is_some_and(|s| {
             matches!(
                 s,
-                settlers2_rs::logistics::Wait::RemovedRoad
-                    | settlers2_rs::logistics::Wait::Disconnected
+                coloniae::logistics::Wait::RemovedRoad | coloniae::logistics::Wait::Disconnected
             )
         })
     }) || l.buildings().any(|b| b.blocked == Some(Blocker::NoPath))
@@ -456,7 +455,7 @@ pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool) -> St
         "BOARD TO HQ"
     } else if l
         .buildings()
-        .any(|b| b.started.is_some() && b.kind == settlers2_rs::logistics::BuildingKind::Sawmill)
+        .any(|b| b.started.is_some() && b.kind == coloniae::logistics::BuildingKind::Sawmill)
     {
         "SAWING"
     } else if l
@@ -479,9 +478,9 @@ pub fn timber_status(l: &settlers2_rs::logistics::Logistics, paused: bool) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map};
-    use settlers2_rs::logistics::{GoldStart, Stock};
-    use settlers2_rs::render::{Aid, Interface};
+    use coloniae::assets::{FlagSprites, Graphics, InterfaceArt, Map};
+    use coloniae::logistics::{GoldStart, Stock};
+    use coloniae::render::{Aid, Interface};
 
     fn clicks(
         ui: &mut Interface,
@@ -650,8 +649,8 @@ mod tests {
         let wk = keys.world();
         let home = Camera::at(w, Node { x: 33, y: 39 });
         let overview = home
-            .with_resolution(settlers2_rs::render::Resolution::ALL[3])
-            .with_zoom(settlers2_rs::render::Zoom::ALL[1]);
+            .with_resolution(coloniae::render::Resolution::ALL[3])
+            .with_zoom(coloniae::render::Zoom::ALL[1]);
         let (mut cm, mut ck) = (home, overview);
         let (mut pointer, mut keyboard) = (Controls::default(), Controls::default());
         let hut = Node { x: 32, y: 40 };
@@ -781,7 +780,7 @@ mod tests {
     #[test]
     #[ignore = "requires German Gold game files"]
     fn distant_flag_and_waypoint_clicks_survive_replay_and_native_saves() {
-        use settlers2_rs::sim::replay::save::{Save, Scenario};
+        use coloniae::sim::replay::save::{Save, Scenario};
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
         let name = "DATA/MAPS/MISS200.WLD";
         let gfx = Graphics::load(&root, 0).unwrap();
@@ -791,7 +790,7 @@ mod tests {
             let stock = GoldStart::load(&root, Stock::Normal).unwrap();
             let mut ui = Interface::new(InterfaceArt::load(&root, &gfx).unwrap());
             let mut run = if campaign {
-                let mission = settlers2_rs::assets::Mission::load(&root, 1).unwrap();
+                let mission = coloniae::assets::Mission::load(&root, 1).unwrap();
                 Replay::mission(&mut m.world, gfx.rules(), mission, stock, 1234).unwrap()
             } else {
                 Replay::with_hq(&mut m.world, gfx.rules(), m.start.unwrap(), stock, 1234).unwrap()
@@ -910,7 +909,7 @@ mod tests {
             // Acknowledge the first chapter's diary before continuing.
             if campaign {
                 controls.mouse(
-                    Command::Campaign(settlers2_rs::logistics::campaign::Order::Continue),
+                    Command::Campaign(coloniae::logistics::campaign::Order::Continue),
                     &run,
                 );
                 controls.tick(&mut run, w, &mut camera);
@@ -983,8 +982,8 @@ mod tests {
     #[test]
     #[ignore = "requires German Gold game files"]
     fn restored_orders_precede_land_and_water_drafts_at_all_rates() {
-        use settlers2_rs::sim::replay::save::{Save, Scenario};
-        use settlers2_rs::sim::Pacer;
+        use coloniae::sim::replay::save::{Save, Scenario};
+        use coloniae::sim::Pacer;
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
         let name = "DATA/MAPS/MISS200.WLD";
         let mut m = Map::load(&root.join(name)).unwrap();
@@ -1048,7 +1047,7 @@ mod tests {
                 controls.input(key);
                 let mut clock = Pacer::default();
                 for i in 0..3 {
-                    let elapsed = settlers2_rs::sim::TICK / rate.factor();
+                    let elapsed = coloniae::sim::TICK / rate.factor();
                     clock.accrue(elapsed * rate.factor());
                     crate::pump(&mut clock, || {
                         controls.tick(&mut run, w, &mut camera);
@@ -1086,9 +1085,9 @@ mod tests {
     #[test]
     #[ignore = "requires German Gold game files"]
     fn origin_press_clears_empty_and_manual_drafts_even_while_paused() {
-        use settlers2_rs::assets::Workers;
-        use settlers2_rs::render::Renderer;
-        use settlers2_rs::sim::replay::save::{Save, Scenario};
+        use coloniae::assets::Workers;
+        use coloniae::render::Renderer;
+        use coloniae::sim::replay::save::{Save, Scenario};
 
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
         let name = "DATA/MAPS/MISS200.WLD";
@@ -1171,7 +1170,7 @@ mod tests {
     fn paused_cancellation_runs_once_on_resume() {
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
         let mut m = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
-        let rules = settlers2_rs::world::WorldRules::load(&root).unwrap();
+        let rules = coloniae::world::WorldRules::load(&root).unwrap();
         let mut run = Replay::with_hq(
             &mut m.world,
             &rules,

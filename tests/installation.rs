@@ -1,9 +1,9 @@
 //! Opt-in, read-only tests for the verified Gold installations described in
 //! docs/ARCHAEOLOGY.md. Run in release mode. No window server required.
-use settlers2_rs::assets::{FlagSprites, Graphics, Map};
-use settlers2_rs::render::{Camera, Renderer, HEIGHT, WIDTH};
-use settlers2_rs::sim::replay::{Command, Replay, Stamp};
-use settlers2_rs::world::{Direction, Layer, Node, Queries, World, WorldRules};
+use coloniae::assets::{FlagSprites, Graphics, Map};
+use coloniae::render::{Camera, Renderer, HEIGHT, WIDTH};
+use coloniae::sim::replay::{Command, Replay, Stamp};
+use coloniae::world::{Direction, Layer, Node, Queries, World, WorldRules};
 use std::path::PathBuf;
 
 fn root() -> PathBuf {
@@ -29,7 +29,7 @@ fn maps(dir: &std::path::Path) -> Vec<PathBuf> {
 #[test]
 #[ignore = "requires German Gold or English GOG game files"]
 fn installed_maps_and_terrain_pages() {
-    use settlers2_rs::assets::{Edition, Mission};
+    use coloniae::assets::{Edition, Mission};
     let dir = root();
     let edition = Edition::detect(&dir).unwrap();
     // Exercise every regional mission block, including the world table in
@@ -45,7 +45,7 @@ fn installed_maps_and_terrain_pages() {
     let sets = [0, 1, 2].map(|n| Graphics::load(&dir, n).unwrap());
     for set in 0..=2 {
         let flags = FlagSprites::load(&dir, set).unwrap();
-        settlers2_rs::assets::Workers::load(&dir, &sets[usize::from(set)], &flags).unwrap();
+        coloniae::assets::Workers::load(&dir, &sets[usize::from(set)], &flags).unwrap();
     }
     let mut rendered = [0; 3];
     let mut mismatches = 0;
@@ -98,7 +98,7 @@ fn installed_maps_and_terrain_pages() {
 #[test]
 #[ignore = "requires German Gold and the Cozy granite sheets"]
 fn visual_granite_coverage_counts_only_active_pictures_and_shadows() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{VisualProfile, Visuals},
         render::Coverage,
     };
@@ -122,7 +122,7 @@ fn visual_granite_coverage_counts_only_active_pictures_and_shadows() {
         .lines()
         .filter(granite)
         .all(|s| s.contains(",Independent,,")));
-    let dir = std::env::temp_dir().join(format!("s2-granite-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("coloniae-granite-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     fs::copy("visuals/cozy/granite/spire.png", dir.join("spire.png")).unwrap();
     // Omit CC altogether and request the installed shadow under CD.
@@ -160,7 +160,7 @@ variants = 4
 #[test]
 #[ignore = "requires German Gold and the Cozy oak sheet"]
 fn visual_tree_only_pack_invalidates_paused_frames_and_names_fallbacks() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Language, VisualProfile, Visuals, Workers},
         logistics::{GoldStart, Stock},
         render::{Coverage, Interface, Resolution},
@@ -169,7 +169,7 @@ fn visual_tree_only_pack_invalidates_paused_frames_and_names_fallbacks() {
 
     // Even completely dry maps can have a terrain animation buffer. Omit
     // coast and lava from the pack so only the canopy can trigger a repaint.
-    let dir = std::env::temp_dir().join(format!("s2-oak-only-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("coloniae-oak-only-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     fs::copy(
         "visuals/cozy/vegetation/oak-mature.png",
@@ -460,7 +460,7 @@ fn shifted_map_compares_both_alignment_hypotheses_in_memory() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn installed_road_preview_split_and_redraw() {
-    use settlers2_rs::roads::{Change, Edit::*, Kind, Mode, Network};
+    use coloniae::roads::{Change, Edit::*, Kind, Mode, Network};
     let root = root();
     let map = Map::load(&root.join("DATA/MAPS/MISS200.WLD")).unwrap();
     let gfx = Graphics::load(&root, map.set)
@@ -539,7 +539,7 @@ fn assert_nearby_changes(a: &[u32], b: &[u32], distance: usize) {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn installed_coasts_four_step_waterways_across_all_three_sets() {
-    use settlers2_rs::roads::{Change, Edit::*, Kind, Mode, Network};
+    use coloniae::roads::{Change, Edit::*, Kind, Mode, Network};
     use Direction::*;
     let root = root();
     let mut signatures = Vec::new();
@@ -587,7 +587,7 @@ fn installed_coasts_four_step_waterways_across_all_three_sets() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn hq_inventory_matches_source_aggregates_and_scaling() {
-    use settlers2_rs::logistics::{GoldStart, Stock};
+    use coloniae::logistics::{GoldStart, Stock};
     let all =
         [Stock::Low, Stock::Normal, Stock::High].map(|s| GoldStart::load(&root(), s).unwrap());
     let [low, normal, high] = all.each_ref().map(GoldStart::inventory);
@@ -612,7 +612,7 @@ fn hq_inventory_matches_source_aggregates_and_scaling() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn hq_demo_handoffs_match_replay_and_original_art_fixtures() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::Workers,
         logistics::{schedule_delivery, Duty, GoldStart, Location, Stock},
     };
@@ -727,7 +727,7 @@ fn hq_demo_handoffs_match_replay_and_original_art_fixtures() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn timber_from_a_real_tree_reaches_hq_with_or_without_rendering() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::Workers,
         logistics::{schedule_timber, GoldStart, Job, Material, Stock},
         sim::replay::Outcome,
@@ -901,7 +901,7 @@ fn pixel_hash(frame: &[u32]) -> u64 {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn mission_lists_match_scripts_and_recover_static_scenery() {
-    use settlers2_rs::assets::{Decoration, InterfaceArt};
+    use coloniae::assets::{Decoration, InterfaceArt};
     let dir = root();
     let sets = [0, 1, 2].map(|i| {
         let gfx = Graphics::load(&dir, i).unwrap();
@@ -1055,7 +1055,7 @@ fn miss200_wreck_uses_original_hotspots_shadow_and_clipping() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn native_desktop_aid_pages_and_drag_are_presentation_only() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{GoldStart, Stock},
         render::Interface,
@@ -1150,7 +1150,7 @@ fn native_desktop_aid_pages_and_drag_are_presentation_only() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn economy_replays_through_meals_exhaustion_and_tool_return() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{schedule_economy, GoldStart, Material::*, Stage, Stock, ECONOMY_MAP},
         render::Interface,
@@ -1274,7 +1274,7 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn economy_menu_construction_and_priority_clicks_use_commands() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::InterfaceArt,
         logistics::{BuildingKind, GoldStart, Material, Priority, Stock, ECONOMY_MAP},
         render::Interface,
@@ -1359,7 +1359,7 @@ fn economy_menu_construction_and_priority_clicks_use_commands() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn gold_distribution_tabs_buttons_and_non_interactive_bars() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{GoldStart, PriorityGroup, Stock},
         render::Interface,
@@ -1510,7 +1510,7 @@ fn gold_distribution_tabs_buttons_and_non_interactive_bars() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn gold_dos_window_crops_match_native_rgb() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{schedule_timber, GoldStart, Stock},
         render::Interface,
@@ -1592,7 +1592,7 @@ fn gold_dos_window_crops_match_native_rgb() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn construction_orders_match_dos_through_supply_building_and_hover() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{BuildingKind::*, GoldStart, Material, Stage, Stock},
         render::Interface,
@@ -1735,7 +1735,7 @@ fn construction_orders_match_dos_through_supply_building_and_hover() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn native_saves_resume_real_economies_with_future_commands() {
-    use settlers2_rs::{
+    use coloniae::{
         logistics::{schedule_economy, GoldStart, Stock, ECONOMY_MAP},
         sim::replay::{
             save::{Save, Scenario},
@@ -1794,7 +1794,7 @@ fn native_saves_resume_real_economies_with_future_commands() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn gold_save_and_load_frames_match_german_dos_at_native_pixel_scale() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{GoldStart, Stock},
         render::{FileAction, FileDialog, FileMode, Interface, Interval},
@@ -1873,7 +1873,7 @@ fn gold_save_and_load_frames_match_german_dos_at_native_pixel_scale() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Mission, Workers},
         logistics::{GoldStart, Stock},
         render::Interface,
@@ -1922,7 +1922,7 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
             // PANEL_DARK shades the frame underneath the diary. At 1.25×
             // the mask and the diary itself should sample exactly the same
             // VGA pixels. A second draw must not re-shade the cached world.
-            use settlers2_rs::render::{Resolution, UiScale};
+            use coloniae::render::{Resolution, UiScale};
             let draw = |size| {
                 let mut desktop =
                     Interface::with_resolution(InterfaceArt::load(&root, &gfx).unwrap(), size);
@@ -1988,12 +1988,12 @@ fn roman_tent_fog_and_diary_use_installed_graphics_without_changing_simulation()
 #[test]
 #[ignore = "requires German Gold game files"]
 fn gold_options_audio_panels_documents_and_host_events() {
-    use minifb::Key;
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{GoldStart, Stock},
         render::{AudioSettings, FileMode, HostRequest, Interface},
     };
+    use minifb::Key;
     let dir = root();
     let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
     let gfx = Graphics::load(&dir, map.set).unwrap();
@@ -2113,7 +2113,7 @@ fn gold_options_audio_panels_documents_and_host_events() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::Workers,
         logistics::{BuildingKind, GoldStart, Job, Manage, Policy, Stock, ECONOMY_MAP},
         roads::Edit,
@@ -2131,7 +2131,7 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
     let home = run.logistics().unwrap().depot().flag;
     let gate = run.network().flag(home).unwrap().position;
     for (sequence, edit) in [
-        Edit::Begin(home, settlers2_rs::roads::Kind::Land),
+        Edit::Begin(home, coloniae::roads::Kind::Land),
         Edit::Step(Direction::East),
         Edit::Step(Direction::East),
         Edit::Finish,
@@ -2253,7 +2253,7 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::Mission,
         logistics::{
             campaign::{Order, ResultState},
@@ -2381,7 +2381,7 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn logical_modes_show_real_terrain_and_preserve_campaign_and_saves() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Mission, Workers},
         logistics::{GoldStart, Stock},
         render::{Interface, Resolution},
@@ -2481,12 +2481,12 @@ fn logical_modes_show_real_terrain_and_preserve_campaign_and_saves() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn all_game_desktops_keep_ui_controls_centered_and_accessible() {
-    use minifb::Key;
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{GoldStart, Stock},
         render::{FileDialog, FileEntry, FileMode, Interface, Interval, Resolution},
     };
+    use minifb::Key;
     let dir = root();
     let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
     let gfx = Graphics::load(&dir, map.set).unwrap();
@@ -2580,12 +2580,12 @@ fn all_game_desktops_keep_ui_controls_centered_and_accessible() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn live_frames_match_fresh_worlds_and_sample_the_hand_without_moving_the_selection() {
-    use minifb::Key;
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{GoldStart, Stock},
         render::{Interface, Resolution},
     };
+    use minifb::Key;
     let dir = root();
     let mut map = Map::load(&dir.join("DATA/MAPS/MISS200.WLD")).unwrap();
     let gfx = Graphics::load(&dir, map.set).unwrap();
@@ -2602,7 +2602,7 @@ fn live_frames_match_fresh_worlds_and_sample_the_hand_without_moving_the_selecti
     .unwrap();
     // Keep an actual loaded carrier on screen while the overlay keys and
     // substeps change, including a return to the tick boundary.
-    settlers2_rs::logistics::schedule_delivery(&mut run).unwrap();
+    coloniae::logistics::schedule_delivery(&mut run).unwrap();
     let moving = |run: &Replay| {
         run.logistics()
             .unwrap()
@@ -2682,7 +2682,7 @@ fn live_frames_match_fresh_worlds_and_sample_the_hand_without_moving_the_selecti
 #[test]
 #[ignore = "requires German Gold and a private copy of Roman II at tick 49396"]
 fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{InterfaceArt, Workers},
         logistics::{campaign::Order, BuildingKind, GoldStart, Job, Stock},
         render::{Interface, Resolution},
@@ -2830,7 +2830,7 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
             // Connect the same pair of flags used during the X11 playthrough.
             // With troops divided across three posts the last one receives
             // a private, so this also exercises real coin demand.
-            use settlers2_rs::logistics::{Location, Material};
+            use coloniae::logistics::{Location, Material};
             let post = targets[2];
             let flag = run.logistics().unwrap().building_at(post).unwrap().flag;
             let at = run.network().flag(flag).unwrap().position;
@@ -2900,7 +2900,7 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
 #[test]
 #[ignore = "German Gold and Cozy small scenery"]
 fn visual_scenery_coverage_tracks_active_shadows_and_fallbacks() {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{VisualProfile, Visuals},
         render::Coverage,
         world::scenery::DECOR,
@@ -2936,7 +2936,7 @@ fn visual_scenery_coverage_tracks_active_shadows_and_fallbacks() {
     }
     // A picture by itself leaves Gold 603 active. Neighbours still fall
     // back to both installed layers. Slot 651 is absent in MAP_0_Z.
-    let dir = std::env::temp_dir().join(format!("s2-scenery-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("coloniae-scenery-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     fs::copy(
         "visuals/cozy/scenery/stone-chips.png",

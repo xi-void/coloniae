@@ -1,8 +1,10 @@
-# Settlers2-RS
+# Coloniae II
 
-A native, single-player Rust reimplementation of **The Settlers II Gold Edition**
-for Linux. Build a settlement, connect its workshops by road and watch carriers
-move goods from flag to flag.
+*Vexilla · Viae · Vici*
+
+Coloniae II is an independent native Rust strategy game engine compatible
+with **The Settlers II Gold Edition**. Play solo on Linux. Build a settlement,
+connect its workshops by road and watch carriers move goods from flag to flag.
 
 **Bring your own game files.** Use German Gold V1.51 or English GOG Gold V1.51.
 The game reads your installation without modifying it and runs on X11 or
@@ -38,8 +40,19 @@ Install [stable Rust with Cargo](https://rustup.rs/), then run
 ```sh
 sudo apt update
 sudo apt install git build-essential pkg-config libx11-6 libxcursor1 libsdl2-2.0-0
-git clone https://github.com/xi-void/settlers2-rs.git
-cd settlers2-rs
+```
+
+If you already have a checkout, keep it in place and
+[check the remote](docs/MIGRATION.md#repository-rename). For a new checkout, run
+
+```sh
+git clone https://github.com/xi-void/coloniae.git
+cd coloniae
+```
+
+Build from the repository root.
+
+```sh
 cargo build --release --locked
 ```
 
@@ -49,7 +62,7 @@ Replace the example path with the [installation folder](docs/PLAYER_GUIDE.md#run
 containing `S2.EXE` and `DATA/`. Keep the original filename case.
 
 ```sh
-./target/release/settlers2-rs --data "$HOME/Games/settlers2"
+./target/release/coloniae --data "$HOME/Games/settlers2"
 ```
 
 Choose the first Roman chapter in the menu or add `--campaign 1` to the
@@ -65,6 +78,10 @@ Gold is the default style. Select [Cozy](docs/PLAYER_GUIDE.md#cozy) in
 <a name="statistics-and-mail"></a>[Statistics and mail](docs/PLAYER_GUIDE.md#statistics-and-mail)
 
 ## Save and load
+
+On first launch, Coloniae II [imports existing settings and saves](docs/MIGRATION.md)
+without replacing files or removing the old directories. Your `.s2rs` saves
+work directly. No conversion is needed.
 
 **Ctrl+S** opens Save and **Ctrl+O** opens Load, even while paused.
 Choose a slot before quitting. Autosave is off by default and the game

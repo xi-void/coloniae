@@ -1,7 +1,11 @@
-# Milestone roadmap
+# Coloniae II milestone roadmap
 
 See the [player guide](PLAYER_GUIDE.md) for playable features and
 [testing guide](TESTING.md) for installation checks and benchmarks.
+
+The [Coloniae II migration](MIGRATION.md) changes the Linux host and
+project identity. The simulation milestones, open verification gates and
+pause on the visual overhaul remain in effect.
 
 **[M015 siege warfare](M015_VERIFICATION.md#final-review) is implemented.**
 [M014 movement and logistics](M014_VERIFICATION.md) is complete.

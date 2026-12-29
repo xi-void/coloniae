@@ -183,8 +183,8 @@ bytes, SHA-256
 It remains an ignored local build product.
 
 ```sh
-target/release/settlers2-rs --data "$S2_DATA" --inspect 33 38
-target/release/settlers2-rs --data "$S2_DATA" --campaign 3 --silent --windowed --resolution 854x480
+target/release/coloniae --data "$S2_DATA" --inspect 33 38
+target/release/coloniae --data "$S2_DATA" --campaign 3 --silent --windowed --resolution 854x480
 ```
 
 MISS200 reported a large build site with matching stored and computed

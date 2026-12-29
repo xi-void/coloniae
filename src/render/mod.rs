@@ -106,11 +106,11 @@ pub struct IndexedFrame<'a> {
 }
 
 impl<'a> IndexedFrame<'a> {
-    pub fn presentation(&self) -> s2_gl_present::Pixels<'_> {
+    pub fn presentation(&self) -> coloniae_gl_present::Pixels<'_> {
         if self.artist.is_empty() {
-            s2_gl_present::Pixels::Indexed(self.indices, &self.palette)
+            coloniae_gl_present::Pixels::Indexed(self.indices, &self.palette)
         } else {
-            s2_gl_present::Pixels::Layered(self.indices, &self.palette, self.artist)
+            coloniae_gl_present::Pixels::Layered(self.indices, &self.palette, self.artist)
         }
     }
     pub fn into_rgb(self) -> &'a [u32] {

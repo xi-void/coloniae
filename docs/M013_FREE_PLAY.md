@@ -36,7 +36,7 @@ For a quick comparison, click each of the five rules once, starting with the def
 
 ## Secondary engineering comparison
 
-Widelands revision `c5ceba048802cea09929a668f1750eca3ea051f9` uses subscriptions for territory and building changes in `src/ai/defaultai.cc` and chooses due tasks by game time in `DefaultAI::think`. This can avoid repeatedly discovering unchanged state, with a trade-off in backlog management and the need to preserve pending work and ordering across saves. Settlers2-RS retains deterministic color phases and independent planner records. Any future queue should be profiled under synchronized growth and simultaneous building losses and compared at equal ticks. Widelands is GPL-2.0-or-later per the source header. No code, art or balancing parameters were imported.
+Widelands revision `c5ceba048802cea09929a668f1750eca3ea051f9` uses subscriptions for territory and building changes in `src/ai/defaultai.cc` and chooses due tasks by game time in `DefaultAI::think`. This can avoid repeatedly discovering unchanged state, with a trade-off in backlog management and the need to preserve pending work and ordering across saves. Coloniae II retains deterministic color phases and independent planner records. Any future queue should be profiled under synchronized growth and simultaneous building losses and compared at equal ticks. Widelands is GPL-2.0-or-later per the source header. No code, art or balancing parameters were imported.
 
 ## Verification
 

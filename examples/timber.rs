@@ -1,5 +1,5 @@
 //! One end-to-end command stream with per-tick simulation timings.
-use settlers2_rs::{
+use coloniae::{
     assets::Map,
     logistics::{schedule_timber, GoldStart, Stock},
     sim::replay::{Outcome, Replay},

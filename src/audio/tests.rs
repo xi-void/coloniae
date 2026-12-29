@@ -1,7 +1,7 @@
 use super::*;
 use crate::{schedule_economy, GoldStart, Map, Pacer, Stock, WorldRules, ECONOMY_MAP};
+use coloniae::sim::replay::save::{Save, Scenario};
 use config::Preferences;
-use settlers2_rs::sim::replay::save::{Save, Scenario};
 use std::{env, fs};
 
 fn root() -> PathBuf {
@@ -10,7 +10,7 @@ fn root() -> PathBuf {
 
 #[test]
 fn preferences_round_trip_and_bad_files_are_preserved() {
-    let dir = env::temp_dir().join(format!("settlers2-config-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!("coloniae-config-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let game = dir.join("game");
     fs::create_dir(&game).unwrap();
@@ -206,7 +206,7 @@ fn render_installed_tracks_and_switch_backends() {
 
 #[test]
 fn scale_does_not_select_an_installation_language() {
-    use settlers2_rs::{assets::Language, render::UiScale};
+    use coloniae::{assets::Language, render::UiScale};
     let mut host = Audio::with_config(Path::new(""), true, None);
     host.set_ui_scale(UiScale::Large);
     assert_eq!(host.display().language, None);
@@ -218,7 +218,7 @@ fn scale_does_not_select_an_installation_language() {
 
 #[test]
 fn cozy_default_does_not_overwrite_explicit_language_or_the_gold_default() {
-    use settlers2_rs::assets::{Language, VisualProfile};
+    use coloniae::assets::{Language, VisualProfile};
     let mut host = Audio::with_config(Path::new(""), true, None);
     assert_eq!(host.language_for(VisualProfile::Cozy), Language::En);
     assert_eq!(host.language(), Language::De);

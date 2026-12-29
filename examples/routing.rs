@@ -1,8 +1,8 @@
 //! Measure bounded uncached queries over a split grid of physical roads.
 #[path = "../tests/support/mod.rs"]
 mod support;
-use settlers2_rs::roads::{Mode, Network, FIND_LIMIT};
-use settlers2_rs::world::{Ground, World, WorldRules};
+use coloniae::roads::{Mode, Network, FIND_LIMIT};
+use coloniae::world::{Ground, World, WorldRules};
 use std::time::Instant;
 use support::{grid, Stream, SEED};
 

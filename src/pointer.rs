@@ -323,7 +323,7 @@ fn x11_recentre_excludes_feedback_but_keeps_queued_motion() {
 #[test]
 fn scaled_drag_accumulates_subpixel_motion_and_rebases_after_resize() {
     let view = Viewport::new(
-        settlers2_rs::render::Resolution::ALL[3],
+        coloniae::render::Resolution::ALL[3],
         (1920, 1080),
         Default::default(),
     );

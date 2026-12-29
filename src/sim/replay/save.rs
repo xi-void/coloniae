@@ -1462,7 +1462,7 @@ mod tests {
     #[test]
     fn replacement_is_atomic_copyable_and_keeps_the_installation_read_only() {
         let dir = std::env::temp_dir().join(format!(
-            "settlers2-native-{}-{}",
+            "coloniae-native-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

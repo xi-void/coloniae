@@ -30,9 +30,9 @@ Use the [display settings and controls](../README.md#display) or run the
 following from the project root with the local installation configured.
 
 ```sh
-./target/release/settlers2-rs --play --windowed --resolution 640x480 --scaling sharp
-./target/release/settlers2-rs --play --fullscreen --resolution 854x480 --scaling sharp
-./target/release/settlers2-rs --play --fullscreen --resolution 960x540 --scaling integer
+./target/release/coloniae --play --windowed --resolution 640x480 --scaling sharp
+./target/release/coloniae --play --fullscreen --resolution 854x480 --scaling sharp
+./target/release/coloniae --play --fullscreen --resolution 960x540 --scaling integer
 ```
 
 Use the same MISS200 start at (33, 39), press P, park the cursor in the

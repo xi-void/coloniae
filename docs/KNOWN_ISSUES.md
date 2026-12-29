@@ -5,6 +5,13 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## Upgrading to Coloniae II
+
+When both directories already contain a slot, the [import](MIGRATION.md)
+keeps the Coloniae II file. Open the other copy directly with `--load`
+if needed. Links and special files stay in the old tree. Pass the real
+path to `--visual-pack` for a pack reached through a link.
+
 ## M017.5a–e · Sakura review
 
 Artwork provenance review for the [Sakura HUD](M017_5A_SAKURA_HUD.md),
@@ -719,7 +726,7 @@ no matched interactive trace yet.
 no rotating machinery. The report concerns the visible activity of the
 grain mill. No loss of flour production was reported.
 
-1. Run `./target/release/settlers2-rs --economy` on AKARTE07. Find the
+1. Run `./target/release/coloniae --economy` on AKARTE07. Find the
    **Mühle** at (15, 51), northwest of its flag at (16, 52).
 2. Wait for staffing and a grain delivery. Return to 1× speed. Keep the
    camera fixed and observe the sails through an idle period, a producing

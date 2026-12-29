@@ -121,7 +121,7 @@
 "ship.capacity" = "{used}/{total}     {free} free"
 "ship.remaining" = "{free} free"
 
-"startup.title" = "Settlers II"
+"startup.title" = "Coloniae II"
 "startup.resume" = "Continue"
 "startup.campaigns" = "Campaigns"
 "startup.free" = "Free Play"

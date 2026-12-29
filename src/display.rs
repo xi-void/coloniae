@@ -4,9 +4,9 @@ mod output;
 mod viewport;
 mod wm;
 use super::{KeyEvents, Press};
+use coloniae::render::Resolution;
 use minifb::{MouseButton, MouseMode, Window, WindowOptions};
 use serde::{Deserialize, Serialize};
-use settlers2_rs::render::Resolution;
 use std::{cell::RefCell, rc::Rc};
 pub use viewport::{Scaling, Viewport};
 
@@ -60,9 +60,9 @@ pub struct Preferences {
     pub resolution: usize,
     pub fullscreen: bool,
     pub scaling: Scaling,
-    pub language: Option<settlers2_rs::assets::Language>,
-    pub camera_zoom: settlers2_rs::render::Zoom,
-    pub ui_scale: settlers2_rs::render::UiScale,
+    pub language: Option<coloniae::assets::Language>,
+    pub camera_zoom: coloniae::render::Zoom,
+    pub ui_scale: coloniae::render::UiScale,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -79,9 +79,9 @@ impl Default for Preferences {
 
 #[derive(Default)]
 pub struct Options {
-    pub visuals: settlers2_rs::assets::Visuals,
+    pub visuals: coloniae::assets::Visuals,
     pub pack: Option<std::path::PathBuf>,
-    pub coverage: settlers2_rs::render::Coverage,
+    pub coverage: coloniae::render::Coverage,
     pub asset_report: Option<std::path::PathBuf>,
     pub fullscreen: Option<bool>,
     pub resolution: Option<usize>,
@@ -89,8 +89,8 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn select(&mut self, profile: settlers2_rs::assets::VisualProfile) -> Result<()> {
-        use settlers2_rs::assets::{VisualProfile, Visuals};
+    pub fn select(&mut self, profile: coloniae::assets::VisualProfile) -> Result<()> {
+        use coloniae::assets::{VisualProfile, Visuals};
         if profile == VisualProfile::Gold {
             self.visuals = Visuals::default();
             return Ok(());
@@ -253,14 +253,14 @@ impl Screen {
     pub fn has_gpu(&self) -> bool {
         self.output.gpu.is_some()
     }
-    pub fn present_layers(&mut self, frame: s2_gl_present::Pixels<'_>) -> bool {
+    pub fn present_layers(&mut self, frame: coloniae_gl_present::Pixels<'_>) -> bool {
         let view = self.viewport();
         self.output.present_gl(&mut self.window, view, frame)
     }
 
     pub fn present_live(
         &mut self,
-        frame: settlers2_rs::render::IndexedFrame<'_>,
+        frame: coloniae::render::IndexedFrame<'_>,
     ) -> minifb::Result<()> {
         let view = self.viewport();
         let pixels = frame.presentation();
@@ -278,10 +278,11 @@ impl Screen {
     // its viewport must not resize the window or change input coordinates.
     pub fn present_at(&mut self, size: Resolution, frame: &[u32]) -> minifb::Result<()> {
         let view = Viewport::new(size, self.window.get_size(), self.scaling);
-        if self
-            .output
-            .present_gl(&mut self.window, view, s2_gl_present::Pixels::Rgb(frame))
-        {
+        if self.output.present_gl(
+            &mut self.window,
+            view,
+            coloniae_gl_present::Pixels::Rgb(frame),
+        ) {
             return Ok(());
         }
         let pixels = self.presenter.scale(view, frame);
@@ -303,9 +304,9 @@ fn display_config_accepts_legacy_modes_and_rejects_bad_settings() {
             resolution: i,
             fullscreen: true,
             scaling: Scaling::Integer,
-            camera_zoom: settlers2_rs::render::Zoom::ALL[i % 6],
-            ui_scale: settlers2_rs::render::UiScale::Smaller,
-            language: Some(settlers2_rs::assets::Language::En),
+            camera_zoom: coloniae::render::Zoom::ALL[i % 6],
+            ui_scale: coloniae::render::UiScale::Smaller,
+            language: Some(coloniae::assets::Language::En),
         };
         let text = toml::to_string(&prefs).unwrap();
         assert_eq!(toml::from_str::<Preferences>(&text).unwrap(), prefs);

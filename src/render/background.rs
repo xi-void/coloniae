@@ -2,7 +2,7 @@
 //! after a skipped frame. No simulation, I/O, random stream or delta integration.
 use super::Resolution;
 use crate::assets::visual::{self, over, scale, Image};
-use s2_gl_present::Decal;
+use coloniae_gl_present::Decal;
 use serde::Deserialize;
 use std::{f64::consts::TAU, fs::File, io, time::Duration};
 

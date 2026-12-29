@@ -8,7 +8,7 @@ Existing dispatched loads keep valid orders through a switch change.
 
 ## Findings
 
-| Gold evidence | Behavior used in Settlers2-RS |
+| Gold evidence | Behavior used in Coloniae II |
 |---|---|
 | `game/bldwin.cpp` · `BLDWIN::Event`, `Command` | Clicking a warehouse cell toggles its current stop or export bit. The two bits are independent. Job cells map through the displayed profession order. Production and coin delivery have separate controls in the simulation. |
 | `game/buildings.cpp` · `BUILDINGS::Work`, `BUILDING::Prio`, `CancelCoins` and `game/orders.cpp` · `ORDERS::RequestWares` | Stopping blocks new work, input requests and direct demand. A paid batch finishes and a pending product can leave. Stopping coins blocks new demand. Gold cancels unsourced coin requests. Native requests already have a source and keep their reserved units. Delivered coins can still pay for promotions. |

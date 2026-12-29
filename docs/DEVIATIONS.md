@@ -9,6 +9,14 @@ For the effects in play, see [continuous workshop supply](PLAYER_GUIDE.md#keepin
 apply in both visual styles. Earlier entries describe their milestone's
 scope and can be superseded by later entries.
 
+## Coloniae II identity and storage
+
+**Intentional engineering deviation.** The Linux window, desktop entry and
+Cozy menu identify Coloniae II. The installed Gold title screen and in-game
+art remain original. [XDG migration](MIGRATION.md) keeps existing profiles
+and saves usable without writing into the installation. These host changes
+introduce no new rules or simulation commands.
+
 | ID and status | Evidence and decision | Expected effect and verification |
 |---|---|---|
 | D01 · M001 | `game/main.cpp:319–340` polls a 60 Hz timer and discards residual time. `game/controls.cpp:3630` uses eight units per game second. Use an exact 125 ms accumulator with at most eight steps per pump and retained debt. Start at tick zero. | Consistent speed across redraw rates and stalls. Compare frame partitions, threshold, backlog and original poll calculation in sim tests. |

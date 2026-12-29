@@ -1,7 +1,7 @@
 //! Private, fully revealed native comparisons. Use an unused output directory.
 #[path = "common/meadow.rs"]
 mod fixture;
-use settlers2_rs::{
+use coloniae::{
     assets::{Graphics, Map, VisualProfile, Visuals},
     render::{Camera, Coverage, Renderer, Resolution, Zoom},
     world::{scenery::DECOR, Node},
@@ -46,7 +46,7 @@ fn save_frame(pixels: &[u32], dir: &Path, name: &str, zoom: Zoom, sample: bool) 
 // Replay the first drift in the M015 private Roman IV fixture. Keep an
 // undrawn control running across each post-impact restore.
 fn siege(root: &Path, gfx: &Graphics, dir: &Path, file: &Path) -> Vec<Vec<u8>> {
-    use settlers2_rs::{
+    use coloniae::{
         assets::{FlagSprites, Workers},
         logistics::{campaign::Order, GoldStart, Stock},
         sim::replay::{save::Save, Command, Replay, Stamp},

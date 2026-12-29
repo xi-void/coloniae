@@ -7,7 +7,7 @@
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
 cargo build --release --locked
-./target/release/settlers2-rs --delivery
+./target/release/coloniae --delivery
 # Or run the same stamped inputs without a window
 cargo run --release --locked --example delivery
 ```

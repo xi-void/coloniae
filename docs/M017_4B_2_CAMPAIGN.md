@@ -17,8 +17,8 @@ Start the release from the project root with the installed data path set.
 
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
-./target/release/settlers2-rs --campaign 4
-./target/release/settlers2-rs --visual-profile cozy --campaign 4
+./target/release/coloniae --campaign 4
+./target/release/coloniae --visual-profile cozy --campaign 4
 ```
 
 The six RTX starts in file order are **(8,17), (16,11), (24,7), (40,7),

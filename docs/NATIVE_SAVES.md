@@ -8,6 +8,10 @@ playback measurements. This is an unnumbered milestone after M008.
 describes the separate DOS files. No native operation imports, exports
 or updates a DOS game.
 
+The [Coloniae II migration](MIGRATION.md) copies existing saves, backups
+and sidecars byte for byte. The host directory name is independent of
+the version, map fingerprint, replay state and checksum.
+
 ## M014 production demand
 
 [Continuous supply](M014_CONTINUOUS_SUPPLY.md) uses the existing native

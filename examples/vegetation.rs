@@ -1,6 +1,6 @@
 //! Private review. Pipe 854x480 RGB24 frames to ffmpeg at 16 fps.
 //! The mixed grove and worker controls exist only in this example.
-use settlers2_rs::{
+use coloniae::{
     assets::{FlagSprites, Graphics, Map, VisualProfile, Visuals, Workers},
     logistics::{BuildingKind, GoldStart, Stock},
     render::{Camera, Coverage, Renderer, Resolution, Zoom},

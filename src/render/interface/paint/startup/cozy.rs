@@ -5,8 +5,8 @@ use crate::{
     assets::{locale::Catalog, visual, Language},
     render::background::Scene,
 };
+use coloniae_gl_present::{Decal, Pixels, Transform};
 use minifb::Key;
-use s2_gl_present::{Decal, Pixels, Transform};
 use std::sync::Arc;
 mod browser;
 mod campaigns;

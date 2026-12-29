@@ -136,10 +136,10 @@ cargo test --release --locked -- --include-ignored --nocapture
 cargo build --release --locked
 for profile in gold cozy
 do
-  target/release/settlers2-rs --data "$S2_DATA" --visual-profile "$profile" \
+  target/release/coloniae --data "$S2_DATA" --visual-profile "$profile" \
     --asset-inventory "$frames/$profile.csv"
 done
-target/release/settlers2-rs --data "$S2_DATA" --visual-profile cozy --windowed --resolution 854x480
+target/release/coloniae --data "$S2_DATA" --visual-profile cozy --windowed --resolution 854x480
 ```
 
 ## Verification · 2026-12-28

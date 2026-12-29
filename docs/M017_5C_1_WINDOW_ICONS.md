@@ -182,8 +182,8 @@ cargo test --locked
 S2_UI_FRAMES="$frames" cargo test --release --locked --lib -- --ignored --nocapture visual_sakura_window_icons visual_sakura_icon_state
 cargo test --release --locked -- --include-ignored --nocapture
 cargo build --release --locked
-./target/release/settlers2-rs --visual-profile cozy --asset-inventory "$frames/cozy.csv"
-./target/release/settlers2-rs --visual-profile cozy --windowed --resolution 640x480 --silent
+./target/release/coloniae --visual-profile cozy --asset-inventory "$frames/cozy.csv"
+./target/release/coloniae --visual-profile cozy --windowed --resolution 640x480 --silent
 ```
 
 Formatting and strict Clippy passed. The final standard suite passed

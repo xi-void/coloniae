@@ -98,7 +98,7 @@ fn scroll_track_has_a_bounded_last_page_even_with_empty_categories() {
 #[test]
 fn browse_headers_are_sorted_and_not_treated_as_complete_worlds() {
     use std::fs;
-    let base = env::temp_dir().join(format!("s2rs-picker-{}", std::process::id()));
+    let base = env::temp_dir().join(format!("coloniae-picker-{}", std::process::id()));
     fs::create_dir(&base).unwrap();
     let dir = base.join("WORLDS");
     fs::create_dir(&dir).unwrap();

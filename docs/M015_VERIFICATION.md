@@ -376,7 +376,7 @@ S2_TRIALS=3 cargo run --release --locked --example frame_cost
 S2_GL_VERIFY=1 S2_PRESENT=gl S2_TIMING=1 LIBGL_ALWAYS_SOFTWARE=true LP_NUM_THREADS=1 \
   cargo test --release --locked --lib gl_pixels -- --ignored --nocapture
 cargo build --release --locked
-target/release/settlers2-rs --silent --windowed --resolution 854x480
+target/release/coloniae --silent --windowed --resolution 854x480
 ```
 
 For fullscreen measurements use the physical X11 session. Select

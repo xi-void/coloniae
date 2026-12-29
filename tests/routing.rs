@@ -1,6 +1,6 @@
 mod support;
-use settlers2_rs::roads::{Change, Edit, Kind, Mode, Network};
-use settlers2_rs::world::{Direction, Ground, World, WorldRules};
+use coloniae::roads::{Change, Edit, Kind, Mode, Network};
+use coloniae::world::{Direction, Ground, World, WorldRules};
 use support::{grid, Grid, Stream, SEED};
 
 // Independent forward, repeated edge relaxation. Does not read the solver's
@@ -109,8 +109,8 @@ fn slot_path(
     to: usize,
     mode: Mode,
     limit: u32,
-) -> Option<settlers2_rs::roads::Route> {
-    use settlers2_rs::roads::Route;
+) -> Option<coloniae::roads::Route> {
+    use coloniae::roads::Route;
     let mut slots = vec![Some(to)];
     let mut closed = vec![false; g.ids.len()];
     let mut distances = vec![u32::MAX; g.ids.len()];

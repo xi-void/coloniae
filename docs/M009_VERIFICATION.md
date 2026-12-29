@@ -14,7 +14,7 @@ builds.
 
 ### Reproduce the input
 
-1. Run `./target/release/settlers2-rs --play --silent` on MISS200. Select
+1. Run `./target/release/coloniae --play --silent` on MISS200. Select
    the centered gate at (512, 384), choose **Straße bauen**, then click
    that flag again. The normal hand returns without a menu or a new road.
 2. Repeat with one southwest step at (484, 412), then with a second at
@@ -117,7 +117,7 @@ measurements are preserved below. The follow-up executable is
 
 ### Reproduce a connection
 
-1. Run `./target/release/settlers2-rs --play --silent` with the German
+1. Run `./target/release/coloniae --play --silent` with the German
    installation. On the initial MISS200 view, place a flag at (29, 40).
    Its base is at pixel (260, 397) on the 1024 × 768 desktop.
 2. Select the centered HQ flag (33, 39), choose **Straße bauen**, then
@@ -225,7 +225,7 @@ cargo build --release --example campaign --locked
 S2_SESSION_TICKS=5000 target/release/examples/campaign
 S2_SESSION=2 S2_SESSION_TICKS=100000 target/release/examples/campaign
 S2_SESSION=11 S2_SESSION_TICKS=100000 target/release/examples/campaign
-./target/release/settlers2-rs --campaign 1 --silent
+./target/release/coloniae --campaign 1 --silent
 ```
 
 ## Build and checks

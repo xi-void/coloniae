@@ -52,7 +52,7 @@ The image alone cannot identify the promotion tick.
 ### Reproduce a normal-stock road
 
 1. Set `S2_DATA` as in [Verify](../README.md#verify) and launch
-   `target/release/settlers2-rs --play --map DATA/MAPS3/AKARTE07.WLD`.
+   `target/release/coloniae --play --map DATA/MAPS3/AKARTE07.WLD`.
    Use normal stock, HQ (12,51) and entrance (13,52).
 2. Build two steps east from the entrance and finish with a flag.
    Build **Lagerhaus** at (14,51). Wait until the store can accept goods.
@@ -312,7 +312,7 @@ and returns when the private fixture is unavailable.
 export S2_DATA="$HOME/Games/siedler2"
 export S2_SOLDIER_SAVE="/path/to/private/copy.s2rs"
 cargo test --release --locked --lib fortress_occupation_matches -- --ignored --nocapture
-XDG_STATE_HOME="$(mktemp -d)" target/release/settlers2-rs --silent \
+XDG_STATE_HOME="$(mktemp -d)" target/release/coloniae --silent \
   --load "$S2_SOLDIER_SAVE" --resolution 854x480 --fullscreen --scaling sharp
 ```
 

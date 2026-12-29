@@ -1,7 +1,7 @@
 # M017.5c · Cozy inventory, menu hand and building illustrations
 
 Manual review build, 28 December 2026. Run from the repository root
-with `./target/release/settlers2-rs --visual-profile cozy`. The default
+with `./target/release/coloniae --visual-profile cozy`. The default
 profile remains Gold. See the [original handlers](ARCHAEOLOGY.md#m0175c--stock-order-and-building-illustrations)
 and [presentation changes](DEVIATIONS.md#m0175c--cozy-stock-and-placement).
 
@@ -119,7 +119,7 @@ S2_UI_FRAMES="$frames" cargo test --release --locked --lib visual_sakura_ -- --i
 cargo test --release --locked -- --include-ignored --nocapture
 S2_MARITIME_SAVE="$S2_SIEGE_SAVE" S2_MARITIME_TICKS=100000 cargo run --release --locked --example maritime
 cargo build --release --locked
-./target/release/settlers2-rs --visual-profile cozy --asset-inventory "$frames/cozy.csv"
+./target/release/coloniae --visual-profile cozy --asset-inventory "$frames/cozy.csv"
 ```
 
 Formatting and strict Clippy passed. The standard suite reported 479

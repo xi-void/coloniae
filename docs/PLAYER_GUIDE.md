@@ -1,4 +1,4 @@
-# Player guide
+# Coloniae II player guide
 
 Start with the [Debian build instructions](../README.md#build-on-debian-linux).
 Run the commands below from the repository root. Menu names in German
@@ -16,6 +16,9 @@ follow the German Gold installation.
 
 ## Run with an original installation
 
+Upgrading an existing installation automatically [imports player data](MIGRATION.md).
+Keep the original game folder and any custom pack paths in place.
+
 Supply your own **German Gold Edition V1.51** or **English GOG Gold V1.51**
 installation. Either works independently. The loader checks the length,
 CRC32 and internal markers of the corresponding `S2.EXE`. It reads
@@ -26,10 +29,10 @@ The engine opens these files read-only. No original files are included here.
 
 ```sh
 # English GOG, using the installed folder that contains S2.EXE
-./target/release/settlers2-rs --data "$HOME/Games/settlers2"
+./target/release/coloniae --data "$HOME/Games/settlers2"
 
 # German Gold
-./target/release/settlers2-rs --data "$HOME/Games/siedler2"
+./target/release/coloniae --data "$HOME/Games/siedler2"
 
 # Without --data, the game checks S2_DATA, then the default folders.
 ./target/release/settlers2-rs
@@ -108,9 +111,9 @@ are planned AI improvements. See the [current limits](KNOWN_ISSUES.md#m016--comp
 To open a chapter directly from the repository root, use one of these commands.
 
 ```sh
-./target/release/settlers2-rs --campaign 1
-./target/release/settlers2-rs --campaign continue
-./target/release/settlers2-rs --world-campaign 1
+./target/release/coloniae --campaign 1
+./target/release/coloniae --campaign continue
+./target/release/coloniae --world-campaign 1
 ```
 
 Numbered starts let you try any Roman chapter (1–10) or World map (1–9),
@@ -232,22 +235,22 @@ can require v18. Keep a separate backup before upgrading. Older builds
 cannot open newer formats, and computer players can make different
 decisions after an upgrade.
 
-The save directory is `$XDG_STATE_HOME/settlers2-rs/saves/` or
-`$HOME/.local/state/settlers2-rs/saves/` if the XDG path is unset or
+The save directory is `$XDG_STATE_HOME/coloniae/saves/` or
+`$HOME/.local/state/coloniae/saves/` if the XDG path is unset or
 relative. Keep it outside the game installation. The manual files are
 `slot-1.s2rs` through `slot-10.s2rs`. When replacing a valid manual save,
 the game keeps one recovery copy, for example `slot-1.previous.s2rs`.
 Use `--load` to open a recovery copy. Back up the optional `.s2rs.info`
-file alongside a save to retain the write number and interval. A lone
-`.s2rs` still loads with autosaving off. Use trusted copies with the same
-game data and a compatible engine version.
+and `.s2rs.preview` files alongside a save to retain the write number,
+interval and preview. A lone `.s2rs` still loads with autosaving off. Use
+trusted copies with the same game data and a compatible engine version.
 
 ```sh
 # Open a backup directly. A relative --load path starts at the working directory.
-./target/release/settlers2-rs --load /path/to/backup.s2rs
+./target/release/coloniae --load /path/to/backup.s2rs
 
 # Supply an external or moved map if the saved map name cannot be resolved.
-./target/release/settlers2-rs --load /path/to/backup.s2rs --map /path/to/map.WLD
+./target/release/coloniae --load /path/to/backup.s2rs --map /path/to/map.WLD
 ```
 
 **F1** or **Ctrl+O** can load another installed map, campaign chapter or
@@ -264,7 +267,7 @@ In a campaign or Free Play, connect each building's southeast flag to the road
 network. To practice on open ground with just the HQ, start the sandbox.
 
 ```sh
-./target/release/settlers2-rs --play
+./target/release/coloniae --play
 ```
 
 `--hq` opens the same desktop. Both start a single Roman settlement with
@@ -603,9 +606,9 @@ the pointer. **Page Up** and **Page Down** zoom around the middle of the
 screen. **0** returns to 100%. The interface keeps its own size.
 
 ```sh
-./target/release/settlers2-rs --fullscreen --resolution 854x480 --scaling sharp
-./target/release/settlers2-rs --fullscreen --resolution 960x540 --scaling integer
-./target/release/settlers2-rs --windowed --resolution 640x480 --play
+./target/release/coloniae --fullscreen --resolution 854x480 --scaling sharp
+./target/release/coloniae --fullscreen --resolution 960x540 --scaling integer
+./target/release/coloniae --windowed --resolution 640x480 --play
 ```
 
 Choose **640x480**, **800x600** or **1024x768** for the classic 4:3 view.
@@ -614,7 +617,7 @@ Choose **640x480**, **800x600** or **1024x768** for the classic 4:3 view.
 **1280x720** and **1920x1080** offer wider views. Title, setup, chapter and
 loading artwork retain their original 640 × 480 canvas.
 
-In `~/.config/settlers2-rs/config.toml` (or under `XDG_CONFIG_HOME`),
+In `~/.config/coloniae/config.toml` (or under `XDG_CONFIG_HOME`),
 edit the existing display section. For example, on a 1080p laptop use
 
 ```toml
@@ -677,8 +680,8 @@ and how to use two installations.
 For optional SoundFont playback on Debian, install `libfluidsynth3`.
 The default FM player uses the instruments from your installation.
 
-Edit the audio section in `$XDG_CONFIG_HOME/settlers2-rs/config.toml`
-(default `~/.config/settlers2-rs/config.toml`). Select `opl2` for the
+Edit the audio section in `$XDG_CONFIG_HOME/coloniae/config.toml`
+(default `~/.config/coloniae/config.toml`). Select `opl2` for the
 default Sound Blaster-style playback, `opl3` for stereo FM, `fluidsynth`
 for your own external SF2 or `none` for effects only. For example,
 
@@ -709,8 +712,8 @@ Language** to switch, or **Animated background** to hold the bay still.
 On the main page, **Escape** opens a quit confirmation with Cancel selected.
 
 ```sh
-./target/release/settlers2-rs --visual-profile cozy --resolution 1280x720
-./target/release/settlers2-rs --visual-profile cozy --campaign 1
+./target/release/coloniae --visual-profile cozy --resolution 1280x720
+./target/release/coloniae --visual-profile cozy --campaign 1
 ```
 
 In the [Cozy browsers](M017_7_COZY_BROWSERS.md), choose a campaign

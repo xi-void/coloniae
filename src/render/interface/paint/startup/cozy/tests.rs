@@ -42,6 +42,7 @@ fn cozy_launcher_actions_and_uninterrupted_scene() {
     let mut menu = Startup::localized(&root, Language::En).unwrap();
     menu.set_resolution(3);
     shell.enter(&mut menu, None);
+    assert_eq!(shell.title(&menu), "Coloniae II");
     let at = Duration::from_secs(5);
     let before = shell.draw(&mut menu, at).to_vec();
     shell.key(&mut menu, Key::Enter);
@@ -154,7 +155,7 @@ fn cozy_launcher_actions_and_uninterrupted_scene() {
     let mut de = Startup::localized(&root, Language::De).unwrap();
     de.set_resolution(3);
     shell.localized(&mut de);
-    assert_eq!(shell.title(&de), "Die Siedler II");
+    assert_eq!(shell.title(&de), "Coloniae II");
     shell.key(&mut de, Key::Escape);
     shell.key(&mut de, Key::Escape);
     assert!(shell.items[shell.selected] == Item::Back);

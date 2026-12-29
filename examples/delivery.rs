@@ -1,5 +1,5 @@
 //! A deterministic end-to-end run with the external installation, no display.
-use settlers2_rs::{
+use coloniae::{
     assets::Map,
     logistics::{schedule_delivery, GoldStart, Location, Stock},
     sim::replay::{Outcome, Replay},

@@ -3,7 +3,7 @@
 use super::*;
 use minifb::MouseButton;
 
-use settlers2_rs::{
+use coloniae::{
     assets::VisualProfile,
     render::{CozyMenu, StartAction, Startup},
 };
@@ -22,7 +22,7 @@ pub struct Session {
     pub economy: bool,
     pub map_file: Option<PathBuf>,
     pub stock: Option<Stock>,
-    pub free: Option<settlers2_rs::logistics::campaign::FreeConfig>,
+    pub free: Option<coloniae::logistics::campaign::FreeConfig>,
 }
 
 pub enum Exit {
@@ -40,7 +40,7 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    pub fn check_snapshot(&self, save: &settlers2_rs::sim::replay::save::Save) -> Result<()> {
+    pub fn check_snapshot(&self, save: &coloniae::sim::replay::save::Save) -> Result<()> {
         if let Some(expected) = self.cozy.as_ref().and_then(CozyMenu::expected_snapshot) {
             if files::fingerprint(save)? != expected {
                 return Err("selected save changed while browsing".into());
@@ -54,9 +54,11 @@ impl Launcher {
             let size = Resolution::ALL[self.menu.resolution()];
             // Stay hidden across loading and screen changes. The first
             // launcher sample restores the OS pointer for packs without a hand.
-            video.open(cozy.title(&self.menu), size, false)
+            let title = format!("{}  |  {SUBTITLE}  |  Cozy", cozy.title(&self.menu));
+            video.open(&title, size, false)
         } else {
-            video.open("Settlers2-RS  |  Gold", Resolution::VGA, false)
+            let title = format!("{DISPLAY_NAME}  |  {SUBTITLE}  |  Gold");
+            video.open(&title, Resolution::VGA, false)
         }
     }
     pub fn loading(
@@ -183,7 +185,7 @@ impl Launcher {
                     }
                 }
                 match pixels {
-                    s2_gl_present::Pixels::Rgb(rgb) => screen.present(rgb)?,
+                    coloniae_gl_present::Pixels::Rgb(rgb) => screen.present(rgb)?,
                     frame if !screen.present_layers(frame) => {
                         screen.present(cozy.draw(&mut self.menu, instant))?
                     }
@@ -322,7 +324,7 @@ fn shell(options: &display::Options) -> Option<CozyMenu> {
         .and_then(|dir| Ok(CozyMenu::with_visuals(&dir, &options.visuals)?))
     {
         Ok(mut menu) => {
-            menu.state_directory(missions::state_dir());
+            menu.state_directory(user_data::state_dir());
             menu.roman_completed(missions::roman_completed().unwrap_or_default());
             Some(menu)
         }
@@ -352,7 +354,7 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
         host.menu.configure(audio.display().ui_scale);
         let action = host.next(audio, video)?;
         if action == StartAction::VisualStyle {
-            use settlers2_rs::assets::VisualProfile::*;
+            use coloniae::assets::VisualProfile::*;
             let next = match current {
                 Gold => Cozy,
                 Cozy => Gold,
@@ -484,7 +486,7 @@ fn no_valid_snapshot_cannot_create_a_new_session_by_resume() {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation() {
-    use settlers2_rs::sim::replay::save::Save;
+    use coloniae::sim::replay::save::Save;
     let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
     let rules = WorldRules::load(&root).unwrap();
     let files = Files::new(&root, Path::new(""), false);
@@ -590,7 +592,7 @@ fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation()
 
 /// Nothing here mutates the active desktop, X11, audio, or the save clock.
 pub struct Candidate {
-    pub prepared: settlers2_rs::sim::replay::save::Prepared,
+    pub prepared: coloniae::sim::replay::save::Prepared,
     pub path: PathBuf,
     pub files: Files,
     pub graphics: Graphics,
@@ -604,11 +606,11 @@ impl Candidate {
     pub fn load(
         root: &Path,
         source: &Path,
-        save: settlers2_rs::sim::replay::save::Save,
+        save: coloniae::sim::replay::save::Save,
         override_map: Option<PathBuf>,
-        visuals: &settlers2_rs::assets::Visuals,
-        language: settlers2_rs::assets::Language,
-        (size, scale): (Resolution, settlers2_rs::render::UiScale),
+        visuals: &coloniae::assets::Visuals,
+        language: coloniae::assets::Language,
+        (size, scale): (Resolution, coloniae::render::UiScale),
     ) -> Result<Self> {
         let path = files::resolve(&save, root, override_map)?;
         let spec = save.mission_base(root)?;
@@ -620,7 +622,7 @@ impl Candidate {
         let sprites = FlagSprites::load(root, map.set)?;
         let workers = Workers::load(root, &graphics, &sprites)?;
         let mut desktop = None;
-        let prepared = settlers2_rs::sim::replay::save::Prepared::new(
+        let prepared = coloniae::sim::replay::save::Prepared::new(
             save,
             map,
             graphics.rules(),
@@ -650,7 +652,7 @@ impl Candidate {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
-    use settlers2_rs::sim::replay::save::Save;
+    use coloniae::sim::replay::save::Save;
     let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
     let mut launch = Startup::load(&root).unwrap();
     launch.key(Key::Space);
@@ -697,18 +699,12 @@ fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
             Save::decode(&bytes).unwrap(),
             None,
             &Default::default(),
-            settlers2_rs::assets::Language::En,
-            (size, settlers2_rs::render::UiScale::Large),
+            coloniae::assets::Language::En,
+            (size, coloniae::render::UiScale::Large),
         )
         .unwrap();
-        assert_eq!(
-            session.desktop.language(),
-            settlers2_rs::assets::Language::En
-        );
-        assert_eq!(
-            session.desktop.ui_scale(),
-            settlers2_rs::render::UiScale::Large
-        );
+        assert_eq!(session.desktop.language(), coloniae::assets::Language::En);
+        assert_eq!(session.desktop.ui_scale(), coloniae::render::UiScale::Large);
         let mut live = session.prepared.take().unwrap();
         assert_eq!(live.checkpoint(), run.checkpoint());
         if let Some(bad) = previous.as_deref() {
@@ -719,8 +715,8 @@ fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
                 Save::decode(bad).unwrap(),
                 Some(root.join(path)),
                 &Default::default(),
-                settlers2_rs::assets::Language::De,
-                (size, settlers2_rs::render::UiScale::Auto)
+                coloniae::assets::Language::De,
+                (size, coloniae::render::UiScale::Auto)
             )
             .is_err());
             assert_eq!(before, live.checkpoint());

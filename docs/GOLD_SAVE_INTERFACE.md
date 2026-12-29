@@ -146,7 +146,7 @@ do
 done
 ```
 
-For the window check, launch `target/release/settlers2-rs --play`. Press
+For the window check, launch `target/release/coloniae --play`. Press
 F2, choose 15 minutes, pause and click the tenth row. Check that empty
 load rows do nothing, right-click dismisses and pause is unchanged.
 Resume, change speed, overwrite the tenth row with **0** and **Enter**,

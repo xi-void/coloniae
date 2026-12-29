@@ -208,7 +208,7 @@ in that sample. Under concurrent load the 16× run accrued tick debt.
 
 ```sh
 XMODIFIERS=@im=none S2_PRESENT=gl S2_TIMING=1 LP_NUM_THREADS=2 \
-  target/release/settlers2-rs --silent --resolution 854x480 --windowed
+  target/release/coloniae --silent --resolution 854x480 --windowed
 S2_FRAMES=120 S2_CASES=fresh,medium,pan cargo test --release --locked --lib frame_matrix -- --ignored --nocapture
 XMODIFIERS=@im=none S2_PRESENT=gl S2_GL_VERIFY=1 S2_TIMING=1 LP_NUM_THREADS=2 \
   cargo test --release --locked --lib gl_pixels -- --ignored --nocapture

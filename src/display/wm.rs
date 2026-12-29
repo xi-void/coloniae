@@ -2,9 +2,10 @@ use super::{Result, Window};
 use x11rb::{
     connection::Connection,
     protocol::xproto::{
-        AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask,
+        AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, EventMask, PropMode,
     },
     rust_connection::RustConnection,
+    wrapper::ConnectionExt as _,
 };
 
 pub(super) struct Manager {
@@ -22,6 +23,16 @@ impl Manager {
         let client = u32::try_from(win.get_window_handle() as usize)?;
         let (conn, screen) = x11rb::connect(None)?;
         let root = conn.setup().roots[screen].root;
+        // ICCCM instance and class. Keep the desktop identity stable as
+        // the launcher and individual maps change the window title.
+        conn.change_property8(
+            PropMode::REPLACE,
+            client,
+            AtomEnum::WM_CLASS,
+            AtomEnum::STRING,
+            b"coloniae\0coloniae\0",
+        )?
+        .check()?;
         let intern =
             |name: &[u8]| -> Result<u32> { Ok(conn.intern_atom(false, name)?.reply()?.atom) };
         let atom = intern(b"_NET_WM_STATE_FULLSCREEN")?;

@@ -155,7 +155,7 @@ match is claimed for a Cozy effect.
   at 50,000. Final CRC32 values were `65d8f0a4` on the MISS200 timber
   control, `ebfa3606` on AKARTE07 and `16522e56` on KARTE01.
 * Built the client and capture tool with
-  `cargo build --release --locked --example shoreline --bin settlers2-rs`.
+  `cargo build --release --locked --example shoreline --bin coloniae`.
   Compared seven pairs of Gold images by decoded pixel value. All had
   zero differing pixels. Reviewed seven Cozy pairs, including the
   western edge of Roman IV. The first pass left pale triangles on

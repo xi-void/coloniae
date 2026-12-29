@@ -98,7 +98,18 @@ impl Painter {
             unit(246.),
             Face::Title,
         );
-        ink.rule(center, title + unit(26.), 92, s);
+        if state.page == Page::Main {
+            ink.type_line(
+                &self.text,
+                crate::SUBTITLE,
+                (center, title + unit(27.)),
+                14. * s,
+                unit(199.),
+                Face::Normal,
+            );
+        } else {
+            ink.rule(center, title + unit(26.), 92, s);
+        }
         for (i, (label, mark)) in rows.iter().enumerate() {
             let focus = i == state.selected;
             let y = first + i as i32 * pitch + if focus && state.pressed { unit(1.) } else { 0 };

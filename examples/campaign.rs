@@ -1,5 +1,5 @@
 //! Read-only campaign audit and deterministic headless run.
-use settlers2_rs::{
+use coloniae::{
     assets::{Map, Mission},
     logistics::{campaign::Order, GoldStart, Stock},
     sim::replay::{

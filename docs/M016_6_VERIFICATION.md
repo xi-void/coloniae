@@ -678,7 +678,7 @@ mkdir "$runs/capture"
 S2_ACADEMY_CAPTURE="$runs/capture" cargo test --release --locked --lib academy -- --include-ignored --nocapture
 cargo test --release --locked --lib ai_flag_spacing -- --ignored --nocapture
 cargo test --release --locked --lib adaptive_corridors -- --ignored --nocapture
-target/release/settlers2-rs --load "$runs/capture/training.s2rs" --windowed --resolution 1024x768
+target/release/coloniae --load "$runs/capture/training.s2rs" --windowed --resolution 1024x768
 
 export S2_AI_SEEDS=1234,42,8675309 S2_AI_TICKS=100000 S2_AI_INTERVAL=25000
 run_tournament() {

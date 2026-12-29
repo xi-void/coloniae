@@ -873,7 +873,7 @@ On an isolated 1920×1080 X11 display with an active window manager, point
 slot 6 copy and its matching metadata in the private save directory.
 
 ```sh
-target/release/settlers2-rs --silent --windowed --resolution 1024x768
+target/release/coloniae --silent --windowed --resolution 1024x768
 S2_GL_VERIFY=1 S2_PRESENT=gl S2_TIMING=1 LIBGL_ALWAYS_SOFTWARE=true LP_NUM_THREADS=1 \
   cargo test --release --locked --lib gl_pixels -- --ignored --nocapture
 S2_PAN_SAVE="$S2_WATER_SAVE" S2_BENCH_SIZE=854x480 S2_CASES=campaign-pan \

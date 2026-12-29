@@ -367,8 +367,8 @@ Debian Linux x86_64, Rust 1.100.1, German Gold data, English comparison
 installation and the local SC-55 bank. Test and development profiles used
 no debug symbols and disabled incremental builds. No changes were made
 to Cargo profiles or dependencies. The release executable is local at
-`target/release/settlers2-rs`. For manual testing, start a fresh chapter
-with `./target/release/settlers2-rs --campaign 10` from the project root.
+`target/release/coloniae`. For manual testing, start a fresh chapter
+with `./target/release/coloniae --campaign 10` from the project root.
 The scripted benchmark leaves home passive apart from diary acknowledgments.
 
 * `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`

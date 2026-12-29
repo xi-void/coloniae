@@ -1,7 +1,7 @@
 //! Offline M017.4 authoring tool. Inputs are the two independent transparent
 //! atlases described in the review, never a game archive or reference sheet.
 //! Writes new sheets and a manifest fragment into a fresh directory.
-use settlers2_rs::world::vegetation::{DECOR, TREES};
+use coloniae::world::vegetation::{DECOR, TREES};
 use std::{
     env,
     fs::{self, File},

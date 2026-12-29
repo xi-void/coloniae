@@ -1,8 +1,18 @@
-# Native engine architecture
+# Coloniae II engine architecture
+
+Coloniae II is an independent native Rust strategy game engine compatible
+with The Settlers II Gold Edition. The `coloniae` package builds the engine
+library and Linux executable. The `coloniae-gl-present` workspace member
+handles OpenGL presentation.
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
 ## Interface boundary
+
+The host resolves XDG paths and [imports legacy data](MIGRATION.md) in
+`src/user_data.rs` before reading preferences, campaign progress or slots.
+The host copies files without decoding them. Storage paths, window identity
+and menu branding stay outside the replay, RNG and save format.
 
 [Desktop layout](M015_5_INTERFACE.md) maps host input through the physical
 viewport and then into a shared reference canvas. Terrain picking stays

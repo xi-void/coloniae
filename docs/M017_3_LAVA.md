@@ -126,7 +126,7 @@ done
   fringe, all six zooms and the full 512-frame cycle. Pack tests
   exercise missing bindings, unsupported settings, out-of-range
   colors and exclusion from other terrain sets.
-* Built with `cargo build --release --locked --example shoreline --bin settlers2-rs`
+* Built with `cargo build --release --locked --example shoreline --bin coloniae`
   and `cargo build --release`. Compared eight pairs of Gold images
   by decoded pixel value. Each pair matched. Repeated the basin
   with the pre-lava Cozy pack and obtained the old static pixels.

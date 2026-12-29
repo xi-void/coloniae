@@ -1,4 +1,4 @@
-# Testing Settlers2-RS
+# Testing Coloniae II
 
 [Build on Debian](../README.md#build-on-debian-linux) · [Installation checks](#installation-checks) · [AI](#ai-and-campaigns) · [Graphics](#display-benchmarks) · [Movement](#movement-and-logistics) · [Visual packs](#visual-packs) · [Sources and license](#references-and-licensing)
 
@@ -16,12 +16,14 @@ install the extra tools using `rustup component add rustfmt clippy`.
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+cargo test --locked --test migration
 cargo build --release --locked
 cargo run --release --locked --example baseline
 cargo run --release --locked --example routing
 ```
 
-The final two commands run the headless clock and routing benchmarks.
+The [migration tests](MIGRATION.md#verification) run the binary in disposable
+home directories. The final two commands run the headless clock and routing benchmarks.
 For audio development, install `libfluidsynth-dev` and `libsdl2-dev` and check
 the versions with `pkg-config --modversion fluidsynth sdl2`.
 
@@ -35,7 +37,7 @@ Leave the display benchmark variables unset for a headless run.
 
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
-./target/release/settlers2-rs --inspect 33 38
+./target/release/coloniae --inspect 33 38
 cargo test --release --locked -- --include-ignored --nocapture
 ```
 
@@ -54,8 +56,8 @@ changing your normal slots, campaign progress or preferences.
 ```sh
 (
   scratch=$(mktemp -d) || exit 1
-  export XDG_STATE_HOME="$scratch/state" XDG_CONFIG_HOME="$scratch/config"
-  ./target/release/settlers2-rs --campaign 1 --windowed --resolution 640x480 --silent
+  export XDG_STATE_HOME="$scratch/state" XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
+  ./target/release/coloniae --campaign 1 --windowed --resolution 640x480 --silent
 )
 ```
 
@@ -311,7 +313,7 @@ and differences from Gold. [Widelands](M014_WIDELANDS_COMPARISON.md)
 also informed the movement and scheduling review. Gameplay changes need
 separate evidence and review.
 
-The Settlers2-RS engine, including the OpenGL presentation crate, is licensed
+The Coloniae II engine, including the OpenGL presentation crate, is licensed
 under the [GNU General Public License, version 3 only](../LICENSE)
 (`GPL-3.0-only`). Third-party dependencies retain their own licenses.
 

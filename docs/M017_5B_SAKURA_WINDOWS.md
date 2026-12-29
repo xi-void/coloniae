@@ -1,7 +1,7 @@
 # M017.5b · Sakura in-game windows and cursors
 
 Manual review build, 28 December 2026. Start from the repository root
-with `./target/release/settlers2-rs --visual-profile cozy`. Leave off
+with `./target/release/coloniae --visual-profile cozy`. Leave off
 the option for the installed Gold profile. The launcher, HUD frame,
 cats, toolbar, clock, terrain and world sprites keep their existing art.
 

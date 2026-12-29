@@ -167,7 +167,7 @@ set -eo pipefail
 cargo build --release --locked
 cargo build --release --locked --example vegetation --example visual_matrix
 target/release/examples/visual_matrix "$out/work/review"
-app=target/release/settlers2-rs
+app=target/release/coloniae
 "$app" --visual-profile cozy --asset-inventory "$out/inventory.csv"
 "$app" --visual-profile gold --asset-inventory "$out/gold.csv"
 capture=target/release/examples/vegetation

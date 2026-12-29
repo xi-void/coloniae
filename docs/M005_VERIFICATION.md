@@ -9,7 +9,7 @@ The native release is `target/release/settlers2-rs`, an x86-64 Linux ELF PIE. SH
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
 cargo build --release --locked
-./target/release/settlers2-rs --timber
+./target/release/coloniae --timber
 # Same inputs without a display
 cargo run --release --locked --example timber
 ```

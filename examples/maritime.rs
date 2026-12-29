@@ -1,6 +1,6 @@
 //! Read a private campaign copy and compare continuous play with repeated
 //! checkpoint restores. Never write into a player's save directory.
-use settlers2_rs::{
+use coloniae::{
     assets::Map,
     logistics::{
         campaign::{Order, SHIP_CAPACITY},

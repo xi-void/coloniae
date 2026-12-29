@@ -1,5 +1,5 @@
-use settlers2_rs::roads::{Change, Edit, FlagId, Kind, Load, Network, RoadId};
-use settlers2_rs::world::{Direction, Node};
+use coloniae::roads::{Change, Edit, FlagId, Kind, Load, Network, RoadId};
+use coloniae::world::{Direction, Node};
 
 pub const SEED: u32 = 0x5e771e;
 pub struct Stream(pub u32);

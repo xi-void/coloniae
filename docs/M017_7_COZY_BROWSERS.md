@@ -8,7 +8,7 @@
 export S2_DATA="$HOME/Games/siedler2"
 export S2_DATA_EN="$HOME/Games/settlers2"
 cargo build --release --locked
-./target/release/settlers2-rs --visual-profile cozy --resolution 1280x720
+./target/release/coloniae --visual-profile cozy --resolution 1280x720
 ```
 
 The second installation is optional. It supplies English captions when
@@ -105,7 +105,7 @@ No preview constructs or advances a settlement. Invalid headers are
 skipped. A failed terrain decode disables setup. Starting still checks
 headquarters sites, which can fail even on a readable map.
 
-Favourites live in `$XDG_STATE_HOME/settlers2-rs/cozy-favourites.txt`
+Favourites live in `$XDG_STATE_HOME/coloniae/cozy-favourites.txt`
 or below `~/.local/state` by default. This is a bounded 1 MiB UTF-8 list
 of installation-relative paths, one per line. A private temporary file
 and rename commit the selection outside the installation. Filters and

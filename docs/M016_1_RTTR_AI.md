@@ -31,7 +31,7 @@ class, notifications, jobs, command execution, engine services and test
 fixtures. I did not run RTTR matches or time the C++ implementation.
 Costs below count operations or bound work from the source. Predicted
 failure modes and proposed experiments are identified separately.
-German Gold and agreed native changes determine the rules in settlers2-rs.
+German Gold and agreed native changes determine the rules in Coloniae II.
 
 ## Controllers, difficulty and scheduling
 
@@ -387,7 +387,7 @@ existing stock.
 against a shared total. Rebuilding the grouping per good can cost
 quadratic reachability checks for separated stores. Choosing one
 warehouse by distance can hide a reachable alternative across a ridge.
-For settlers2-rs, reuse the existing freight component lookup as a
+For Coloniae II, reuse the existing freight component lookup as a
 filter, then validate actual cost, ownership, gates, reservations and
 capacity. Measure delivery latency and sustained flow per staffed
 segment alongside construction and labor costs.

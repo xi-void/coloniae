@@ -551,7 +551,7 @@ S2_AI_SEEDS=1234,42,8675309 S2_AI_CASES=ffa,teams S2_AI_RESUME="$runs/before" \
   (Linux x86_64, SHA-256
   `6e0733036db1d37b409c14ab2cff8e3ded1519ba7f3862049949adeb2be1e351`).
   In a disposable XDG state directory under Xvfb, ran
-  `target/release/settlers2-rs --campaign 10 --windowed --resolution 640x480 --silent`.
+  `target/release/coloniae --campaign 10 --windowed --resolution 640x480 --silent`.
   Dismissed the introduction, saved slot 1 at tick 75, restored it at
   tick 75, saved slot 2 at tick 122 and exited at tick 154. The original
   German save directory and native save files retained their checksums.

@@ -1,5 +1,5 @@
 //! Smallest repeatable headless workload. No actors or routing yet.
-use settlers2_rs::sim::Simulation;
+use coloniae::sim::Simulation;
 use std::hint::black_box;
 use std::time::Instant;
 

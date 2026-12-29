@@ -1,5 +1,7 @@
 [package]
-name = "settlers2-rs"
+name = "coloniae"
+description = "Coloniae II is an independent native Rust strategy game engine compatible with The Settlers II Gold Edition."
+repository = "https://github.com/xi-void/coloniae"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
@@ -9,7 +11,7 @@ publish = false
 members = ["host/gl"]
 
 [dependencies]
-s2-gl-present = { path = "host/gl" }
+coloniae-gl-present = { path = "host/gl" }
 minifb = { version = "0.28", default-features = false, features = ["x11"] }
 x11rb = { version = "0.13.2", default-features = false, features = ["shm"] }
 rustix = { version = "1", features = ["fs"] }

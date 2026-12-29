@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 
-//! Deterministic engine state and read-only Gold Edition data adapters.
+//! Coloniae II is an independent native Rust strategy game engine compatible
+//! with The Settlers II Gold Edition.
+
+pub const DISPLAY_NAME: &str = "Coloniae II";
+pub const SUBTITLE: &str = "Vexilla · Viae · Vici";
+
 pub mod assets;
 pub mod logistics;
 pub mod render;

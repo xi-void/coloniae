@@ -1,6 +1,7 @@
 # Rust build output. Commit Cargo.lock for the application.
 target/
 **/*.rs.bk
+/coloniae
 /settlers2-rs
 /build/
 /dist/

@@ -97,7 +97,7 @@ S2_UI_FRAMES="$frames" cargo test --release --locked --lib -- --ignored --nocapt
 cargo test --release --locked --lib -- --include-ignored --nocapture --test-threads=2
 cargo test --locked --test installation -- --ignored --test-threads=2 gold_dos_window_crops_match_native_rgb gold_save_and_load_frames_match_german_dos_at_native_pixel_scale gold_options_audio_panels_documents_and_host_events gold_distribution_tabs_buttons_and_non_interactive_bars all_game_desktops_keep_ui_controls_centered_and_accessible live_frames_match_fresh_worlds_and_sample_the_hand_without_moving_the_selection
 cargo build --release --locked
-app=target/release/settlers2-rs
+app=target/release/coloniae
 "$app" --asset-inventory "$frames/gold.csv"
 "$app" --visual-profile cozy --asset-inventory "$frames/cozy.csv"
 "$app" --visual-profile cozy --windowed --resolution 854x480 --silent

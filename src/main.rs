@@ -3,17 +3,19 @@
 #![deny(unsafe_code, unsafe_op_in_unsafe_fn)]
 mod audio;
 use audio::Audio;
-use settlers2_rs::render::{Coverage, HostRequest};
+use coloniae::render::{Coverage, HostRequest};
 mod construction;
 mod files;
 mod missions;
-use files::{Files, ResultAction};
-use settlers2_rs::render::{FileAction, FileMode, AUTO_SLOT};
-use settlers2_rs::sim::replay::save::Scenario;
-use settlers2_rs::{
+mod user_data;
+use coloniae::render::{FileAction, FileMode, AUTO_SLOT};
+use coloniae::sim::replay::save::Scenario;
+use coloniae::{
     assets::Mission,
     logistics::campaign::{Order, ResultState},
 };
+use coloniae::{DISPLAY_NAME, SUBTITLE};
+use files::{Files, ResultAction};
 mod display;
 #[path = "display/pump.rs"]
 mod pump;
@@ -21,18 +23,18 @@ use pump::pump_until;
 mod pointer;
 use display::Video;
 mod startup;
-use minifb::{InputCallback, Key};
-use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
-use settlers2_rs::logistics::{
+use coloniae::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
+use coloniae::logistics::{
     schedule_delivery, schedule_economy, schedule_timber, GoldStart, Stock, ECONOMY_MAP,
 };
-use settlers2_rs::render::{Camera, Interface, Renderer, Resolution};
-use settlers2_rs::roads::Edit;
-use settlers2_rs::sim::{
+use coloniae::render::{Camera, Interface, Renderer, Resolution};
+use coloniae::roads::Edit;
+use coloniae::sim::{
     replay::{Command, Replay},
     Pacer, TICK,
 };
-use settlers2_rs::world::{Direction, Layer, Node, Queries, WorldRules};
+use coloniae::world::{Direction, Layer, Node, Queries, WorldRules};
+use minifb::{InputCallback, Key};
 use startup::{Exit, Launcher, Session};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -215,7 +217,7 @@ fn cancelling_a_paused_draft_requires_explicit_resume() {
 
 fn main() -> std::process::ExitCode {
     if let Err(e) = run() {
-        eprintln!("settlers2-rs: {e}");
+        eprintln!("coloniae: {e}");
         return std::process::ExitCode::FAILURE;
     }
     std::process::ExitCode::SUCCESS
@@ -321,7 +323,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut silent = false;
     let mut display = display::Options::default();
     let mut inventory: Option<PathBuf> = None;
-    let mut profile = settlers2_rs::assets::VisualProfile::default();
+    let mut profile = coloniae::assets::VisualProfile::default();
     let mut roads = false;
     let mut hq = false;
     let mut demo = false;
@@ -389,9 +391,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let world = opt == "--world-campaign";
                 let value = args.next().ok_or("supply a chapter number or continue")?;
                 let id = if value == "continue" {
-                    missions::latest(world)?
+                    None
                 } else {
-                    value.to_str().ok_or("invalid chapter")?.parse()?
+                    Some(value.to_str().ok_or("invalid chapter")?.parse()?)
                 };
                 chapter = Some((world, id));
             }
@@ -421,12 +423,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     y: coordinate()?,
                 });
             }
+            Some("--version" | "-V") => {
+                println!(
+                    "coloniae {} ({DISPLAY_NAME} — {SUBTITLE})",
+                    env!("CARGO_PKG_VERSION")
+                );
+                return Ok(());
+            }
             Some("--help" | "-h") => {
-                println!("settlers2-rs [--visual-profile gold|cozy] [--visual-pack DIR] [--asset-coverage | --asset-filter CATEGORY] [--asset-inventory CSV | --asset-report CSV] [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
+                println!("{DISPLAY_NAME} — {SUBTITLE}\n\ncoloniae [--visual-profile gold|cozy] [--visual-pack DIR] [--asset-coverage | --asset-filter CATEGORY] [--asset-inventory CSV | --asset-report CSV] [--data DIR] [--map FILE] [--viewer | --inspect X Y | --roads | --load FILE | --play | --hq | --delivery | --timber | --economy]\n\
                 With no mode, open the selected launcher (Gold by default). --viewer or a map alone opens the terrain viewer.\n\
                 --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
                 --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720|1920x1080 sets the game framebuffer.\n\
-                DIR defaults to S2_DATA, ~/Games/siedler2 or ~/Games/settlers2. FILE is absolute or relative to DIR.\n\
+                --version prints the engine version. DIR defaults to S2_DATA, ~/Games/siedler2 or ~/Games/settlers2.\n\
+                Relative --map paths start in DIR. Relative --load paths to .s2rs saves start in the working directory.\n\
                 --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. Wheel or Page Up/Down zooms, 0 resets. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
                 Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for Shift+F8 ships, harbor for Shift+F9 expedition, destination for Shift+F10 sail, Shift+F11 found after landfall.\n\
                 --asset-inventory writes known resources across texture sets and exits. --asset-report records encounters in the first session and enables coverage. Both need a new CSV path.\n\
@@ -501,6 +511,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if inspect.is_some() && (display.asset_report.is_some() || display.coverage != Coverage::Off) {
         return Err("--inspect does not render a session for asset coverage".into());
     }
+    // Even an explicit pack path or a direct "continue" can depend on
+    // migrated files. Help and standalone asset inventories stay read-only.
+    if inventory.is_none() {
+        user_data::migrate(&root)?;
+    }
     display.select(profile)?;
     if let Some(path) = inventory {
         let mut csv = Vec::new();
@@ -513,6 +528,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if display.asset_report.is_some() && display.coverage == Coverage::Off {
         display.coverage = Coverage::All;
     }
+    let chapter = match chapter {
+        Some((world, None)) => Some((world, missions::latest(world)?)),
+        Some((world, Some(id))) => Some((world, id)),
+        None => None,
+    };
     if modes == 0 && map_file.is_none() {
         let mut audio = Audio::new(&root, silent);
         let mut video = Video::new(audio.display(), display);
@@ -704,7 +724,7 @@ fn session(
         schedule_economy(&mut replay)?;
         // Apply the planned layout before host input can share the first tick.
         for edit in replay.step() {
-            use settlers2_rs::sim::replay::Outcome;
+            use coloniae::sim::replay::Outcome;
             if !matches!(
                 edit.outcome,
                 Outcome::Build(Ok(_)) | Outcome::Found(Ok(_)) | Outcome::Adjusted(Some(_))
@@ -724,7 +744,7 @@ fn session(
         .into_owned();
     let mut replacement;
     let mut title = format!(
-        "Settlers2-RS  |  Native  |  {name}  |  {} x {}",
+        "{DISPLAY_NAME}  |  {SUBTITLE}  |  Native  |  {name}  |  {} x {}",
         world.width(),
         world.height()
     );
@@ -1008,7 +1028,7 @@ fn session(
         if !paused && !lost && (!diary || dismiss_pending) {
             pump_until(&mut pacer, || {
                 if dismiss_pending {
-                    let stamp = settlers2_rs::sim::replay::Stamp {
+                    let stamp = coloniae::sim::replay::Stamp {
                         tick: replay.simulation().ticks() + 1,
                         sequence: u32::MAX,
                     };
@@ -1053,7 +1073,7 @@ fn session(
                 if interactive {
                     let tick = replay.simulation().ticks();
                     if let Some(order) = files.reminder(tick) {
-                        let stamp = settlers2_rs::sim::replay::Stamp {
+                        let stamp = coloniae::sim::replay::Stamp {
                             tick: tick + 1,
                             sequence: u32::MAX - 1,
                         };
@@ -1250,7 +1270,7 @@ fn session(
                                     .to_string_lossy()
                                     .into_owned();
                                 title = format!(
-                                    "Settlers2-RS  |  Native  |  {name}  |  {} x {}",
+                                    "{DISPLAY_NAME}  |  {SUBTITLE}  |  Native  |  {name}  |  {} x {}",
                                     world.width(),
                                     world.height()
                                 );
@@ -1441,8 +1461,8 @@ fn session(
                     || l.buildings().any(|b| {
                         !matches!(
                             b.kind,
-                            settlers2_rs::logistics::BuildingKind::Woodcutter
-                                | settlers2_rs::logistics::BuildingKind::Sawmill
+                            coloniae::logistics::BuildingKind::Woodcutter
+                                | coloniae::logistics::BuildingKind::Sawmill
                         )
                     })
                 {
@@ -1547,7 +1567,7 @@ fn session(
 
 fn inspect_node(
     path: &std::path::Path,
-    world: &settlers2_rs::world::World,
+    world: &coloniae::world::World,
     rules: &WorldRules,
     node: Node,
 ) {
@@ -1708,7 +1728,7 @@ fn slow_redraw_drains_multiple_batches_and_reports_lag() {
 #[test]
 #[ignore = "requires German Gold or English GOG game files"]
 fn all_playback_rates_and_reload_pairs_match_the_same_tick() {
-    use settlers2_rs::sim::replay::{save::Save, Stamp};
+    use coloniae::sim::replay::{save::Save, Stamp};
     let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
     let mut map = Map::load(&root.join(economy_path(&root))).unwrap();
     let stock = GoldStart::load(&root, Stock::Normal).unwrap();
@@ -1769,7 +1789,7 @@ fn all_playback_rates_and_reload_pairs_match_the_same_tick() {
 
 #[test]
 fn diary_pause_returns_unrun_steps_and_fraction_to_the_host() {
-    use settlers2_rs::sim::TICK;
+    use coloniae::sim::TICK;
     let mut clock = Pacer::default();
     clock.accrue(TICK * 9 + TICK / 2);
     let mut done = 0;

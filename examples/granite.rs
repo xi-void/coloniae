@@ -1,5 +1,5 @@
 //! Private granite comparisons. Write captures outside the checkout.
-use settlers2_rs::{
+use coloniae::{
     assets::{FlagSprites, Graphics, Map, Mission, VisualProfile, Visuals, Workers},
     logistics::{campaign::Order, GoldStart, Stock},
     render::{Camera, Coverage, Renderer, Resolution, Zoom},
@@ -98,7 +98,7 @@ const HQ: Node = Node { x: 16, y: 16 };
 const ROCK: Node = Node { x: 21, y: 14 };
 
 fn quarry<'a>(map: &'a mut Map, gfx: &'a Graphics, stock: GoldStart) -> Replay<'a> {
-    use settlers2_rs::{logistics::BuildingKind, roads::Edit, world::Direction::*};
+    use coloniae::{logistics::BuildingKind, roads::Edit, world::Direction::*};
     let mut run = Replay::with_hq(&mut map.world, gfx.rules(), HQ, stock, 1234).unwrap();
     let mut tick = 1;
     let mut order = |command| {
@@ -129,7 +129,7 @@ fn quarry<'a>(map: &'a mut Map, gfx: &'a Graphics, stock: GoldStart) -> Replay<'
 // Probe actual production, then replay for the camera. No scripted removal,
 // changes to the worker or extra stone in the starting inventory.
 fn record(root: &Path, gfx: &Graphics, family: u16) {
-    use settlers2_rs::{
+    use coloniae::{
         logistics::Material,
         sim::replay::{
             save::{Save, Scenario},

@@ -19,7 +19,7 @@ SDL2_ttf and GLEW required by the default build are missing
 (`CMakeLists.txt:125–133`). I did not run a Widelands settlement.
 Claims about latency or the size of its working set would need runtime
 measurement. The physical numbers in the [benchmark](M015_6_RENDERING_BENCHMARKS.csv)
-are from settlers2-rs only.
+are from Coloniae II only.
 
 ## From input to a field
 
@@ -163,7 +163,7 @@ zoom or predict 60 Hz behavior on the X270.
 
 ## Engineering decisions
 
-**Inferences for settlers2-rs** are separated from the source findings.
+**Inferences for Coloniae II** are separated from the source findings.
 The native engine already samples directly into the target raster.
 At Full HD a hypothetical 7680 × 4320 byte image alone would occupy
 33,177,600 bytes. Here all four indexed layers and the RGB fallback

@@ -1,8 +1,8 @@
 //! Headless M002 workload. One site query, one road step and one
 //! instrumented gameplay draw per tick. No acting settlers or routing.
-use settlers2_rs::assets::Map;
-use settlers2_rs::sim::replay::{Command, Replay, Stamp};
-use settlers2_rs::world::{Direction, Node, Queries, Road, WorldRules};
+use coloniae::assets::Map;
+use coloniae::sim::replay::{Command, Replay, Stamp};
+use coloniae::world::{Direction, Node, Queries, Road, WorldRules};
 use std::hint::black_box;
 use std::time::Instant;
 

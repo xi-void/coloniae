@@ -17,8 +17,8 @@ Rebuilding in a different
 directory or with a different compiler can change that value.
 
 ```sh
-target/release/settlers2-rs --data "$HOME/Games/settlers2" --windowed --resolution 854x480
-target/release/settlers2-rs --data "$HOME/Games/siedler2" --fullscreen --resolution 1920x1080
+target/release/coloniae --data "$HOME/Games/settlers2" --windowed --resolution 854x480
+target/release/coloniae --data "$HOME/Games/siedler2" --fullscreen --resolution 1920x1080
 ```
 
 ## Reproducing the checks
@@ -57,7 +57,7 @@ cargo test --locked --test installation -- --ignored --test-threads=1 \
 cargo test --release --locked --lib -- --ignored installed_interface_matrix installed_menu_roman_keyboard \
   settings_fit_each installed_soldier_uniforms installed_hull_script installed_catapult_has \
   installed_swatches installed_road_markers military_row_uses first_chapter_stock
-cargo test --release --locked --bin settlers2-rs -- --ignored audio::mixer::installed_ \
+cargo test --release --locked --bin coloniae -- --ignored audio::mixer::installed_ \
   all_playback_rates playback_changes_keep manual_slots_and_repeating
 cargo build --release --locked
 ```

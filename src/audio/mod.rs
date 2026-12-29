@@ -10,15 +10,15 @@ mod opl;
 #[allow(unsafe_code)]
 mod output;
 mod xmi;
-use config::Config;
-use mixer::Mixer;
-use output::Device;
-use settlers2_rs::{
+use coloniae::{
     assets::{Language, VisualProfile},
     render::AudioSettings,
     sim::replay::Replay,
     world::Node,
 };
+use config::Config;
+use mixer::Mixer;
+use output::Device;
 use std::{
     fs::File,
     io::{self, Read},
@@ -109,13 +109,13 @@ impl Audio {
         self.config.display.language = Some(language);
         self.save();
     }
-    pub fn set_camera_zoom(&mut self, zoom: settlers2_rs::render::Zoom) {
+    pub fn set_camera_zoom(&mut self, zoom: coloniae::render::Zoom) {
         if self.config.display.camera_zoom != zoom {
             self.config.display.camera_zoom = zoom;
             self.save();
         }
     }
-    pub fn set_ui_scale(&mut self, scale: settlers2_rs::render::UiScale) {
+    pub fn set_ui_scale(&mut self, scale: coloniae::render::UiScale) {
         // An unset language follows the installation used at next startup.
         self.config.display.ui_scale = scale;
         self.save();

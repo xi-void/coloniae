@@ -1,9 +1,9 @@
 //! Separate map loading and window presentation from CPU drawing measurements.
-use settlers2_rs::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
-use settlers2_rs::logistics::{GoldStart, Stock};
-use settlers2_rs::render::{Camera, Interface, Renderer, Resolution};
-use settlers2_rs::sim::replay::Replay;
-use settlers2_rs::world::{Ground, Node, World, WorldRules};
+use coloniae::assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers};
+use coloniae::logistics::{GoldStart, Stock};
+use coloniae::render::{Camera, Interface, Renderer, Resolution};
+use coloniae::sim::replay::Replay;
+use coloniae::world::{Ground, Node, World, WorldRules};
 use std::hint::black_box;
 use std::time::Instant;
 

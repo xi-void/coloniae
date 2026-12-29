@@ -1,5 +1,5 @@
 //! Reproducible, unpaced Cozy menu measurements. No X11 or save directory.
-use settlers2_rs::{
+use coloniae::{
     assets::Language,
     render::{CozyMenu, Resolution, Startup},
 };

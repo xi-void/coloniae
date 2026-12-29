@@ -1,5 +1,5 @@
 //! Private review frames from the live renderer. Pipe PPM to a viewer or ffmpeg.
-use settlers2_rs::{
+use coloniae::{
     assets::{
         FlagSprites, Graphics, InterfaceArt, Language, Map, Mission, VisualProfile, Visuals,
         Workers,

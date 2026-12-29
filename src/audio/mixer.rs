@@ -30,7 +30,7 @@ struct Effects {
 }
 impl Effects {
     fn load(root: &Path) -> io::Result<Self> {
-        let exe = settlers2_rs::assets::effect_metadata(root)?;
+        let exe = coloniae::assets::effect_metadata(root)?;
         let b = read(&root.join("DATA/SOUNDDAT/SOUND.LST"), 4 << 20)?;
         let bad = || io::Error::other("invalid Gold sound archive or effect metadata");
         let mut tail = b

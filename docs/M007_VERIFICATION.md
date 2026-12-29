@@ -18,7 +18,7 @@ cargo test --release --locked -- --include-ignored --nocapture
 cargo test --release --all-targets --locked -- --include-ignored --nocapture
 cargo run --release --locked --example economy
 S2_LARGE_SOAK=1 cargo test --release --locked --lib linked_mills -- --ignored --nocapture
-./target/release/settlers2-rs --economy
+./target/release/coloniae --economy
 ```
 
 - Formatting, Clippy and the release build passed. Default tests passed 86

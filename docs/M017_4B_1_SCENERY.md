@@ -110,7 +110,7 @@ target/release/examples/visual_matrix "$out/matrix"
 cargo build --release
 for profile in gold cozy
 do
-    target/release/settlers2-rs --visual-profile "$profile" --asset-inventory "$out/$profile.csv"
+    target/release/coloniae --visual-profile "$profile" --asset-inventory "$out/$profile.csv"
 done
 ```
 
@@ -179,7 +179,7 @@ landing decoration through another 512 ticks after the impact restore.
 
 **Player workflow.** On isolated X11 with private host settings and
 save slots, the release test build ran with
-`target/release/settlers2-rs --data "$S2_DATA" --windowed --resolution 640x480 --silent`.
+`target/release/coloniae --data "$S2_DATA" --windowed --resolution 640x480 --silent`.
 The client opened in Original. I selected Cozy through Optionen and
 inspected Roman I at 100% and 200%. On the beach the Scenery filter
 reported four independent entries, zero Gold, temporary or missing.

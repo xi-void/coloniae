@@ -1,7 +1,7 @@
 //! Fixed input timing and visual comparisons, independent of X11 pacing.
 //! Optional S2_DISPATCH_SAVE selects the three Roman II conquest ticks.
 //! S2_COMPARE_REDRAWS pairs the live and forced redraw paths on a held tick.
-use settlers2_rs::{
+use coloniae::{
     assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers},
     logistics::{campaign::Order, schedule_economy, GoldStart, Stock, ECONOMY_MAP},
     render::{Camera, Interface, Renderer, Resolution},

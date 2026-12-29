@@ -1,5 +1,5 @@
 //! Simulated display schedules. No sleeps, window or display throughput claims.
-use settlers2_rs::{
+use coloniae::{
     assets::{FlagSprites, Graphics, InterfaceArt, Map, Workers},
     logistics::{schedule_delivery, Duty, GoldStart, Stock},
     render::{Camera, Interface, Renderer, Resolution},

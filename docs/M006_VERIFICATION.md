@@ -15,7 +15,7 @@ PIE. Its SHA-256 for this build is
 
 ```sh
 export S2_DATA="$HOME/Games/siedler2"
-./target/release/settlers2-rs --play
+./target/release/coloniae --play
 ```
 
 Open the HQ and switch stock pages with the book. Close with the upper-left

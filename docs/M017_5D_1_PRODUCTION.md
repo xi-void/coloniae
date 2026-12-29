@@ -47,7 +47,7 @@ S2_UI_FRAMES="$frames" cargo test --release --locked --lib visual_sakura_product
 cargo test --release --locked --lib visual_coverage_filters -- --ignored --nocapture
 cargo test --release --locked -- --include-ignored --nocapture --test-threads=2
 cargo build --release --locked
-app=target/release/settlers2-rs
+app=target/release/coloniae
 "$app" --asset-inventory "$frames/gold.csv"
 "$app" --visual-profile cozy --asset-inventory "$frames/cozy.csv"
 "$app" --visual-profile cozy --windowed --resolution 640x480 --silent

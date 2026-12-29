@@ -23,8 +23,8 @@ controls. Save and return to the launcher or relaunch to switch a game.
 From the project directory these commands work without changing a config.
 
 ```sh
-./target/release/settlers2-rs --visual-profile cozy --campaign 1 --windowed --resolution 854x480
-./target/release/settlers2-rs --visual-profile gold --campaign 1 --windowed --resolution 854x480
+./target/release/coloniae --visual-profile cozy --campaign 1 --windowed --resolution 854x480
+./target/release/coloniae --visual-profile gold --campaign 1 --windowed --resolution 854x480
 ```
 
 A fresh process defaults to Gold even with a pack present. The normal
@@ -35,7 +35,7 @@ directory or private art, pass the directory that **contains** the manifest.
 ```sh
 work=$(mktemp -d)
 cp -R visuals/cozy "$work/art"
-./target/release/settlers2-rs --visual-profile cozy --visual-pack "$work/art" --campaign 1
+./target/release/coloniae --visual-profile cozy --visual-pack "$work/art" --campaign 1
 ```
 
 Open a PNG in a pixel editor, save over the working copy and run the same
@@ -85,7 +85,7 @@ a new game to use the command-line selection again. No preference or
 save field stores these controls.
 
 ```sh
-app=target/release/settlers2-rs
+app=target/release/coloniae
 "$app" --visual-profile cozy --campaign 1 --asset-coverage
 "$app" --visual-profile cozy --campaign 1 --asset-filter terrain
 out=$(mktemp -d)

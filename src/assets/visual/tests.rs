@@ -291,7 +291,7 @@ fn full_color_alpha_mask_and_density() {
 
 #[test]
 fn reject_invalid_and_escaping_packs() {
-    let dir = std::env::temp_dir().join(format!("s2-visual-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("coloniae-visual-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let mut png = Vec::new();
     {
@@ -556,7 +556,7 @@ fn downsampling_tints_only_the_marked_source_pixels() {
 
 #[test]
 fn raw_materials_are_independent_within_their_biome() {
-    let dir = std::env::temp_dir().join(format!("s2-materials-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("coloniae-materials-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let mut def = String::from("schema=1\nid='cozy'\n");
     let load = |s: &str| {

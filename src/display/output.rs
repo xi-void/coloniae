@@ -59,7 +59,7 @@ impl FrameClock {
 }
 
 pub(super) struct Output {
-    pub(super) gpu: Option<s2_gl_present::Presenter>,
+    pub(super) gpu: Option<coloniae_gl_present::Presenter>,
     shared: Option<Shared>,
     clock: FrameClock,
 }
@@ -125,14 +125,14 @@ impl Output {
         }
     }
 
-    fn opengl(window: &Window, explicit: bool) -> Result<s2_gl_present::Presenter> {
+    fn opengl(window: &Window, explicit: bool) -> Result<coloniae_gl_present::Presenter> {
         let client = u32::try_from(window.get_window_handle() as usize)?;
         let (conn, _) = x11rb::connect(None)?;
         if !explicit && !conn.query_extension(b"DRI3")?.reply()?.present {
             return Err("server lacks DRI3".into());
         }
         let visual = conn.get_window_attributes(client)?.reply()?.visual;
-        let gl = s2_gl_present::Presenter::new(client, visual)?;
+        let gl = coloniae_gl_present::Presenter::new(client, visual)?;
         let driver = gl.renderer().to_ascii_lowercase();
         if !explicit
             && ["llvmpipe", "softpipe", "swrast", "software rasterizer"]
@@ -149,7 +149,7 @@ impl Output {
         &mut self,
         window: &mut Window,
         view: Viewport,
-        frame: s2_gl_present::Pixels<'_>,
+        frame: coloniae_gl_present::Pixels<'_>,
     ) -> bool {
         let Some(gl) = &mut self.gpu else {
             return false;
@@ -305,7 +305,7 @@ impl Shared {
             .is_none_or(|(_, _, capacity)| *capacity < size);
         if allocate {
             let segment = self.conn.generate_id()?;
-            let file = File::from(memfd_create("settlers2-frame", MemfdFlags::CLOEXEC)?);
+            let file = File::from(memfd_create("coloniae-frame", MemfdFlags::CLOEXEC)?);
             file.set_len(size as u64)?;
             self.conn
                 .shm_attach_fd(segment, file.try_clone()?, true)?

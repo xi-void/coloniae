@@ -2,7 +2,7 @@
 use super::{read, AudioSettings};
 use serde::{Deserialize, Serialize};
 use std::{
-    env, fs,
+    fs,
     io::{self, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
@@ -68,14 +68,7 @@ impl Preferences {
     }
 }
 pub(super) fn path() -> Option<PathBuf> {
-    let absolute = |key| {
-        env::var_os(key)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-    };
-    absolute("XDG_CONFIG_HOME")
-        .or_else(|| absolute("HOME").map(|h| h.join(".config")))
-        .map(|dir| dir.join("settlers2-rs/config.toml"))
+    crate::user_data::config_dir().map(|dir| dir.join("config.toml"))
 }
 impl Config {
     pub fn load(file: &Path) -> io::Result<Self> {
@@ -103,7 +96,7 @@ impl Config {
     }
     pub fn write(&self, file: &Path, installation: &Path) -> io::Result<()> {
         let dir =
-            settlers2_rs::sim::replay::save::state_directory(file.parent().unwrap(), installation)?;
+            coloniae::sim::replay::save::state_directory(file.parent().unwrap(), installation)?;
         let text = toml::to_string(self).map_err(io::Error::other)?;
         let tmp = dir.join(format!(".config-{}.tmp", std::process::id()));
         let mut f = fs::OpenOptions::new()

@@ -1,7 +1,7 @@
 //! A bounded, disposable RGB sidecar. A bad picture cannot invalidate a slot.
 //! S2T1 is always 640 x 360, with a snapshot fingerprint and a trailing CRC.
 use super::*;
-use settlers2_rs::{
+use coloniae::{
     assets::{FlagSprites, Graphics, Workers},
     render::{Camera, CozySave, Renderer, Resolution},
 };
@@ -131,7 +131,7 @@ mod tests {
     use super::*;
     #[test]
     fn pictures_are_optional_bounded_and_bound_to_one_save() {
-        let folder = env::temp_dir().join(format!("settlers-picture-{}", std::process::id()));
+        let folder = env::temp_dir().join(format!("coloniae-picture-{}", std::process::id()));
         fs::create_dir(&folder).unwrap();
         let slot = folder.join("slot-1.s2rs");
         fs::write(&slot, b"original").unwrap();
