@@ -13,13 +13,23 @@ XWayland without DOSBox or Wine.
 - <a name="campaign-play"></a>Explore [ten Roman missions and nine World Campaign maps](docs/PLAYER_GUIDE.md#campaign-play).
   The Roman campaign includes [expeditions and sea trade](docs/PLAYER_GUIDE.md#ships-and-trade-routes).
   Full playthroughs of both campaigns still need verification.
+- **Revisit a [legacy fan campaign](docs/PLAYER_GUIDE.md#legacy-fan-campaigns).**
+  The engine reads Gold `.WLD` maps and runs `.RTX` scripts natively.
+  A scout exploring a pass can trigger a diary entry. A geologist finding
+  iron can unlock buildings. Each mission must replace one of the ten
+  Roman chapters and use supported script commands.
 - Set up a [Free Play](docs/PLAYER_GUIDE.md#starting-a-game) match against
   computer opponents. They expand, repair roads, prospect for minerals,
-  recruit soldiers and attack. [Their economies can stall](docs/KNOWN_ISSUES.md#m016--computer-economies-and-combat),
+  recruit and train soldiers, reinforce posts and attack.
+  [Their economies can stall](docs/KNOWN_ISSUES.md#m016--computer-economies-and-combat),
   and coordinated sieges and overseas expansion by the AI are still planned.
+- **Train generals behind the lines.** All four nations can build the
+  [Militärakademie (Military Academy)](docs/PLAYER_GUIDE.md#military-academy)
+  once the mint and fortress are unlocked. This addition to Gold holds
+  twelve soldiers and six coins. Each coin promotes up to four soldiers,
+  one per rank. Generals walk back to a warehouse.
 - [Capture enemy posts](docs/PLAYER_GUIDE.md#soldiers-and-combat) and send
-  reinforcements during a battle. Every nation can train soldiers at the
-  [Military Academy](docs/PLAYER_GUIDE.md#military-academy), an addition to Gold.
+  reinforcements during a battle.
 
 ## Build on Debian Linux
 

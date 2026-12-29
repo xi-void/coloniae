@@ -855,10 +855,15 @@ large civilian producer with a target of zero to twelve soldiers and
 up to four individual advances per coin. Its addition to
 normal play is explicitly authorized for all human and computer players.
 Charge four boards and five stones, the watchtower stone bill with a large
-military building's board bill. Accept two coins. Request a warehouse
-delivery only when no coin is inbound. Direct mint output can fill
-another free slot. Require both fortress and mint permission in classic scripts.
-Use the supplied Roman gateway for all nations until separate art exists.
+military building's board bill. Accept six coins including reservations.
+Waiting for every delivery before ordering again left the Academy with
+at most two coins on the six-step Gold test road. Allow one warehouse
+order per coin pulse even with deliveries underway. Direct mint output
+can fill another free slot. This can commit more warehouse stock to
+training. Garrison orders retain their single-delivery rule.
+Require both fortress and mint permission in classic scripts.
+Use the supplied Roman gateway and its own [stop sign position](ARCHAEOLOGY.md#academy-coin-stock-and-stop-sign)
+for all nations until separate art exists.
 It adds no post, sight, claim or exclusion ring. A dedicated class can
 outperform a neglected garrison. Actual warehouse stock, travel and
 training time still limit graduates. Computer planning may change later

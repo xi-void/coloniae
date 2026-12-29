@@ -28,12 +28,121 @@ fn reconcile(run: &Replay, soldiers: u32, coins: u64) {
         let (here, coming) = l.trainees(b.flag);
         assert!(here.iter().chain(&coming).sum::<u8>() <= l.academy_target(b.flag));
         assert_eq!(here.iter().sum::<u8>() > 0, b.staffed());
+        assert!(b.stock[c] + b.inbound[c] <= 6);
         assert_eq!(
             b.inbound[c] as usize,
             l.wares()
                 .filter(|(_, w)| w.to_building && w.target == b.flag && w.material == Coin)
                 .count()
         );
+    }
+}
+
+#[test]
+fn academy_reservations_share_six_slots_with_direct_shipments() {
+    let (mut w, r) = flat();
+    let mut run = single(&mut w, &r, start_class([1, 0, 0, 0, 0], 0), Academy);
+    advance(&mut run, 6000);
+    run.settlement_turn(|net, l| {
+        let f = l.building_at(SITE).unwrap().flag;
+        let c = Coin as usize;
+        l.depot.stock.wares[c] = 8;
+        // Hold the porter back across repeated order pulses.
+        for n in 1..=6 {
+            assert_eq!(l.destination(net, l.depot.flag, Coin), Some(f));
+            l.request_nonindustrial(net);
+            assert_eq!(l.building(f).unwrap().inbound[c], n);
+        }
+        l.request_nonindustrial(net);
+        assert_eq!(l.available(Coin), 2);
+        assert_ne!(l.destination(net, l.depot.flag, Coin), Some(f));
+    });
+    reconcile(&run, 1, 8);
+    let mut restored = resume_copy(&run);
+    restored.settlement_turn(|_, l| {
+        let f = l.building_at(SITE).unwrap().flag;
+        assert!(l.manage(0, Manage::Production(f, false)));
+        assert_eq!(l.available(Coin), 8);
+        assert_eq!(l.building(f).unwrap().inbound[Coin as usize], 0);
+    });
+    reconcile(&restored, 1, 8);
+}
+
+#[test]
+fn academy_six_coin_buffer_counts_deliveries_and_reopens_after_training() {
+    let (mut w, r) = flat();
+    let mut run = single(&mut w, &r, start_class([60, 0, 0, 0, 0], 80), Academy);
+    let f = run.logistics().unwrap().building_at(SITE).unwrap().flag;
+    let c = Coin as usize;
+    assert_eq!(Academy.capacity(Coin), 6);
+    assert_eq!(
+        [Barracks, Guardhouse, Watchtower, Fortress].map(|k| k.capacity(Coin)),
+        [1, 2, 4, 6]
+    );
+    let mut reserved = false;
+    for _ in 0..18000 {
+        run.step();
+        let l = run.logistics().unwrap();
+        let b = l.building(f).unwrap();
+        assert!(b.stock[c] + b.inbound[c] <= 6);
+        if b.stock[c] == 5 && b.inbound[c] == 1 && !reserved {
+            reserved = true;
+            reconcile(&run, 60, 80);
+            run = resume_copy(&run);
+        } else if b.stock[c] == 6 {
+            break;
+        }
+    }
+    assert!(reserved);
+    let mut twin = resume_copy(&run);
+    for replay in [&mut run, &mut twin] {
+        replay.settlement_turn(|net, l| {
+            assert_eq!(l.building(f).unwrap().stock[c], 6);
+            l.request_nonindustrial(net);
+            assert_eq!(l.building(f).unwrap().inbound[c], 0);
+            assert_ne!(l.destination(net, l.depot.flag, Coin), Some(f));
+        });
+        let used = replay.logistics().unwrap().production_stats().used[c];
+        advance(replay, 600);
+        assert!(replay.logistics().unwrap().production_stats().used[c] > used);
+        reconcile(replay, 60, 80);
+    }
+    assert!(run.checkpoint() == twin.checkpoint());
+}
+
+#[test]
+fn academy_restores_two_coin_v18_demand_with_and_without_a_reservation() {
+    use crate::sim::replay::save::{Save, Scenario};
+    let (mut w, r) = flat();
+    let mut run = single(&mut w, &r, start_class([12, 0, 0, 0, 0], 0), Academy);
+    advance(&mut run, 6000);
+    let c = Coin as usize;
+    for held in [1, 2] {
+        let mut old = resume_copy(&run);
+        old.settlement_turn(|net, l| {
+            let f = l.building_at(SITE).unwrap().flag;
+            l.works.buildings.get_mut(&f).unwrap().stock[c] = held;
+            l.depot.stock.wares[c] = 8 - u16::from(held);
+            if held == 1 {
+                l.request_nonindustrial(net);
+            }
+            assert_eq!(l.building(f).unwrap().inbound[c], 2 - held);
+            // Reproduce the serialized demand index of a full two-slot Academy.
+            assert!(l.works.consumers[c].remove(&f));
+        });
+        let bytes = Save::capture(&old, "test.wld", Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        let save = Save::decode(&bytes).unwrap();
+        assert_eq!(save.encode().unwrap(), bytes);
+        let mut restored = save.resume(&run).unwrap();
+        old.settlement_turn(|_, l| l.works.index(l.building_at(SITE).unwrap().flag));
+        assert!(old.checkpoint() == restored.checkpoint());
+        advance(&mut restored, 800);
+        advance(&mut old, 800);
+        assert!(old.checkpoint() == restored.checkpoint());
+        reconcile(&restored, 12, 8);
     }
 }
 

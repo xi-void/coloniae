@@ -438,6 +438,33 @@ mod tests {
     }
 
     #[test]
+    fn replacement_chapter_uses_gold_events_and_existing_academy_permissions() {
+        use BuildingKind::{Academy, Fortress, Mint};
+        let script = format!(
+            "[GLOBAL_MAP_SETTINGS]\r\n!GLOBAL_SET_MAP 203\r\n[MAPCOMMANDS]\r\n\
+             !SET_HOUSE 24 12 16\r\n!ENABLE_HOUSE {}\r\n\
+             !MET_POSITION_EXPLORED 1 255 20 18 2 0 0\r\n\
+             !MET_FOUND_IRON 2 255 -1 0\r\n\
+             !MET_HOUSE_ENABLING 2 {} 255 255 255 255 255\r\n\
+             !MET_ADD_AS_ACT_EVENT 1\r\n!MET_ADD_AS_ACT_EVENT 2\r\n[ENDE]\r\n",
+            Fortress as u8, Mint as u8
+        );
+        let mut mission = Mission::parse(4, script.as_bytes()).unwrap();
+        assert_eq!(mission.path(), "DATA/MAPS/MISS203.WLD");
+        assert_eq!(mission.active, [1, 2]);
+        assert_eq!(
+            mission.events[&1].trigger,
+            Trigger::Seen(Node { x: 20, y: 18 })
+        );
+        assert_eq!(mission.events[&1].text, Some(2));
+        assert_eq!(mission.events[&2].trigger, Trigger::Found(0x48));
+        assert!(!mission.permitted(Academy));
+        mission.enabled |= mission.events[&2].enable;
+        assert!(mission.permitted(Academy));
+        assert!(Mission::parse(3, script.as_bytes()).is_err());
+    }
+
+    #[test]
     fn bounded_script_accepts_comments_but_rejects_bad_ids_and_broken_edges() {
         let parse = |extra: &str| {
             Mission::parse(

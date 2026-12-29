@@ -162,7 +162,9 @@ identical state hashes, events and economics.
 to normal play for every nation. All use the Roman artwork.
 Other national illustrations, a separate
 productivity chart entry and comparison on a physical display remain
-open. Earlier binaries cannot read the conditional [v18 wrapper](NATIVE_SAVES.md#military-academy-v18).
+open. Pre-v18 binaries cannot read the [Academy wrapper](NATIVE_SAVES.md#military-academy-v18).
+Keep a backup before resuming on the six-coin build if you plan to
+return to a two-coin build.
 Old saves retain the existing world and orders. Subsequent computer
 decisions can produce different histories.
 

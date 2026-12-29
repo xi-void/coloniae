@@ -134,6 +134,20 @@ buildings. See [victory conditions](M013_SAVE_INTEGRITY.md#territorial-survival-
 All 19 scenarios can start, but complete playthroughs of both campaigns
 remain [unverified](MILESTONES.md#current-limits).
 
+### Legacy fan campaigns
+
+If a fan campaign replaces Roman chapters, install it in a separate copy
+of Gold. Point `--data` at that copy and choose the matching chapter.
+For example, chapter IV (`--campaign 4`) uses `DATA/MAPS/MISS203.WLD`,
+`DATA/MISSIONS/MIS_0003.RTX` and the diary `DATA/TXT/MISS_004.GER`
+(`.ENG` for English GOG). Keep the original file names and case.
+
+The [native RTX reader](M009_CAMPAIGN.md#scenario-inputs-and-progress)
+supports events such as revealing a location, discovering a mineral and
+unlocking buildings. Compatibility depends on the commands, map number
+and diary entries used. The loader rejects unknown commands. It only
+looks in the ten Roman chapter slots.
+
 ## Controls
 
 These controls apply in a running settlement. The [standalone demos](EXAMPLES.md)
@@ -498,10 +512,12 @@ post. It neither claims land nor defends it.
 
 Connect the southeast flag to a warehouse by land. The Academy takes
 soldiers below general from storage. Warehouses still do the recruiting.
-Soldiers can enroll before coins arrive, but training needs a delivered
-coin. At the same intervals as garrison training, a coin advances **one
-soldier per eligible rank**, up to four different soldiers by one rank
-each. A class of privates alone gets one promotion for its first coin.
+The six coin slots include deliveries on the way. Only coins already
+inside light up in the window and can pay for training. Soldiers can
+enroll before the first coin arrives. Training follows the garrison
+schedule. Each coin advances **one soldier per eligible rank**, up to
+four different soldiers by one rank each. A class of privates alone
+gets one promotion for its first coin.
 New generals walk back to a warehouse.
 
 Use **−** and **+** below the portraits to set the class size from
@@ -509,7 +525,8 @@ Use **−** and **+** below the portraits to set the class size from
 target, while the portraits show only those inside. Lowering the target
 sends surplus soldiers home. Set it to zero to release everyone. To
 keep the class together, use the production switch to pause enrollment
-and training. [Coins already on the road](KNOWN_ISSUES.md#m016--computer-economies-and-combat)
+and training. A red cross appears beside the entrance.
+[Coins already on the road](KNOWN_ISSUES.md#m016--computer-economies-and-combat)
 can still arrive.
 
 ### Attacks and capture

@@ -693,3 +693,11 @@ workplace worker IDs. Validate the current target (at most twelve), rank, approa
 entrance, indoor position, occupancy flags and coin capacity. A graduate
 is an ordinary returning general. No duplicate personnel list, synthetic
 output ware or second training clock is serialized.
+
+The six-coin update keeps v18. On resume, a staffed Academy with exactly
+two coins in stock and transit combined regains its entry in the coin
+demand index. Earlier builds omitted that entry when both slots were
+claimed. This applies to every seat after canonical decoding. No stock,
+shipment or timer changes during the repair. Validation still reconciles
+individual shipments and rejects totals above six. Older two-coin builds
+can reject new saves even at two coins because the demand index differs.

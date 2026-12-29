@@ -246,10 +246,17 @@ fn academy_capacity_tracks_demand() {
         let mut run = Replay::mission(&mut w, &rules, spec, fixture_stock(), 1234).unwrap();
         let mut last = 0;
         let mut peak = 0;
+        let mut peak_coins = 0;
         for t in 1..=50000 {
             run.step();
             let l = subject(&run, 1);
             let schools = l.works.academies.len();
+            for &f in l.works.academies.keys() {
+                let b = l.building(f).unwrap();
+                let committed = b.stock[Coin as usize] + b.inbound[Coin as usize];
+                assert!(committed <= 6);
+                peak_coins = peak_coins.max(committed);
+            }
             if t % 240 == 0 {
                 let active = l
                     .works
@@ -270,5 +277,8 @@ fn academy_capacity_tracks_demand() {
         assert!(l.depot.stock.workers[Job::General as usize] >= 40);
         assert_eq!(l.management().reserve(0), (1, 1));
         assert_eq!(peak, if budget == 2 { 12 } else { 24 });
+        if budget == 64 {
+            assert_eq!(peak_coins, 6);
+        }
     }
 }

@@ -612,7 +612,9 @@ impl Logistics {
             }
         }
     }
-    // Garrison and academy coins use the 240-frame, single-inbound order pass.
+    // Both request one coin per 240-frame pulse. Only garrisons wait
+    // for the previous delivery. Academy demand already counts every
+    // reservation and direct mint shipment against the six slots.
     pub(super) fn request_nonindustrial(&mut self, net: &Network) {
         let m = Material::Coin;
         let mut orders = Vec::new();
@@ -620,7 +622,7 @@ impl Logistics {
             let b = &self.works.buildings[&f];
             if b.stage == Stage::Ready
                 && self.management().ordering(f)
-                && b.inbound[m as usize] == 0
+                && (b.kind == BuildingKind::Academy || b.inbound[m as usize] == 0)
             {
                 orders.push((
                     std::cmp::Reverse(self.works.priorities.weight(b.kind, m)),

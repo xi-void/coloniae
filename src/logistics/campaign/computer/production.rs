@@ -398,8 +398,9 @@ impl Review {
             let demand = self.soldiers >= 4
                 || self.soldiers > 0 && count(Armory) > 0
                 || self.soldiers == 0 && count(Armory) > 0 && count(Brewery) > 0;
+            // Keep a full refill per existing school in uncommitted stores.
             let expand = self.training == schools
-                && free(Coin) >= 6 * schools
+                && free(Coin) >= usize::from(Academy.capacity(Coin)) * schools
                 && self.soldiers >= 4 * schools
                 && count(Mint) > 0
                 && count(GoldMine) > 0

@@ -1717,6 +1717,16 @@ mod installed_buildings {
     #[test]
     #[ignore = "requires German Gold game files"]
     fn catapult_window_tracks_delivered_stones_and_can_resume_a_legacy_stop() {
+        check_workshop_stock(Catapult, Material::Stone, 4);
+    }
+
+    #[test]
+    #[ignore = "requires German Gold game files"]
+    fn academy_window_lights_only_delivered_coins_and_can_resume() {
+        check_workshop_stock(Academy, Material::Coin, 6);
+    }
+
+    fn check_workshop_stock(kind: BuildingKind, material: Material, slots: u8) {
         let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
         let g = Graphics::load(&root, 0).unwrap();
         let flags = FlagSprites::load(&root, 0).unwrap();
@@ -1726,14 +1736,18 @@ mod installed_buildings {
         let terrain = WorldRules::uniform_fixture(Ground::Meadow);
         let hq = Node { x: 16, y: 16 };
         let at = Node { x: 22, y: 16 };
-        let stock = GoldStart::load(&root, Stock::High).unwrap();
+        let mut stock = GoldStart::load(&root, Stock::High).unwrap();
+        if kind == Academy {
+            stock.inventory.wares[Material::Coin as usize] = 80;
+            stock.inventory.workers[Job::Private as usize] = 60;
+        }
         let mut run = Replay::with_hq(&mut world, &terrain, hq, stock, 1234).unwrap();
         apply(
             &mut run,
             Command::Found {
                 player: 0,
                 at,
-                kind: Catapult,
+                kind,
             },
         );
         apply(
@@ -1752,28 +1766,28 @@ mod installed_buildings {
         );
         let mut c = Camera::at_site(run.world(), run.network(), at);
         let mut renderer = Renderer::new(run.world(), &g);
-        let id = Material::Stone as usize;
-        let stone = g.shape(ui.art.wares[id]).unwrap();
+        let id = material as usize;
+        let icon = g.shape(ui.art.wares[id]).unwrap();
         let flag = run.logistics().unwrap().building_at(at).unwrap().flag;
-        for count in 0..=4 {
+        for count in 0..=slots {
             loop {
                 let b = run.logistics().unwrap().building(flag).unwrap();
                 if b.stage == Stage::Ready && b.stock[id] == count {
                     break;
                 }
-                assert!(run.simulation().ticks() < 14000);
+                assert!(run.simulation().ticks() < 18000, "{kind:?} stock {count}");
                 run.step();
             }
             if count == 0 {
                 assert_eq!(click(&mut ui, &run, &mut c, &flags, (W / 2, H / 2)), None);
             }
             let menu = ui.menu().unwrap();
-            assert!(!menu.buttons.iter().any(|b| b.tip == 545));
+            assert_eq!(menu.buttons.iter().any(|b| b.tip == 545), kind == Academy);
             let frame = renderer.draw_live_indexed(c, 3, &run, (&flags, &workers), &ui, || None);
-            for slot in 0..4 {
-                let x = menu.area.0 + 76 + 24 * i32::from(slot);
+            for slot in 0..slots {
+                let x = menu.area.0 + 124 - 12 * i32::from(slots) + 24 * i32::from(slot);
                 let y = menu.area.1 + 72;
-                for span in &stone.spans {
+                for span in &icon.spans {
                     let start = ((y + span.y) * W + x + span.x) as usize;
                     for (i, &color) in span.pixels.iter().enumerate() {
                         let dark = |v: u8| g.shadow[usize::from(v)];
@@ -1807,7 +1821,10 @@ mod installed_buildings {
         );
         apply(&mut run, resume);
         ui.input(&run, &mut c, &flags, None, false, false);
-        assert!(!ui.menu().unwrap().buttons.iter().any(|b| b.tip == 545));
+        assert_eq!(
+            ui.menu().unwrap().buttons.iter().any(|b| b.tip == 545),
+            kind == Academy
+        );
         assert!(run.logistics().unwrap().management().producing(flag));
     }
 

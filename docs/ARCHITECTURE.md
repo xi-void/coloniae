@@ -1719,7 +1719,10 @@ soldiers. A school has up to twelve places. Each additional class
 gets a chance to fill its first four positions before a larger class
 claims more replacements. A school can enroll without a coin. The
 first dispatch can also reserve a coin through the normal delivery
-queue. The regular coin pulse handles replenishment. No class can
+queue. Each 240-frame coin pulse can request one more delivery while
+space remains. Stored coins, warehouse reservations and direct mint
+shipments share six slots. The workshop highlights only delivered coins.
+Garrisons still wait for outstanding deliveries. No class can
 draw an HQ reserve or recruit a helper. The local occupancy command
 immediately releases excess orders and sends residents home, preferring
 to keep distinct ranks. Zero releases everyone. The production switch
@@ -1743,8 +1746,9 @@ stocks, competing food, tools, actual crews, mining reports and mature
 output before opening or duplicating a line. Maintain a private at HQ
 when industry can support recruitment. Release trainees for vacant
 posts and close enrollment without funding or a mint. Require a mature
-class with at least eleven inside, additional soldiers and a funded
-mining and minting chain before expansion. Use local production and coin
+class with at least eleven inside, additional soldiers, a funded
+mining and minting chain and one full refill in free warehouse stock
+per existing school before expansion. Use local production and coin
 switches to limit surpluses and favor training over small posts. When
 a general is available to reinforce a computer garrison, prefer exposed
 vacancies. Respect the ordinary staffing target, rank preference,

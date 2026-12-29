@@ -100,6 +100,11 @@ impl Logistics {
             if b.manned != present || b.home != present {
                 return Err("invalid academy occupancy");
             }
+            // Earlier v18 saves omit a staffed Academy from coin demand
+            // when its two slots were full, including coins still en route.
+            if present && b.stock[COIN].checked_add(b.inbound[COIN]) == Some(2) {
+                self.works.consumers[COIN].insert(f);
+            }
         }
         Ok(())
     }

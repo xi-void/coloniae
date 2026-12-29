@@ -533,6 +533,39 @@ mod donkey_tests;
 
 #[test]
 #[ignore = "requires German Gold game files"]
+fn academy_stop_sign_stays_on_the_gateway_at_every_zoom() {
+    use crate::{logistics::BuildingKind::Academy, render::Zoom};
+    let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let gateway = flags
+        .shape(250 + 5 * crate::assets::academy::PICTURE)
+        .unwrap();
+    let sign = gfx.shape(46).unwrap();
+    for sites in &workers.sites {
+        let (x, y) = sites[Academy as usize].sign;
+        assert_eq!((x, y), (12, -20));
+        for zoom in Zoom::ALL {
+            let wall = gateway.at_zoom(zoom);
+            let mark = sign.at_zoom(zoom);
+            assert!(!mark.is_empty());
+            for row in mark {
+                let left = zoom.scale(x) + row.x;
+                let top = zoom.scale(y) + row.y;
+                assert!(
+                    wall.iter().any(|s| s.y == top
+                        && s.x <= left
+                        && left + row.len as i32 <= s.x + s.len as i32),
+                    "{zoom:?} at {left},{top}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
 fn national_production_phases_shadows_and_transport_art() {
     use super::WIDTH;
     use crate::logistics::BuildingKind::*;

@@ -439,8 +439,6 @@ impl BuildingKind {
                 Watchtower => 4,
                 _ => 6,
             }
-        } else if self == Academy {
-            2
         } else if self == Catapult {
             4
         } else if self.size() == Size::Mine {

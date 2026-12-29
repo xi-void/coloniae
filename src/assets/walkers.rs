@@ -314,6 +314,8 @@ impl Workers {
                         crate::logistics::BuildingKind::Fortress as usize,
                     )?;
                     academy.door = (0, 0);
+                    // The shared gateway has a wall just east of the entrance.
+                    academy.sign = (12, -20);
                     academy.smoke = None;
                     academy.animation = None;
                     sites.push(academy);

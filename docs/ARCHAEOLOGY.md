@@ -2856,3 +2856,20 @@ choices or supplied design requirements. The prototype's roster scheduling
 provides a reference for ideal supply. All journeys, gate delays, loads
 and training intervals come from the live game. No DOSBox comparison can
 establish an original Academy appearance or behavior.
+
+### Academy coin stock and stop sign
+
+**Verified original behavior.** `game/orders.cpp:601–650` and
+`game/buildings.cpp:1386–1409` count stock and orders against the same
+limit. The workshop in `game/bldwin.cpp:842–887` shades the input row
+and redraws delivered stock at full brightness. `DrawMapBuilding` in
+`game/mapdraw.cpp:769–772` places shape 46 using the building's signed
+`signX` and `signY` offsets. The German executable stores them at bytes
+34–35 of each national building record.
+
+**Intentional engineering deviation.** The shared Academy previously
+inherited four different fortress anchors. The Roman offset (+20, −39)
+put the sign above the roof edge. The gateway now uses (+12, −20)
+relative to its southeast threshold for every nation. This places the
+mark on the wall beside the entrance before camera scaling. The six
+coin slots and this placement are native design choices.

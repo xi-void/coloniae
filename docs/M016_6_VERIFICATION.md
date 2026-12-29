@@ -2,6 +2,10 @@
 
 29 December 2026 · Native Linux x86_64 · German Gold · 8 Hz
 
+The original measurements below used a two-coin Academy. See the
+[six-coin follow-up](#six-coin-academy-follow-up) for current delivery,
+save and display checks.
+
 ## Decision and scope
 
 The Military Academy is an **intentional gameplay extension** available
@@ -705,3 +709,86 @@ contain an observer's complete event history. Only compare military
 rates after reconciling actual officer promotions to the cumulative
 general count. A ceremony at a post and one at an Academy have the
 same economic weight. A transfer has none.
+
+## Six-coin Academy follow-up
+
+29 December 2026 · German Gold · Native Linux x86_64
+
+With only the stock limit raised, the [workshop test](../src/render/interface/context.rs)
+never saw a third coin on its six-step road in 18,000 ticks. The funded
+computer district peaked at three stored and incoming coins combined.
+Allowing one new Academy order per 240-frame pulse lets deliveries
+overlap. The window now shows all seven stock levels from zero to six.
+Only delivered coins light up. Ordinary garrisons retain their original
+order rule and capacities of one, two, four and six.
+
+The [logistics tests](../src/logistics/tests/buildings/academy.rs) cover
+six pending reservations, cancellation, direct shipment eligibility,
+five stored plus one incoming, six stored and further training. Both
+forms of a formerly full [v18 Academy](NATIVE_SAVES.md#military-academy-v18)
+resume with the same physical stock, orders and deterministic continuation
+as a class with the current demand index. The two-school run again sent
+52 generals home for 58 coins and 208 advances.
+
+In the [50,000-tick district](../src/logistics/campaign/tests/defense.rs)
+the two-coin budget sustained one class, peaking at twelve inside.
+With 64 starting coins the district reached six committed coins at one
+school, opened a second at tick 18,093 and filled all 24 places. It
+minted 39 coins, spent 101 and finished with 82 generals in storage.
+Both budgets preserved the HQ reserve. The 48-match figures above
+remain measurements of the earlier build.
+
+Repeating the [250,000-tick controls](#industrial-and-defensive-controls-through-250k)
+gave 126 new generals on the home seat, 125 on the rival seat and 14
+in the limited district. The two sustained economies each trained 13
+in the final 25,000 ticks. All three restored a full post with a general
+after the controlled loss and subsequently recruited a replacement.
+
+For a [replacement chapter](PLAYER_GUIDE.md#legacy-fan-campaigns), use
+a disposable German installation with a custom chapter I RTX file,
+the original map and diary, fortress permission and a sight event
+unlocking the mint. Supply 60 privates and 80 coins. On the old release,
+build at (35,40), connect the flag to HQ and save with both coins lit.
+On the updated debug build the tick 7,376 save opened with two bright
+and four shaded slots. At tick 16,615 a coin waited at the HQ flag
+with five bright slots. At tick 17,444 all six were bright. This checks
+one native script and its permissions. No third-party pack was supplied.
+
+Repeated construction from the Gold launcher through **Römische
+Kampagne** and **Kapitel spielen**. Stopped the class, changed its
+target from twelve to eleven and back, then resumed. The red cross
+appeared on the wall and cleared on restart. Loading the six-coin
+save in the optimized game and saving again while paused produced
+identical bytes.
+
+Compared the original and updated native releases on Der Ring, seed
+1234, at tick 69,365. Pause and reload the stopped class at (39,85)
+in a 1024 × 768 Gold window centered at (39,84). At 25%, 50%, 75%,
+100%, 150% and 200% zoom the changed area at the Academy contained
+16, 44, 70, 120, 268 and 480 pixels respectively. The sign moved
+eight native pixels left and nineteen down on the Roman façade.
+The [sprite test](../src/render/settlement.rs) checks every opaque
+span against the shared gateway at all six scales for each nation.
+This comparison excludes unrelated palette cycling elsewhere on the
+map. Gold has no Academy for a direct DOS comparison.
+
+The [default and installation checks](TESTING.md#installation-checks)
+ran under Xvfb with temporary user state. Formatting and strict Clippy
+passed. `cargo test --locked` passed 529 tests. The release suite with
+`--include-ignored --nocapture` reported 735 passes and zero failures.
+Nine private saves were available. The five optional fixture exclusions
+in the original report still apply.
+
+The 31 additional installation commands passed, including the llvmpipe
+pixel comparison and 100,000 maritime ticks with 21 restores. A separate
+`visual_` run passed 30 tests. The [25,000-tick Solo tournament and
+military report](TESTING.md#ai-and-campaigns) also completed.
+
+`cargo build --release --locked` produced `target/release/settlers2-rs`,
+10,369,088 bytes, SHA-256
+`4df09ce8c94050a1beeb99266959bcbd239c517a1dd0dd33bd55c66a34962307`.
+The 640 × 480 Roman I smoke test showed building sites and restored
+the paused settlement at tick 19.
+In the replacement chapter the same release loaded the two-coin save
+at tick 7,376 and showed all six coins at tick 18,923. Saved, reloaded
+and saved again while paused. The two v18 files matched byte for byte.
