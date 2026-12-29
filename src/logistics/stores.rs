@@ -257,14 +257,18 @@ impl Logistics {
         // Campaign::advance supplies the other ranks on this same tick.
         if !self.contest {
             let mut ranks = std::mem::take(&mut self.local_posts.ranks);
-            self.promote_garrisons(&mut ranks);
+            self.promote_garrisons(&mut ranks, |_| None);
             self.local_posts.ranks = ranks;
         }
     }
 
     /// Gold's GARRISON::Promote trains one resident of each eligible rank
     /// with a single coin. Descending order rules out double promotions.
-    pub(super) fn promote_garrisons(&mut self, reserves: &mut BTreeMap<Node, Vec<u8>>) {
+    pub(super) fn promote_garrisons(
+        &mut self,
+        reserves: &mut BTreeMap<Node, Vec<u8>>,
+        gate_defender: impl Fn(Node) -> Option<u8>,
+    ) {
         let coin = Material::Coin as usize;
         let mut reindex = Vec::new();
         for &f in &self.works.garrisons {
@@ -280,7 +284,17 @@ impl Logistics {
             if b.training > 20 {
                 b.training = 0;
                 if b.stock[coin] > 0 {
+                    let outside = gate_defender(b.position);
                     for i in (0..Job::RANKS.len() - 1).rev() {
+                        // Only train a soldier of the defender's rank if a
+                        // second one is actually inside. Ties are fungible.
+                        if outside == Some(i as u8)
+                            && usize::from(w.job == Job::RANKS[i])
+                                + ranks.iter().filter(|&&r| r == i as u8).count()
+                                < 2
+                        {
+                            continue;
+                        }
                         if w.job == Job::RANKS[i] {
                             w.job = Job::RANKS[i + 1];
                         } else if let Some(rank) = ranks.iter_mut().find(|r| **r == i as u8) {

@@ -1292,6 +1292,30 @@ remaining count by sortie percent and min(42, 55 − d), then divide by
 a traversable route. Native checks use full distances and an actual path.
 DOS ring ordering and interception remain open comparisons.
 
+### Follow-up orders and the soldiers at the door
+
+**Verified original behavior in source.** The player path through
+`game/actwin.cpp:355–375,529,1025` and `game/garrison.cpp:441,551`
+has no exclusion for an existing attack. Each order draws from the
+current rank counts. The availability calculation includes distance.
+The dispatch loop applies the sortie percentage to each source as it
+visits it in ring order. Gold removes a dispatched soldier and increments
+the number expected back. `GARRISONS::Adjust` (331–377) includes that
+number in the occupation total. The native [warehouse response](DEVIATIONS.md#m013--conquest-and-engagement-timing)
+deliberately leaves the sortie vacancy open for a replacement.
+
+**Verified original behavior in source.** `game/army.cpp:790–843,937–998`
+selects a defender, removes the rank from the post and records the
+expected return. `game/houseaimer.cpp:70–111` handles admission, capture
+and a surviving defender's return. This makes the rank outside unavailable
+for simultaneous dispatch or training. The native roster retains the
+gate fighter for accounting and excludes that rank from work inside.
+
+**Unresolved uncertainty.** The [native Roman II run](M013_FOLLOW_UP_ATTACKS.md)
+exercises a second order during a duel. The precise DOS arrival order and
+the handling of a warehouse delivery competing with a late attacker for
+the last place have no matched observation.
+
 ### Exploration, shared text and saves
 
 * **Verified in source.** `game/owner.cpp:1254` accumulates per-player

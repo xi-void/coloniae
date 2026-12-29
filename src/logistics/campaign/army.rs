@@ -157,10 +157,7 @@ impl Posts {
             false
         });
     }
-    fn select(&self, army: &Logistics, at: Node, strong: bool) -> Option<u8> {
-        let extra = self.ranks.get(&at).map_or(&[][..], Vec::as_slice);
-        let b = army.building_at(at)?;
-        let ranks = army.stationed(b, extra);
+    fn preferred(ranks: &[usize; 5], strong: bool) -> Option<u8> {
         let mut present = ranks.iter();
         if strong {
             present.rposition(|&n| n != 0)
@@ -168,6 +165,42 @@ impl Posts {
             present.position(|&n| n != 0)
         }
         .map(|i| i as u8)
+    }
+
+    // The gate fighter stays on the native roster until the fall or return.
+    // Gold removes that rank from the pool when the defender steps out.
+    fn inside(&self, army: &Logistics, post: &Building, outside: Option<u8>) -> [usize; 5] {
+        let extra = self
+            .ranks
+            .get(&post.position)
+            .map_or(&[][..], Vec::as_slice);
+        let mut ranks = army.stationed(post, extra);
+        if let Some(rank) = outside {
+            // In older saves the defender may have been promoted in combat.
+            if let Some(i) = Self::defending_rank(&ranks, rank, army.management().prefer_strong()) {
+                ranks[usize::from(i)] -= 1;
+            }
+        }
+        ranks
+    }
+
+    fn defending_rank(ranks: &[usize; 5], rank: u8, strong: bool) -> Option<u8> {
+        (ranks[usize::from(rank)] > 0)
+            .then_some(rank)
+            .or_else(|| Self::preferred(ranks, strong))
+    }
+
+    fn select(&self, army: &Logistics, at: Node, strong: bool, outside: Option<u8>) -> Option<u8> {
+        Self::preferred(&self.inside(army, army.building_at(at)?, outside), strong)
+    }
+
+    fn committed(&self, side: u8, at: Node) -> usize {
+        1 + self.ranks.get(&at).map_or(0, Vec::len)
+            + self
+                .inbound
+                .iter()
+                .filter(|r| r.side == side && r.destination == at)
+                .count()
     }
 
     /// Take one selected rank. Prefer an unnumbered reinforcement on a tie.
@@ -208,8 +241,15 @@ impl Posts {
         Some(soldier)
     }
 
-    fn withdraw(&mut self, roads: &Network, army: &mut Logistics, f: FlagId, at: Node) -> bool {
-        let Some(rank) = self.select(army, at, !army.management().prefer_strong()) else {
+    fn withdraw(
+        &mut self,
+        roads: &Network,
+        army: &mut Logistics,
+        f: FlagId,
+        at: Node,
+        outside: Option<u8>,
+    ) -> bool {
+        let Some(rank) = self.select(army, at, !army.management().prefer_strong(), outside) else {
             return false;
         };
         let job = Job::RANKS[usize::from(rank)];
@@ -252,6 +292,7 @@ impl Posts {
         army: &mut Logistics,
         enemies: &[Node],
         changed: [bool; 3],
+        combat: Option<&Combat>,
     ) {
         let player = army.depot.owner;
         let mut coming = BTreeMap::<Node, usize>::new();
@@ -276,10 +317,11 @@ impl Posts {
             let here = 1 + self.ranks.get(&at).map_or(0, Vec::len);
             let total = here + coming.get(&at).copied().unwrap_or_default();
             if want < here {
+                let outside = combat.and_then(|c| c.gate_defender(at));
                 // Gold counts inbound orders when computing the excess, but
                 // only releases present soldiers and always leaves one.
                 for _ in 0..(total - want).min(here - 1) {
-                    if !self.withdraw(roads, army, f, at) {
+                    if !self.withdraw(roads, army, f, at, outside) {
                         break;
                     }
                 }
@@ -346,7 +388,9 @@ impl Logistics {
         let changed = std::array::from_fn(|i| now[i] != previous[i]);
         if let Some(c) = campaign {
             let enemies = c.enemy_garrisons(self, 0);
-            c.military.posts.adjust(net, self, &enemies, changed);
+            c.military
+                .posts
+                .adjust(net, self, &enemies, changed, Some(&c.combat));
         } else if changed[0] {
             self.adjust_local(net);
         }
@@ -354,7 +398,7 @@ impl Logistics {
 
     fn adjust_local(&mut self, net: &Network) {
         let mut posts = std::mem::take(&mut self.local_posts);
-        posts.adjust(net, self, &[], [true; 3]);
+        posts.adjust(net, self, &[], [true; 3], None);
         self.local_posts = posts;
     }
 
@@ -593,7 +637,11 @@ impl Campaign {
         if !self.has_target(l, other, target) || (side == 0 && !self.enemy_post(target)) {
             return Err("No explored military target");
         }
-        if self.military.battles.iter().any(|b| b.target == target) {
+        // Only a player reinforcing their own attack can join an existing column.
+        if self.military.battles.iter().any(|b| {
+            b.target == target
+                && (issuer != Issuer::Human || b.attacker != side || b.defender != other)
+        }) {
             return Err("Already under attack");
         }
         if !fields::nearby(w, target, radius as usize).any(|p| net.queries().border(p)) {
@@ -618,6 +666,8 @@ impl Campaign {
         let routes = sources
             .into_iter()
             .filter_map(|(d, n)| {
+                // The quota already leaves one soldier on duty. If a defender
+                // is at the gate, reserve that rank when choosing the wave.
                 let count = available(self.reserves(n) + 1, d, army.management().military(3));
                 if count == 0 {
                     return None;
@@ -647,7 +697,8 @@ impl Campaign {
     ) -> Result<(), &'static str> {
         let side = issuer.side();
         let (other, routes) = self.marches(net, l, issuer, target)?;
-        if count == 0 || routes.iter().map(|r| r.1).sum::<usize>() < usize::from(count) {
+        let wave_len = usize::from(count);
+        if wave_len == 0 || routes.iter().map(|r| r.1).sum::<usize>() < wave_len {
             return Err("No eligible sortie");
         }
         if issuer == Issuer::Human && self.allied(side, other) {
@@ -660,6 +711,8 @@ impl Campaign {
         } else {
             &mut self.rivals[side as usize - 1].economy
         };
+        let battles = &mut self.military.battles;
+        let start = battles.len();
         for (origin, limit, steps) in routes {
             // Retain canonical reserve order after a sortie.
             self.military
@@ -670,9 +723,11 @@ impl Campaign {
                 .sort_unstable();
             for _ in 0..limit.min(usize::from(count)) {
                 let posts = &mut self.military.posts;
-                let rank = posts.select(army, origin, strong).expect("eligible sortie");
+                let rank = posts
+                    .select(army, origin, strong, self.combat.gate_defender(origin))
+                    .expect("eligible sortie");
                 posts.take(army, origin, rank);
-                self.military.battles.push(Battle {
+                battles.push(Battle {
                     target,
                     origin,
                     attacker: side,
@@ -688,6 +743,11 @@ impl Campaign {
             if count == 0 {
                 break;
             }
+        }
+        // Arrival priority works on contiguous columns. Keep the current
+        // fighter in front even when orders alternate between targets.
+        if let Some(last) = battles[..start].iter().rposition(|b| b.target == target) {
+            battles[last + 1..].rotate_right(wave_len);
         }
         self.signals += 1;
         Ok(())
@@ -739,7 +799,9 @@ impl Campaign {
                 state: std::mem::take(t),
             });
             let roads = view.as_ref().unwrap_or(net);
-            self.military.posts.adjust(roads, army, &enemies, [true; 3]);
+            self.military
+                .posts
+                .adjust(roads, army, &enemies, [true; 3], Some(&self.combat));
             if let (Some(t), Some(view)) = (top, view) {
                 *t = view.state
             }
@@ -760,13 +822,7 @@ impl Campaign {
                 continue;
             }
             let band = threat(net.base.world, b.position, &enemies);
-            let present = 1
-                + posts.ranks.get(&b.position).map_or(0, Vec::len)
-                + posts
-                    .inbound
-                    .iter()
-                    .filter(|r| r.side == 0 && r.destination == b.position)
-                    .count();
+            let present = posts.committed(0, b.position);
             let short = usize::from(l.occupation(f, band)).saturating_sub(present);
             if short > 0 {
                 self.maritime.short_of_soldiers(f, short);
@@ -785,7 +841,7 @@ impl Campaign {
         }
         self.military
             .posts
-            .select(army, at, army.management().prefer_strong())
+            .select(army, at, army.management().prefer_strong(), None)
     }
     // SOLDIER::Win credits the surviving participant. A catapult casualty
     // has no melee winner and therefore bypasses this counter.
@@ -1024,8 +1080,9 @@ impl Campaign {
                 job as u8 - 22
             } else {
                 let posts = &mut self.military.posts;
+                let outside = self.combat.gate_defender(n);
                 let rank = posts
-                    .select(l, n, l.management().prefer_strong())
+                    .select(l, n, l.management().prefer_strong(), outside)
                     .expect("available defender");
                 posts.take(l, n, rank);
                 rank
@@ -1192,7 +1249,8 @@ fn marching_into_a_defended_hq_resolves_casualties_and_records_a_winner() {
         let mut rng = GameplayRng::new(1234);
         for _ in 0..4 {
             c.command(Order::Attack(target), net, l).unwrap();
-            assert!(c.command(Order::Attack(target), net, l).is_err());
+            c.command(Order::Attack(target), net, l).unwrap();
+            assert_eq!(c.armies().len(), 2);
             for _ in 0..5000 {
                 c.war(net, l, 2, &mut rng);
                 if c.armies().is_empty() {
@@ -1254,7 +1312,10 @@ fn quantity_rank_selection_and_post_withdrawal_are_conservative() {
             [0, 1]
         );
         assert_eq!(c.ranks(at), [2, 4]);
-        assert_eq!(c.attackers(net, l, target), 0);
+        assert_eq!(c.attackers(net, l, target), 1);
+        let marching = c.clone();
+        assert!(c.command(Order::Sortie(target, 2, true), net, l).is_err());
+        assert_eq!(&marching, c);
         assert!(l.demolish(net, 0, at));
         c.removed(net, l, at, f);
         assert!(c.ranks(at).is_empty());
@@ -1453,7 +1514,7 @@ fn resident_and_reinforcements_share_promotion_defense_and_casualties() {
         let inside =
             |l: &Logistics, c: &Campaign| l.garrison_inside(l.building(f).unwrap(), Some(c));
         assert_eq!(inside(l, c), 4);
-        l.promote_garrisons(&mut c.military.posts.ranks);
+        l.promote_garrisons(&mut c.military.posts.ranks, |_| None);
         assert_eq!(inside(l, c), 4);
         assert_eq!(
             l.stationed(l.building(f).unwrap(), c.ranks(at)),
@@ -1725,6 +1786,7 @@ fn enemy_fortress_counts_only_soldiers_left_inside_after_a_sortie() {
         assert_eq!(inside(c), 9);
         c.send(net, l, Issuer::Computer(1), target, 7, true)
             .unwrap();
+        assert_eq!(c.launch(net, l, 1, target), Err("Already under attack"));
         assert_eq!(c.armies().len(), 7);
         assert_eq!(inside(c), 2);
     })

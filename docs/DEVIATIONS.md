@@ -99,6 +99,25 @@ Missing systems are milestone gaps. Record a new entry before deliberately chang
 
 ## M013 · Conquest and engagement timing
 
+* **Follow-up attacks (D59, D70).** A sortie opens a vacancy as soon as
+  the soldier leaves the roster. Keep the existing warehouse response
+  before any casualty. A player can send another wave against the same
+  defender during the march or duel. Each order uses the current garrison
+  and attack quota. Replacements count only after arrival, so shorter
+  supply routes can sustain an attack. Gold counts soldiers expected back
+  from sorties in its occupation total. The native response deliberately
+  fills these vacancies sooner. Computer launch policy is unchanged.
+* **Defender on duty.** Gold takes the defender out of the roster at
+  the gate. The native quota counts the defender as the one soldier
+  kept on duty. Subtracting another soldier before applying the
+  percentage would reduce counterattacks. Reserve the actual fighting
+  rank when selecting troops.
+* **Captured garrison capacity.** Honor warehouse journeys already
+  committed to the new owner, including a dispatch during a follower's
+  entry step. A surplus soldier returns from the gate with the same rank.
+  This resolves a native overfill. The precise DOS ordering remains open.
+  See [source evidence](ARCHAEOLOGY.md#follow-up-orders-and-the-soldiers-at-the-door)
+  and the [regression checks](M013_FOLLOW_UP_ATTACKS.md).
 * **Corrected defect.** Claim-only conquest left the building and its
   network in the losing economy. The owner now changes in the simulation,
   and other economies see physical obstructions through a derived index.

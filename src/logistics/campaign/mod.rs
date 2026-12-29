@@ -526,9 +526,11 @@ impl Campaign {
         }
         l.advance_field(net, Some(self), rng);
         if (frame + 4).is_multiple_of(32) {
-            l.promote_garrisons(&mut self.military.posts.ranks);
+            let defender = |at| self.combat.gate_defender(at);
+            l.promote_garrisons(&mut self.military.posts.ranks, defender);
             for r in &mut self.rivals {
-                r.economy.promote_garrisons(&mut self.military.posts.ranks);
+                r.economy
+                    .promote_garrisons(&mut self.military.posts.ranks, defender);
             }
         }
         self.war(net, l, frame, rng);

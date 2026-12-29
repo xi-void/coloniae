@@ -906,6 +906,112 @@ fn occupation_tips_reach_all_exposed_receivers_and_clear_together() {
 }
 
 #[test]
+#[ignore = "requires German Gold and the private S2_DEFEAT_SAVE"]
+fn mouse_follow_up_during_a_gate_duel_survives_reload() {
+    use crate::{logistics::campaign::Order, sim::replay::Outcome};
+
+    let Some(path) = std::env::var_os("S2_DEFEAT_SAVE") else {
+        eprintln!("Set S2_DEFEAT_SAVE to the isolated Roman II copy at tick 53567");
+        return;
+    };
+    let dir = root();
+    let save = Save::read(std::path::Path::new(&path)).unwrap();
+    let name = save.map().to_owned();
+    let scenario = save.scenario();
+    let mut map = Map::load(&dir.join(&name)).unwrap();
+    let gfx = Graphics::load(&dir, map.set).unwrap();
+    let flags = FlagSprites::load(&dir, map.set).unwrap();
+    let base = Replay::mission(
+        &mut map.world,
+        gfx.rules(),
+        save.mission_base(&dir).unwrap().unwrap(),
+        GoldStart::load(&dir, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut run = save.resume(&base).unwrap();
+    let target = Node { x: 39, y: 17 };
+    let mut mouse = Mouse {
+        ui: Interface::with_resolution(InterfaceArt::load(&dir, &gfx).unwrap(), Resolution::ALL[3]),
+        camera: Camera::at(run.world(), target),
+        flags: &flags,
+    };
+    let mut order = |run: &mut Replay| {
+        mouse.at(run, target);
+        let page = mouse.ui.menu().unwrap();
+        assert!(page.page == Page::Attack && page.available > 0);
+        let cmd = Command::Campaign(Order::Sortie(target, 1, true));
+        let click = mouse.choose(run, Action::Issue(cmd.clone())).unwrap();
+        assert_eq!(click, cmd);
+        run.schedule(
+            Stamp {
+                tick: run.simulation().ticks() + 1,
+                sequence: 0,
+            },
+            click,
+        )
+        .unwrap();
+    };
+    order(&mut run);
+    assert_eq!(run.step()[0].outcome, Outcome::Campaign(Ok(())));
+    let fighting = |run: &Replay| {
+        run.campaign()
+            .unwrap()
+            .armies()
+            .iter()
+            .any(|b| b.target == target && b.exchange().1 > 0)
+    };
+    for _ in 0..800 {
+        if fighting(&run) {
+            break;
+        }
+        run.step();
+    }
+    assert!(fighting(&run));
+    order(&mut run);
+    let bytes = Save::capture(&run, &name, scenario)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let mut twin = Save::decode(&bytes).unwrap().resume(&base).unwrap();
+    let applied = run.step();
+    assert_eq!(applied, twin.step());
+    assert_eq!(applied[0].outcome, Outcome::Campaign(Ok(())));
+    assert_eq!(
+        run.campaign()
+            .unwrap()
+            .armies()
+            .iter()
+            .filter(|b| b.target == target)
+            .count(),
+        2
+    );
+    assert!(fighting(&run));
+    eprintln!(
+        "Roman II follow-up dispatched at {}",
+        run.simulation().ticks()
+    );
+    for _ in 0..1200 {
+        assert_eq!(run.step(), twin.step());
+        if !run
+            .campaign()
+            .unwrap()
+            .armies()
+            .iter()
+            .any(|b| b.target == target)
+        {
+            break;
+        }
+    }
+    assert!(run.checkpoint() == twin.checkpoint());
+    let c = run.campaign().unwrap();
+    assert!(!c.enemy_post(target));
+    assert!(run.can_demolish(target));
+    assert_eq!(c.ranks(target).len(), 1);
+    eprintln!("Roman II barracks occupied at {}", run.simulation().ticks());
+}
+
+#[test]
 #[ignore = "requires German Gold and a private copy of the M013 dispatch checkpoint"]
 fn explored_barracks_mouse_sortie_and_general_transfers_across_speeds() {
     use crate::{
@@ -1019,6 +1125,20 @@ fn explored_barracks_mouse_sortie_and_general_transfers_across_speeds() {
                 let c = run.campaign().unwrap();
                 if tick == save.tick() + 1 {
                     assert_eq!(c.armies().iter().filter(|a| a.target == target).count(), 2);
+                    // Reopen the target and check the next order without
+                    // changing the two-soldier replay used below.
+                    mouse.at(&run, target);
+                    let page = mouse.ui.menu().unwrap();
+                    assert!(page.page == Page::Attack && page.available > 0);
+                    assert_eq!(
+                        page.available,
+                        c.attackers(run.network(), run.logistics().unwrap(), target)
+                    );
+                    let follow = Command::Campaign(Order::Sortie(target, 1, true));
+                    assert_eq!(
+                        mouse.choose(&run, Action::Issue(follow.clone())),
+                        Some(follow)
+                    );
                 }
                 marched |= c.armies().iter().any(|a| {
                     a.target == target && a.position() != a.origin && a.position() != target

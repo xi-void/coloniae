@@ -80,17 +80,9 @@ impl Campaign {
             return false;
         };
         let gate = post.flag;
-        let mut inside = army.stationed(post, self.ranks(at));
-        if let Some(rank) = self.combat.gate_defender(at) {
-            // ARMY::TakeSoldier removes the defender as they emerge. The
-            // native duel holds a rank on the roster, possibly promoted
-            // since departure. Use the same fallback as melee resolution.
-            if inside[usize::from(rank)] != 0 {
-                inside[usize::from(rank)] -= 1;
-            } else if let Some(current) = self.defender(home, owner, at) {
-                inside[usize::from(current)] -= 1;
-            }
-        }
+        let mut inside = self
+            .posts()
+            .inside(army, post, self.combat.gate_defender(at));
         // BUILDINGS::HitBuilding always removes the weakest soldier inside,
         // independently of the player's preference for sorties and defense.
         if let Some(rank) = inside.iter().position(|&n| n != 0) {

@@ -334,7 +334,9 @@ training run](docs/M013_VERIFICATION.md#building-information-and-warehouse-manag
 map permanently. You can still watch activity and click a manned hostile
 post or headquarters after the scout leaves. Check the available force in
 **Aktionsfenster**, choose a number and rank preference, then click the
-crossed swords. Range, frontier, garrison strength and routes still apply.
+crossed swords. Click the same target again to send more soldiers while
+the first group marches or fights. Replacements become available when
+they reach the post. Range, frontier, garrison strength and routes still apply.
 The neighboring lens opens display actions, including **Beobachtungsfenster**.
 After capture, click the house for its garrison and connect the new
 entrance flag to your own roads for supplies and reinforcements.

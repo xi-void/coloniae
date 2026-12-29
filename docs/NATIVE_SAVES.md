@@ -305,6 +305,12 @@ An ordinary march alone needs no additional record. Older readers cannot
 open v9. A save without extension state still uses the lowest applicable
 format. The renderer's fractional step and observation windows are ephemeral.
 
+[Follow-up orders](M013_FOLLOW_UP_ATTACKS.md) use the existing pending
+commands and ordered battle records. Preserve each target's contiguous
+column and its first fighter across restore. The gate defender and
+inbound warehouse commitments are derived from the duel and journeys.
+No new field or format version is required.
+
 On restore, check participants, durations, field trips, blocked checks and
 builder ownership. A queued retry keeps its target, current vertex and
 number of consecutive blocked checks.

@@ -1311,7 +1311,9 @@ path. A claim-only record from an older save is migration input.
 
 A battle owns its journey and health. A single active pair at a target
 owns a timed exchange. Use the first arrival at a gate and preserve
-the order of the remaining column. Keep an active pair or called
+the order of the remaining column. Append a player's follow-up orders
+to the same target's column so arrival checks see one contiguous group
+even when the player alternates targets. Keep an active pair or called
 interceptor bound to the same attacker. When two different approaches
 block each other, retry the military route around occupied vertices
 after 20 consecutive blocked checks. Persist those checks. The host
@@ -1321,6 +1323,20 @@ window renders a clipped, independent camera. Neither the second view
 nor display refresh generates simulation orders, draws gameplay randomness
 or advances the fight. See [save boundaries](NATIVE_SAVES.md#combat-extension-v9)
 and [verification](M013_CONQUEST.md).
+
+Each human order rechecks the owner, opposing side, route and current
+per-post quota. The quota leaves one soldier on duty before applying
+range and percentage. A gate defender fills that place and cannot
+march, train, intercept or withdraw during the duel. On a fatal hit
+charge the recorded rank when present, even after a preference change
+or a new arrival. Older saves
+can have a different rank on the roster. In that case retain the existing
+preference fallback.
+
+After capture, check capacity at both ends of a follower's entry step.
+The new owner may already have connected the road and dispatched a
+replacement. Reserve its place and return excess marchers from the gate.
+See the [follow-up order tests](M013_FOLLOW_UP_ATTACKS.md).
 
 ## M013 · Visible strength and the last depot
 

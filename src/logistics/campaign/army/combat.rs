@@ -74,7 +74,7 @@ impl Combat {
         self.gate_defender(at).is_some()
     }
 
-    pub(super) fn gate_defender(&self, at: Node) -> Option<u8> {
+    pub(in crate::logistics::campaign) fn gate_defender(&self, at: Node) -> Option<u8> {
         self.duels
             .get(&at)
             .filter(|d| !d.field && d.pose != Pose::Enter)
@@ -258,10 +258,47 @@ impl Campaign {
         if d.field {
             self.military.fallen[b.defender as usize] += 1;
             self.alarms.0.insert(b.target, None);
-        } else if let Some(rank) = self.defender(l, b.defender, b.target) {
-            self.casualty(l, b.defender, b.target, rank);
+        } else {
+            // A stronger reinforcement or a preference change during the
+            // exchange cannot take the casualty for the fighter at the gate.
+            let army = if b.defender == 0 {
+                &*l
+            } else {
+                &self.rivals[b.defender as usize - 1].economy
+            };
+            let lost = if let Some(post) = army.building_at(b.target) {
+                let ranks = army.stationed(post, self.ranks(b.target));
+                Posts::defending_rank(&ranks, d.rank, army.management().prefer_strong())
+            } else if army.has_headquarters() && army.depot.position == b.target {
+                let job = Job::RANKS[usize::from(d.rank)];
+                if army.depot.stock.workers[job as usize] > 0
+                    || army.management().reserve(d.rank).0 > 0
+                {
+                    Some(d.rank)
+                } else {
+                    army.hq_defender()
+                }
+            } else {
+                None
+            };
+            if let Some(rank) = lost {
+                self.casualty(l, b.defender, b.target, rank);
+            }
         }
         self.credit_win(l, b.attacker);
+    }
+
+    // A reconnected post can have warehouse soldiers on the road before
+    // the rest of the attacking column arrives. Respect those commitments.
+    fn room_for_follower(&self, home: &Logistics, b: &Battle) -> bool {
+        let army = if b.attacker == 0 {
+            home
+        } else {
+            &self.rivals[b.attacker as usize - 1].economy
+        };
+        army.building_at(b.target).is_some_and(|post| {
+            self.posts().committed(b.attacker, b.target) < usize::from(post.kind.garrison())
+        })
     }
 
     // True keeps this order in the column. A fatal hit is committed once,
@@ -279,16 +316,20 @@ impl Campaign {
             match d.pose {
                 Pose::Emerge => d.begin(Pose::Ready),
                 Pose::Enter => {
-                    if self.defender(l, b.defender, b.target).is_some() {
-                        return true;
-                    }
                     if self.domain.captured.get(&b.target) == Some(&b.attacker) {
+                        // A warehouse may have dispatched during the entry step.
+                        if !self.room_for_follower(l, b) {
+                            self.recall(net, l, b);
+                            return false;
+                        }
                         self.military
                             .posts
                             .ranks
                             .entry(b.target)
                             .or_default()
                             .push(b.rank);
+                    } else if self.defender(l, b.defender, b.target).is_some() {
+                        return true;
                     } else {
                         self.conquer(net, l, b);
                     }
@@ -410,18 +451,9 @@ impl Campaign {
                         .duels
                         .insert(b.target, Duel::start(rank, Pose::Emerge, false));
                 } else {
-                    if ours {
-                        let army = if b.attacker == 0 {
-                            &*l
-                        } else {
-                            &self.rivals[b.attacker as usize - 1].economy
-                        };
-                        if army.building_at(b.target).is_none_or(|post| {
-                            self.reserves(b.target) + 1 >= usize::from(post.kind.garrison())
-                        }) {
-                            self.recall(net, l, &b);
-                            continue;
-                        }
+                    if ours && !self.room_for_follower(l, &b) {
+                        self.recall(net, l, &b);
+                        continue;
                     }
                     self.combat
                         .duels
@@ -710,3 +742,6 @@ fn falls_share_the_terrain_object_slot_and_never_replace_a_flag() {
 
 #[cfg(test)]
 mod frames;
+
+#[cfg(test)]
+mod follow_up;

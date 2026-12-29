@@ -406,6 +406,12 @@ These are native results. Full DOS comparisons remain open.
   diagnosing a wait. The reported slot 5 number 8, tick 40,222,
   CRC32 `030b8fa6`, was no longer present. Number 12 is a different
   reproduction. Keep any archive and all test snapshots private.
+* **Follow-up attacks, corrected.** An active battle used to hide
+  eligible troops. [Roman II mouse runs](M013_FOLLOW_UP_ATTACKS.md)
+  cover three orders at (36,31), return of the excess soldier and
+  restoration during a duel at (39,17). Compare concurrent arrivals
+  and defender rank changes with DOS. Older saves can have a promoted
+  or reassigned gate defender whose original rank is no longer present.
 * **Exploration and attack, corrected in native play.** At (36,31) the
   old current-observer requirement hid an explored garrison and prevented
   a sortie. A mouse attack now leads to combat there. Unexplored land and

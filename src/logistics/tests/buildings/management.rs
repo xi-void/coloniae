@@ -227,7 +227,7 @@ fn one_coin_trains_one_per_rank_and_reopens_demand_on_new_arrivals() {
     b.stock[Coin as usize] = 1;
     b.training = 21;
     assert!(l.manage(0, Manage::Coins(f, false)));
-    l.promote_garrisons(&mut extra);
+    l.promote_garrisons(&mut extra, |_| None);
     assert_eq!(
         l.resident(l.building(f).unwrap()),
         Some(Job::PrivateFirstClass)

@@ -235,3 +235,14 @@ VI records. Gold activates ten. The libsiedler2 checkout at `62d848df`
 has no equivalent AI check. No code, team conventions or campaign
 changes were imported. See the [German evidence](ARCHAEOLOGY.md#campaign-cpu-barriers--28-december-2026)
 and [native rule](CAMPAIGN_BARRIERS.md).
+
+## M013 · Accounting for troops away from a post
+
+**Secondary-reference behavior.** At the pinned s25client revision
+`ae98f3f4` (GPL-2.0-or-later file header),
+`libs/s25main/buildings/nobMilitary.cpp:84–90,907–912,1157–1164,1209–1255`
+tracks troops on missions, ordered soldiers and distant capturers in
+addition to the garrison. Separating those counts is useful when checking
+overlapping deliveries and attacks. The native game preserves its
+[proactive replacement policy](M013_FOLLOW_UP_ATTACKS.md) and its own
+capture queue. No RttR code or balancing rules were imported.
