@@ -8,6 +8,7 @@ pub struct Workers {
     pub(crate) catapult: [Vec<super::PoseStep>; 6],
     pub(crate) launch_offsets: [(i32, i32); 6],
     pub(crate) sites: Vec<Vec<SiteArt>>,
+    pub(crate) academy_sign: Option<Shape>,
     nations: Vec<FlagSprites>,
     cast: [u8; 12],
     pub(crate) stable: [(i32, i32); 3],
@@ -303,6 +304,7 @@ impl Workers {
                 let at = 0x1c9940 + 2 * i;
                 (i32::from(exe[at] as i8), i32::from(exe[at + 1] as i8))
             }),
+            academy_sign: gfx.shape(46).map(super::academy::stop_sign),
             sites: (0..4)
                 .map(|nation| {
                     let mut sites = (0..32)
@@ -314,8 +316,8 @@ impl Workers {
                         crate::logistics::BuildingKind::Fortress as usize,
                     )?;
                     academy.door = (0, 0);
-                    // The shared gateway has a wall just east of the entrance.
-                    academy.sign = (12, -20);
+                    // The tilted sign fits the stone wall beyond the last arch.
+                    academy.sign = (19, -26);
                     academy.smoke = None;
                     academy.animation = None;
                     sites.push(academy);

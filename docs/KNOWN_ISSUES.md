@@ -166,7 +166,8 @@ memo can change the observer's path work counts after load, even with
 identical state hashes, events and economics.
 
 [M016.6](M016_6_VERIFICATION.md) adds the [Military Academy](PLAYER_GUIDE.md#military-academy)
-to normal play for every nation. All use the Roman artwork.
+to normal play for every nation. All share the Roman gateway and
+its wooden construction frame.
 Other national illustrations, a separate
 productivity chart entry and comparison on a physical display remain
 open. Pre-v18 binaries cannot read the [Academy wrapper](NATIVE_SAVES.md#military-academy-v18).

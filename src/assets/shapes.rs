@@ -25,6 +25,7 @@ pub(super) fn load(data: &[u8]) -> Result<Vec<Option<Shape>>> {
 /// National map sprites. Building and flag numbers share the same list.
 pub struct FlagSprites {
     pub(crate) slots: Vec<Option<Shape>>,
+    academy_map: Shape,
     pub(crate) nation: usize,
     pub(crate) set: u8,
 }
@@ -49,10 +50,11 @@ impl FlagSprites {
         let mut slots = parse(&bytes, count, List::National)?;
         let file = format!("GFX/PALETTE/PAL{}.BBM", set + 5);
         let palette = super::graphics::dac(super::iff::palette(&super::read(&root.join(file))?)?);
+        use super::academy::{sprite, View};
         slots.resize_with(250 + 5 * super::academy::PICTURE, || None);
-        slots.push(Some(super::academy::sprite(&palette, false, false)?));
+        slots.push(Some(sprite(&palette, View::Window)?));
         slots.push(None);
-        slots.push(Some(super::academy::sprite(&palette, false, true)?));
+        slots.push(Some(sprite(&palette, View::Frame)?));
         if slots[0].is_none() {
             return Err(invalid("missing national border stone"));
         }
@@ -61,7 +63,21 @@ impl FlagSprites {
                 return Err(invalid("missing flag frame"));
             }
         }
-        Ok(Self { slots, nation, set })
+        Ok(Self {
+            slots,
+            academy_map: sprite(&palette, View::Map)?,
+            nation,
+            set,
+        })
+    }
+
+    /// The workshop and demolition panels retain the original-size portrait.
+    pub(crate) fn map_shape(&self, slot: usize) -> Option<&Shape> {
+        if slot == 250 + 5 * super::academy::PICTURE {
+            Some(&self.academy_map)
+        } else {
+            self.shape(slot)
+        }
     }
 
     pub(crate) fn shape(&self, slot: usize) -> Option<&Shape> {

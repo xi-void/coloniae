@@ -1028,7 +1028,7 @@ impl Interface {
                             crate::logistics::Stage::Leveling => 450,
                             crate::logistics::Stage::Construction => 455,
                         };
-                        return flags.shape(slot).is_some_and(|s| hit(node, s));
+                        return flags.map_shape(slot).is_some_and(|s| hit(node, s));
                     }
                     false
                 });

@@ -461,7 +461,10 @@ impl InterfaceArt {
         }
         let picture = super::academy::PICTURE;
         buildings.resize_with(picture, || None);
-        buildings.push(Some(super::academy::sprite(&gfx.palette, true, false)?));
+        buildings.push(Some(super::academy::sprite(
+            &gfx.palette,
+            super::academy::View::Icon,
+        )?));
         catalogue.push(CatalogueEntry {
             picture,
             size: crate::world::Size::Large,

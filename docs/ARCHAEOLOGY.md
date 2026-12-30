@@ -2865,11 +2865,15 @@ limit. The workshop in `game/bldwin.cpp:842–887` shades the input row
 and redraws delivered stock at full brightness. `DrawMapBuilding` in
 `game/mapdraw.cpp:769–772` places shape 46 using the building's signed
 `signX` and `signY` offsets. The German executable stores them at bytes
-34–35 of each national building record.
+34–35 of each national building record. The construction branch in
+`game/mapdraw.cpp:541–591` reveals the timber frame from the bottom
+up to halfway, then draws the finished house over the full frame,
+again from the bottom.
 
 **Intentional engineering deviation.** The shared Academy previously
 inherited four different fortress anchors. The Roman offset (+20, −39)
-put the sign above the roof edge. The gateway now uses (+12, −20)
-relative to its southeast threshold for every nation. This places the
-mark on the wall beside the entrance before camera scaling. The six
-coin slots and this placement are native design choices.
+put the sign above the roof edge. The first gateway used (+12, −20).
+On the supplied 120 × 100 map sprite, (+19, −26) relative to the
+southeast threshold places the cross on the stone wall beyond the
+last arch. Only the Academy raises the right half of the eight-pixel
+sign by one row. The placement and six coin slots are native choices.

@@ -1718,8 +1718,11 @@ large civilian footprint, southeast door, leveling, construction and
 ordinary coin deliveries. It has no territorial or garrison role. The
 new catalogue entry follows all Gold IDs. Maps keep their original
 permission mask. The Academy requires permission for both the fortress
-and mint. The temporary shared Roman picture lives outside the installed
-national picture tables.
+and mint. The shared [Roman artwork](../src/assets/academy.rs) uses a
+120 × 100 house and timber frame with a common entrance at (77,87).
+The map and its hit test use the larger house. Panels keep the 96 × 80
+portrait and the catalogue keeps its 32 × 27 icon. The renderer loads
+a separate tilted stop sign for this building from Gold shape 46.
 
 [Classes](../src/logistics/academy.rs) index existing workplace journeys
 by flag and worker ID. An approach claims a position immediately. The

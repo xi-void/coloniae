@@ -14,8 +14,9 @@ checks continue independently, including [shipping](M013_SEAFARING_VERIFICATION.
 [M016.6 recruitment, promotion and defense](M016_6_VERIFICATION.md) adds
 the [Military Academy](PLAYER_GUIDE.md#military-academy) as an intentional
 gameplay extension. It holds [six coins](M016_6_VERIFICATION.md#six-coin-academy-follow-up)
-and trains up to twelve soldiers,
-with up to four promotions per coin. It builds on
+and trains up to twelve soldiers, with up to four promotions per coin.
+See the [Roman IV artwork checks](M016_6_VERIFICATION.md#academy-artwork-on-roman-iv)
+for the shared gateway and frame. It builds on
 [M016.5 survey and extraction](M016_5_VERIFICATION.md),
 [M016.4 production and capacity](M016_4_VERIFICATION.md),
 [M016.3 roads and logistics](M016_3_VERIFICATION.md),

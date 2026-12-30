@@ -84,7 +84,7 @@ impl Painter<'_> {
     }
     fn pair(&mut self, slot: usize, x: i32, y: i32, pct: usize) {
         for i in [slot + 1, slot] {
-            if let Some(s) = self.flags.shape(i) {
+            if let Some(s) = self.flags.map_shape(i) {
                 super::blit_part(self.dst, s, x, y, &self.gfx.shadow, pct)
             }
         }
@@ -228,7 +228,12 @@ impl Painter<'_> {
                 // Gold uses the same stopped state for ordinary production
                 // and garrison coin orders. Read the actual economic switch.
                 if !l.management().ordering(b.flag) {
-                    draw(self.dst, self.gfx.shape(46), anchors.sign);
+                    let sign = if b.kind == Academy {
+                        art.academy_sign.as_ref()
+                    } else {
+                        self.gfx.shape(46)
+                    };
+                    draw(self.dst, sign, anchors.sign);
                 }
                 let pose = match defense {
                     Some(Defense::Catapult(step)) => Some(step),
@@ -539,13 +544,24 @@ fn academy_stop_sign_stays_on_the_gateway_at_every_zoom() {
     let gfx = Graphics::load(&root, 0).unwrap();
     let flags = FlagSprites::load(&root, 0).unwrap();
     let workers = Workers::load(&root, &gfx, &flags).unwrap();
-    let gateway = flags
-        .shape(250 + 5 * crate::assets::academy::PICTURE)
-        .unwrap();
-    let sign = gfx.shape(46).unwrap();
-    for sites in &workers.sites {
-        let (x, y) = sites[Academy as usize].sign;
-        assert_eq!((x, y), (12, -20));
+    let slot = 250 + 5 * crate::assets::academy::PICTURE;
+    let sign = workers.academy_sign.as_ref().unwrap();
+    for national in std::iter::once(&flags).chain(workers.nations()) {
+        let gateway = national.map_shape(slot).unwrap();
+        assert_eq!(national.shape(slot).unwrap().height, 80);
+        assert_eq!(gateway.height, 100);
+        // Every other building, shadow and construction layer keeps its art.
+        for i in 250..national.slots.len() {
+            if i != slot {
+                assert_eq!(
+                    national.map_shape(i).map(std::ptr::from_ref),
+                    national.shape(i).map(std::ptr::from_ref),
+                    "national sprite {i}"
+                );
+            }
+        }
+        let (x, y) = workers.sites[national.nation][Academy as usize].sign;
+        assert_eq!((x, y), (19, -26));
         for zoom in Zoom::ALL {
             let wall = gateway.at_zoom(zoom);
             let mark = sign.at_zoom(zoom);

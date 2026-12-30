@@ -792,3 +792,60 @@ the paused settlement at tick 19.
 In the replacement chapter the same release loaded the two-coin save
 at tick 7,376 and showed all six coins at tick 18,923. Saved, reloaded
 and saved again while paused. The two v18 files matched byte for byte.
+
+## Academy artwork on Roman IV
+
+29 December 2026 · German Gold · Linux x86_64 · Xvfb
+
+Applied the supplied `Coloniae-II-Academy.patch` to `52b6255`.
+The 120 × 100 map and frame PNGs match the patch byte for byte.
+The [artwork tests](../src/assets/academy.rs) check that every beam
+fits inside the completed house and that the gate meets the road at
+the sprite origin. The [Gold construction sequence](ARCHAEOLOGY.md#academy-coin-stock-and-stop-sign)
+and the simulation determine which rows appear. The workshop portrait,
+catalogue icon and gameplay rules are unchanged.
+
+To reproduce with German data and disposable user state, run
+`target/release/coloniae --campaign 4 --windowed --resolution 1024x768 --silent`.
+On `MISS203.WLD`, choose **Militärakademie** on the large-building tab
+at (19,29). Connect its flag to HQ. Follow the builder, then click the
+gate and toggle production off and on.
+
+The release passed this sequence in a fresh game and loaded checkpoints
+from `52b6255` in a 640 × 480 window. The timber frame rose between
+ticks 1,667 and 2,384. At 3,099 the base covered the first few rows of
+timber. At 3,814 the lower walls covered the frame and the rafters
+remained visible. The completed building at 5,251 met the road at the
+same threshold. All 5,799 opaque pixels matched the palette-mapped
+house at native scale.
+
+At tick 5,321 the patch's (+13, −25) sign overlapped the last arch.
+Moved the anchor six native pixels right and one up to (+19, −26).
+All 60 sign pixels now land on the stone wall with the supplied tilt.
+At 25%, 50%, 75%, 100%, 150% and 200% zoom the mark covered 8, 23, 35,
+60, 133 and 240 pixels respectively. Comparing the same paused scene
+before and after the adjustment showed no changes outside the two
+sign positions and cycling water colors.
+The [installed regression](../src/render/settlement.rs) checks the sign
+against all four national sprites and verifies that other map slots
+resolve to their original shapes. Clicking the gate opened the same
+workshop at each zoom. At native scale, clicking the new roof five
+pixels left and 73 above the entrance also opened the workshop.
+
+For a control, reload the private Roman IV input checkpoint at tick
+69,972 in both builds, paused at (17,29) in a 1024 × 768 window.
+The control includes workshops and stopped military posts. All six
+views matched outside the cycling water palette. The Academy is a
+native addition, so no equivalent Academy scene exists in DOS Gold.
+
+Formatting, strict Clippy, 535 [default tests](TESTING.md#default-checks)
+and the baseline and routing examples passed. The [installed release
+suite](TESTING.md#installation-checks) reported 742 passes and no
+failures, including all 17 Academy tests. Nine private saves were
+available. The same five optional fixture exclusions apply as in the
+six-coin follow-up.
+
+`cargo build --release --locked` produced
+`target/release/coloniae` with SHA-256
+`e001ad81c6d05e3d12550492c7adc90c79c4af927abe8a84b33ab7ea56134478`.
+The 640 × 480 Roman I smoke test restored the paused game at tick 19.
