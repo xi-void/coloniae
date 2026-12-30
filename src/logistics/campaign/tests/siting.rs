@@ -55,7 +55,7 @@ fn no_accessible_stone_yields_to_a_feasible_project() {
         let (mut n, _, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();
         c.rivals[0].on_map(&mut n, |view, cpu, planner| {
             let stock = cpu.depot.stock.clone();
-            planner.think(view, cpu);
+            planner.think(view, cpu, &Posts::default(), 0);
             assert_eq!(cpu.buildings().map(|b| b.kind).collect::<Vec<_>>(), [Well]);
             assert_eq!(view.segments().count(), 1);
             assert_eq!(view.junctions().count(), 2);
@@ -86,7 +86,7 @@ fn hidden_twins_issue_the_same_foundations_and_roads() {
         c.rivals[0].on_map(&mut n, |view, cpu, planner| {
             for tick in [1, 241, 481] {
                 cpu.tick = tick;
-                planner.think(view, cpu);
+                planner.think(view, cpu, &Posts::default(), 0);
             }
             let orders: Vec<_> = cpu.buildings().map(|b| (b.kind, b.position)).collect();
             assert_eq!(
@@ -171,10 +171,10 @@ fn material_shortfall_and_permissions_apply_to_the_fallback_too() {
         spec.actors[1].stock.wares[Material::Stone as usize] = 3;
         let (mut n, _, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();
         c.rivals[0].on_map(&mut n, |view, cpu, planner| {
-            planner.think(view, cpu);
+            planner.think(view, cpu, &Posts::default(), 0);
             assert_eq!(cpu.buildings().next().unwrap().kind, Sawmill);
             cpu.tick += 240;
-            planner.think(view, cpu);
+            planner.think(view, cpu, &Posts::default(), 0);
             let mut expected = vec![Sawmill];
             if allow_barracks {
                 expected.push(Barracks);
@@ -186,5 +186,193 @@ fn material_shortfall_and_permissions_apply_to_the_fallback_too() {
             assert_eq!(cpu.depot.stock.wares[Material::Stone as usize], 3);
             assert_eq!(view.segments().count(), expected.len());
         });
+    }
+}
+
+#[test]
+fn an_established_frontier_buys_the_largest_useful_affordable_post() {
+    // All versions use the same open, level frontier and a real first
+    // garrison. Only the free stone and scenario permissions change.
+    for (stone, allow, want) in [
+        (30, true, Fortress),
+        (8, true, Watchtower),
+        (30, false, Watchtower),
+        (3, true, Guardhouse),
+        (0, true, Barracks),
+    ] {
+        let mut world = World::new(80, 56).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut spec = scenario(6, &[Sawmill, Guardhouse, Barracks, Watchtower]);
+        if allow {
+            spec.enabled |= 1 << Fortress as u8;
+        }
+        spec.actors[1].stock.workers[Job::Private as usize] = 50;
+        let mut run = Replay::mission(&mut world, &rules, spec, fixture_stock(), 1234).unwrap();
+        for _ in 0..10000 {
+            run.step();
+            if run.campaign().unwrap().rivals[0]
+                .economy
+                .buildings()
+                .any(|b| b.kind == Guardhouse && b.staffed())
+            {
+                break;
+            }
+        }
+        run.automate_home(|c, net, _, _| {
+            let posts = &c.military.posts;
+            c.rivals[0].on_map(net, |view, cpu, _| {
+                assert!(cpu.buildings().any(|b| b.kind == Sawmill && b.staffed()));
+                assert!(cpu.buildings().any(|b| b.kind == Guardhouse && b.staffed()));
+                cpu.depot.stock.wares[Material::Stone as usize] = stone;
+                let before = cpu.buildings().count();
+                let mut planner = computer::Planner::default();
+                for _ in 0..3 {
+                    cpu.tick += 240;
+                    planner.think(view, cpu, posts, 0);
+                    if cpu.buildings().count() > before {
+                        break;
+                    }
+                }
+                let post = cpu.buildings().last().unwrap();
+                assert_eq!(cpu.buildings().count(), before + 1);
+                assert_eq!(post.kind, want, "stone={stone} allow={allow}");
+            });
+        });
+    }
+}
+
+#[test]
+fn an_isolated_site_does_not_spend_a_local_construction_slot() {
+    for isolated in [false, true] {
+        let mut world = World::new(80, 56).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut spec = scenario(6, &[Well]);
+        let remote = Node { x: 30, y: 26 };
+        spec.actors[1].sites = vec![
+            (Node { x: 25, y: 20 }, Woodcutter),
+            (Node { x: 35, y: 20 }, Woodcutter),
+            (remote, Sawmill),
+        ];
+        if isolated {
+            world.plane_mut(Layer::ObjectHigh)[23 * 80..24 * 80].fill(0xdc);
+        }
+        let (mut n, _, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();
+        assert_eq!(c.initial_failures, 0);
+        c.rivals[0].on_map(&mut n, |view, cpu, planner| {
+            for _ in 0..3 {
+                review_transport(view, cpu);
+            }
+            planner.think(view, cpu, &Posts::default(), 0);
+            let flag = cpu.building_at(remote).unwrap().flag;
+            assert_eq!(
+                view.walk_component(flag) != view.walk_component(cpu.depot.flag),
+                isolated
+            );
+            assert_eq!(cpu.buildings().any(|b| b.kind == Well), isolated);
+            assert_eq!(cpu.buildings().count(), 3 + usize::from(isolated));
+        });
+    }
+}
+
+#[test]
+fn large_post_leaves_the_last_opening_for_a_civilian_build() {
+    for civilian in [false, true] {
+        let mut world = World::new(80, 56).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut spec = scenario(6, &[Guardhouse]);
+        if civilian {
+            spec.enabled |= 1 << Well as u8;
+        }
+        spec.actors[1].sites = vec![
+            (Node { x: 25, y: 20 }, Fortress),
+            (Node { x: 35, y: 20 }, Armory),
+        ];
+        spec.actors[1].stock.workers[Job::Private as usize] = 50;
+        let (mut n, _, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();
+        c.rivals[0].on_map(&mut n, |view, cpu, planner| {
+            assert!(review_transport(view, cpu));
+            assert!(review_transport(view, cpu));
+            planner.think(view, cpu, &Posts::default(), 0);
+            assert_eq!(cpu.buildings().count(), 2 + usize::from(civilian));
+            assert_eq!(cpu.buildings().any(|b| b.kind == Well), civilian);
+        });
+    }
+}
+
+#[test]
+fn expanding_home_guard_is_paid_from_available_privates() {
+    for available in [5, 50] {
+        let mut world = World::new(80, 56).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut spec = scenario(6, &[]);
+        spec.actors[1].sites = vec![
+            (Node { x: 25, y: 20 }, Fortress),
+            (Node { x: 35, y: 20 }, Armory),
+        ];
+        spec.actors[1].stock.workers[Job::Private as usize] = available;
+        let (mut n, _, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();
+        c.rivals[0].on_map(&mut n, |view, cpu, planner| {
+            for _ in 0..15 {
+                cpu.tick += 240;
+                planner.think(view, cpu, &Posts::default(), 0);
+                assert_eq!(
+                    cpu.depot.stock.workers[Job::Private as usize]
+                        + u16::from(cpu.management().reserve(0).0),
+                    available
+                );
+            }
+            let expected = if available == 5 {
+                1
+            } else {
+                Fortress.garrison()
+            };
+            assert_eq!(cpu.management().reserve(0), (expected, expected));
+        });
+    }
+}
+
+#[test]
+fn a_fortress_only_opening_does_not_spend_the_whole_districts_reserve() {
+    let mut world = World::new(80, 56).unwrap();
+    let rules = WorldRules::uniform_fixture(Ground::Meadow);
+    let mut spec = scenario(6, &[Fortress]);
+    spec.actors[1].stock.workers[Job::Private as usize] = 50;
+    let mut run = Replay::mission(&mut world, &rules, spec, fixture_stock(), 1234).unwrap();
+    for _ in 0..20000 {
+        run.step();
+    }
+    let l = &run.campaign().unwrap().rivals[0].economy;
+    assert_eq!(l.buildings().count(), 1);
+    let post = l.buildings().next().unwrap();
+    assert_eq!(post.kind, Fortress);
+    assert!(post.staffed());
+    assert_eq!(
+        l.economy().stones_used,
+        u64::from(Fortress.cost(Material::Stone))
+    );
+}
+
+#[test]
+fn a_depleted_quarry_releases_capacity_only_for_a_reachable_crewed_patch() {
+    // Two single stones are farther apart than the diameter of a mason's
+    // search. There is ample stone in storage throughout the trial.
+    for masons in [1, 2] {
+        let mut world = World::new(64, 48).unwrap();
+        let rules = WorldRules::uniform_fixture(Ground::Meadow);
+        let mut spec = scenario(6, &[Quarry]);
+        spec.actors[1].stock.workers[Job::Stonemason as usize] = masons;
+        for x in [20, 40] {
+            world.plane_mut(Layer::ObjectHigh)[20 * 64 + x] = 0xcc;
+            world.plane_mut(Layer::ObjectLow)[20 * 64 + x] = 1;
+        }
+        let mut run = Replay::mission(&mut world, &rules, spec, fixture_stock(), 1234).unwrap();
+        for _ in 0..10000 {
+            run.step();
+        }
+        let l = &run.campaign().unwrap().rivals[0].economy;
+        assert_eq!(l.production_stats().quarried, u64::from(masons));
+        assert_eq!(l.buildings().count(), usize::from(masons));
+        assert!(l.buildings().all(|b| b.kind == Quarry && b.exhausted));
+        assert_eq!(l.depot.stock.wares[Material::Stone as usize], 20 + masons);
     }
 }

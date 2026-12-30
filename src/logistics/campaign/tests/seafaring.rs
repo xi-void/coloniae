@@ -381,6 +381,7 @@ fn refused_landfall_and_recall_retain_the_manifest() {
         b.home = true;
         b.manned = true;
         l.works.vacant.remove(&f);
+        l.works.index(f);
         let mut d = l.depot.clone();
         d.flag = f;
         d.position = home;

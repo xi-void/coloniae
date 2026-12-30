@@ -473,6 +473,10 @@ impl Logistics {
         else {
             return 0;
         };
+        self.occupation_for(cap, threat)
+    }
+
+    pub(super) fn occupation_for(&self, cap: u8, threat: u8) -> u8 {
         let percent = self.management().military(4 + threat.min(2));
         ((u16::from(cap) * u16::from(percent) / 100) as u8).max(1)
     }

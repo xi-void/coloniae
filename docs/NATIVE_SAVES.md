@@ -45,7 +45,7 @@ current jobs from building totals.
 | Clock and orders | Restore total tick, wrapped phase, both RNG words and feedback, future commands and their tick/sequence keys. The seed alone would lose the draw position. |
 | Terrain and roads | Preserve changed objects, footprints, clearings, grades, resources, claims, borders, road edges, flags, exits, segments, interiors, protected entrances, draft, revision and allocators. |
 | Actors and freight | Restore movement phase, homes, door occupancy, workers, positions, paths, duties, claims, carried IDs, slots, queue order, route load, reservations, wait reasons, priorities and next IDs. |
-| Workplaces | Preserve stock, construction, staffing, demand, input commitments, lots, production and animation steps with gameplay consequences, timers, scheduled growth, hunting, sight, promotion and counters. Unchanged animal groups come from the map. A changed group replaces the original and an empty group records removal. |
+| Workplaces | [M016.7](M016_7_VERIFICATION.md) restores missing board and stone demand for unassigned, post-leveling construction sites on rebind. The wire layout is unchanged. Preserve stock, construction, staffing, demand, input commitments, lots, production and animation steps with gameplay consequences, timers, scheduled growth, hunting, sight, promotion and counters. Unchanged animal groups come from the map. A changed group replaces the original and an empty group records removal. |
 | Host | Keep presentation, camera, selected windows, pressed keys, elapsed time, speed, pause, measurements and past command history outside the snapshot. Pending stamped orders are distinct from raw clicks. |
 
 `src/sim/replay/save.rs` owns the codec. `Save::capture` requires a

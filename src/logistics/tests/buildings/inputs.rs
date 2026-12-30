@@ -279,3 +279,123 @@ fn rebuilding_demand_after_every_tick_keeps_the_same_ports_and_cargo() {
     assert!(warm.production_stats().produced[Iron as usize] > 0);
     conserved(&warm, &[(Ore, 24), (Coal, 24), (Iron, 0)]);
 }
+
+#[test]
+fn connected_site_receives_its_bill_without_a_builder() {
+    let (mut w, r) = flat();
+    let mut stock = supplied(Mill);
+    stock.inventory.workers[Job::Builder as usize] = 0;
+    let mut run = Replay::with_hq(&mut w, &r, START, stock, 1234).unwrap();
+    let f = build(&mut run, SITE, Mill);
+    advance(&mut run, 400);
+    let mut old = run.logistics().unwrap().clone();
+    assert_eq!(old.counts.dispatched, 0);
+    for m in [Board, Stone] {
+        assert!(old.works.consumers[m as usize].remove(&f));
+    }
+    old.rebind(run.logistics().unwrap(), run.world(), false)
+        .unwrap();
+    old.works.check_demand();
+    assert_eq!(link(&mut run, GATE, 6), f);
+    let mut direct = run.logistics().unwrap().clone();
+    assert_eq!(
+        direct.destination(run.network(), direct.depot.flag, Board),
+        Some(f)
+    );
+    advance(&mut run, 80);
+    let b = run.logistics().unwrap().building(f).unwrap();
+    assert!(b.inbound[Board as usize] > 0);
+    let mut twin = resume_copy(&run);
+    for replay in [&mut run, &mut twin] {
+        advance(replay, 1800);
+        let l = replay.logistics().unwrap();
+        let b = l.building(f).unwrap();
+        assert_eq!(b.assigned, None);
+        assert_eq!(b.built, [0; 3]);
+        assert_eq!(b.stage, Stage::Construction);
+        for m in [Board, Stone] {
+            assert_eq!(b.stock[m as usize], Mill.cost(m));
+            assert_eq!(b.inbound[m as usize], 0);
+        }
+        assert_eq!(l.counts.dispatched, 4);
+        assert_eq!(
+            send(
+                replay,
+                Command::Demolish {
+                    at: SITE,
+                    entrance: f,
+                    remove_flag: false
+                }
+            ),
+            Outcome::Campaign(Ok(()))
+        );
+        advance(replay, 80);
+        let l = replay.logistics().unwrap();
+        for m in [Board, Stone] {
+            assert_eq!(l.demolition_losses()[m as usize], u64::from(Mill.cost(m)));
+        }
+    }
+    assert!(run.checkpoint() == twin.checkpoint());
+}
+
+#[test]
+fn workshop_fills_while_waiting_for_its_specialist_without_processing() {
+    let (mut w, r) = flat();
+    let mut stock = supplied(Bakery);
+    stock.inventory.workers[Job::Baker as usize] = 0;
+    stock.inventory.wares[Flour as usize] = 12;
+    stock.inventory.wares[Water as usize] = 12;
+    let mut run = single(&mut w, &r, stock, Bakery);
+    advance(&mut run, 5000);
+    let l = run.logistics().unwrap();
+    let b = l.building_at(SITE).unwrap();
+    assert_eq!(b.stage, Stage::Ready);
+    assert!(!b.staffed());
+    assert_eq!(b.stock[Flour as usize], Bakery.capacity(Flour));
+    assert_eq!(l.production_stats().used[Flour as usize], 0);
+    assert_eq!(l.production_stats().produced[Bread as usize], 0);
+    resume_copy(&run);
+}
+
+#[test]
+fn last_survey_opens_freight_even_while_the_only_builder_is_busy() {
+    let (mut w, rules) = flat();
+    let n = SITE.adjacent(East);
+    w.plane_mut(Layer::Height)[(n.x + n.y * 32) as usize] = 2;
+    let mut stock = supplied(Sawmill);
+    stock.inventory.workers[Job::Leveler as usize] = 1;
+    let mut run = Replay::with_hq(&mut w, &rules, START, stock, 1234).unwrap();
+    let mid = Node { x: 19, y: 16 };
+    link(&mut run, GATE, 3);
+    link(&mut run, mid.adjacent(SouthEast), 3);
+    build(&mut run, mid, Shipyard);
+    let flag = build(&mut run, SITE, Sawmill);
+    assert_eq!(
+        run.logistics().unwrap().building(flag).unwrap().stage,
+        Stage::Leveling
+    );
+    let mut delivered = false;
+    for _ in 0..4000 {
+        run.step();
+        let l = run.logistics().unwrap();
+        let b = l.building(flag).unwrap();
+        if b.stage == Stage::Leveling {
+            assert_eq!((b.stock, b.inbound), ([0; 31], [0; 31]));
+            assert!(!l.works.consumers[Board as usize].contains(&flag));
+        } else if b.assigned.is_none() && b.stock[Board as usize] > 0 {
+            assert_eq!(b.built, [0; 3]);
+            assert_eq!(l.economy().leveled, 1);
+            delivered = true;
+            break;
+        }
+    }
+    assert!(delivered);
+    let mut twin = resume_copy(&run);
+    for game in [&mut run, &mut twin] {
+        advance(game, 6000);
+        let b = game.logistics().unwrap().building(flag).unwrap();
+        assert_eq!(b.stage, Stage::Ready);
+        assert!(b.staffed());
+    }
+    assert!(run.checkpoint() == twin.checkpoint());
+}

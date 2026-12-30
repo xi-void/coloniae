@@ -155,7 +155,10 @@ fn step(run: &mut Replay, pilot: &mut Option<computer::Planner>) {
         run.automate_home(|c, net, l, rng| {
             if c.defeated & 1 == 0 {
                 if l.depots().next().is_some() {
-                    mind.think(net, l);
+                    let allies = (1..7)
+                        .filter(|&p| c.allied(0, p))
+                        .fold(0, |mask, p| mask | (1 << p));
+                    mind.think(net, l, c.posts(), allies);
                     // The test pilot acts after Campaign::advance. Publish a new
                     // foundation before a checkpoint, as for any other seat.
                     c.sync_occupancy(net, l);
@@ -530,7 +533,7 @@ fn academy_on_der_ring() {
             continue;
         }
         run.automate_home(|c, net, l, _| {
-            mind.think(net, l);
+            mind.think(net, l, c.posts(), 0);
             c.sync_occupancy(net, l);
         });
         let l = run.logistics().unwrap();

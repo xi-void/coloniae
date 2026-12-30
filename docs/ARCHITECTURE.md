@@ -1798,6 +1798,75 @@ promotion, coin receipts at the destination and arrivals at the post.
 Only test builds record events. The [reporter](../tools/ai_military.py)
 joins them with the existing tournament samples outside the simulation.
 
+## M016.7 · Construction freight and expansion
+
+[Site placement](../src/logistics/industry.rs) publishes the unpaid bill
+to the material indexes immediately on flat sites. The leveler's last
+survey publishes it on uneven sites. A route is still necessary to
+reserve or send anything. Both stores and producers count delivered,
+inbound and already built units against the same bill. Completion
+switches the index to the workplace's inputs. The warehouse allocator
+uses staffing to break ties between demands. A missing builder or
+specialist prevents work. Military coins retain their separate rules.
+Rebinding an old save fills only missing demands of unassigned sites
+in the construction phase, then validates the complete index.
+
+[Economic review](../src/logistics/campaign/computer/production.rs) counts
+local capacity separately from settlement-wide commitments. Estimate a
+reserve for the next three bills, compare recent output with historical
+use and consider expansion since the previous statistics samples.
+Scale timber and stone independently. Hire through the existing depot
+checks. Keep pending jobs, stalled producers and exhausted sources
+distinct. The [survey](../src/logistics/campaign/computer/siting.rs)
+discounts overlapping harvest and planting areas, values new milling
+capacity near underserved cutters and tests access after a trial road.
+It gives foresters no credit for a farm's sowing ground. Competition
+for grain between bread and recruitment can prompt another farm after
+two productive samples.
+
+The four territorial posts share one project in the existing sixteen
+trial budget. Free soldiers are discounted by outstanding local
+occupation targets, including the first soldier of an unfinished post.
+The same occupation calculation applies to a candidate. Only visible
+unclaimed land outside pending claims can justify expansion. Within
+that area, count potentially buildable interiors, surface resources,
+nearby enemies and constrained approaches. A separate geometric estimate
+subtracts the union of friendly disks from each candidate's reach.
+It uses the map dimensions and friendly orders alone. Its 23 row masks
+fit the largest post and follow the non-wrapping claim calculation.
+The value of reinforcement space is limited by the soldiers left
+after paying for the new garrison. Congestion increases the preferred
+board reserve for a large post.
+Only the normal occupation pass settles foreign competition and changes
+ownership. No planner cache, observation, scoring weight or timing
+counter enters the save. See the [matched runs](M016_7_VERIFICATION.md).
+
+The [M016.7 follow-up](M016_7_RECOVERY.md) charges a construction
+opening and the unpaid bill to the same walking component. A disconnected
+site still exists, owns any delivered goods and counts as a commitment
+to its chain. Road maintenance still precedes investment. With two of
+three local openings taken and a Watchtower or Fortress under construction,
+the last opening stays available for the economy. No post of any size
+can spend it until capacity frees up.
+
+The [mining review](../src/logistics/campaign/computer/mining.rs) can
+send a geologist while all builders' openings are taken. The check for a
+free opening applies to founding a mine. Survey candidates still need a
+feasible mine, equipment, meals and legal access. Rotate a single center
+per review. Search nine rings at stores and smaller posts, ten around
+staffed Watchtowers and eleven around staffed Fortresses. This raises the
+maximum from 270 to 396 survey positions. The two-ring mineral catchment
+and three road trials are unchanged. Only reported finds on owned ground
+can justify a mine.
+
+An economy with a military supply or training building can raise its HQ
+private reserve by one normal order per review. Above the existing first
+private, require two full complements free in the HQ before increasing
+the target toward the largest committed post (six for a Watchtower,
+nine for a Fortress). The AI does not cancel a reserve after a loss.
+Existing management code fills it from real stock. Neither a post nor
+the Academy can dispatch the held soldiers.
+
 ## M017.6 · Cozy launcher
 
 The host owns the profile, language preference, menu epoch and file

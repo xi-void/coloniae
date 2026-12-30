@@ -1202,6 +1202,22 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
                 "{c:?}"
             );
         }
+        // The first order is reserved before assignment. The load
+        // still needs to cross the road after the builder sets out.
+        if matches!(t, 15 | 47 | 196) {
+            let mill = a
+                .logistics()
+                .unwrap()
+                .building_at(Node { x: 15, y: 51 })
+                .unwrap();
+            assert_eq!(mill.stage, Stage::Construction);
+            assert_eq!(mill.assigned.is_some(), t >= 47);
+            assert!(mill.inbound[Board as usize] + mill.inbound[Stone as usize] > 0);
+            assert_eq!(
+                mill.stock[Board as usize] + mill.stock[Stone as usize] > 0,
+                t == 196
+            );
+        }
         if first_post.is_none() && a.logistics().unwrap().mailbox().fresh() {
             first_post = Some(t);
         }
@@ -1215,7 +1231,7 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             }
             assert_eq!(a.logistics().unwrap().mailbox().fresh(), t == 50000);
             if t == 50000 {
-                assert_eq!(pixel_hash(frame), 0x1d34108f35374486);
+                assert_eq!(pixel_hash(frame), 0x7457d531e82c343c);
             }
             let mut original = frame.to_vec();
             for (r, empty) in post().zip(&empty_post) {
@@ -1228,18 +1244,15 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             );
         }
     }
-    assert_eq!(first_post, Some(17_037));
+    assert_eq!(first_post, Some(17_373));
     assert_eq!(
         hashes,
         [
-            // M015.5 moves the four figures inward. All pixels outside
-            // the corner regions still match the M015 economy frames.
             0x9b06f7ee0c8623e3,
-            // These native frames include the active production doors in
-            // addition to mill, chimney and traffic effects.
-            0x24aa9058cf7c3fc1,
-            0x8bf893350855eec7,
-            0x09af18e5d3f0275a
+            // M016.7 changes traffic and work phases after freight starts.
+            0x5e13ccc410984552,
+            0xe61e611c43d7174a,
+            0x573e6d702cfa7e68
         ]
     );
     let l = a.logistics().unwrap();
@@ -2337,11 +2350,13 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
     };
     let mut twin = None::<Replay>;
     let mut entries = vec![];
-    // Independent input deliveries bring victory 80 ticks earlier.
-    for tick in 1..=49_553 {
+    // Earlier site deliveries bring victory forward another 40 ticks.
+    // Reload immediately before the final 33 steps as in the M014 replay.
+    const VICTORY: u64 = 49_513;
+    for tick in 1..=VICTORY {
         let chapter = run.campaign().unwrap();
         assert_eq!(chapter.result(), ResultState::Playing);
-        if matches!(tick, 22001 | 49521) {
+        if tick == 22_001 || tick == VICTORY - 32 {
             let bytes = Save::capture(&run, &name, Scenario::Settlement)
                 .unwrap()
                 .encode()
@@ -2365,7 +2380,7 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
         if let Some(other) = &mut twin {
             assert_eq!(advance(other, tick), diary);
             assert_eq!(other.step(), actions);
-            if tick % 1000 == 0 || tick == 49520 {
+            if tick % 1000 == 0 || tick == VICTORY - 33 {
                 assert!(run.checkpoint() == other.checkpoint(), "tick {tick}");
             }
         }

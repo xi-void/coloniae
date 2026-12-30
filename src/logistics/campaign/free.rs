@@ -485,12 +485,26 @@ mod tests {
         )
         .unwrap();
         let mut peak = 0;
-        // Placement can move first contact. The M016.2 replay lost a post at 78,623.
-        // Save on that event and compare the next 4,000 ticks.
+        // A field alarm and the first demolition need not coincide. Capture
+        // the v19 record while it is live and follow it through the loss.
+        let mut defended: Option<Replay<'_>> = None;
         let first = (1..=100_000)
-            .find(|_| {
-                run.step();
+            .find(|tick| {
+                let applied = run.step();
                 let session = run.campaign().unwrap();
+                if let Some(copy) = &mut defended {
+                    assert_eq!(copy.step(), applied);
+                } else if session.field_defense_record().is_some() {
+                    println!("first field defense record at tick {tick}");
+                    let bytes = Save::capture(&run, RING, Scenario::Settlement)
+                        .unwrap()
+                        .encode()
+                        .unwrap();
+                    assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 19);
+                    let copy = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+                    assert!(copy.checkpoint() == run.checkpoint());
+                    defended = Some(copy);
+                }
                 peak = peak.max(session.armies().len());
                 session
                     .opponents()
@@ -498,6 +512,7 @@ mod tests {
             })
             .expect("no rival demolition losses in the first 100,000 ticks");
         println!("first rival loss at tick {first}");
+        assert!(defended.unwrap().checkpoint() == run.checkpoint());
         // Field duels leave fading bones on the map. The v10 evacuation
         // record now wraps the v9 combat ledger at this checkpoint.
         assert!(run
@@ -511,7 +526,8 @@ mod tests {
             .unwrap()
             .encode()
             .unwrap();
-        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 19);
+        assert!(run.campaign().unwrap().field_defense_record().is_none());
+        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 18);
         let (outer, body) = before_academy(&bytes);
         assert_eq!((outer, body[0]), (17, 10));
         let surveys = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;

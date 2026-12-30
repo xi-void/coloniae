@@ -51,7 +51,7 @@ impl Report {
                 "flags,roads,mean_steps,staffed_pct,donkeys,donkey_loads,deliveries,deliveries_min,delivery_ticks,full_flags,disconnected,depots,busy_gates,stored,unreachable,failed_supply,",
                 "private,pfc,sergeant,officer,general,strength,recruits,recruits_min,promotions,promotions_min,new_generals,generals_min,posts,land,land_min,kills,siege_kills,fallen,captured,lost,hq_razed,attacks,failed_attacks,pending,",
                 "minerals,discovered,active_mines,exhausted,food,grain,meals,logs,boards,iron,gold,swords,shields,paths,misses,nodes,site_checks,intent,",
-                "first_timber,first_mine,first_food,first_expansion,first_recruit,first_promotion,first_general,first_attack,first_stall,first_recovery"
+                "first_timber,first_mine,first_food,first_expansion,first_recruit,first_promotion,first_general,first_attack,first_stall,first_recovery,civilian_plots,stationed"
             )),
             resources: Csv::open(dir,"resources.csv","case,seed,tick,player,material,inventory,depot_stock,produced,used,produced_min,used_min,destroyed"),
             buildings: Csv::open(dir,"buildings.csv","case,seed,tick,player,kind,ready,sites"),
@@ -141,6 +141,20 @@ impl Report {
                         && net.freight(src, w.target, l.load()).is_none()
                 })
                 .count();
+            // A location counts once even when several sizes fit. Test the
+            // smallest unlocked civilian footprint against normal siting rules.
+            let civilian = [
+                BuildingKind::Woodcutter,
+                BuildingKind::Forester,
+                BuildingKind::Quarry,
+                BuildingKind::Fishery,
+                BuildingKind::Hunter,
+                BuildingKind::Well,
+            ]
+            .into_iter()
+            .find(|&k| l.building_permitted(k));
+            let mut plots = 0usize;
+            let stationed: usize = l.buildings().map(|b| l.garrison_inside(b, Some(c))).sum();
             let mut minerals = 0;
             let mut discovered = 0;
             let world = run.world();
@@ -149,6 +163,9 @@ impl Report {
             {
                 if physical.queries().owner(n) != Some(side) {
                     continue;
+                }
+                if civilian.is_some_and(|k| l.plan_site(&net, side, n, k).is_ok()) {
+                    plots += 1;
                 }
                 let resource = physical.queries().resource(n);
                 if matches!(resource & 0xf8, 0x40 | 0x48 | 0x50 | 0x58)
@@ -254,7 +271,7 @@ impl Report {
                     t.stagnant,
                     t.recovery,
                 ];
-                writeln!(row, "{}", times.map(first).join(",")).unwrap();
+                writeln!(row, "{},{plots},{stationed}", times.map(first).join(",")).unwrap();
                 for (name, t) in [("build", &s.build), ("attack", &s.attack)] {
                     writeln!(
                         self.performance.0,

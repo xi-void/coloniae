@@ -4,6 +4,76 @@ use super::*;
 use crate::world::{Ground, Site};
 use territory::distance;
 
+struct Frontier {
+    at: Node,
+    value: i32,
+    plot: i32,
+}
+
+// Hex disks use odd-row coordinates and stop at the edge of the map.
+// Each row of a fortress claim fits in 23 bits. Project the union of
+// friendly claims, including planned posts, without sampling the world
+// outside the district. No foreign positions, objects or deposits enter
+// this estimate. A visible opportunity is still required below.
+const REACH: i32 = 11;
+const ROWS: usize = (2 * REACH + 1) as usize;
+
+struct Footprint {
+    at: Node,
+    free: [u32; ROWS],
+}
+
+impl Footprint {
+    fn span(origin: Node, y: i32, radius: i32, left: i32, right: i32) -> u32 {
+        let dy = y - origin.y;
+        if dy.abs() >= radius {
+            return 0;
+        }
+        let x = origin.x + y.div_euclid(2) - origin.y.div_euclid(2);
+        let lo = (x - radius + 1 - dy.min(0)).max(left);
+        let hi = (x + radius - dy.max(0)).min(right);
+        if hi <= lo {
+            return 0;
+        }
+        ((1 << (hi - lo)) - 1) << (lo - left)
+    }
+
+    fn new(w: &World, at: Node, friendly: &[(Node, i32)]) -> Self {
+        let left = (at.x - REACH).max(0);
+        let right = (at.x + REACH + 1).min(w.width());
+        let mut free = [0; ROWS];
+        for (i, row) in free.iter_mut().enumerate() {
+            let y = at.y + i as i32 - REACH;
+            if (0..w.height()).contains(&y) {
+                *row = Self::span(at, y, REACH + 1, left, right);
+            }
+        }
+        for &(origin, radius) in friendly {
+            if territory::direct(at, origin) >= REACH + radius {
+                continue;
+            }
+            for (i, row) in free.iter_mut().enumerate() {
+                let y = at.y + i as i32 - REACH;
+                *row &= !Self::span(origin, y, radius, left, right);
+            }
+        }
+        Self { at, free }
+    }
+
+    fn additional(&self, radius: u8) -> i32 {
+        let left = (self.at.x - REACH).max(0);
+        self.free
+            .iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let y = self.at.y + i as i32 - REACH;
+                let disk = Self::span(self.at, y, radius.into(), left, self.at.x + REACH + 1);
+                (disk & row).count_ones() as i32
+            })
+            .sum()
+    }
+}
+
 struct Plot {
     at: Node,
     site: Site,
@@ -18,16 +88,25 @@ pub(super) struct Survey {
     plots: Vec<Plot>,
     stone: Vec<(Node, i32)>,
     timber: Vec<(Node, i32)>,
+    log_routes: Vec<(Node, i32)>,
     soil: Vec<(Node, i32)>,
+    fields: Vec<(Node, i32)>,
     water: Vec<(Node, i32)>,
-    frontier: Vec<(Node, i32)>,
+    frontier: Vec<Frontier>,
+    enemy: Vec<Node>,
     last_large: Option<Node>,
     dry_well: Option<Node>,
     fished_out: Option<Node>,
 }
 
 impl Survey {
-    pub(super) fn new(net: &Network, l: &Logistics, anchor: Node, sight: usize) -> Self {
+    pub(super) fn new(
+        net: &Network,
+        l: &Logistics,
+        anchor: Node,
+        sight: usize,
+        allies: u8,
+    ) -> Self {
         let w = net.base.world;
         let q = net.queries();
         let owner = l.depot.owner;
@@ -43,12 +122,47 @@ impl Survey {
         let mut audit = crate::profile::search("ai_sites", (owner, anchor));
         #[cfg(test)]
         let mut observations = crate::profile::search("ai_fields", anchor);
-        let cutters: Vec<_> = l
+        // Count competing catchments, including unfinished commitments.
+        // Old depleted quarries cannot claim a new deposit.
+        let mut cutters = Vec::new();
+        let mut mills = Vec::new();
+        let mut planters = Vec::new();
+        let mut farms = Vec::new();
+        let mut quarries = Vec::new();
+        for b in l
             .buildings()
-            .filter(|b| b.kind == BuildingKind::Woodcutter)
-            .map(|b| b.position)
-            .take(2)
+            .filter(|b| !b.exhausted && distance(w, anchor, b.position) <= sight as i32 + 8)
+        {
+            match b.kind {
+                BuildingKind::Woodcutter => cutters.push(b.position),
+                BuildingKind::Forester => planters.push(b.position),
+                BuildingKind::Farm => farms.push(b.position),
+                BuildingKind::Quarry => quarries.push(b.position),
+                BuildingKind::Sawmill => mills.push(b.position),
+                _ => {}
+            }
+        }
+        sample.log_routes = cutters
+            .iter()
+            .map(|&c| {
+                let served = mills
+                    .iter()
+                    .map(|&m| distance(w, c, m))
+                    .min()
+                    .unwrap_or(i32::MAX);
+                (c, served)
+            })
             .collect();
+        let coverage = |centers: &[Node], n: Node, radius: usize| {
+            centers
+                .iter()
+                .filter(|&&c| {
+                    w.get(Layer::Continent, c) == w.get(Layer::Continent, n)
+                        && distance(w, c, n) <= radius as i32
+                })
+                .take(2)
+                .count()
+        };
         // A failed search is observable. A successful alternative still
         // has to be proved by the worker after ordinary construction.
         for b in l.buildings().filter(|b| b.exhausted) {
@@ -58,6 +172,11 @@ impl Survey {
                 _ => {}
             }
         }
+        let pending: Vec<_> = l
+            .buildings()
+            .filter(|b| b.kind.garrison() != 0 && !b.staffed())
+            .map(|b| (b.position, i32::from(b.kind.radius())))
+            .collect();
         let mut large = 0;
         for (index, n) in fields::nearby(w, anchor, sight).enumerate() {
             #[cfg(test)]
@@ -94,36 +213,80 @@ impl Survey {
             let obj = q.object(n);
             let terrain = q.terrain(n);
             if fields::stone(obj) {
-                sample.stone.push((n, i32::from(obj & 7)));
+                let used = coverage(&quarries, n, fields::QUARRY_RADIUS);
+                // Don't send a second mason after scraps in a worked patch.
+                let amount = i32::from(obj & 7);
+                if used == 0 || used == 1 && amount >= 4 {
+                    sample.stone.push((n, if used == 0 { amount } else { 1 }));
+                }
             } else if forestry::harvestable(obj) {
-                sample.timber.push((n, 1));
+                let used = coverage(&cutters, n, forestry::CUT_RADIUS);
+                if used < 2 {
+                    sample.timber.push((n, if used == 0 { 3 } else { 1 }));
+                }
             } else if terrain.0 == [Ground::Water; 6] {
                 sample.water.push((n, 1));
             } else if range < sight as i32 && q.can_grow(n) {
                 // Plant where a cutter can use the mature tree. Give
                 // shared areas extra weight even on a forested start.
-                let overlap = cutters
-                    .iter()
-                    .filter(|&&c| {
-                        w.get(Layer::Continent, c) == w.get(Layer::Continent, n)
-                            && distance(w, c, n) <= forestry::CUT_RADIUS as i32
-                    })
-                    .count();
-                sample.soil.push((n, 1 + 4 * overlap as i32));
+                let overlap = coverage(&cutters, n, forestry::CUT_RADIUS);
+                // Farmers and planters compete for the same open ground.
+                // Keep the two-ring sowing area free when ranking new woods.
+                let farmed = coverage(&farms, n, 2) != 0;
+                let free = coverage(&planters, n, 6) == 0 && !farmed;
+                if !farmed {
+                    sample.fields.push((n, if free { 3 } else { 1 }));
+                }
+                sample
+                    .soil
+                    .push((n, if free { 1 + 4 * overlap as i32 } else { 0 }));
             }
-            // Estimate only new, usable ground. Claim strength drops by
-            // one per step and the actual spread stops at the sheet edge.
-            if held.is_none() && terrain.any_walk() {
+            if held.is_some_and(|p| p != owner && allies & (1 << p) == 0)
+                && net.state.foreign.military.contains(&n)
+            {
+                sample.enemy.push(n);
+            }
+            if held.is_none()
+                && terrain.any_walk()
+                && !pending.iter().any(|&(at, r)| territory::direct(at, n) < r)
+            {
+                // Both the six-neighbour pass and the size query stay
+                // inside sight. Value surface terrain, never ore or water bytes.
                 let value = if fields::stone(obj) {
                     4 * i32::from(obj & 7)
                 } else if forestry::harvestable(obj) {
                     5
+                } else if w.harbor(n) {
+                    32
+                } else if terrain.mountain() {
+                    4
                 } else if terrain.fertile() && q.can_pass(n) {
-                    3
+                    2
                 } else {
                     1
                 };
-                sample.frontier.push((n, value));
+                let narrow = range < sight as i32
+                    && q.can_pass(n)
+                    && Direction::ALL
+                        .into_iter()
+                        .filter(|&d| q.can_pass(w.neighbour(n, d)))
+                        .count()
+                        <= 3;
+                let plot = if range + 2 <= sight as i32 {
+                    match q.site(n).size {
+                        Size::Large => 5,
+                        Size::Mine | Size::Medium => 3,
+                        Size::Small => 1,
+                        _ => 0,
+                    }
+                } else {
+                    0
+                };
+                sample.frontier.push(Frontier {
+                    at: n,
+                    value: value + 4 * i32::from(narrow),
+                    plot,
+                });
             }
         }
         #[cfg(test)]
@@ -131,6 +294,156 @@ impl Survey {
             a.hit = !sample.plots.is_empty();
         }
         sample
+    }
+
+    // One radial histogram per plot serves every affordable size. Only
+    // visible, unclaimed cells can contribute economic or defensive value.
+    pub(super) fn expansion(
+        &self,
+        net: &Network,
+        l: &Logistics,
+        posts: &Posts,
+        review: &production::Review,
+        origin: FlagId,
+        choices: &[BuildingKind],
+    ) -> Vec<(i32, BuildingKind, Node)> {
+        use BuildingKind::*;
+        let w = net.base.world;
+        let local = |f| net.walk_component(f) == net.walk_component(origin);
+        let mut available = l
+            .depots()
+            .filter(|d| local(d.flag))
+            .flat_map(|d| Job::RANKS.map(|j| usize::from(d.stock.workers[j as usize])))
+            .sum::<usize>();
+        let mut has_post = false;
+        let mut established = false;
+        for b in l
+            .buildings()
+            .filter(|b| b.kind.garrison() > 0 && local(b.flag))
+        {
+            has_post = true;
+            let committed = if b.stage == Stage::Ready && b.assigned.is_some() {
+                posts.committed(l.depot.owner, b.position)
+            } else {
+                0
+            };
+            established |= b.staffed();
+            let need = usize::from(l.occupation(b.flag, self.threat(w, b.position)));
+            available = available.saturating_sub(need.saturating_sub(committed));
+        }
+        let mut ranked = Vec::new();
+        if available == 0 || self.frontier.is_empty() {
+            return ranked;
+        }
+        // A scenario with only large posts may still need a first
+        // foothold. Further posts need the usual economic backing.
+        let only_opening = !has_post && choices.iter().all(|k| k.size() != Size::Small);
+        let mut friendly: Vec<_> = l
+            .buildings()
+            .filter(|b| {
+                b.kind.radius() != 0 && distance(w, self.anchor, b.position) <= 9 + 2 * REACH
+            })
+            .map(|b| (b.position, i32::from(b.kind.radius())))
+            .collect();
+        if l.has_headquarters() {
+            friendly.push((l.depot.position, 10));
+        }
+        #[cfg(test)]
+        let mut audit = crate::profile::search("ai_score", self.anchor);
+        for &Plot { at, site, level } in &self.plots {
+            if w.harbor(at) || Some(at) == self.last_large {
+                continue;
+            }
+            let mut land = [0; 12];
+            let mut value = [0; 12];
+            for cell in &self.frontier {
+                #[cfg(test)]
+                if let Some(a) = &mut audit {
+                    a.nodes += 1;
+                }
+                let d = territory::direct(at, cell.at) as usize;
+                if d >= land.len() {
+                    continue;
+                }
+                land[d] += 1;
+                value[d] += cell.value;
+                // Require interior land for the building and its gate.
+                if d + 2 < value.len() {
+                    value[d + 2] += cell.plot;
+                }
+            }
+            if land.iter().all(|&n| n == 0) {
+                continue;
+            }
+            let area = Footprint::new(w, at, &friendly);
+            let threat = self.threat(w, at);
+            let mut best = None;
+            for &kind in choices {
+                if !site.allows(kind.size()) {
+                    continue;
+                }
+                let radius = usize::from(kind.radius());
+                let gain: i32 = land[..radius].iter().sum();
+                if gain == 0 {
+                    continue;
+                }
+                let required = i32::from(l.occupation_for(kind.garrison(), threat));
+                if required > available as i32 {
+                    continue;
+                }
+                let large = matches!(kind, Fortress | Watchtower);
+                if large && !only_opening && (!established || !review.funded_post(kind)) {
+                    continue;
+                }
+                let benefit: i32 = value[..radius].iter().sum();
+                let cost = i32::from(kind.cost(Material::Board) + kind.cost(Material::Stone));
+                // Nine work passes per unit plus a possible levelling job.
+                // A larger reserve can reinforce this position in a crisis.
+                let reserve = i32::from(kind.garrison()) - required;
+                let scarcity = if available <= 4 { 3 } else { 1 };
+                // Each additional ring of friendly influence protects
+                // new land against an overlapping claim. The outermost
+                // ring is the weakest. Count its land just once.
+                let strength = land[..radius]
+                    .iter()
+                    .rev()
+                    .enumerate()
+                    .map(|(depth, &area)| depth as i32 * area)
+                    .sum::<i32>();
+                // A survey clipped at the observer's sight radius can
+                // make two different posts look identical. Value their
+                // extra reach in proportion to the visible opportunity.
+                let potential = area.additional(kind.radius()) * gain / (gain + cost);
+                let score = benefit
+                    + gain
+                    + strength
+                    + potential
+                    + scarcity * potential / required
+                    + reserve * (1 + i32::from(threat))
+                    - cost * 3
+                    - i32::from(large && level) * 12
+                    - i32::from(site.size == Size::Large) * 12
+                    - distance(w, at, self.anchor)
+                    - i32::from(kind == Barracks && choices.contains(&Guardhouse)) * 30;
+                // Value the ground we can defend if the frontier comes
+                // under pressure. Count only reinforcement places we
+                // could fill, relative to a guardhouse-sized position.
+                let reinforcements = reserve.min(available as i32 - required);
+                let score = score * (1 + reinforcements) / i32::from(Guardhouse.garrison());
+                if score > 0 && best.is_none_or(|(old, _)| score > old) {
+                    best = Some((score, kind));
+                }
+            }
+            if let Some((score, kind)) = best {
+                ranked.push((score, kind, at));
+            }
+        }
+        ranked.sort_by_key(|&(score, _, _)| std::cmp::Reverse(score));
+        ranked
+    }
+
+    fn threat(&self, w: &World, at: Node) -> u8 {
+        army::threat(w, at, &self.enemy)
     }
 
     pub(super) fn rank(
@@ -141,14 +454,12 @@ impl Survey {
     ) -> Vec<Node> {
         use BuildingKind::*;
         let w = net.base.world;
-        let military = kind.garrison() > 0;
         let (targets, radius) = match kind {
             Quarry => (&self.stone, fields::QUARRY_RADIUS),
             Woodcutter => (&self.timber, forestry::CUT_RADIUS),
             Forester => (&self.soil, 6),
-            Farm => (&self.soil, 2),
+            Farm => (&self.fields, 2),
             Fishery => (&self.water, 8),
-            _ if military => (&self.frontier, usize::from(kind.radius()) - 1),
             _ => (&self.soil, 0),
         };
         if radius != 0 && targets.is_empty() {
@@ -172,28 +483,20 @@ impl Survey {
                     if let Some(a) = &mut audit {
                         a.nodes += 1;
                     }
-                    let d = if military {
-                        territory::direct(at, n)
-                    } else {
-                        if kind == Fishery
-                            && self.fished_out.is_some_and(|old| distance(w, old, n) <= 8)
-                        {
-                            continue;
-                        }
-                        if kind != Fishery && w.get(Layer::Continent, n) != land {
-                            continue;
-                        }
-                        distance(w, at, n)
-                    };
+                    if kind == Fishery
+                        && self.fished_out.is_some_and(|old| distance(w, old, n) <= 8)
+                    {
+                        continue;
+                    }
+                    if kind != Fishery && w.get(Layer::Continent, n) != land {
+                        continue;
+                    }
+                    let d = distance(w, at, n);
                     if d > radius as i32 || (matches!(kind, Farm | Forester) && d < 2) {
                         continue;
                     }
-                    yield_score += if military {
-                        amount
-                    } else {
-                        let value = if kind == Farm { 1 } else { amount };
-                        value * (radius as i32 + 1 - d)
-                    };
+
+                    yield_score += amount * (radius as i32 + 1 - d);
                 }
                 if yield_score == 0 {
                     continue;
@@ -203,7 +506,16 @@ impl Survey {
             // sufficient footprint. Stable ties retain the ring order.
             let excess = site.size as i32 - kind.size() as i32;
             let grade = i32::from(level && kind.size() != Size::Small);
-            let input_steps = supplier.map_or(0, |source| distance(w, source, at));
+            let input_steps = if kind == Sawmill && !self.log_routes.is_empty() {
+                // Minimize total travel to the nearest mill, giving no
+                // credit for a route that's already shorter.
+                self.log_routes
+                    .iter()
+                    .map(|&(c, served)| distance(w, c, at).min(served))
+                    .sum()
+            } else {
+                supplier.map_or(0, |source| distance(w, source, at))
+            };
             let exposure = if kind == Academy {
                 // Prefer the interior of a secured district. Only inspect
                 // the six neighbors of an already owned foundation.
@@ -241,7 +553,7 @@ impl Survey {
         gate: Node,
     ) -> bool {
         use BuildingKind::*;
-        if kind.size() != Size::Large
+        if (kind.size() != Size::Large || kind.garrison() > 0)
             && self
                 .last_large
                 .is_some_and(|p| l.plan_site(net, l.depot.owner, p, Farm).is_err())
@@ -288,4 +600,43 @@ impl Survey {
             .collect();
         !goals.is_empty() && forestry::known_trail(net, gate, known, |n| goals.contains(&n))
     }
+}
+
+#[test]
+fn projected_claim_matches_the_union_of_existing_and_pending_disks() {
+    let w = World::new(64, 48).unwrap();
+    let friendly = [(Node { x: 14, y: 17 }, 10), (Node { x: 24, y: 16 }, 11)];
+    for at in [
+        Node { x: 14, y: 17 },
+        Node { x: 18, y: 18 },
+        Node { x: 0, y: 1 },
+        Node { x: 63, y: 47 },
+    ] {
+        let footprint = Footprint::new(&w, at, &friendly);
+        for kind in [
+            BuildingKind::Barracks,
+            BuildingKind::Guardhouse,
+            BuildingKind::Watchtower,
+            BuildingKind::Fortress,
+        ] {
+            let gain = (0..w.height())
+                .flat_map(|y| (0..w.width()).map(move |x| Node { x, y }))
+                .filter(|&n| {
+                    territory::direct(at, n) < i32::from(kind.radius())
+                        && friendly
+                            .iter()
+                            .all(|&(other, r)| territory::direct(other, n) >= r)
+                })
+                .count();
+            assert_eq!(
+                footprint.additional(kind.radius()),
+                gain as i32,
+                "{at:?} {kind:?}"
+            );
+        }
+    }
+    assert_eq!(
+        Footprint::new(&w, friendly[0].0, &friendly).additional(10),
+        0
+    );
 }

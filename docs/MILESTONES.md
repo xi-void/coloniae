@@ -24,7 +24,11 @@ for the shared gateway and frame. It builds on
 [M016.3 roads and logistics](M016_3_VERIFICATION.md),
 [M016.2 siting](M016_2_VERIFICATION.md) and the [M016.1 audit](M016_1_VERIFICATION.md).
 The optional [visual overhaul](#visual-overhaul) is paused until further notice.
-[M016.7–M016.9](#upcoming-vanilla-work) remain separate stages before [general extensions](#future-extension-work).
+[M016.7](M016_7_VERIFICATION.md) covers early freight, construction supply
+and the choice of territorial posts. Its [follow-up](M016_7_RECOVERY.md)
+checks survival, district capacity and mining under expansion.
+[Offensive planning, shipping and
+integration](#upcoming-vanilla-work) remain separate stages before [general extensions](#future-extension-work).
 
 | Priority | What counts as complete |
 |---|---|
@@ -419,13 +423,15 @@ remaining dependencies. Numbered historical reports keep their original scope.
 
 ### M016 · AI development, economic planning and expansion
 
-**Implemented through M016.6.** Computer players manage roads, production,
+**Implemented through M016.7.** Computer players manage roads, production,
 mining, recruitment, training and defense. [Field interception](FIELD_DEFENSE.md)
-now uses the same dispatch and return rules for every player. Attack
-planning and building selection are separate work.
+uses the same dispatch and return rules for every player. The construction
+planner reviews local supply and compares four types of territorial post.
+It can keep an opening for civilian construction, survey during construction
+and hold additional privates at headquarters.
 See [what opponents can do](PLAYER_GUIDE.md#computer-opponents) and the
 [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
-M016.7–M016.9 cover future attack coordination and siege planning, maritime
+Remaining work includes attack coordination and siege planning, maritime
 expansion, difficulty and integration. The [tournament and observer](TESTING.md#ai-and-campaigns)
 are development tools.
 
@@ -474,7 +480,8 @@ isolate a later stage.
 | [M016.4 · Production and capacity, after .3](M016_4_VERIFICATION.md) | Separate a cut route, missing tool, exhausted source and genuine capacity limit in four matched fixtures. Each feasible shortage must return to positive deliveries and output by 100k. A stalled producer must not induce duplicate factories. Show positive board and meal increments in each of the last two 25k windows of a sustainable economy. |
 | [M016.5 · Survey and extraction, after .4](M016_5_VERIFICATION.md) | On each viable mining fixture, record a physical survey, sign, legal mine and delivered ore by 100k. After exhaustion deliver from a second discovered deposit by 250k. Hidden ore changes may not change pre-survey orders. An ore-free map must stop repeating failed searches until new evidence appears. |
 | [M016.6 · Recruitment, promotion and defense](M016_6_VERIFICATION.md), after .4–.5 | From no spare recruiting kits, produce and consume real kits, replace casualties and train at least one new general with accounted coins by 250k in a supplied fixture. Prove a threatened border receives reinforcement without stripping the required home garrison. Repeat with swapped seats. |
-| M016.7 · Attack coordination and siege, after .6 | Against a reachable weak post, stage a legal capture. On a repulsed sortie, preserve the reserve and reassess before retrying. Build, supply and fire an actual catapult. Repeat the allied lethal-shot regressions. Require zero hostile conventional orders against protected players on every seed. |
+| [M016.7 · Construction logistics, economic scaling and territorial expansion](M016_7_VERIFICATION.md) | Verify worker-independent delivery and leveling, bounded planning on poor and productive terrain, overlapping claims and affordable choices among all four posts. Compare the three changes independently and check continuation. |
+| Deferred · Attack coordination and siege, after .7 | Against a reachable weak post, stage a legal capture. On a repulsed sortie, preserve the reserve and reassess before retrying. Build, supply and fire an actual catapult. Repeat the allied lethal-shot regressions. Require zero hostile conventional orders against protected players on every seed. |
 | M016.8 · Ships and island economies, after .3–.7 | On a viable two-island fixture build a ship, found an overseas port and complete a physical outbound and return shipment by 250k. Restore mid-voyage and after a service cut. Reconcile all cargo and crews, preserve manual routes and detect a stranded island separately from a global shortage. |
 | M016.9 · Difficulty, optimization and integration, after .2–.8 | Replay the full baseline and swapped seats at each proposed level, all ten Roman and nine World starts, treaty tests and interrupted saves. Verify player access through normal German setup. Publish competence distributions, failures, tail CPU and memory on X270 for one, four and seven seats. Demonstrate sustained 8 Hz without growing debt, no starvation, no difficulty grants or hidden knowledge and identical future commands across reload and display/audio variants. |
 

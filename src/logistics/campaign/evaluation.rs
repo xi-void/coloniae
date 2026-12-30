@@ -197,6 +197,29 @@ pub(in crate::logistics) fn extraction(l: &Logistics, id: WareId, delivered: boo
     );
 }
 
+// Record physical launches separately from reservations. Join by destination
+// and ware ID to distinguish builder travel from the workshop's first supply.
+pub(in crate::logistics) fn shipment(l: &Logistics, id: WareId, sent: bool) {
+    let ware = &l.wares[&id];
+    let Some(b) = l.building(ware.target) else {
+        return;
+    };
+    if !ware.to_building
+        || b.kind.store() && b.stage == Stage::Ready
+        || ware.material == Material::Coin
+    {
+        return;
+    }
+    let action = match (b.stage, sent) {
+        (Stage::Construction, true) => "site_sent",
+        (Stage::Construction, false) => "site_received",
+        (Stage::Ready, true) => "input_sent",
+        (Stage::Ready, false) => "input_received",
+        _ => return,
+    };
+    event(l.depot.owner, l.tick, action, b.position, id.0 as usize);
+}
+
 pub(in crate::logistics) fn delivered(side: u8, tick: u64, id: WareId) {
     record(side, |s| {
         if let Some(start) = s.sent.remove(&id) {

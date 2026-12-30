@@ -185,9 +185,12 @@ impl Building {
         match self.stage {
             Stage::Leveling => false,
             Stage::Construction => {
-                self.assigned.is_some()
-                    && self.cost(m) > 0
-                    && self.built[i] + self.stock[i] + self.inbound[i] < self.cost(m)
+                // Also used when upgrading an unvalidated legacy save.
+                self.cost(m) > 0
+                    && u16::from(self.built[i])
+                        + u16::from(self.stock[i])
+                        + u16::from(self.inbound[i])
+                        < u16::from(self.cost(m))
             }
             Stage::Ready => {
                 !self.exhausted
@@ -509,6 +512,9 @@ impl Logistics {
         self.works.at.insert(n, f);
         self.works.hunting |= kind == BuildingKind::Hunter;
         self.works.vacant.insert(f);
+        // Publish the bill now. Route searches still require a connected
+        // source and an actual opening at its gate to launch a load.
+        self.works.index(f);
         Ok(f)
     }
     pub(super) fn available(&self, m: Material) -> usize {
@@ -656,6 +662,7 @@ impl Logistics {
     pub(super) fn receive(&mut self, id: WareId, f: FlagId) {
         #[cfg(test)]
         {
+            campaign::evaluation::shipment(self, id, false);
             campaign::evaluation::extraction(self, id, true);
             campaign::evaluation::delivered(self.depot.owner, self.tick, id);
         }
@@ -732,9 +739,7 @@ impl Logistics {
             }
             let b = &self.works.buildings[&f];
             if b.stage == Stage::Construction {
-                return if !b.home {
-                    0
-                } else if m == Material::Board {
+                return if m == Material::Board {
                     u32::from(self.works.priorities.boards)
                 } else {
                     100
@@ -791,6 +796,8 @@ impl Logistics {
         if let Some(to) = self.destination(net, f, material) {
             self.wares.get_mut(&id).unwrap().target = to;
             self.record_inbound(to, material);
+            #[cfg(test)]
+            campaign::evaluation::shipment(self, id, true);
         } else {
             // BUILDINGS::PutAtFlag still deposits a finished product if
             // no customer accepts it. It occupies a real slot until routed.
@@ -1233,6 +1240,20 @@ impl Building {
 }
 
 impl Works {
+    // Previous saves omitted unpaid sites until a builder was assigned.
+    // Fill only those holes, preserving validation of every other entry.
+    pub(super) fn restore_site_demand(&mut self) {
+        for (&f, b) in &self.buildings {
+            if b.stage == Stage::Construction && b.assigned.is_none() {
+                for m in [Material::Board, Material::Stone] {
+                    if b.wants(m) {
+                        self.consumers[m as usize].insert(f);
+                    }
+                }
+            }
+        }
+    }
+
     pub(super) fn valid_demand(&self) -> bool {
         let mut expected: [BTreeSet<FlagId>; 31] = Default::default();
         for (&f, b) in &self.buildings {

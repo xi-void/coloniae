@@ -24,6 +24,7 @@ fn depot(n: &mut Network, l: &mut Logistics, p: Node) -> FlagId {
     b.home = true;
     b.manned = true;
     l.works.vacant.remove(&id);
+    l.works.index(id);
     let mut d = l.depot.clone();
     d.position = p;
     d.flag = id;

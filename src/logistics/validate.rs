@@ -60,6 +60,7 @@ impl Logistics {
         self.computer_barriers = source.computer_barriers.clone();
         self.works.scripts = source.works.scripts.clone();
         self.restore_classes()?;
+        self.works.restore_site_demand();
         self.unassigned = self
             .wares
             .iter()

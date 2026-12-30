@@ -35,7 +35,7 @@ pub(super) const MAX_VISITS: usize = 630
     + mining::MAX_VISITS;
 
 impl Planner {
-    pub fn think(&mut self, net: &mut Network, l: &mut Logistics) {
+    pub fn think(&mut self, net: &mut Network, l: &mut Logistics, posts: &Posts, allies: u8) {
         if l.tick < self.reconsider {
             return;
         }
@@ -59,13 +59,24 @@ impl Planner {
             .nth((l.tick / 240) as usize % stores)
             .unwrap()
             .flag;
-        let review = production::Review::observe(net, l, origin);
+        let review = production::Review::observe(net, l, origin, &service);
         review.tools(l);
         review.defense(net, l);
         if self.mining(net, l, &service, &review, origin, stores) {
             return;
         }
-        let plan = review.projects(net, l);
+        let mut plan = review.projects(net, l);
+        // All eligible posts share one project budget. Preserve its place
+        // in the economic queue, then compare type and position together.
+        let mut military = Vec::new();
+        plan.retain(|&k| {
+            if k.garrison() == 0 {
+                return true;
+            }
+            military.push(k);
+            military.len() == 1
+        });
+        plan.truncate(TRIALS);
         let depot = l.store(origin);
         if plan.is_empty() {
             return;
@@ -87,26 +98,42 @@ impl Planner {
         let turn = self.attempts as usize;
         self.attempts = self.attempts.wrapping_add(1);
         let (anchor, sight) = centers[turn % centers.len()];
-        let survey = Survey::new(net, l, anchor, sight);
+        let survey = Survey::new(net, l, anchor, sight, allies);
         #[cfg(test)]
         let mut checks = crate::profile::search("ai_check", anchor);
         let mut remaining = TRIALS;
         let mut projects = plan.into_iter();
         while let Some(kind) = projects.next() {
-            #[cfg(test)]
-            evaluation::record(owner, |s| s.intent = Some(kind));
-            let mut ranked = survey.rank(net, kind, review.supplier(net, l, kind));
+            let expansion = kind.garrison() != 0;
+            let mut ranked = if expansion {
+                survey.expansion(net, l, posts, &review, origin, &military)
+            } else {
+                survey
+                    .rank(net, kind, review.supplier(net, l, kind))
+                    .into_iter()
+                    .map(|n| (0, kind, n))
+                    .collect()
+            };
             // Rotate the tail so isolated high scores cannot permanently
             // hide another site. Leave each later project at least one trial.
-            let trials = PER_KIND.min(remaining - projects.len());
+            let limit = if expansion { PER_KIND * 2 } else { PER_KIND };
+            let trials = limit.min(remaining - projects.len());
             if ranked.len() > trials {
                 let tail = &mut ranked[trials - 1..];
                 let offset = turn / centers.len() % tail.len();
                 tail.rotate_left(offset);
             }
             let mut tried = 0;
-            for n in ranked {
+            let mut best = None;
+            for (index, (score, kind, n)) in ranked.into_iter().enumerate() {
                 if tried == trials {
+                    break;
+                }
+                // Before the rotated tail, even a free road cannot
+                // improve on a higher-scoring legal proposal.
+                if index + 1 < trials
+                    && best.as_ref().is_some_and(|(old, _, _, _, _)| *old >= score)
+                {
                     break;
                 }
                 #[cfg(test)]
@@ -127,6 +154,13 @@ impl Planner {
                 if net.walk_component(id) != net.walk_component(origin) {
                     continue;
                 }
+                let score =
+                    score - path.len() as i32 * 5 - l.slots(id).iter().flatten().count() as i32 * 4;
+                if expansion && score <= 0
+                    || best.as_ref().is_some_and(|(old, _, _, _, _)| *old >= score)
+                {
+                    continue;
+                }
                 let mut view = Network {
                     base: net.base,
                     state: net.state.clone(),
@@ -142,6 +176,14 @@ impl Planner {
                 if !survey.viable(&view, &trial, kind, n, to) {
                     continue;
                 }
+                best = Some((score, kind, n, id, path));
+                if !expansion {
+                    break;
+                }
+            }
+            if let Some((_, kind, n, id, path)) = best {
+                #[cfg(test)]
+                evaluation::record(owner, |s| s.intent = Some(kind));
                 if l.found_site(net, owner, n, kind).is_ok() {
                     #[cfg(test)]
                     if let Some(mut a) = checks {

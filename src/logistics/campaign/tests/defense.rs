@@ -137,7 +137,7 @@ fn passage(side: usize, sustained: bool) {
         run.step();
         if side == 0 && t % 40 == 0 {
             run.automate_home(|c, net, l, _| {
-                pilot.think(net, l);
+                pilot.think(net, l, c.posts(), 0);
                 c.sync_occupancy(net, l);
             });
         }

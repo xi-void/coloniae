@@ -208,7 +208,7 @@ impl Posts {
         Self::preferred(&self.inside(army, army.building_at(at)?, outside), strong)
     }
 
-    fn committed(&self, side: u8, at: Node) -> usize {
+    pub(super) fn committed(&self, side: u8, at: Node) -> usize {
         1 + self.ranks.get(&at).map_or(0, Vec::len)
             + self.field.sources.values().filter(|&&n| n == at).count()
             + self
@@ -501,7 +501,7 @@ fn available(count: usize, range: i32, percent: u8) -> usize {
     }
     count.saturating_sub(1) * usize::from(percent) * (55 - range as usize).min(42) / 42 / 100
 }
-fn threat(w: &World, n: Node, enemies: &[Node]) -> u8 {
+pub(super) fn threat(w: &World, n: Node, enemies: &[Node]) -> u8 {
     let near = enemies
         .iter()
         .filter(|&&at| w.get(Layer::Continent, at) == w.get(Layer::Continent, n))

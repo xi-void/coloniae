@@ -946,6 +946,8 @@ impl Logistics {
         board.tree = tree;
         board.location = Location::Carried(porter);
         board.last_progress = self.tick;
+        #[cfg(test)]
+        campaign::evaluation::shipment(self, id, true);
         self.counts.dispatched += 1;
         self.wake_store(source);
     }

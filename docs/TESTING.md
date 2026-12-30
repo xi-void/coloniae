@@ -128,6 +128,24 @@ S2_FREE_TICKS=100000 cargo test --release --locked --lib free_settlements_resume
 S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
 ```
 
+### M016.7 verification on 30 December 2026
+
+The [expansion checks](M016_7_VERIFICATION.md#build-and-installation-checks)
+record 554 default passes and 763 German Gold release passes with five
+optional save inputs. A separate set of six private comparisons failed
+on both the control and the new build. See the [fixture details](M016_7_VERIFICATION.md#historical-private-continuations)
+before interpreting those counts or updating a historical expectation.
+
+The [M016.7 follow-up](M016_7_RECOVERY.md#verification) passed 559
+default and 768 installed tests. It retains the [six separate historical
+failures](M016_7_RECOVERY.md#separate-historical-failures). Five added
+tests cover a connected civilian opening, an isolated site,
+HQ reserve conservation, surveying with a full construction queue
+and mineral delivery from the outer part of a Fortress claim.
+The Free Play loss test now restores both the first live v19 defense
+record and the v18 state at the subsequent demolition. Continue to
+check each wrapper against the record present at that event.
+
 ### Verification on 29 December 2026
 
 On Debian 13, engine revision `5586c2d` built from a fresh clone with
@@ -156,6 +174,19 @@ for controlled scenarios, matched runs and outstanding work.
 | [M016.4 · Production](M016_4_VERIFICATION.md) | Distinguish tool and input shortages from capacity limits. Track sustained meal and board production. |
 | [M016.5 · Mining](M016_5_VERIFICATION.md) | Follow geologists, signs, mine placement, deliveries and replacement after depletion. |
 | [M016.6 · Military](M016_6_VERIFICATION.md) | Account for recruiting supplies, Academy attendance, promotions, coin use, reserve protection and frontier reinforcements. |
+| [M016.7 · Expansion](M016_7_VERIFICATION.md) | Compare freight and worker arrivals, construction capacity, civilian plots, military choices and land gained per soldier. |
+
+For [matched expansion runs](M016_7_VERIFICATION.md#reproduction), give
+each build a fresh output directory and use identical cases and seeds.
+Summarize directories with `python3 tools/ai_expansion.py 100000 "$runs/base" "$runs/c"`.
+Each must include the initial sample and the requested tick.
+
+For the [survival and mining comparison](M016_7_RECOVERY.md#reproduction-and-evidence),
+use `python3 tools/ai_mining.py 100000 "$runs"/{b,c,d}`. The per-player
+report follows ordered mines through loss, completion and exhaustion.
+Compare receipts as well as staffed mines. To check a lost HQ use
+the victim in the event value. The player field identifies the attacker.
+Repeat with `300000` and `"$runs"/{b,c,d}-long` for the two extended games.
 
 With German data, run the focused Academy tests and a short, single-seed
 tournament. The runner creates a new directory. Use Python 3.10 or later

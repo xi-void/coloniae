@@ -131,7 +131,7 @@ fn computer_barriers_allow_the_planner_to_build_industry() {
             if restricted { &zones } else { &[] },
             |net, _, c| {
                 c.rivals[0].on_map(net, |view, cpu, planner| {
-                    planner.think(view, cpu);
+                    planner.think(view, cpu, &Posts::default(), 0);
                     assert_eq!(
                         cpu.buildings().next().map(|b| b.kind),
                         (!restricted || kind == Sawmill).then_some(kind)

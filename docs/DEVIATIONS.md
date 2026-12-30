@@ -884,3 +884,27 @@ outperform a neglected garrison. Actual warehouse stock, travel and
 training time still limit graduates. Computer planning may change later
 draws and outcomes through real projects and movements. See the
 [controls and measurements](M016_6_VERIFICATION.md).
+
+## M016.7 · Early construction freight and computer expansion
+
+[Gold evidence](ARCHAEOLOGY.md#m0167--eligibility-and-labor--30-december-2026)
+separates warehouse orders after finding a builder from direct output
+after his arrival. The requested native rule lets both paths supply an
+unassigned construction site. Leveling still precedes delivery. This
+can commit scarce stock sooner. A demolished site's delivered stock is
+still lost. No warehouse, worker, recipe, soldier or coin receives a bonus.
+
+The [construction planner](M016_7_VERIFICATION.md) anticipates demand,
+prices overlapping claims and compares affordable post types. This is
+a native strategy choice. The old scripted permissions, barriers,
+occupation settings and military commands remain authoritative.
+
+The [M016.7 follow-up](M016_7_RECOVERY.md) limits concurrent construction
+by connected district. After a cut, total unfinished sites can therefore
+exceed three. Reconnection can put a district temporarily above its
+planning target. It keeps all existing sites and deliveries. A large
+post can delay another military order while a civilian opening sits
+unused. Earlier prospecting can occupy a geologist and add a real road
+before a builder is free. Reserving more privates at an established HQ
+leaves fewer for expansion and training. These are computer decisions
+through existing orders. No combat, occupation or recruitment rule changed.

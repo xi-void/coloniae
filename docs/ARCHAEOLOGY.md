@@ -2932,3 +2932,71 @@ house and attacker. Leaving a post increases its incoming count, which
 dead soldier's commitment and routes a survivor toward the home flag.
 `game/mapaimer.cpp:300–322` and `game/houseaimer.cpp:71–121` handle
 re-entry. See [native limits and checks](FIELD_DEFENSE.md).
+
+## M016.7 · Eligibility and labor · 30 December 2026
+
+**Verified original behavior.** The reconstructed German Gold handlers
+distinguish a surveyed site, finding a builder, his arrival, and a
+finished building.
+
+* In `game/buildings.cpp:284–316`, uneven medium and large foundations
+  except harbors start as `BLD_SITE` with a leveler request. The last
+  survey in `game/aimer.cpp:442–452` calls `StartSite`. Flat foundations
+  take that path immediately. Only then is `BLD_BUILDING` set.
+* In `game/orders.cpp:512–545` a successful figure search can issue
+  the construction bill before the builder arrives. A failed search
+  does not take this path. Direct output takes a different path.
+  `game/buildings.cpp:1056–1064,1375–1400` requires `BLD_HOME` at a site.
+  `BuilderArrive` sets that bit and tries to build at lines 2305–2317.
+* `MakeReady` at lines 1491–1531 requests the workplace figure separately.
+  The workshop branch of `Prio` and `game/orders.cpp:603–651` check
+  readiness, stop orders and capacity independently of worker arrival.
+  Work itself checks presence (`game/buildings.cpp:803–809,1255–1263`).
+  `game/trans.cpp:1104–1123` separates the 240-frame demand scan,
+  16-frame order cycle and 48-frame work cycle.
+
+**Intentional engineering deviation.** [M016.7](M016_7_VERIFICATION.md)
+opens both site supply paths after leveling even if no builder is available.
+The workshop rule already held in the native M014 allocator. No new DOS
+runtime timing comparison was made.
+
+**Verified original behavior.** In the same tree,
+`game/buildplan.cpp:141–185` requests a mill, two cutters and a
+forester if none is nearby. Surface stone and granite mining have
+different plans. Some other chains can request a guardhouse or a
+watchtower (`game/buildplan.cpp:211–259`). The regional military
+review in `game/military_master.cpp:104–177` scores nearby completed
+industry and stores, then can request a watchtower or fortress.
+The choice includes chance and local plan checks.
+
+**Observed native behavior.** At `705eb5f`, the project list never
+offered either larger post. The existing site and occupation code
+already supported both. A board surplus usually prevented the extra
+mill and cutter proposals. The forester and quarry opening had no
+corresponding expansion policy. The [new planner](M016_7_VERIFICATION.md)
+makes a deterministic comparison of reachable investments. Its
+thresholds and rankings are intentional engineering choices.
+
+### M016.7 follow-up on surveying and reserves
+
+**Verified original behavior.** In the German reconstruction,
+`game/mapaimer.cpp:352–356` and `game/aimer.cpp:326–397` distinguish
+the geologist's flag assignment and his search from a builder's site
+work. The warehouse order path at `game/orders.cpp:512–545` does
+not make the geologist a builder. `game/buildings.cpp:2926–3022`
+separates wanted and held soldiers and draws the latter from inventory.
+The HQ can use its reserve when attacked
+(`game/army.cpp:790–844,937–998`).
+
+**Observed native behavior.** Stage C rejected prospecting as soon
+as it counted three unfinished buildings anywhere. Its nine-ring scan
+also missed part of a large post's interior. The private reserve target
+stopped at one regardless of the scale of occupation. The
+[matched replays](M016_7_RECOVERY.md) distinguish losing an HQ from
+losing the final completed building. The native attack scheduler and
+the late outcomes of individual fights are separate from Gold evidence.
+
+**Intentional engineering deviation.** Scheduling a survey during a
+full construction queue, reserving room for civilian work and linking
+the home reserve to an affordable post size are native planning choices.
+No new DOS observation establishes these thresholds or rankings.

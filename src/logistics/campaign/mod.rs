@@ -528,7 +528,9 @@ impl Campaign {
                     && self.defeated & (1 << player) == 0
                     && tick % 40 == u64::from(slot)
                 {
-                    mind.think(view, economy);
+                    let allies = self.spec.actors[player as usize].allies;
+                    let allies = self.free.map_or(allies, |f| f.allies(player, allies));
+                    mind.think(view, economy, &self.military.posts, allies);
                 }
                 deaths
             });

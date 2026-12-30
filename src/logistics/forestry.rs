@@ -355,6 +355,14 @@ impl Logistics {
                         self.walk(net, w, West, false);
                     }
                     Job::Builder => {
+                        #[cfg(test)]
+                        campaign::evaluation::event(
+                            self.depot.owner,
+                            self.tick,
+                            "builder_here",
+                            site,
+                            0,
+                        );
                         w.duty = next(Task::Builder);
                         self.works.buildings.get_mut(&f).unwrap().builder_since = self.tick;
                         self.works.buildings.get_mut(&f).unwrap().home = true;
@@ -383,6 +391,7 @@ impl Logistics {
                     b.stage = Stage::Construction;
                     b.assigned = None;
                     b.blocked = None;
+                    self.works.index(f);
                     self.works.stats.leveled += 1;
                     self.works.vacant.insert(f);
                     w.duty = Duty::Returning;
@@ -473,6 +482,16 @@ impl Logistics {
                     } else if b.kind == BuildingKind::Lookout {
                         self.mailbox.building(self.tick, mail::Notice::Lookout, b);
                     }
+                }
+                #[cfg(test)]
+                if !b.manned && !b.kind.inputs().is_empty() && b.kind.garrison() == 0 {
+                    campaign::evaluation::event(
+                        self.depot.owner,
+                        self.tick,
+                        "worker_here",
+                        site,
+                        0,
+                    );
                 }
                 if !b.manned && b.kind.in_statistics() {
                     b.productivity = self.works.starting_rates[b.kind as usize];

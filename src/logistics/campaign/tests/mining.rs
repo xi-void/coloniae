@@ -5,29 +5,33 @@ use BuildingKind::*;
 
 const RIDGES: [Node; 2] = [Node { x: 25, y: 20 }, Node { x: 36, y: 20 }];
 
+fn mountain(w: &mut World, p: Node, tag: u8) {
+    let index = |p: Node| (p.x + 64 * p.y) as usize;
+    use Direction::*;
+    for (layer, at) in [
+        (Layer::Lower, p.adjacent(NorthEast)),
+        (Layer::Right, p),
+        (Layer::Lower, p),
+        (Layer::Right, p.adjacent(West)),
+        (Layer::Lower, p.adjacent(NorthWest)),
+        (Layer::Right, p.adjacent(NorthWest)),
+    ] {
+        w.plane_mut(layer)[index(at)] = 1;
+    }
+    w.plane_mut(Layer::Resources)[index(p)] = tag;
+}
+
 fn district(tag: u8, kind: BuildingKind) -> (World, WorldRules, Mission, Vec<Node>) {
     let mut w = World::new(64, 48).unwrap();
     let mut rules = WorldRules::uniform_fixture(Ground::Meadow);
     rules.grounds[1] = Ground::Mountain1;
-    let index = |p: Node| (p.x + 64 * p.y) as usize;
     let mut rock = Vec::new();
     for center in RIDGES {
         let start = rock.len();
         rock.push(center);
         rock.extend(fields::nearby(&w, center, 1));
         for &p in &rock[start..] {
-            use Direction::*;
-            for (layer, at) in [
-                (Layer::Lower, p.adjacent(NorthEast)),
-                (Layer::Right, p),
-                (Layer::Lower, p),
-                (Layer::Right, p.adjacent(West)),
-                (Layer::Lower, p.adjacent(NorthWest)),
-                (Layer::Right, p.adjacent(NorthWest)),
-            ] {
-                w.plane_mut(layer)[index(at)] = 1;
-            }
-            w.plane_mut(Layer::Resources)[index(p)] = tag;
+            mountain(&mut w, p, tag);
         }
     }
     let mut stock = Inventory::default();
@@ -195,6 +199,78 @@ fn trial(kind: BuildingKind, tag: u8, sign: u8, seed: u32, end: u64) {
 #[test]
 fn discovered_ore_reaches_a_store_and_a_spent_mine_is_replaced() {
     trial(IronMine, 0x49, 0, 1234, 35000);
+}
+
+#[test]
+fn a_staffed_fortress_opens_its_outer_ridge_for_survey() {
+    let (_, rules, mut spec, _) = district(0, IronMine);
+    let mut w = World::new(64, 48).unwrap();
+    let post = Node { x: 30, y: 14 };
+    let ridge = Node { x: 30, y: 4 };
+    assert_eq!(territory::direct(post, ridge), 10);
+    let opponent = &mut spec.actors[1];
+    opponent.sites.push((post, Fortress));
+    opponent.stock.wares[Material::Stone as usize] = 20;
+    opponent.stock.workers[Job::Private as usize] = 4;
+    mountain(&mut w, ridge, 0x4f);
+    let mut run = Replay::mission(&mut w, &rules, spec, fixture_stock(), 1234).unwrap();
+    assert_eq!(run.network().queries().owner(ridge), None);
+    let mut reported = false;
+    for _ in 0..25000 {
+        run.step();
+        let l = &run.campaign().unwrap().rivals[0].economy;
+        if l.signs_at(ridge).is_some_and(|(k, _)| k == 0) {
+            assert!(l.building_at(post).unwrap().staffed());
+            assert_eq!(run.network().queries().owner(ridge), Some(1));
+            reported = true;
+        }
+        if l.building_at(ridge).is_some() {
+            assert!(reported);
+        }
+        if l.depot.stock.wares[Material::Ore as usize] > 0 {
+            assert_eq!(l.building_at(ridge).unwrap().kind, IronMine);
+            return;
+        }
+    }
+    panic!("outer ridge failed to supply ore");
+}
+
+#[test]
+fn survey_can_precede_a_construction_opening_but_a_mine_cannot() {
+    let (mut w, rules, mut spec, _) = district(0x49, IronMine);
+    spec.actors[1].sites = [26, 30, 34].map(|x| (Node { x, y: 24 }, Woodcutter)).into();
+    let mut run = Replay::mission(&mut w, &rules, spec, fixture_stock(), 1234).unwrap();
+    run.automate_home(|c, net, home, _| {
+        c.rivals[0].on_map(net, |view, cpu, _| {
+            for _ in 0..3 {
+                assert!(review_transport(view, cpu));
+            }
+            assert!(cpu
+                .buildings()
+                .all(|b| view.walk_component(b.flag) == view.walk_component(cpu.depot.flag)));
+        });
+        c.sync_occupancy(net, home);
+    });
+    run.step();
+    let l = &run.campaign().unwrap().rivals[0].economy;
+    assert_eq!(l.buildings().count(), 3);
+    assert_eq!(l.field_orders.len(), 1);
+    let mut twin = restore(&run);
+    let mut surveyed = false;
+    for _ in 0..12000 {
+        assert_eq!(run.step(), twin.step());
+        let l = &run.campaign().unwrap().rivals[0].economy;
+        let open = l.buildings().filter(|b| b.stage != Stage::Ready).count();
+        assert!(open <= 3);
+        surveyed |= l.field.sign_count() > 0 && l.economy().built == 0;
+        if l.buildings().any(|b| b.kind == IronMine) {
+            assert!(surveyed);
+            assert!(l.economy().built > 0);
+            assert!(run.checkpoint() == twin.checkpoint());
+            return;
+        }
+    }
+    panic!("no mine after the builders finished");
 }
 
 #[test]

@@ -93,6 +93,14 @@ The leader you choose sets the computer's nation and starting preferences.
 There is no separate difficulty selector. In campaigns, mission rules
 also control where rivals can expand and which buildings they can use.
 
+A growing settlement can open more sawmills, send cutters and foresters
+to other woods and work several stone deposits. Established opponents
+can build fortresses or watchtowers where a larger post opens useful
+land. Smaller posts still fit narrow approaches and lean budgets.
+While a large post is going up, a computer can leave room for a
+civilian project and send a geologist ahead. With enough soldiers it
+can also keep more privates in reserve at headquarters.
+
 Computer players look for resources near construction sites, extend their
 borders with staffed posts and can repair broken roads or add a second route
 to a busy district. They adjust tool production, send geologists to look
@@ -371,6 +379,11 @@ harbor marker or proximity to a military site.
   A soldier must arrive to claim nearby neutral ground. **Aussichtsturm**
   needs a scout. The sandbox already displays the map. **Katapult** can
   stock ammunition and waits while there is no target.
+
+Boards and stone can reach a connected site while it waits for a builder.
+On uneven ground the leveler finishes first. Workshops can receive
+supplies while the specialist is traveling. Goods can also wait inside
+an unstaffed building. Demolition destroys the stock already inside.
 
 Click an ordinary flag connected by land to a store. Choose **Gelehrten
 rufen** for a geologist or **Erkunder aussenden** for a scout. These orders

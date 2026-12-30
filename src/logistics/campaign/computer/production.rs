@@ -4,6 +4,8 @@ use super::*;
 use BuildingKind::*;
 use Material::*;
 
+const PROJECTS: usize = 3;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Cut,
@@ -58,6 +60,11 @@ fn diagnose(net: &Network, l: &Logistics, b: &Building, origin: FlagId) -> State
 struct Line {
     // Includes foundations, stopped producers and isolated workplaces.
     committed: usize,
+    // Planning capacity is local. A detached shop is a repair target,
+    // a pending worker is already a claim on a tool.
+    local: usize,
+    pending: bool,
+    staffed: bool,
     exhausted: usize,
     busy: usize,
     stalled: bool,
@@ -69,16 +76,23 @@ pub(super) struct Review {
     lines: [Line; 33],
     short: [bool; 31],
     sites: usize,
+    large_post_underway: bool,
     meals_needed: usize,
     tool: Option<Material>,
     soldiers: usize,
     training: usize,
+    room: bool,
     empty_brewery: bool,
     switched: bool,
 }
 
 impl Review {
-    pub(super) fn observe(net: &Network, l: &Logistics, origin: FlagId) -> Self {
+    pub(super) fn observe(
+        net: &Network,
+        l: &Logistics,
+        origin: FlagId,
+        service: &transport::Service,
+    ) -> Self {
         let local = |f| net.walk_component(f) == net.walk_component(origin);
         let mut r = Self {
             origin,
@@ -86,10 +100,12 @@ impl Review {
             lines: [Line::default(); 33],
             short: [false; 31],
             sites: 0,
+            large_post_underway: false,
             meals_needed: 0,
             tool: None,
             soldiers: 0,
             training: 0,
+            room: service.spare(net, origin) >= 2 && !l.full(origin),
             empty_brewery: false,
             switched: false,
         };
@@ -103,17 +119,18 @@ impl Review {
         }
         for b in l.buildings() {
             let line = &mut r.lines[b.kind as usize];
-            if b.stage != Stage::Ready {
+            // Charge the same district for the builder's work and the
+            // remaining bill. A cut site is still a road repair target.
+            if b.stage != Stage::Ready && local(b.flag) {
                 r.sites += 1;
+                r.large_post_underway |= matches!(b.kind, Watchtower | Fortress);
                 // Stock left already excludes the source's reservations.
-                if local(b.flag) {
-                    for m in [Board, Stone] {
-                        let i = m as usize;
-                        let due = b
-                            .cost(m)
-                            .saturating_sub(b.built[i] + b.stock[i] + b.inbound[i]);
-                        r.stock[i] = r.stock[i].saturating_sub(usize::from(due));
-                    }
+                for m in [Board, Stone] {
+                    let i = m as usize;
+                    let due = b
+                        .cost(m)
+                        .saturating_sub(b.built[i] + b.stock[i] + b.inbound[i]);
+                    r.stock[i] = r.stock[i].saturating_sub(usize::from(due));
                 }
             }
             if b.stage == Stage::Ready && local(b.flag) {
@@ -155,7 +172,13 @@ impl Review {
                 continue;
             }
             line.committed += 1;
-            line.stalled |= matches!(state, State::Cut | State::Blocked | State::Tool(_));
+            if local(b.flag) {
+                line.local += 1;
+                line.pending |= b.stage != Stage::Ready || !b.staffed();
+                line.staffed |=
+                    b.stage == Stage::Ready && b.staffed() && l.management().producing(b.flag);
+                line.stalled |= matches!(state, State::Cut | State::Blocked | State::Tool(_));
+            }
             match state {
                 State::Tool(tool) => {
                     // A tool already on its way to a local store must be
@@ -244,6 +267,10 @@ impl Review {
             .map(|b| b.position)
     }
 
+    pub(super) fn can_start_site(&self) -> bool {
+        self.sites < PROJECTS
+    }
+
     // Rank missing chains, not hidden reserves. A site, an idle miner
     // or an isolated mine still counts. Exhaustion releases the slot.
     pub(super) fn mines(&self, net: &Network, l: &Logistics) -> Vec<BuildingKind> {
@@ -258,8 +285,7 @@ impl Review {
             .iter()
             .map(|&k| self.line(k).committed)
             .sum::<usize>();
-        if self.sites >= 3
-            || meals == 0
+        if meals == 0
             || (competing != 0 && meals < 6 * (competing + 1))
             || !l.depots().any(|d| {
                 net.walk_component(d.flag) == net.walk_component(self.origin)
@@ -296,8 +322,118 @@ impl Review {
         kinds
     }
 
+    // Build a second district while the first is still supplying the opening.
+    // The third needs sustained growth or genuine pressure on the stockpile.
+    // A six-minute chart row counts output, not deliveries back to a depot.
+    fn capacity(&self, l: &Logistics) -> (usize, usize) {
+        let land = usize::from(l.depot.land);
+        let history = l.history();
+        let gained = u32::from(l.depot.land).saturating_sub(history.row(2, 1).values[0]);
+        // Compare with one meaningful frontier gain. During a pause
+        // in occupation, a funded construction backlog still counts.
+        let growing = gained >= 60 || self.sites > 0;
+        let pressure = |m: Material, used: u64| {
+            let recent: u64 = (0..2)
+                .map(|ago| u64::from(history.row(2, ago).wares[m.group() as usize]))
+                .sum();
+            // Compare the last two rows against the actual average burn rate.
+            // Reserve enough for the next wave of three construction sites.
+            let bill = usize::from(Fortress.cost(m)) * 3;
+            self.stock[m as usize] < bill
+                && (growing
+                    || u128::from(recent) * u128::from(l.tick) < u128::from(used) * 5760
+                    || self.short[m as usize])
+        };
+        let boards = pressure(
+            Board,
+            l.economy()
+                .boards_used
+                .saturating_add(l.production_stats().used[Board as usize]),
+        );
+        let stones = pressure(
+            Stone,
+            l.economy()
+                .stones_used
+                .saturating_add(l.production_stats().used[Stone as usize]),
+        );
+        let scale = |short: bool| {
+            let next = if land >= 900 && growing || land >= 600 && short {
+                3
+            } else if land >= 450 && (growing || short) {
+                2
+            } else {
+                1
+            };
+            if short && land >= 450 {
+                next.max(2 + land / 1200)
+            } else {
+                next
+            }
+        };
+        (
+            scale(boards),
+            scale(stones) + usize::from(land >= 700 && (growing || stones)),
+        )
+    }
+
+    fn construction(&self, net: &Network, l: &Logistics, plan: &mut Vec<BuildingKind>) {
+        let (mills, pits) = self.capacity(l);
+        let count = |k| self.line(k).local;
+        let boards = self.stock[Board as usize];
+        let stone = self.stock[Stone as usize];
+        let timber = count(Sawmill).min(mills);
+        // Keep the new cutters and a planting area close in time. A mill
+        // without feed is a reason to fix supply before adding another.
+        let extra = [
+            (Quarry, pits),
+            (Forester, mills.min(timber + 1)),
+            (Woodcutter, 2 * mills.min(timber + 1)),
+            (Sawmill, mills),
+        ];
+        for (k, goal) in extra {
+            let line = self.line(k);
+            if plan.contains(&k)
+                || line.local >= goal
+                || line.pending
+                || line.stalled
+                || !l.building_permitted(k)
+            {
+                continue;
+            }
+            if line.local > 0 {
+                if !self.room || boards < 6 || (k == Sawmill && stone < 4) {
+                    continue;
+                }
+                if k == Woodcutter && count(Forester) < goal.div_ceil(2).saturating_sub(1) {
+                    continue;
+                }
+                if k == Sawmill
+                    && count(Woodcutter) <= 2 * timber
+                    && self.stock[Log as usize] < usize::from(Sawmill.capacity(Log))
+                {
+                    continue;
+                }
+            }
+            if l.depots().any(|d| {
+                net.walk_component(d.flag) == net.walk_component(self.origin)
+                    && l.can_hire(d, k.job())
+            }) {
+                plan.push(k);
+            }
+        }
+    }
+
+    pub(super) fn funded_post(&self, kind: BuildingKind) -> bool {
+        // A busy gate may clear before the next departure. Allow for
+        // another wave of board orders while the roads are catching up.
+        let boards = usize::from(kind.cost(Board) + Farm.cost(Board));
+        self.line(Sawmill).staffed
+            && self.stock[Board as usize] >= boards * if self.room { 1 } else { 2 }
+            && self.stock[Stone as usize] >= usize::from(kind.cost(Stone) + Farm.cost(Stone))
+    }
+
     pub(super) fn projects(&self, net: &Network, l: &Logistics) -> Vec<BuildingKind> {
-        if self.sites >= 3 {
+        if !self.can_start_site() {
             return Vec::new();
         }
         let local = |d: &&Depot| net.walk_component(d.flag) == net.walk_component(self.origin);
@@ -331,10 +467,26 @@ impl Review {
         // Do not mistake an empty downstream buffer for low capacity.
         // Look upstream first, requiring surplus feed for a second processor.
         let bread = self.meals_needed > 0 || meals < 6;
-        let timber = free(Board) <= 6 || need(Board);
+        // A mill can take the entire harvest before a brewery opens.
+        // Look for a second growing area when the two chains compete.
+        // A pending, blocked or disconnected farm cannot justify another.
+        let grain = self.line(Farm);
+        let shared = count(Mill) > 0 && (count(Brewery) > 0 || count(Armory) > 0);
+        if shared
+            && grain.committed == 1
+            && grain.staffed
+            && !grain.stalled
+            && self.room
+            && free(Grain) < 6
+            && free(Beer) < 6
+            && free(Board) >= 6
+            && free(Stone) >= 4
+            && crew(Farm)
+            && (0..2).all(|ago| l.history().row(2, ago).wares[Grain.group() as usize] > 0)
+        {
+            plan.push(Farm);
+        }
         for (k, pressure) in [
-            (Sawmill, timber && free(Log) >= 6),
-            (Woodcutter, timber && need(Log)),
             (
                 Farm,
                 bread && need(Grain) && free(Flour) < 6 && (free(Water) > 0 || count(Well) > 0),
@@ -347,29 +499,36 @@ impl Review {
             ),
             (Smelter, need(Iron) && free(Ore) >= 6 && free(Coal) >= 6),
         ] {
-            if pressure && self.loaded(l, k) && crew(k) {
+            if pressure && !plan.contains(&k) && self.loaded(l, k) && crew(k) {
                 plan.push(k);
             }
         }
 
-        // Preserve the opening. Count a vacancy, an inaccessible shop or
-        // a site once. Only explicit depletion permits a replacement.
-        for k in [
-            Sawmill, Woodcutter, Forester, Quarry, Guardhouse, Farm, Well, Mill, Bakery, Fishery,
-        ] {
-            let opening = if k == Woodcutter { 2 } else { 1 };
-            if count(k) >= opening || plan.contains(&k) {
-                continue;
+        // Preserve the first timber line and access to stone ahead of
+        // optional expansion. Existing tool requests still come first.
+        for (k, goal) in [(Sawmill, 1), (Woodcutter, 2), (Forester, 1), (Quarry, 1)] {
+            let line = self.line(k);
+            if line.local < goal
+                && !line.stalled
+                && (crew(k) || line.local == 0 && line.exhausted == 0)
+            {
+                plan.push(k);
             }
-            if k == Woodcutter && self.line(k).stalled {
+        }
+        // The first expansion competes with the opening. Later frontiers
+        // yield to civilian projects and purchases for recruitment.
+        let opening = !l.buildings().any(|b| b.kind.garrison() > 0);
+        if opening {
+            plan.extend([Guardhouse, Barracks, Watchtower, Fortress]);
+        }
+        for k in [Farm, Well, Mill, Bakery, Fishery] {
+            if count(k) > 0 || plan.contains(&k) {
                 continue;
             }
             let spent = self.line(k).exhausted;
-            // The quarry still needs visible stone. One exploratory
-            // alternative for a dry well or empty fishing ground avoids
-            // covering a waterless district in speculative foundations.
+            // One exploratory alternative avoids covering a dry district
+            // with speculative wells and fisheries.
             let replace = match k {
-                Quarry => free(Stone) < 6,
                 Well => spent == 1 && need(Water),
                 Fishery => spent == 1 && bread,
                 _ => false,
@@ -439,10 +598,13 @@ impl Review {
                 plan.push(Brewery);
             }
         }
-        if !plan.contains(&Guardhouse) {
-            plan.push(Guardhouse);
+        self.construction(net, l, &mut plan);
+        // A tower or fortress can tie up a builder for several reviews.
+        // Keep the last opening for a mine or civilian project. Substituting
+        // a cheaper post here would still use the same opening.
+        if !opening && !(self.large_post_underway && self.sites + 1 == PROJECTS) {
+            plan.extend([Fortress, Watchtower, Guardhouse, Barracks]);
         }
-        plan.push(Barracks);
         plan.retain(|&k| {
             l.building_permitted(k)
                 && [Board, Stone]
@@ -450,7 +612,6 @@ impl Review {
                     .all(|m| usize::from(k.cost(m)) <= free(m))
                 && (k.garrison() == 0 || crew(k))
         });
-        plan.truncate(TRIALS);
         plan
     }
 
@@ -465,12 +626,24 @@ impl Review {
             return;
         }
         let side = l.depot.owner;
-        if military
-            && l.has_headquarters()
-            && l.management().reserve(0).1 == 0
-            && (l.depot.stock.workers[Job::Private as usize] >= 2 || count(Armory) > 0)
-        {
-            l.manage(side, Manage::Reserve(0, true));
+        if military && l.has_headquarters() {
+            // An expanding frontier can call on the same soldiers as the
+            // home guard. Build a reserve one private at a time, up to the
+            // largest post we have commissioned, while two crews are free.
+            let guard = if count(Fortress) > 0 {
+                Fortress.garrison()
+            } else if count(Watchtower) > 0 {
+                Watchtower.garrison()
+            } else {
+                1
+            };
+            let wanted = l.management().reserve(0).1;
+            let free = l.depot.stock.workers[Job::Private as usize];
+            if (wanted == 0 && (free >= 2 || count(Armory) > 0))
+                || (wanted < guard && free >= 2 * u16::from(guard))
+            {
+                l.manage(side, Manage::Reserve(0, true));
+            }
         }
         let stock = |m: Material| self.stock[m as usize];
         let kits = stock(Sword).min(stock(Shield));

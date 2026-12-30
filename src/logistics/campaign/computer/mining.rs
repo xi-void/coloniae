@@ -5,9 +5,9 @@ use std::cmp::Reverse;
 use territory::distance;
 
 const LINKS: usize = 3;
-// Nine rings, a two-ring catchment per site and at most three land links.
+// Up to eleven rings, a two-ring catchment and at most three land links.
 #[cfg(test)]
-pub(super) const MAX_VISITS: usize = 270 * (1 + 19) + LINKS * 817;
+pub(super) const MAX_VISITS: usize = 396 * (1 + 19) + LINKS * 817;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Finding {
@@ -134,14 +134,19 @@ impl Planner {
         let search = !busy
             && l.depots()
                 .any(|d| local(d.flag) && l.can_hire(d, Job::Geologist));
-        if !search && l.prospect.finds.is_empty() {
+        // A geologist can work while builders are occupied. The survey
+        // still needs a feasible future mine and ordinary flag access.
+        let build = review.can_start_site();
+        if !search && (!build || l.prospect.finds.is_empty()) {
             return false;
         }
 
         // Separate rotation from construction so even a mining-only
         // district without an ordinary project gets reviewed.
         let depot = l.store(origin).position;
-        let centers: Vec<_> = std::iter::once(depot)
+        // The nine-ring district misses the outer claims of a tower or
+        // fortress. Check those rings while reviewing the occupied post.
+        let centers: Vec<_> = std::iter::once((depot, 9))
             .chain(
                 l.buildings()
                     .filter(|b| {
@@ -150,11 +155,11 @@ impl Planner {
                             && b.stage == Stage::Ready
                             && local(b.flag)
                     })
-                    .map(|b| b.position),
+                    .map(|b| (b.position, usize::from(b.kind.radius() - 1).max(9))),
             )
             .collect();
         let turn = (l.tick / 240) as usize / stores;
-        let anchor = centers[turn % centers.len()];
+        let (anchor, radius) = centers[turn % centers.len()];
         let q = net.queries();
         let coal: Vec<_> = l
             .buildings()
@@ -166,7 +171,7 @@ impl Planner {
         let mut surveys = Vec::new();
         #[cfg(test)]
         let mut audit = crate::profile::search("ai_mining", (owner, anchor));
-        for at in fields::nearby(w, anchor, 9) {
+        for at in fields::nearby(w, anchor, radius) {
             #[cfg(test)]
             if let Some(a) = &mut audit {
                 a.nodes += 1;
@@ -175,7 +180,7 @@ impl Planner {
                 continue;
             }
             let unseen = search && !l.prospect.covered.contains(&at);
-            if !unseen && l.prospect.finds.is_empty() {
+            if !unseen && (!build || l.prospect.finds.is_empty()) {
                 continue;
             }
             let Ok((_, gate, _)) = l.plan_site(net, owner, at, first) else {
@@ -214,7 +219,7 @@ impl Planner {
                 if kind == BuildingKind::CoalMine && coal.iter().any(|&p| distance(w, at, p) <= 2) {
                     continue;
                 }
-                if weight[i] != 0 {
+                if build && weight[i] != 0 {
                     mines.push((
                         (i, Reverse(weight[i]), !reuse, walk, at),
                         Plot { at, gate, kind },
