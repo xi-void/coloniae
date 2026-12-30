@@ -128,6 +128,14 @@ S2_FREE_TICKS=100000 cargo test --release --locked --lib free_settlements_resume
 S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
 ```
 
+### M016.8 verification on 30 December 2026
+
+The [military economy checks](M016_8_VERIFICATION.md#verification)
+passed 564 default and 773 installed tests. The [six private failures](M016_8_VERIFICATION.md#separate-historical-failures)
+matched M016.7. The [reproduction commands](M016_8_VERIFICATION.md#reproduction)
+cover the 48 matched starts, the two long continuations, the Roman IV
+delivery trace and the [per-seat comparison](M016_8_RECRUITMENT.csv).
+
 ### M016.7 verification on 30 December 2026
 
 The [expansion checks](M016_7_VERIFICATION.md#build-and-installation-checks)
@@ -175,6 +183,7 @@ for controlled scenarios, matched runs and outstanding work.
 | [M016.5 · Mining](M016_5_VERIFICATION.md) | Follow geologists, signs, mine placement, deliveries and replacement after depletion. |
 | [M016.6 · Military](M016_6_VERIFICATION.md) | Account for recruiting supplies, Academy attendance, promotions, coin use, reserve protection and frontier reinforcements. |
 | [M016.7 · Expansion](M016_7_VERIFICATION.md) | Compare freight and worker arrivals, construction capacity, civilian plots, military choices and land gained per soldier. |
+| [M016.8 · Military supply](M016_8_VERIFICATION.md) | Compare physical kit and coin receipts, blocked recruitment, reserves, vacancies, access interruptions and construction outcomes by seat. |
 
 For [matched expansion runs](M016_7_VERIFICATION.md#reproduction), give
 each build a fresh output directory and use identical cases and seeds.

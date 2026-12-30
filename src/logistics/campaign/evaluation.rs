@@ -5,6 +5,7 @@ use super::*;
 use crate::{profile::cpu_ns, sim::replay::Replay};
 use std::cell::{Cell, RefCell};
 
+pub(in crate::logistics) mod military;
 mod report;
 mod tournament;
 
@@ -45,6 +46,7 @@ pub(in crate::logistics) struct Metrics {
     pub(in crate::logistics) failed_supply: u64,
     pub(super) siege_kills: u64,
     pub(super) intent: Option<BuildingKind>,
+    pub(in crate::logistics) military: military::Military,
     placed: BTreeMap<Node, u64>,
     pending: BTreeSet<Node>,
     attacks: u64,
@@ -200,7 +202,14 @@ pub(in crate::logistics) fn extraction(l: &Logistics, id: WareId, delivered: boo
 // Record physical launches separately from reservations. Join by destination
 // and ware ID to distinguish builder travel from the workshop's first supply.
 pub(in crate::logistics) fn shipment(l: &Logistics, id: WareId, sent: bool) {
+    military::transfer(l, id, if sent { "depart" } else { "deliver" });
     let ware = &l.wares[&id];
+    if !sent {
+        record(l.depot.owner, |s| {
+            s.military
+                .receive(ware.material, l.controls_store(ware.target))
+        });
+    }
     let Some(b) = l.building(ware.target) else {
         return;
     };
@@ -344,10 +353,13 @@ impl Metrics {
 
 fn observe(run: &Replay) {
     let c = run.campaign().unwrap();
-    for l in std::iter::once(run.logistics().unwrap()).chain(c.opponents()) {
+    for (topology, l) in
+        std::iter::once((&run.network().state, run.logistics().unwrap())).chain(c.rival_states())
+    {
         let owner = l.depot.owner;
         record(owner, |s| {
             s.observe(l, c);
+            s.military.access(run, topology, l, &mut s.events);
             let fallen = c.casualties(owner.into()).unwrap();
             if let Some(old) = s.last_fallen.replace(fallen) {
                 if old < fallen {

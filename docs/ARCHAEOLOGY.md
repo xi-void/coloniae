@@ -3000,3 +3000,36 @@ the late outcomes of individual fights are separate from Gold evidence.
 full construction queue, reserving room for civilian work and linking
 the home reserve to an affordable post size are native planning choices.
 No new DOS observation establishes these thresholds or rankings.
+
+## M016.8 · Military supply and territorial cuts
+
+**Verified original behavior in the reconstruction.** Rechecked
+`game/owner.cpp:877–1021`. Border updates test flags, buildings and
+the points along roads for foreign ownership or a boundary. The tests
+are spatially distinct. A friendly building tile alone does not establish
+access through its southeast flag. The precise fate in DOS of a surviving
+site with a lost flag and freight in flight remains **unresolved**.
+
+The search table in `game/buildings.cpp:144`, `SeekCoal`,
+`Find` at 2008–2042 and `StartMine` at 2117–2186 use the center
+and two rings. The coal test checks deposit class, kind and amount.
+There is no second ownership test on the resource node. Native
+`fields::extract` already has that reach. A reported seam beyond
+a new boundary can inform a legal mine placement without a new
+underground query.
+
+`game/trans.cpp:1190–1251` recruits at each store before replenishing
+helpers. The percentage truncates after taking the local minimum.
+`game/buildings.cpp:864–871` alternates the armory outputs.
+`game/garrison.cpp:346–404,498–521` accounts for reinforcements, applies
+the occupation and strength preferences and charges a coin for a
+successful promotion pass. The four installed German profiles are
+described in the M016.6 investigation above. No new DOS run was made.
+
+**Inferred planning behavior.** The brewery and armory requests in
+`game/buildplan.cpp:178–261,320–328` and regional checks in
+`game/request_master.cpp:122–136,182–186` support considering competing
+industries and available stores together. They do not establish an
+optimal stock target or a rule for a Military Academy. The [native
+policy and matched measurements](M016_8_VERIFICATION.md) describe
+intentional engineering decisions.

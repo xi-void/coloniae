@@ -27,6 +27,8 @@ The optional [visual overhaul](#visual-overhaul) is paused until further notice.
 [M016.7](M016_7_VERIFICATION.md) covers early freight, construction supply
 and the choice of territorial posts. Its [follow-up](M016_7_RECOVERY.md)
 checks survival, district capacity and mining under expansion.
+[M016.8](M016_8_VERIFICATION.md) investigates supply interruptions,
+recruitment, Academy capacity and frontier staffing.
 [Offensive planning, shipping and
 integration](#upcoming-vanilla-work) remain separate stages before [general extensions](#future-extension-work).
 
@@ -423,7 +425,7 @@ remaining dependencies. Numbered historical reports keep their original scope.
 
 ### M016 · AI development, economic planning and expansion
 
-**Implemented through M016.7.** Computer players manage roads, production,
+**M016.8 in review.** Computer players manage roads, production,
 mining, recruitment, training and defense. [Field interception](FIELD_DEFENSE.md)
 uses the same dispatch and return rules for every player. The construction
 planner reviews local supply and compares four types of territorial post.
@@ -481,8 +483,9 @@ isolate a later stage.
 | [M016.5 · Survey and extraction, after .4](M016_5_VERIFICATION.md) | On each viable mining fixture, record a physical survey, sign, legal mine and delivered ore by 100k. After exhaustion deliver from a second discovered deposit by 250k. Hidden ore changes may not change pre-survey orders. An ore-free map must stop repeating failed searches until new evidence appears. |
 | [M016.6 · Recruitment, promotion and defense](M016_6_VERIFICATION.md), after .4–.5 | From no spare recruiting kits, produce and consume real kits, replace casualties and train at least one new general with accounted coins by 250k in a supplied fixture. Prove a threatened border receives reinforcement without stripping the required home garrison. Repeat with swapped seats. |
 | [M016.7 · Construction logistics, economic scaling and territorial expansion](M016_7_VERIFICATION.md) | Verify worker-independent delivery and leveling, bounded planning on poor and productive terrain, overlapping claims and affordable choices among all four posts. Compare the three changes independently and check continuation. |
+| [M016.8 · Military economy and recruitment](M016_8_VERIFICATION.md) | Trace both Roman IV shortages, replace inaccessible supply, fund training from physical deliveries and verify army reserves. Repeat the 48 matched games and extended continuations against M016.7. |
 | Deferred · Attack coordination and siege, after .7 | Against a reachable weak post, stage a legal capture. On a repulsed sortie, preserve the reserve and reassess before retrying. Build, supply and fire an actual catapult. Repeat the allied lethal-shot regressions. Require zero hostile conventional orders against protected players on every seed. |
-| M016.8 · Ships and island economies, after .3–.7 | On a viable two-island fixture build a ship, found an overseas port and complete a physical outbound and return shipment by 250k. Restore mid-voyage and after a service cut. Reconcile all cargo and crews, preserve manual routes and detect a stranded island separately from a global shortage. |
+| Deferred · Ships and island economies, after .3–.8 | On a viable two-island fixture build a ship, found an overseas port and complete a physical outbound and return shipment by 250k. Restore mid-voyage and after a service cut. Reconcile all cargo and crews, preserve manual routes and detect a stranded island separately from a global shortage. |
 | M016.9 · Difficulty, optimization and integration, after .2–.8 | Replay the full baseline and swapped seats at each proposed level, all ten Roman and nine World starts, treaty tests and interrupted saves. Verify player access through normal German setup. Publish competence distributions, failures, tail CPU and memory on X270 for one, four and seven seats. Demonstrate sustained 8 Hz without growing debt, no starvation, no difficulty grants or hidden knowledge and identical future commands across reload and display/audio variants. |
 
 For each stage keep a reviewable diff, old-save migration evidence where

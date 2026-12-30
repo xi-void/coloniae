@@ -197,7 +197,19 @@ impl Logistics {
                 .map(|(m, n)| depot.stock.wares[m as usize] - n)
                 .min()
                 .unwrap();
+            #[cfg(test)]
+            let before = (
+                KIT.map(|m| depot.stock.wares[m as usize]),
+                depot.stock.helpers(),
+            );
             let (arrivals, trained) = depot.replenish(share, complete, percent);
+            #[cfg(test)]
+            campaign::evaluation::record(depot.owner, |s| {
+                let free = std::array::from_fn(|i| before.0[i] - reserved[i]);
+                campaign::evaluation::military::stock(s, depot, self.tick, free, before.1, percent);
+                s.military
+                    .pulse(free, before.1, trained, reserved != [0; 3]);
+            });
             self.counts.arrivals += u64::from(arrivals);
             self.counts.trained += u64::from(trained);
             #[cfg(test)]

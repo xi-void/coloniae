@@ -526,8 +526,16 @@ mod tests {
             .unwrap()
             .encode()
             .unwrap();
-        assert!(run.campaign().unwrap().field_defense_record().is_none());
-        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 18);
+        // The economic decisions move the loss relative to the alarm.
+        // Require the v18 Academy layer even when a live field defense
+        // puts a v19 envelope around it.
+        let version = u16::from_le_bytes([bytes[8], bytes[9]]);
+        if run.campaign().unwrap().field_defense_record().is_some() {
+            assert_eq!(version, 19);
+            assert_eq!(bytes[18], 18);
+        } else {
+            assert_eq!(version, 18);
+        }
         let (outer, body) = before_academy(&bytes);
         assert_eq!((outer, body[0]), (17, 10));
         let surveys = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;

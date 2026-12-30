@@ -152,17 +152,26 @@ producing, but its territory stopped growing. On the duel map with
 the same seed, repeated failed fishing walks dominated terrain search.
 See the [checkpoint and search evidence](M016_7_VERIFICATION.md#limits-and-follow-up).
 
-In the [M016.7 follow-up](M016_7_RECOVERY.md) the first Roman IV rival
-still has a disconnected coal site at 300k. The second runs out of
-grain and beer despite stored weapons. A cut site no longer takes
-one of another district's construction openings, but still represents
-a commitment. A staffed mine can be isolated or hungry. Check actual
-mineral receipts, food and mine depletion alongside the active count.
-The larger HQ reserve also leaves fewer privates for other duties.
-It cannot guarantee survival against repeated attacks.
+The [M016.7 follow-up](M016_7_RECOVERY.md) recorded an isolated coal
+site and a separate shortage of beer in Roman IV. With [M016.8
+military supply](M016_8_VERIFICATION.md) both rivals resume recruitment
+on seed 1234. Neither has a disconnected site at 300k. The first
+rival still exhausts its mines. Seven coal inside the mint and armory
+cannot supply the smelter. The second rival has far more troops than
+it can put to work and less territory than before.
 
-Six [private replay comparisons](M016_7_RECOVERY.md#separate-historical-failures)
-also failed on the [pre-expansion control](M016_7_VERIFICATION.md#historical-private-continuations).
+A detached producer can remain in place with paid materials while a
+replacement is considered. A friendly entrance can still have no legal
+road. The number of open cuts fell across the 48 games, but successful
+reconnections took longer on average. A staffed mine can be isolated,
+hungry or temporarily stopped. Check receipts alongside counts. The
+short-run board, stone and active mine totals and land gained per
+stationed soldier fell slightly. The one defeated seat changed games.
+New recruits and a separate HQ reserve cannot ensure survival.
+
+Six [private replay comparisons](M016_8_VERIFICATION.md#separate-historical-failures)
+also failed on [M016.7](M016_7_RECOVERY.md#separate-historical-failures)
+and the [pre-expansion control](M016_7_VERIFICATION.md#historical-private-continuations).
 Their historical timings and state checks remain open.
 
 The [barrier correction](CAMPAIGN_BARRIERS.md) supersedes the M016.1

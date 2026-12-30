@@ -1912,3 +1912,42 @@ read-only slot summaries and checks the chosen snapshot against the
 displayed fingerprint before resuming. A separate world renderer
 captures the committed tick. Save bytes and replay state never contain thumbnails,
 UI choices, pack paths or cache keys. See [the file contracts](M017_7_COZY_BROWSERS.md).
+
+## M016.8 · Military supply
+
+The [district review](../src/logistics/campaign/computer/production.rs)
+uses existing site and warehouse indexes on the scheduled construction
+turn. It distinguishes deployable troops, promotable warehouse ranks,
+HQ defense and orders already en route. The occupation setting for an
+interior post supplies a lower bound for future demand. The garrison
+still calculates actual threat and exact vacancies. Rank selection,
+travel, occupation caps and the single departure gate remain authoritative.
+
+Road maintenance has first call. The economic planner counts a severed
+producer with a friendly door against replacement. A foreign door with
+no access releases the capacity claim. An unstarted empty site can be
+cancelled through normal demolition after its worker and incoming
+materials clear. The planner leaves paid work in place. The mining
+search uses the geologist's recorded findings within extraction range.
+Ownership and construction checks apply to the mine, entrance and path.
+Only an actual extraction failure withdraws a spent report.
+
+A mill can yield grain while brewing is the limiting step. Production
+controls preserve dispatched freight and allow ordinary cancellation
+of unlaunched reservations. Surplus minerals, stocked weapons and
+local food determine when to rest competing mines. Expansion of
+workshops needs local productivity, past output, spare inputs, workers,
+materials and a construction slot. The existing smelter, armory,
+brewery and mint do the work. Training decisions inspect actual coins
+and mint inputs. A staffed local mint with staffed gold and coal mines
+can keep its class open between deliveries. Lowering a class target
+sends people home on foot.
+Conventional post training continues through ordinary coin orders.
+
+The [tournament observer](../src/logistics/campaign/evaluation/military.rs)
+adds a private military ledger. Warehouse measurements precede helper
+growth. Delivery measurements occur before a physical ware is removed.
+Road access uses a cloned topology outside decision timing. The ledger
+travels in the test harness checkpoint only. No native save version,
+simulation timer, random stream or player command changed. See the
+[measured results and limits](M016_8_VERIFICATION.md).

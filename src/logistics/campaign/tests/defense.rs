@@ -282,3 +282,88 @@ fn academy_capacity_tracks_demand() {
         }
     }
 }
+
+#[test]
+fn grain_yields_to_waiting_weapons_only_with_food_and_a_working_brewery() {
+    let (_, rules, mut spec) = district(1, false);
+    // Keep both shops on meadow away from the mining fixture's ridges.
+    let mut w = World::new(72, 48).unwrap();
+    let mill = Node { x: 26, y: 24 };
+    let brewer = Node { x: 34, y: 24 };
+    let a = &mut spec.actors[1];
+    a.sites = vec![(mill, Mill), (brewer, Brewery)];
+    a.stock.wares = [0; 31];
+    a.stock.wares[Sword as usize] = 3;
+    a.stock.wares[Shield as usize] = 3;
+    // The scenario sets the existing shops. No new projects are needed.
+    spec.enabled = (1 << Mill as u8) | (1 << Brewery as u8);
+    let (mut n, _, mut c) = Campaign::start(&mut w, &rules, spec, fixture_stock()).unwrap();
+    assert_eq!(c.initial_failures, 0);
+    c.rivals[0].on_map(&mut n, |net, cpu, planner| {
+        assert!(review_transport(net, cpu));
+        assert!(review_transport(net, cpu));
+        let m = cpu.building_at(mill).unwrap().flag;
+        let b = cpu.building_at(brewer).unwrap().flag;
+        for f in [m, b] {
+            let shop = cpu.works.buildings.get_mut(&f).unwrap();
+            shop.stage = Stage::Ready;
+            shop.manned = true;
+            cpu.works.index(f);
+        }
+        // An existing grain commitment ends the yield, as does a drop
+        // in free meals. Water must already be in the building.
+        for (bread, water, grain, expected) in [
+            (6, 0, 0, true),
+            (6, 1, 0, false),
+            (6, 1, 1, true),
+            (5, 1, 0, true),
+            (6, 1, 0, false),
+            (0, 1, 0, true),
+        ] {
+            cpu.tick += 240;
+            cpu.depot.stock.wares[Bread as usize] = bread;
+            let brewery = cpu.works.buildings.get_mut(&b).unwrap();
+            brewery.stock[Water as usize] = water;
+            brewery.stock[Grain as usize] = grain;
+            planner.think(net, cpu, &Posts::default(), 0);
+            assert_eq!(cpu.management().producing(m), expected);
+            assert_eq!(cpu.depot.stock.wares[Bread as usize], bread);
+        }
+    });
+}
+
+#[test]
+fn academy_bridges_mint_delivery_gaps_but_releases_an_unfunded_class() {
+    let (mut w, rules, mut spec) = district(1, false);
+    let school = Node { x: 34, y: 24 };
+    let mint = Node { x: 35, y: 20 };
+    let a = &mut spec.actors[1];
+    a.sites
+        .retain(|(_, kind)| matches!(kind, GoldMine | CoalMine));
+    a.sites.extend([(school, Academy), (mint, Mint)]);
+    a.stock.wares = [0; 31];
+    // Isolate the ordinary occupancy order. The production soak covers
+    // real pupils, travel, coin debits and graduations.
+    let (mut n, _, mut c) = Campaign::start(&mut w, &rules, spec, fixture_stock()).unwrap();
+    assert_eq!(c.initial_failures, 0);
+    c.rivals[0].on_map(&mut n, |net, cpu, planner| {
+        for _ in 0..4 {
+            assert!(review_transport(net, cpu));
+        }
+        let f = cpu.building_at(school).unwrap().flag;
+        let g = cpu.buildings().find(|b| b.kind == GoldMine).unwrap().flag;
+        for b in cpu.works.buildings.values_mut() {
+            b.stage = Stage::Ready;
+            b.manned = b.kind != Academy;
+        }
+        cpu.works.academies.insert(f, BTreeSet::new());
+        for (spent, gold, expected) in [(false, 0, 12), (true, 0, 0), (true, 1, 12)] {
+            cpu.tick += 240;
+            cpu.works.buildings.get_mut(&g).unwrap().exhausted = spent;
+            cpu.depot.stock.wares[Gold as usize] = gold;
+            cpu.depot.stock.wares[Coal as usize] = gold;
+            planner.think(net, cpu, &Posts::default(), 0);
+            assert_eq!(cpu.academy_target(f), expected);
+        }
+    });
+}

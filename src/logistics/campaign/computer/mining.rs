@@ -60,6 +60,13 @@ impl Prospect {
         }
     }
 
+    #[cfg(test)]
+    pub(in crate::logistics::campaign) fn remember_for_test(&mut self, n: Node) {
+        self.target = Some(n);
+        self.report(n, 2, 2, 0);
+        self.target = None;
+    }
+
     pub(in crate::logistics::campaign) fn report(
         &mut self,
         n: Node,
@@ -163,7 +170,9 @@ impl Planner {
         let q = net.queries();
         let coal: Vec<_> = l
             .buildings()
-            .filter(|b| b.kind == BuildingKind::CoalMine && !b.exhausted)
+            .filter(|b| {
+                b.kind == BuildingKind::CoalMine && !b.exhausted && !transport::lost_gate(net, l, b)
+            })
             .map(|b| b.position)
             .take(2)
             .collect();
@@ -187,6 +196,7 @@ impl Planner {
                 continue;
             };
             let mut weight = [0u16; 4];
+            let mut reported = [false; 4];
             let mut area = 0;
             let mut nearby = None;
             for n in catchment(w, at) {
@@ -194,15 +204,19 @@ impl Planner {
                 if let Some(a) = &mut audit {
                     a.nodes += 1;
                 }
-                if q.owner(n) != Some(owner) {
-                    continue;
-                }
+                let owned = q.owner(n) == Some(owner);
+                // The worker searches two rings from a legal mine. A
+                // border can move past an observed seam without changing
+                // that reach. Prefer reports inside our territory.
                 if let Some(f) = l.prospect.finds.get(&n) {
                     if let Some(i) = needs.iter().position(|&k| k == f.mine) {
-                        weight[i] += 1 + u16::from(f.strength);
+                        reported[i] = true;
+                        if owned {
+                            weight[i] += 1 + u16::from(f.strength);
+                        }
                     }
                 }
-                if unseen {
+                if unseen && owned {
                     area +=
                         usize::from(q.terrain(n).mountain() && !l.prospect.covered.contains(&n));
                     if nearby.is_none()
@@ -219,7 +233,7 @@ impl Planner {
                 if kind == BuildingKind::CoalMine && coal.iter().any(|&p| distance(w, at, p) <= 2) {
                     continue;
                 }
-                if build && weight[i] != 0 {
+                if build && reported[i] {
                     mines.push((
                         (i, Reverse(weight[i]), !reuse, walk, at),
                         Plot { at, gate, kind },

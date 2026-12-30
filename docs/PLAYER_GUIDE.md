@@ -105,8 +105,12 @@ Computer players look for resources near construction sites, extend their
 borders with staffed posts and can repair broken roads or add a second route
 to a busy district. They adjust tool production, send geologists to look
 for minerals and can open a replacement mine after a deposit runs out.
-They also produce beer and weapons for recruits, train soldiers and send
-reinforcements to exposed posts.
+When weapons are waiting and there is enough food, a mill can pause so
+grain reaches a brewery. A computer player can also rest a well-supplied
+mine to save food, open additional workshops, reduce an Academy class
+when coins run out and give experienced reinforcements priority at
+exposed fortresses. An isolated building may still need a new road or
+a replacement if its entrance changes hands.
 
 Rivals already launch attacks and capture buildings. They can still run out
 of food, lose access to supplies or miss deposits. In Free Play they can

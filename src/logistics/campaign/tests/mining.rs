@@ -483,3 +483,106 @@ fn lost_survey_flag_can_be_saved_on_the_tick_of_capture() {
         1
     );
 }
+
+#[test]
+fn a_lost_entrance_releases_the_mine_but_a_road_cut_is_repaired() {
+    for lost in [false, true] {
+        let (mut w, rules, spec, _) = district(0x41, CoalMine);
+        let mut run = Replay::mission(&mut w, &rules, spec, fixture_stock(), 1234).unwrap();
+        for _ in 0..8000 {
+            run.step();
+            if run.campaign().unwrap().rivals[0]
+                .economy
+                .buildings()
+                .any(|b| b.kind == CoalMine)
+            {
+                break;
+            }
+        }
+        let mut original = None;
+        run.automate_home(|c, net, home, _| {
+            c.rivals[0].on_map(net, |view, cpu, _| {
+                let b = cpu.buildings().find(|b| b.kind == CoalMine).unwrap();
+                original = Some(b.position);
+                let f = b.flag;
+                let gate = view.flag(f).unwrap().position;
+                let exits = view.flag(f).unwrap().exits;
+                for r in exits.into_iter().flatten() {
+                    cpu.edit(view, 1, Edit::RemoveRoad(r)).unwrap();
+                }
+                if lost {
+                    view.state.claims.insert(gate, 0);
+                }
+            });
+            if lost {
+                let gate = net
+                    .base
+                    .world
+                    .neighbour(original.unwrap(), Direction::SouthEast);
+                net.state.claims.insert(gate, 0);
+            }
+            c.sync_occupancy(net, home);
+        });
+        let mut twin = restore(&run);
+        for _ in 0..18000 {
+            assert_eq!(run.step(), twin.step());
+            let l = &run.campaign().unwrap().rivals[0].economy;
+            if l.depot.stock.wares[Material::Coal as usize] > 0 {
+                break;
+            }
+        }
+        assert!(run.checkpoint() == twin.checkpoint());
+        let l = &run.campaign().unwrap().rivals[0].economy;
+        assert!(l.depot.stock.wares[Material::Coal as usize] > 0);
+        let mines: Vec<_> = l.buildings().filter(|b| b.kind == CoalMine).collect();
+        assert_eq!(mines.len(), 1);
+        assert_eq!(mines[0].position != original.unwrap(), lost);
+        assert_eq!(l.demolition_losses(), &[0; 31]);
+    }
+}
+
+#[test]
+fn a_report_across_the_border_requires_a_legal_mine_within_reach() {
+    // Limit this fixture to a single reported seam in a mountain district.
+    for known in [false, true] {
+        let (mut w, rules, mut spec, _) = district(0, CoalMine);
+        let seam = RIDGES[0];
+        w.plane_mut(Layer::Resources)[(seam.x + 64 * seam.y) as usize] = 0x47;
+        spec.actors[1].stock.wares[Material::Hammer as usize] = 0;
+        let mut run = Replay::mission(&mut w, &rules, spec, fixture_stock(), 1234).unwrap();
+        run.automate_home(|c, net, home, _| {
+            c.rivals[0].on_map(net, |v, cpu, _| {
+                if known {
+                    // This is a remembered geologist sign. No access to
+                    // underground resources is available to the planner.
+                    let mut prospect = Prospect::default();
+                    prospect.remember_for_test(seam);
+                    cpu.prospect = prospect;
+                }
+                v.state.claims.insert(seam, 0);
+            });
+            net.state.claims.insert(seam, 0);
+            c.sync_occupancy(net, home);
+        });
+        for _ in 0..8000 {
+            run.step();
+            let l = &run.campaign().unwrap().rivals[0].economy;
+            if l.depot.stock.wares[Material::Coal as usize] > 0 {
+                break;
+            }
+        }
+        let l = &run.campaign().unwrap().rivals[0].economy;
+        assert_eq!(l.depot.stock.wares[Material::Coal as usize] > 0, known);
+        assert_eq!(l.buildings().count(), usize::from(known));
+        if known {
+            let mine = l.buildings().next().unwrap();
+            let q = run.network().queries();
+            assert!(territory::distance(run.world(), mine.position, seam) <= 2);
+            assert_eq!(q.owner(mine.position), Some(1));
+            assert_eq!(
+                q.owner(run.world().neighbour(mine.position, Direction::SouthEast)),
+                Some(1)
+            );
+        }
+    }
+}

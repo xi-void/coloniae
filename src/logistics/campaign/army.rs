@@ -324,9 +324,11 @@ impl Posts {
         let mut requests = Vec::new();
         let reinforce_frontier = player != 0
             && army.management().prefer_strong()
-            && army
-                .depots()
-                .any(|d| d.stock.workers[Job::General as usize] > 0);
+            && army.depots().any(|d| {
+                [Job::Officer, Job::General]
+                    .into_iter()
+                    .any(|j| d.stock.workers[j as usize] > 0)
+            });
         for f in army.works.garrisons.clone() {
             let b = &army.works.buildings[&f];
             let at = b.position;
@@ -355,14 +357,17 @@ impl Posts {
                 // urgent vacancies when a trained reserve is ready, using
                 // the same strength preference and warehouse gate.
                 let urgent = if reinforce_frontier { band } else { 0 };
-                requests.push((std::cmp::Reverse(urgent), total, f));
+                // With equally exposed and equally staffed vacancies, use
+                // the experienced soldier at the larger frontier post.
+                let fortress = urgent > 0 && b.kind == BuildingKind::Fortress;
+                requests.push((std::cmp::Reverse(urgent), total, !fortress, f));
             }
         }
         // Each free warehouse can start a physical journey. Under
         // contention serve the least staffed posts first, then flag ID.
         // Unfilled demand is recalculated from live counts on the next pass.
         requests.sort_unstable();
-        for (_, _, f) in requests {
+        for (_, _, _, f) in requests {
             let Ok(src) = army.hiring(roads, f, Job::Private) else {
                 continue;
             };
@@ -783,7 +788,7 @@ impl Campaign {
         Ok(())
     }
     // A harbor or colony extends territory, but is not a military threat.
-    fn enemy_garrisons(&self, home: &Logistics, player: u8) -> Vec<Node> {
+    pub(super) fn enemy_garrisons(&self, home: &Logistics, player: u8) -> Vec<Node> {
         let mut result = Vec::new();
         for l in std::iter::once(home).chain(self.rivals.iter().map(|r| &r.economy)) {
             let owner = l.depot.owner;

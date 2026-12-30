@@ -9,6 +9,13 @@ const CACHE_SIZE: usize = 64;
 #[cfg(test)]
 pub(super) const MAX_VISITS: usize = (TRIALS + REPAIRS + 1) * (1 + 3 * RADIUS * (RADIUS + 1));
 
+// A legal foundation needs both tiles. A cut with a friendly flag
+// remains a repair job, even when the current flood has no solution.
+pub(super) fn lost_gate(net: &Network, l: &Logistics, b: &Building) -> bool {
+    let gate = net.flag(b.flag).unwrap().position;
+    net.queries().owner(gate) != Some(l.depot.owner)
+}
+
 // Every walking component is also freight-connected. A staffed ferry
 // can carry goods but cannot bring a land carrier or builder across.
 pub(super) struct Service {

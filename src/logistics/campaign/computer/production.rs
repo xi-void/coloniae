@@ -80,10 +80,15 @@ pub(super) struct Review {
     meals_needed: usize,
     tool: Option<Material>,
     soldiers: usize,
+    generals: usize,
+    openings: usize,
+    vacancies: usize,
+    mint_supply: bool,
     training: usize,
     room: bool,
     empty_brewery: bool,
     switched: bool,
+    abandon: Option<(Node, FlagId)>,
 }
 
 impl Review {
@@ -92,6 +97,7 @@ impl Review {
         l: &Logistics,
         origin: FlagId,
         service: &transport::Service,
+        posts: &Posts,
     ) -> Self {
         let local = |f| net.walk_component(f) == net.walk_component(origin);
         let mut r = Self {
@@ -104,12 +110,18 @@ impl Review {
             meals_needed: 0,
             tool: None,
             soldiers: 0,
+            generals: 0,
+            openings: 0,
+            vacancies: 0,
+            mint_supply: false,
             training: 0,
             room: service.spare(net, origin) >= 2 && !l.full(origin),
             empty_brewery: false,
             switched: false,
+            abandon: None,
         };
         for d in l.depots().filter(|d| local(d.flag)) {
+            r.generals += usize::from(d.stock.workers[Job::General as usize]);
             for j in &Job::RANKS[..4] {
                 r.soldiers += usize::from(d.stock.workers[*j as usize]);
             }
@@ -118,6 +130,24 @@ impl Review {
             }
         }
         for b in l.buildings() {
+            // The footprint can survive a border change at its door.
+            // Retain paid work and cargo for possible recovery, but do
+            // not count an inaccessible producer against a replacement.
+            if !local(b.flag)
+                && (b.kind.output().is_some() && b.kind != Shipyard
+                    || matches!(b.kind, Armory | Metalworks | Academy))
+                && transport::lost_gate(net, l, b)
+            {
+                if b.stage != Stage::Ready
+                    && b.assigned.is_none()
+                    && b.built == [0; 3]
+                    && b.stock == [0; 31]
+                    && b.inbound == [0; 31]
+                {
+                    r.abandon.get_or_insert((b.position, b.flag));
+                }
+                continue;
+            }
             let line = &mut r.lines[b.kind as usize];
             // Charge the same district for the builder's work and the
             // remaining bill. A cut site is still a road repair target.
@@ -144,6 +174,25 @@ impl Review {
                     && b.started.is_none()
                     && b.pending_output().is_none()
                     && !l.full(b.flag);
+            }
+            if local(b.flag) && b.kind.garrison() > 0 {
+                // Use the ordinary interior minimum as a lower bound. The
+                // actual flag band and dispatch remain with the garrison.
+                let have = if b.staffed() {
+                    posts.committed(l.depot.owner, b.position)
+                } else {
+                    usize::from(b.assigned.is_some() && b.stage == Stage::Ready)
+                };
+                r.openings += usize::from(b.stage == Stage::Ready && have == 0);
+                r.vacancies += usize::from(l.occupation(b.flag, 0)).saturating_sub(have);
+            }
+            if b.kind == Mint && local(b.flag) && b.staffed() && l.management().producing(b.flag) {
+                r.mint_supply |= b.started.is_some()
+                    || b.pending_output() == Some(Coin)
+                    || [Gold, Coal].into_iter().all(|m| {
+                        let i = m as usize;
+                        b.stock[i] + b.inbound[i] > 0 || r.stock[i] > 0
+                    });
             }
             if b.kind == Academy {
                 line.committed += 1;
@@ -211,6 +260,24 @@ impl Review {
         r
     }
 
+    pub(super) fn cancel_unstarted(&self, net: &mut Network, l: &mut Logistics) -> bool {
+        let Some((at, f)) = self.abandon else {
+            return false;
+        };
+        let owner = l.depot.owner;
+        if net.draft().is_some() || !l.demolish(net, owner, at) {
+            return false;
+        }
+        if net
+            .flag(f)
+            .is_some_and(|j| j.exits.iter().all(Option::is_none))
+            && !l.protects(f)
+        {
+            let _ = l.edit(net, owner, Edit::RemoveFlag(f));
+        }
+        true
+    }
+
     fn line(&self, k: BuildingKind) -> Line {
         self.lines[k as usize]
     }
@@ -236,11 +303,27 @@ impl Review {
         }
     }
 
+    fn recruiting(&self) -> bool {
+        self.soldiers + self.generals < self.vacancies + self.guard()
+    }
+
+    fn guard(&self) -> usize {
+        [Fortress, Watchtower]
+            .into_iter()
+            .find(|&k| self.line(k).committed > 0)
+            .map_or(1, |k| usize::from(k.garrison()))
+    }
+
     fn loaded(&self, l: &Logistics, k: BuildingKind) -> bool {
         let line = self.line(k);
         // Gold statistics group the foods together. Require local evidence
         // for every shop as well as output in two completed 2880-tick rows.
-        let group = k.output().unwrap().group() as usize;
+        let product = if k == Armory {
+            Sword
+        } else {
+            k.output().unwrap()
+        };
+        let group = product.group() as usize;
         line.busy > 0
             && line.busy == line.committed
             && (0..2).all(|ago| l.history().row(2, ago).wares[group] > 0)
@@ -272,7 +355,8 @@ impl Review {
     }
 
     // Rank missing chains, not hidden reserves. A site, an idle miner
-    // or an isolated mine still counts. Exhaustion releases the slot.
+    // or a repairable mine still counts. A lost gate or exhaustion
+    // releases the slot without granting a new sign or a free crew.
     pub(super) fn mines(&self, net: &Network, l: &Logistics) -> Vec<BuildingKind> {
         // Leave the opening food line room to catch up. Budget the
         // same six-meal reserve used by projects per competing line.
@@ -598,6 +682,34 @@ impl Review {
                 plan.push(Brewery);
             }
         }
+        // Each additional workshop needs a full refill of every input
+        // after open orders. Keep one refill for the competing bread and
+        // coal lines too. Check actual output from every existing shop.
+        if funded && self.room && meals >= 12 {
+            for (k, pressure) in [
+                (
+                    Armory,
+                    self.recruiting() && kits == 0 && free(Beer) >= 3 && self.tool.is_none(),
+                ),
+                (Brewery, self.recruiting() && free(Beer) == 0 && kits >= 3),
+                (
+                    Mint,
+                    count(Academy) > 0 && self.soldiers > 0 && free(Coin) == 0,
+                ),
+            ] {
+                if pressure
+                    && count(k) > 0
+                    && self.loaded(l, k)
+                    && crew(k)
+                    && k.inputs().iter().all(|&m| {
+                        let shared = matches!(m, Grain | Water | Coal);
+                        free(m) >= usize::from(k.capacity(m)) * (1 + usize::from(shared))
+                    })
+                {
+                    plan.push(k);
+                }
+            }
+        }
         self.construction(net, l, &mut plan);
         // A tower or fortress can tie up a builder for several reviews.
         // Keep the last opening for a mine or civilian project. Substituting
@@ -630,16 +742,15 @@ impl Review {
             // An expanding frontier can call on the same soldiers as the
             // home guard. Build a reserve one private at a time, up to the
             // largest post we have commissioned, while two crews are free.
-            let guard = if count(Fortress) > 0 {
-                Fortress.garrison()
-            } else if count(Watchtower) > 0 {
-                Watchtower.garrison()
-            } else {
-                1
-            };
+            let guard = self.guard() as u8;
             let wanted = l.management().reserve(0).1;
             let free = l.depot.stock.workers[Job::Private as usize];
-            if (wanted == 0 && (free >= 2 || count(Armory) > 0))
+            if wanted > 1
+                && self.openings > self.soldiers + self.generals
+                && net.walk_component(l.depot.flag) == net.walk_component(self.origin)
+            {
+                l.manage(side, Manage::Reserve(0, false));
+            } else if (wanted == 0 && (free >= 2 || count(Armory) > 0))
                 || (wanted < guard && free >= 2 * u16::from(guard))
             {
                 l.manage(side, Manage::Reserve(0, true));
@@ -651,22 +762,11 @@ impl Review {
         let local = |f| net.walk_component(f) == net.walk_component(self.origin);
         // A vacant defensive post takes precedence over a replacement
         // class. Send only the missing number back through the door.
-        let mut missing = l
-            .works
-            .garrisons
-            .iter()
-            .filter(|&&f| {
-                let b = &l.works.buildings[&f];
-                local(f) && !b.staffed() && b.assigned.is_none()
-            })
-            .count()
-            .saturating_sub(
-                l.depots()
-                    .filter(|d| local(d.flag))
-                    .map(|d| usize::from(d.stock.workers[Job::General as usize]))
-                    .sum::<usize>()
-                    + self.soldiers,
-            );
+        let mut missing = self.openings.saturating_sub(self.soldiers + self.generals);
+        // An empty mint input slot between deliveries is not a reason
+        // to dismiss a class. A staffed, supplied district can refill it.
+        let renewable =
+            self.line(Mint).staffed && self.line(GoldMine).staffed && self.line(CoalMine).staffed;
         let mut targets = Vec::new();
         for (&f, class) in &l.works.academies {
             if !local(f) {
@@ -675,7 +775,8 @@ impl Review {
             let b = &l.works.buildings[&f];
             let funded = b.stock[Coin as usize] + b.inbound[Coin as usize] > 0
                 || stock(Coin) > 0
-                || count(Mint) > 0;
+                || self.mint_supply
+                || renewable;
             let mut target = if funded { ACADEMY_CAPACITY } else { 0 };
             if missing > 0 {
                 target = target.min(class.len().saturating_sub(missing) as u8);
@@ -698,7 +799,26 @@ impl Review {
         // distribution weight. When equipment is waiting and food is
         // plentiful, yield one delivery to an empty staffed brewery.
         // Leave all paid batches and existing shipments intact.
-        let brew_next = self.empty_brewery && kits > 0 && stock(Beer) == 0 && meal_count >= 12;
+        let backlog = kits >= 3 && stock(Beer) == 0 && self.line(Brewery).local > 0;
+        let brew_next = self.empty_brewery
+            && kits > 0
+            && stock(Beer) == 0
+            && (meal_count >= 12 || backlog && meal_count >= 6 && self.meals_needed == 0);
+        // Where the armory is waiting on beer and mine food is scarce,
+        // rest a mine with two complete refills banked per consumer.
+        // Leave the entire first refill available for a cold restart.
+        let conserve = |m: Material, customers: usize| {
+            let buffer = 6 * customers.max(1);
+            (
+                backlog && meal_count < 6 && stock(m) >= 2 * buffer,
+                stock(m) < buffer || meal_count >= 12 || count(Brewery) == 0,
+            )
+        };
+        let goal = if self.recruiting() {
+            self.guard().max(6)
+        } else {
+            6
+        };
         let mut orders = Vec::new();
         for b in l
             .buildings()
@@ -716,12 +836,18 @@ impl Review {
                 continue;
             }
             let (surplus, short) = match b.kind {
+                IronMine if !b.exhausted => conserve(Ore, count(Smelter)),
+                CoalMine if !b.exhausted => {
+                    conserve(Coal, count(Smelter) + count(Armory) + count(Mint))
+                }
+                GoldMine if !b.exhausted => conserve(Gold, count(Mint)),
                 Mill => (brew_next, !brew_next),
                 Brewery => (
-                    stock(Beer) >= 6 || (meal_count < 3 && stock(Grain) < 3 && count(Bakery) > 0),
-                    stock(Beer) < 3,
+                    stock(Beer) >= goal
+                        || (meal_count < 3 && stock(Grain) < 3 && count(Bakery) > 0),
+                    stock(Beer) < goal.div_ceil(2),
                 ),
-                Armory => (kits >= 6, kits < 3),
+                Armory => (kits >= goal, kits < goal.div_ceil(2)),
                 Smelter => (stock(Iron) >= 8, stock(Iron) < 4 || self.tool.is_some()),
                 Mint => (stock(Coin) >= 12, stock(Coin) < 6),
                 _ => continue,

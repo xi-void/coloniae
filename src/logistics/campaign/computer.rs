@@ -59,7 +59,10 @@ impl Planner {
             .nth((l.tick / 240) as usize % stores)
             .unwrap()
             .flag;
-        let review = production::Review::observe(net, l, origin, &service);
+        let review = production::Review::observe(net, l, origin, &service, posts);
+        if review.cancel_unstarted(net, l) {
+            return;
+        }
         review.tools(l);
         review.defense(net, l);
         if self.mining(net, l, &service, &review, origin, stores) {

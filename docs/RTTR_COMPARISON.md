@@ -246,3 +246,22 @@ addition to the garrison. Separating those counts is useful when checking
 overlapping deliveries and attacks. The native game preserves its
 [proactive replacement policy](M013_FOLLOW_UP_ATTACKS.md) and its own
 capture queue. No RttR code or balancing rules were imported.
+
+## M016.8 · Production and training
+
+**Secondary-reference behavior.** Rechecked s25client `ae98f3f48`
+(GPL-2.0-or-later headers) under `libs/s25main/ai/aijh/`.
+`BuildingPlanner.cpp:329–345` considers miners and food producers,
+including an optional charcoal industry. `AIPlayerJH.cpp:1397–1410`
+concentrates training and schedules frontier connections.
+`Jobs.cpp:236–247` requests prospectors and secondary roads. Fixed
+industry counts, intentional disconnection and the optional industry
+are inappropriate here. libsiedler2 `62d848d` concerns data formats.
+
+Widelands `c5ceba0488` (GPL-2.0-or-later) distinguishes present and
+associated soldiers in `src/logic/map_objects/tribes/trainingsite.cc:225–252`.
+Accounting for journeys avoids duplicate requests. The native engine
+already tracks its own incoming reinforcements. The resource tally in
+`src/ai/defaultai.cc:1490–1507` reads deposit amounts directly. Native
+planning depends on survey reports, failed extractions and stores.
+Neither reference supplied code, economic ratios or timing.

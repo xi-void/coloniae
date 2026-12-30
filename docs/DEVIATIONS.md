@@ -908,3 +908,21 @@ unused. Earlier prospecting can occupy a geologist and add a real road
 before a builder is free. Reserving more privates at an established HQ
 leaves fewer for expansion and training. These are computer decisions
 through existing orders. No combat, occupation or recruitment rule changed.
+
+## M016.8 · Computer military economy
+
+**Intentional engineering deviation.** An AI may retire an abandoned
+empty economic foundation after a border loss. A surviving friendly
+door remains eligible for repair. This is a planner decision under the
+normal ownership, demolition and cargo protections. The [Gold border
+handler](ARCHAEOLOGY.md#m0168--military-supply-and-territorial-cuts)
+alone does not settle the stranded-site case.
+
+The district's stock thresholds, use of past production, temporary
+production stops, choice of school occupancy, reserve orders and
+priority among competing frontier vacancies are computer policy.
+They confer no production, visibility or travel advantage. Academy
+capacity, training costs, conventional promotions and combat remain
+as in M016.7. The [verification report](M016_8_VERIFICATION.md) separates
+the two original failures and measures the policy against the same
+starts.

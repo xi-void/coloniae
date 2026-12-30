@@ -17,6 +17,7 @@ impl Csv {
 }
 
 pub(super) struct Report {
+    military: Csv,
     summary: Csv,
     resources: Csv,
     buildings: Csv,
@@ -31,7 +32,7 @@ pub(super) struct Clock {
     pub worst: u128,
 }
 
-fn mean(n: u64, d: u64) -> String {
+pub(super) fn mean(n: u64, d: u64) -> String {
     if d == 0 {
         String::new()
     } else {
@@ -46,6 +47,11 @@ fn first(t: Option<u64>) -> String {
 impl Report {
     pub fn new(dir: &Path) -> Self {
         Self {
+            military: Csv::open(dir,"military.csv",concat!(
+                "case,seed,tick,player,recruits_10k,pulses,idle,missing_both,missing_arms,missing_beer,missing_helpers,setting_or_full,reserved_pulses,",
+                "swords,shields,beer,coins,swords_stored,shields_stored,beer_stored,coins_stored,coins_delivered,available,held,unfilled,vacancies,",
+                "reconnected,reconnect_ticks,removed_cut,open_cuts,open_ticks"
+            )),
             summary: Csv::open(dir,"summary.csv",concat!(
                 "case,seed,tick,player,ai,cast,nation,allies,defeated,crc32,workers,helpers,ready,sites,staffed_jobs,vacancies,productivity,idle,build_ticks,waiting,boards_short,stone_short,tools_short,output,quiet_ticks,",
                 "flags,roads,mean_steps,staffed_pct,donkeys,donkey_loads,deliveries,deliveries_min,delivery_ticks,full_flags,disconnected,depots,busy_gates,stored,unreachable,failed_supply,",
@@ -243,6 +249,7 @@ impl Report {
             let output = p.produced.iter().sum::<u64>();
             let counts = l.counts();
             record(side, |s| {
+                writeln!(self.military.0, "{id},{}", s.military.row(run, l)).unwrap();
                 for event in s.events.drain(..) {
                     writeln!(self.events.0, "{key},{event}").unwrap();
                 }

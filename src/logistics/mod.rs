@@ -451,6 +451,8 @@ impl Logistics {
                 queued: 0,
             },
         );
+        #[cfg(test)]
+        campaign::evaluation::military::transfer(self, id, "reserve");
         self.requests.push_back(id);
     }
 
