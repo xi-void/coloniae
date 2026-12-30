@@ -581,6 +581,27 @@ used a private copy of the user's German 1.51 installation. See the
   build check gates each command. Disabled choices use the installed artwork.
   See `game/controls.cpp:157–170,577–631,2357–2430` and
   `game/gamectl.cpp:209–217` for shading and press states.
+- **Verified original behavior.** `game/gamectl.cpp:488–518` loads
+  building icons for human nations and assigns each player's list by
+  nation. `game/controls.cpp:82–84` selects that list by player.
+  The German installation has separate ROM, VIK, JAP and AFR lists.
+  [Native gallery checks](PLAYTEST_AKARTE06.md) exercise all four
+  with the human in the second starting position.
+
+### Foresters and new garrisons
+
+**Verified original behavior.** In `game/sites.cpp:291–334,615–636`,
+an adjacent building prevents tree and field growth. The forester uses
+this site test in `game/buildings.cpp:1782` and `game/mapaimer.cpp:438`.
+New buildings start with clear flags and military completion creates
+the garrison without setting the stop flag in
+`game/buildings.cpp:262–309,1491–1516`. The building window toggles
+that flag in `game/bldwin.cpp:597–604`. It gates orders in
+`game/orders.cpp:629`.
+
+**Intentional gameplay deviations.** The [playtest rules](PLAYTEST_AKARTE06.md)
+allow three planting positions beside the worker's own hut and start
+new human posts with coin delivery disabled.
 
 ### Stock, sites, production and text
 
@@ -835,6 +856,13 @@ first directional frame at rest. See `game/figures.cpp:483–503,583`
 and `game/mapdraw.cpp:845–910` for movement, signed projection,
 directional animation, carcasses and shadows. `game/trans.cpp:1179`
 schedules population work independently of hunter availability.
+
+**Verified original behavior.** `game/animals.cpp:20–23,310–385`
+scans one 16×16 block per visit on a grid at least 256 nodes wide and
+high. More than 64 mature trees and fewer than four huntable animals
+allow one birth at the first mature tree. Only that birth draws a
+species. The [optional forest experiment](FOREST_WILDLIFE.md) changes
+the thresholds, visit frequency and choice of tree.
 
 **Inferred behavior.** The flag ID supplies a stable native building
 phase. Initial animal order, timing of hunter attachment and concurrent

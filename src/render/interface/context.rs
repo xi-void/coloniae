@@ -1927,6 +1927,17 @@ mod installed_buildings {
                 b.blocked
             );
             assert_eq!(l.economy().built, 1);
+            // Pin the simulation state behind the changed inspection frames.
+            if kind == Forester {
+                assert_eq!(l.production_stats().trees_planted, 33);
+                for dir in [Direction::West, Direction::NorthWest, Direction::NorthEast] {
+                    let rear = run.world().neighbour(at, dir);
+                    assert_eq!(run.network().queries().object(rear) & 0xfc38, 0xc430);
+                }
+            }
+            if kind.garrison() > 0 {
+                assert!(!l.management().coins(b.flag), "{kind:?}");
+            }
             if kind == Shipyard {
                 // Refilling the board buffer sooner advances the shipwright's
                 // pose at this fixed tick. Check what the window represents.
@@ -2046,7 +2057,7 @@ mod installed_buildings {
         assert_eq!(
             frames,
             [
-                0x22e40d23765c666c,
+                0xd44af65d68ca39fb,
                 0x9c47760c6af8a290,
                 0x17c4224869c511c9,
                 0xeeef673ce5921ec4,
@@ -2059,10 +2070,10 @@ mod installed_buildings {
                 0xff1e3d5e053f3c1c,
                 // The completed Roman harbor also shows its shared beacon.
                 0x9c6f945adc12d993,
-                0xd4864570fe2e2a9f,
-                0xbd1e704cc1c0bf21,
-                0xdbb50e60edda63df,
-                0x8c5e2e735f6d2c8c,
+                0x5ad00e7c29ce2a18,
+                0xdfff808c79d928c5,
+                0x04c6f953fdd7e4be,
+                0xc98c4296d422058f,
                 0x1e468c82d832e861,
                 // BLDWIN omits both the switch and gauge on catapults.
                 0x2c94fb09ffb210ec,

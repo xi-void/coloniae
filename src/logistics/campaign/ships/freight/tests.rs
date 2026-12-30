@@ -531,7 +531,11 @@ fn interrupted_construction_recovers_then_reinforces_and_trains_overseas() {
                 assert_eq!(applied, t.step());
             }
             for event in applied {
-                assert!(matches!(event.outcome, Outcome::Build(Ok(_))), "{event:?}");
+                if event.command == Command::Manage(Manage::Coins(site, true)) {
+                    assert_eq!(event.outcome, Outcome::Campaign(Ok(())));
+                } else {
+                    assert!(matches!(event.outcome, Outcome::Build(Ok(_))), "{event:?}");
+                }
             }
             let l = run.logistics().unwrap();
             let f = &run.campaign().unwrap().maritime.freight;
@@ -555,7 +559,20 @@ fn interrupted_construction_recovers_then_reinforces_and_trains_overseas() {
                 }
                 _ => false,
             };
-            if after_cut.is_none() && f.inland.values().any(carried) {
+            if l.building(site).unwrap().completed == Some(tick) {
+                assert!(!l.management().coins(site));
+                for replay in std::iter::once(&mut run).chain(twin.iter_mut()) {
+                    replay
+                        .schedule(
+                            Stamp {
+                                tick: tick + 1,
+                                sequence: 0,
+                            },
+                            Command::Manage(Manage::Coins(site, true)),
+                        )
+                        .unwrap();
+                }
+            } else if after_cut.is_none() && f.inland.values().any(carried) {
                 interrupt(&mut run, link, home, 800);
                 after_cut = Some(tick + 2);
             } else if after_cut == Some(tick) {

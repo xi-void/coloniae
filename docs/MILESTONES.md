@@ -257,7 +257,7 @@ Keep this milestone focused on the original game.
 | [Freies Spiel](M013_FREE_PLAY.md) | Exercise supported maps, human seat, leader profiles, stock, starts, sight, alliances and both goals. Revisit HQ loss and full AI decisions against DOS. |
 | Automatic traffic upgrades | Count successful enlistments and pickups net of decay. Change land surfaces and ordinary flags at 100. Verify one human and one physical donkey, busy and empty stores, splits, interruption, conservation and restored service. See [Gold evidence](M012_ROAD_USAGE.md). |
 | G01 and G02 | Compare working and idle mill sails, bakery smoke and armory smoke (`Waffenschmiede`) at matched production phases. Check the original offsets, cadence and shadows. |
-| W01 | Compare native roaming with the original. Follow an individual animal between nodes, distinguish motion from new spawns and verify hunting interactions. |
+| W01 | Compare native roaming with the original. Follow an individual animal between nodes, distinguish motion from new spawns and verify hunting interactions. Run the [optional forest playtest](FOREST_WILDLIFE.md) separately and compare hunter deliveries and animal counts with and without hunting. |
 | L01 | Reproduce the worker report after road removal. Distinguish legitimate isolation from failed recovery despite a usable route. Account for the worker and any carried ware. |
 | [L03 · Fortress occupation](KNOWN_ISSUES.md#l03-fortress-occupation) | Replayed the two-fortress save at 1×, 2× and 4×. Keep the shared-node and isolated controls for the later movement review. |
 | [B01 · Building destruction](KNOWN_ISSUES.md#b01-building-destruction-lifecycle) | Verify fire, ashes, clearance and mid-stage restoration against the row clock. Compare collateral losses and exceptional site refreshes in Gold. |
@@ -276,6 +276,10 @@ commands, RNG and checkpoints, check worker and resource conservation, and
 profile tick time, route cost, throughput, memory and stalls. Report any
 remaining discrepancies and their player impact. Establish a stable, visually
 faithful and substantially complete vanilla release before extension work.
+
+**M016.8 follow-up.** Verified [foresters, national construction art and
+coin defaults](PLAYTEST_AKARTE06.md) on AKARTE06 with the German data.
+Matched DOS captures remain open.
 
 ## Intermediate milestone · Ship construction, seafaring and maritime logistics
 

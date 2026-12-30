@@ -178,6 +178,16 @@ Polar bears use the destination's incident terrain. The renderer projects
 body and shadow together from saved motion, using the same fractional
 step as walkers. Profile, visibility and redraw rate never enter a roll.
 
+The [forest playtest](FOREST_WILDLIFE.md) reuses the saved wildlife
+cursor and the world owner's once-per-second update. Eight staggered
+checks per second let blocks with at least 65 mature trees refill twice
+as often below two local prey as they do with a pair. Each birth takes one
+species draw and updates both the actor list and the node index. Animal
+steps and ordinary worker steps share the four-position slope speed
+cycle. Extra roaming can therefore shift delivery ticks even on a map
+without hunters. The build selects the rule independently of the visual
+profile.
+
 ### M017.4b.1 · Small scenery
 
 The [public catalogue](../src/world/scenery.rs) identifies eleven static
@@ -975,6 +985,11 @@ adds no per-tick route scan, timer, random draw or host dependency.
 See [Roman III](M013_FREIGHT.md) and [save recovery](NATIVE_SAVES.md#management-and-productivity-v7).
 
 ### Garrison management
+
+When a human garrison finishes construction, `build_step` records its
+flag in the existing `no_coins` set. Waiting until completion keeps
+construction deliveries open. Restores and captures follow their own
+paths. The Academy and computer posts retain their existing policy.
 
 `Replay::step` samples the three occupation percentages once before
 the first relevant military command or reset. After the tick's ordered

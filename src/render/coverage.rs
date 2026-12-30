@@ -609,6 +609,13 @@ impl Catalog {
                     a.shape(C::Icons, "ROM_ICON", format!("building.{i}"), s);
                 }
             }
+            if let Some(icons) = &art.construction_icons {
+                for (i, s) in icons.slots.iter().enumerate() {
+                    if let Some(s) = s {
+                        a.shape(C::Icons, icons.source, format!("building.{i}"), s);
+                    }
+                }
+            }
             for (name, font) in [
                 ("small", &art.font),
                 ("large", &art.large),

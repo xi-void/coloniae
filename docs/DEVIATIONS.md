@@ -103,6 +103,22 @@ introduce no new rules or simulation commands.
 
 Missing systems are milestone gaps. Record a new entry before deliberately changing a gameplay rule. Include the observed issue, alternatives, expected player impact, a regression test and any uncertainty.
 
+## M016.8 follow-up · Construction and forestry
+
+The [AKARTE06 playtest](PLAYTEST_AKARTE06.md) introduces two intentional
+gameplay changes in campaigns and Free Play. The
+[original site test](ARCHAEOLOGY.md#foresters-and-new-garrisons)
+leaves a gap beside a forester's hut. Allowing planting to its west,
+northwest and northeast fills that gap without relaxing the farmer's
+site test. Newly completed human garrisons start with coin deliveries
+off so the player can reserve coins for the Academy. Previously every
+new post accepted coins immediately. Native tests cover planting and
+both switch states across saves.
+
+If a non-Roman construction icon is missing, the gallery fits the
+national map building inside the button. A matched DOS comparison
+of these sites and windows remains open.
+
 ## M013 · Scrolling and capture latency
 
 * **Engineering deviation.** Share projected terrain corners and restrict
@@ -679,6 +695,17 @@ skeletons retain their original registration even when the head points
 the other way. The same fixed C803 follows a miss or map placement.
 The Roman IV replay compares restored frames and save bytes. No change
 to projectile timing, construction, removal or quarry work is implied.
+
+## Forest wildlife playtest
+
+**Intentional gameplay difference.** The optional `forest-wildlife`
+build [scales new births with mature tree cover](FOREST_WILDLIFE.md).
+It skips occupied or claimed trees when placing new animals. Version 2
+doubles the v1 rate for 65 or more trees with fewer than two local prey.
+Blocks with 32–64 trees stop adding prey at two. Denser blocks retain
+the original limit of four. Hunting and transport are unchanged.
+The default build keeps the original visit schedule, threshold and
+first tree.
 
 ## M017.4b.2 · Wildlife continuity
 

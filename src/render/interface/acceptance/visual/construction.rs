@@ -23,6 +23,76 @@ fn construction_cells_follow_both_gold_orders() {
 }
 
 #[test]
+#[ignore = "requires German Gold game files"]
+fn free_play_construction_shows_each_human_nation() {
+    let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());
+    let path = "DATA/MAPS4/KARTE12.WLD";
+    let gfx = Graphics::load(&root, 0).unwrap();
+    let flags = FlagSprites::load(&root, 0).unwrap();
+    let workers = Workers::load(&root, &gfx, &flags).unwrap();
+    let stock = GoldStart::load(&root, Stock::Normal).unwrap();
+    let mut galleries = std::collections::BTreeSet::new();
+    for nation in 0..4 {
+        let mut map = Map::load(&root.join(path)).unwrap();
+        let mut config = FreeConfig::default();
+        config.reset_roster(2);
+        config.human = Some(1);
+        config.leaders[1] = (0..12)
+            .find(|&cast| workers.national(&flags, cast).nation == nation)
+            .unwrap();
+        config.leaders[0] = (config.leaders[1] + 1) % 12;
+        let run = Replay::mission(
+            &mut map.world,
+            gfx.rules(),
+            config.mission(&root, path).unwrap(),
+            stock.clone(),
+            1234,
+        )
+        .unwrap();
+        let before = run.checkpoint();
+        let art = InterfaceArt::for_player(&root, &gfx, Language::En, run.campaign()).unwrap();
+        // Distinct map thumbnails could also produce four different galleries.
+        // Check the installed icon list selected for the human's leader.
+        let expected = [None, Some("VIK_ICON"), Some("JAP_ICON"), Some("AFR_ICON")];
+        assert_eq!(
+            art.construction_icons.as_ref().map(|icons| icons.source),
+            expected[nation]
+        );
+        let size = Resolution::VGA;
+        let mut ui = Interface::with_resolution(art, size);
+        let w = run.world();
+        let node = (0..w.height())
+            .flat_map(|y| (0..w.width()).map(move |x| Node { x, y }))
+            .find(|&n| Aid::at(run.network(), n) == Some(Aid::Large))
+            .unwrap();
+        let cam = Camera::at_site(w, run.network(), node).with_resolution(size);
+        ui.inspect(&run, node, (320, 240));
+        let menu = ui.menu().unwrap();
+        let mut renderer = Renderer::with_resolution(w, &gfx, size);
+        let pixels = renderer.draw_play(cam, 0, &run, &flags, &workers, &ui);
+        let mut gallery = Vec::new();
+        for b in &menu.buttons {
+            if let Icon::House(id) = b.icon {
+                assert!(
+                    ui.art.construction_icon(nation, id).is_some(),
+                    "nation {nation}, picture {id}"
+                );
+                let Rect(x, y, width, height) = ui.layout.physical(menu.absolute(b.rect));
+                for row in y..y + height {
+                    let start = (row * size.w + x) as usize;
+                    gallery.extend_from_slice(&pixels[start..start + width as usize]);
+                }
+            }
+        }
+        assert!(
+            !gallery.is_empty() && galleries.insert(gallery),
+            "nation {nation}"
+        );
+        assert!(run.checkpoint() == before);
+    }
+}
+
+#[test]
 #[ignore = "installed Adventure Island and optional developed Roman IV copy"]
 fn visual_construction() {
     let root = PathBuf::from(std::env::var_os("S2_DATA").unwrap());

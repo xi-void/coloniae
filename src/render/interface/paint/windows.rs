@@ -162,7 +162,16 @@ impl<'a> Desk<'a> {
         let l = run.logistics().unwrap();
         let art = &self.ui.art;
         let flags = match (workers, run.campaign()) {
-            (Some(w), Some(c)) => w.national(roman, c.cast(c.builder(m.node, 0))),
+            (Some(w), Some(c)) => {
+                // New buildings belong to the local player. Inspections keep
+                // the original builder's art after a military capture.
+                let owner = if matches!(m.page, Page::Build(_)) {
+                    0
+                } else {
+                    c.builder(m.node, 0)
+                };
+                w.national(roman, c.cast(owner))
+            }
             _ => roman,
         };
         let Rect(x, y, w, h) = m.area;
@@ -529,8 +538,10 @@ impl<'a> Desk<'a> {
                     } else if hover {
                         self.tile(P::ButtonHover, r);
                     }
-                    if let Some(shape) = &art.buildings[id] {
+                    if let Some(shape) = art.construction_icon(flags.nation, id) {
                         self.sprite(shape, r.center());
+                    } else {
+                        self.building_thumbnail(flags, 250 + 5 * id, r);
                     }
                     if down && self.skin().is_none() {
                         for _ in 0..2 {

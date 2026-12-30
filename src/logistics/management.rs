@@ -141,6 +141,9 @@ impl Management {
     pub fn coins(&self, f: FlagId) -> bool {
         !self.no_coins.contains(&f)
     }
+    pub(super) fn new_player_garrison(&mut self, f: FlagId) {
+        self.no_coins.insert(f);
+    }
     pub(crate) fn ordering(&self, f: FlagId) -> bool {
         self.producing(f) && self.coins(f)
     }

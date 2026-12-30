@@ -21,6 +21,52 @@ pub(crate) struct CatalogueEntry {
     pub inputs: [u8; 4],
 }
 
+// Keep the catalogue picture numbers, including gaps. A missing national
+// icon can be drawn from the corresponding national map building.
+pub(crate) struct ConstructionIcons {
+    pub nation: usize,
+    pub source: &'static str,
+    pub slots: Vec<Option<Shape>>,
+}
+
+impl ConstructionIcons {
+    fn select<'a>(
+        local: Option<&'a Self>,
+        shared: &'a [Option<Shape>],
+        nation: usize,
+        picture: usize,
+    ) -> Option<&'a Shape> {
+        if nation == 0 || picture == super::academy::PICTURE {
+            return shared.get(picture)?.as_ref();
+        }
+        local
+            .filter(|i| i.nation == nation)?
+            .slots
+            .get(picture)?
+            .as_ref()
+    }
+
+    fn load(root: &Path, nation: usize) -> Result<Option<Self>> {
+        let source = match nation {
+            0 => return Ok(None),
+            1 => "VIK_ICON",
+            2 => "JAP_ICON",
+            3 => "AFR_ICON",
+            _ => return Err(invalid("unknown building icon nation")),
+        };
+        let data = match read(&root.join(format!("DATA/MBOB/{source}.LST"))) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        Ok(Some(Self {
+            nation,
+            source,
+            slots: shapes::pictures(&data, 50)?,
+        }))
+    }
+}
+
 pub struct InterfaceArt {
     pub(crate) language: Language,
     pub(crate) catalog: Catalog,
@@ -43,6 +89,7 @@ pub struct InterfaceArt {
     pub(crate) numbers: Glyphs,
     pub(crate) garrisons: [Vec<u8>; 10],
     pub(crate) buildings: Vec<Option<Shape>>,
+    pub(crate) construction_icons: Option<ConstructionIcons>,
     pub(crate) wares: [usize; 31],
     pub(crate) jobs: [(usize, usize); 30],
 }
@@ -196,6 +243,15 @@ fn bitmap(r: &mut Reader<'_>, glyph: bool) -> Result<(i32, Shape)> {
 }
 
 impl InterfaceArt {
+    pub(crate) fn construction_icon(&self, nation: usize, picture: usize) -> Option<&Shape> {
+        ConstructionIcons::select(
+            self.construction_icons.as_ref(),
+            &self.buildings,
+            nation,
+            picture,
+        )
+    }
+
     pub(crate) fn tr(&self, key: &str) -> &[u8] {
         self.catalog.get(key)
     }
@@ -258,7 +314,7 @@ impl InterfaceArt {
     ) -> Result<Self> {
         let exe = super::records(root)?;
         let nation = player
-            .map(|c| super::free::cast_record(&exe, c.cast(0)).map(|rec| rec.0.to_string()))
+            .map(|c| super::free::cast_record(&exe, c.cast(0)).map(|rec| rec.0))
             .transpose()?;
         let source = language.source(root);
         let original = Language::installed(&source);
@@ -276,7 +332,8 @@ impl InterfaceArt {
         let desk = Archive::load(root, "DATA/RESOURCE")?;
         let io = Archive::load(root, "DATA/IO/IO")?;
         let mut sprites = BTreeMap::new();
-        let mut theme = theme::Theme::load(&desk, &io, nation.as_deref())?;
+        let theme_nation = nation.map(|n| n.to_string());
+        let mut theme = theme::Theme::load(&desk, &io, theme_nation.as_deref())?;
         if let Some(hud) = &gfx.hud {
             theme.id = "cozy.sakura".into();
             theme.hud = Some(hud.clone());
@@ -566,6 +623,7 @@ impl InterfaceArt {
             theme,
             icons,
             buildings,
+            construction_icons: ConstructionIcons::load(root, usize::from(nation.unwrap_or(0)))?,
             labels,
             tabs,
             tools,
@@ -676,6 +734,33 @@ fn document(root: &Path, file: &str) -> Vec<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn construction_uses_local_pictures_and_only_shares_the_academy() {
+        let icon = |pixel| shapes::decode(&[2, 0, 1, pixel, 0, 255], 1, 1, 0, 0, false).unwrap();
+        let academy = crate::assets::academy::PICTURE;
+        let mut shared = vec![Some(icon(10)), Some(icon(11))];
+        shared.resize_with(academy, || None);
+        shared.push(Some(icon(42)));
+        for nation in 1..=3 {
+            let local = ConstructionIcons {
+                nation,
+                source: "fixture",
+                slots: vec![Some(icon(20)), None],
+            };
+            let select = |owner, picture| {
+                ConstructionIcons::select(Some(&local), &shared, owner, picture)
+                    .map(|s| s.spans[0].pixels[0])
+            };
+            assert_eq!(select(0, 0), Some(10));
+            assert_eq!(select(nation, 0), Some(20));
+            assert_eq!(select(nation, academy), Some(42));
+            assert_eq!(select(nation, 1), None);
+            assert_eq!(select(nation % 3 + 1, 0), None);
+            assert!(ConstructionIcons::select(None, &shared, nation, 0).is_none());
+        }
+    }
+
     #[test]
     fn bounded_records() {
         let mut row = [0; 32];

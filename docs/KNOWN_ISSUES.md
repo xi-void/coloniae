@@ -660,6 +660,11 @@ D55 and D66 in [deviations](DEVIATIONS.md) describe scope.
 
 ### G03 Coin delivery stop sign
 
+Newly completed human garrisons now begin with a stop sign. Enable
+delivery first when testing the on-to-off transition. The
+[AKARTE06 check](PLAYTEST_AKARTE06.md) confirmed the sign, the switch
+and its saved state on a new Viking barracks.
+
 **Corrected and compared · Presentation.** Disabling coins already
 stopped new orders. The map omitted the stopped-building sprite.
 The same omission affected ordinary stopped production.
@@ -879,6 +884,13 @@ also updates individual animals in `FIGURES::RunAnimal`
 **M013.** The test tracks actor 0 for 1,100 ticks across multiple nodes,
 rest and repeated restores. A hunter claims one animal and leaves the duck
 on a water edge. The exact DOS claim timing and rival hunters remain open.
+
+**[Forest playtest](FOREST_WILDLIFE.md).** A grove across a 16×16
+boundary can fall below the threshold on both sides. Animals can wander
+away and allow more births. Version 2 checks the current prey count
+before each additional birth. Its local limits still allow animals to
+accumulate elsewhere. Check long games and hunter output on installed
+maps. The startup message identifies the active playtest rules.
 
 **M017.4b.2.** [Roman IV polar bears](M017_4B_2_CAMPAIGN.md) were
 lost before actor creation. Fresh starts now place all six. Older native

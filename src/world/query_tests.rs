@@ -148,6 +148,44 @@ fn obstacles_and_growth_are_local_and_independent() {
 }
 
 #[test]
+fn only_the_foresters_own_hut_allows_planting_on_its_three_rear_nodes() {
+    let r = rules(Meadow);
+    for hut in [ORIGIN, Node { x: 7, y: 1 }] {
+        let mut w = World::new(8, 8).unwrap();
+        object(&mut w, hut, 0x4000);
+        for d in Direction::ALL {
+            let n = w.neighbour(hut, d);
+            let q = Queries::new(&w, &r);
+            assert_eq!(
+                q.can_plant_tree(n, hut),
+                matches!(d, West | NorthWest | NorthEast)
+            );
+            assert!(!q.can_plant_tree(n, Node { x: 4, y: 4 }));
+            assert!(!q.can_grow(n));
+            assert!(!q.site(n).can_grow);
+            assert_eq!(q.site(n).size, Size::Flag);
+        }
+        let rear = w.neighbour(hut, NorthWest);
+        let other = w.neighbour(rear, NorthWest);
+        for obstacle in [0x4000, 0xcc01, 0xd000, 0xdc00, 0xe000] {
+            object(&mut w, other, obstacle);
+            assert!(!Queries::new(&w, &r).can_plant_tree(rear, hut));
+        }
+        object(&mut w, other, 0);
+        for (layer, value) in [
+            (Layer::Roads, 1),
+            (Layer::Sites, 0x80),
+            (Layer::Right, 0x80),
+        ] {
+            put(&mut w, layer, rear, value);
+            assert!(!Queries::new(&w, &r).can_plant_tree(rear, hut));
+            put(&mut w, layer, rear, 0);
+        }
+        assert!(Queries::new(&w, &r).can_plant_tree(rear, hut));
+    }
+}
+
+#[test]
 fn slope_mine_entrance_and_outer_ring_limits() {
     let mut w = World::new(8, 8).unwrap();
     let se = w.neighbour(ORIGIN, SouthEast);

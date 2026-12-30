@@ -5,6 +5,7 @@ use Material::*;
 
 mod academy;
 mod ammunition;
+mod forest;
 mod inputs;
 mod management;
 
@@ -101,6 +102,24 @@ fn ring_spacing_and_harbor_mark_are_authoritative() {
     assert_eq!(run.logistics().unwrap().buildings().count(), 1);
 }
 
+fn enable_post_coins(run: &mut Replay) {
+    for _ in 0..15_000 {
+        let l = run.logistics().unwrap();
+        let b = l.building_at(SITE).unwrap();
+        if b.stage == Stage::Ready {
+            let f = b.flag;
+            assert!(!l.management().coins(f));
+            assert_eq!(
+                send(run, Command::Manage(Manage::Coins(f, true))),
+                Outcome::Campaign(Ok(()))
+            );
+            return;
+        }
+        run.step();
+    }
+    panic!("post never completed");
+}
+
 #[test]
 fn promotions_require_a_real_private_and_coins() {
     for k in [Barracks, Guardhouse, Watchtower, Fortress] {
@@ -108,6 +127,7 @@ fn promotions_require_a_real_private_and_coins() {
         let mut s = supplied(k);
         s.inventory.wares[Coin as usize] = 4;
         let mut run = single(&mut w, &r, s, k);
+        enable_post_coins(&mut run);
         advance(&mut run, 20000);
         run = resume_copy(&run);
         let l = run.logistics().unwrap();
@@ -196,6 +216,33 @@ fn armory_alternates_and_all_workshops_pay_for_output() {
             conserved(l, &[(m, 0)]);
         }
         l.works.check_demand();
+    }
+}
+
+#[test]
+fn forester_reaches_all_three_rear_nodes_across_a_save() {
+    let (mut w, r) = flat();
+    let rear = [West, NorthWest, NorthEast].map(|d| w.neighbour(SITE, d));
+    // Restrict the search to these three sites without impeding the walk.
+    for n in rear.into_iter().chain([SITE]) {
+        let index = (n.y * w.width() + n.x) as usize;
+        w.plane_mut(Layer::Continent)[index] = 1;
+    }
+    let mut run = single(&mut w, &r, supplied(Forester), Forester);
+    for _ in 0..5000 {
+        if run.logistics().unwrap().production_stats().trees_planted == 1 {
+            break;
+        }
+        run.step();
+    }
+    assert_eq!(run.logistics().unwrap().production_stats().trees_planted, 1);
+    let mut resumed = resume_copy(&run);
+    advance(&mut run, 5000);
+    advance(&mut resumed, 5000);
+    assert!(run.checkpoint() == resumed.checkpoint());
+    assert_eq!(run.logistics().unwrap().production_stats().trees_planted, 3);
+    for n in rear {
+        assert_eq!(run.network().queries().object(n) & 0xfc38, 0xc430);
     }
 }
 

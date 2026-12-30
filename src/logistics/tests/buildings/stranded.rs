@@ -10,6 +10,7 @@ fn coin_route<'a>(w: &'a mut World, r: &'a WorldRules) -> Replay<'a> {
     s.inventory.wares[COIN] = 1;
     let mut run = single(w, r, s, Fortress);
     edit(&mut run, Edit::Place(MID));
+    enable_post_coins(&mut run);
     run
 }
 
@@ -82,6 +83,7 @@ fn split_replaces_the_hop_without_revoking_a_committed_coin() {
     let mut s = supplied(Fortress);
     s.inventory.wares[COIN] = 1;
     let mut run = single(&mut w, &rules, s, Fortress);
+    enable_post_coins(&mut run);
     let id = wait_for_coin(&mut run, |_, v| v.claimed_by.is_some());
     let before = run.logistics().unwrap().wares[&id].clone();
     assert_eq!(
@@ -165,6 +167,7 @@ fn isolated_coin_waits_for_reconnection_and_enabled_demand() {
 fn coin_stop_or_cut_cancels_only_unsent_stock() {
     let (mut w, rules) = flat();
     let mut run = single(&mut w, &rules, supplied(Fortress), Fortress);
+    enable_post_coins(&mut run);
     advance(&mut run, 9000);
     for stop in [false, true] {
         let mut l = run.logistics().unwrap().clone();

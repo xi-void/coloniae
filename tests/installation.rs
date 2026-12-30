@@ -1190,6 +1190,10 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
         })
     };
     let mut first_post = None;
+    // Two animals have spawned before the first delivery in the forest
+    // build. Roaming changes both the shared speed phase and later draws.
+    let forest = cfg!(feature = "forest-wildlife");
+    let first_load = if forest { 198 } else { 196 };
     for t in 1..=50_000 {
         let changes = a.step();
         assert_eq!(changes, b.step());
@@ -1204,7 +1208,7 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
         }
         // The first order is reserved before assignment. The load
         // still needs to cross the road after the builder sets out.
-        if matches!(t, 15 | 47 | 196) {
+        if matches!(t, 15 | 47) || t == first_load - 1 || t == first_load {
             let mill = a
                 .logistics()
                 .unwrap()
@@ -1215,8 +1219,14 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             assert!(mill.inbound[Board as usize] + mill.inbound[Stone as usize] > 0);
             assert_eq!(
                 mill.stock[Board as usize] + mill.stock[Stone as usize] > 0,
-                t == 196
+                t == first_load
             );
+            if t == first_load {
+                assert_eq!(
+                    a.logistics().unwrap().wildlife().count(),
+                    if forest { 2 } else { 0 }
+                );
+            }
         }
         if first_post.is_none() && a.logistics().unwrap().mailbox().fresh() {
             first_post = Some(t);
@@ -1231,7 +1241,12 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             }
             assert_eq!(a.logistics().unwrap().mailbox().fresh(), t == 50000);
             if t == 50000 {
-                assert_eq!(pixel_hash(frame), 0x7457d531e82c343c);
+                let expected = if forest {
+                    0xb28fae18ceb6cb1d
+                } else {
+                    0x7457d531e82c343c
+                };
+                assert_eq!(pixel_hash(frame), expected);
             }
             let mut original = frame.to_vec();
             for (r, empty) in post().zip(&empty_post) {
@@ -1244,17 +1259,24 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             );
         }
     }
-    assert_eq!(first_post, Some(17_373));
-    assert_eq!(
-        hashes,
+    assert_eq!(first_post, Some(if forest { 17_277 } else { 17_373 }));
+    let expected = if forest {
+        [
+            0x9b06f7ee0c8623e3,
+            0xb2903d4c10f9f1de,
+            0xc8cad2269477308d,
+            0xcbdcca529ae4337d,
+        ]
+    } else {
         [
             0x9b06f7ee0c8623e3,
             // M016.7 changes traffic and work phases after freight starts.
             0x5e13ccc410984552,
             0xe61e611c43d7174a,
-            0x573e6d702cfa7e68
+            0x573e6d702cfa7e68,
         ]
-    );
+    };
+    assert_eq!(hashes, expected);
     let l = a.logistics().unwrap();
     assert_eq!(l.economy().built, 12);
     assert!(l
@@ -2196,6 +2218,35 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
     let mut twin = None::<Replay>;
     let mut promotion = None;
     let mut loaded = None;
+    // Sample the same six poses in both rulesets. Animals and workers
+    // advance the same slope speed phase, so the trip duration can change.
+    let (upgrade, departure, inside, frames) = if cfg!(feature = "forest-wildlife") {
+        (
+            20694,
+            20725,
+            20783,
+            [
+                0x1a946e3a, 0x9cf9b4a3, 0x6156ea3c, 0x82e294fd, 0x851b5be2, 0x13deefa6,
+            ],
+        )
+    } else {
+        (
+            20683,
+            20742,
+            20796,
+            [
+                0xc64727f4, 0xf91639c8, 0x2e5fdc16, 0x6cf60323, 0x46153c4c, 0x4f6709cd,
+            ],
+        )
+    };
+    let samples = [
+        departure - 2,
+        departure - 1,
+        departure,
+        inside - 1,
+        inside,
+        inside + 1,
+    ];
     for tick in 2..=21000 {
         let applied = run.step();
         if let Some(other) = &mut twin {
@@ -2223,16 +2274,17 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
         }
         // The animal picks up a stone, reaches the store, disappears
         // inside for one tick and emerges empty. See M013_DONKEYS.md.
-        let expected = match tick {
-            20740 => Some(0xc64727f4),
-            20741 => Some(0xf91639c8),
-            20742 => Some(0x2e5fdc16),
-            20795 => Some(0x6cf60323),
-            20796 => Some(0x46153c4c),
-            20797 => Some(0x4f6709cd),
-            _ => None,
-        };
-        if let Some(expected) = expected {
+        if let Some(i) = samples.iter().position(|&sample| tick == sample) {
+            let id = economy.road_donkey(road).unwrap();
+            let donkey = economy.workers().find(|w| w.id == id).unwrap();
+            let cargo = donkey.cargo.map(|c| economy.ware(c).unwrap().material);
+            assert_eq!(
+                cargo,
+                (1..=4)
+                    .contains(&i)
+                    .then_some(coloniae::logistics::Material::Stone)
+            );
+            assert_eq!(donkey.motion.is_some(), matches!(i, 2 | 3 | 5));
             let checkpoint = run.checkpoint();
             let frame = scene.draw_settlement(camera, 0, &run, &flags, &art);
             let mut crc = crc32fast::Hasher::new();
@@ -2241,7 +2293,7 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
                     crc.update(&pixel.to_be_bytes()[1..]);
                 }
             }
-            assert_eq!(crc.finalize(), expected, "pack delivery at tick {tick}");
+            assert_eq!(crc.finalize(), frames[i], "pack delivery at tick {tick}");
             assert!(run.checkpoint() == checkpoint);
         }
         if (net.road_age(road) == Some(99) && twin.is_none()) || loaded == Some(tick) {
@@ -2257,9 +2309,7 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
             twin = Some(Save::decode(&bytes).unwrap().resume(&run).unwrap());
         }
     }
-    // The counter still crosses 100 on the same tick. An export now
-    // takes the first free gate before the donkey leaves one turn later.
-    assert_eq!((promotion, loaded), (Some(20683), Some(20742)));
+    assert_eq!((promotion, loaded), (Some(upgrade), Some(departure)));
     assert!(twin.unwrap().checkpoint() == run.checkpoint());
 }
 
@@ -2350,9 +2400,13 @@ fn roman_one_reaches_the_gate_by_construction_without_injected_ownership() {
     };
     let mut twin = None::<Replay>;
     let mut entries = vec![];
-    // Earlier site deliveries bring victory forward another 40 ticks.
-    // Reload immediately before the final 33 steps as in the M014 replay.
-    const VICTORY: u64 = 49_513;
+    // The forester's new sites advance this replay by 20 ticks. Extra
+    // wildlife changes later RNG draws. Keep the final 33-step restore.
+    const VICTORY: u64 = if cfg!(feature = "forest-wildlife") {
+        49_553
+    } else {
+        49_493
+    };
     for tick in 1..=VICTORY {
         let chapter = run.campaign().unwrap();
         assert_eq!(chapter.result(), ResultState::Playing);

@@ -429,19 +429,39 @@ impl<'a> Queries<'a> {
     /// Planting needs the same clear neighbourhood as a building site,
     /// but no entrance, flag spacing, levelling or house-size calculation.
     pub(crate) fn can_grow(self, n: Node) -> bool {
+        self.can_grow_at(n, None)
+    }
+
+    pub(crate) fn can_plant_tree(self, n: Node, hut: Node) -> bool {
+        self.can_grow_at(n, Some(hut))
+    }
+
+    fn can_grow_at(self, n: Node, forester: Option<Node>) -> bool {
         let terrain = self.terrain(n);
         terrain.fertile()
             && self.occupancy(n, terrain) == Occupancy::Clear
             && !self.has_road(n)
-            && self.nearby_trees(n).is_some()
+            && self.nearby_trees(n, forester).is_some()
     }
 
     // None means a neighbouring building or object prevents both planting
     // and construction. A tree only limits the size of a future building.
-    fn nearby_trees(self, n: Node) -> Option<bool> {
+    fn nearby_trees(self, n: Node, forester: Option<Node>) -> Option<bool> {
         let mut tree = false;
         for d in Direction::ALL {
-            let o = self.object(self.world.neighbour(n, d));
+            let neighbour = self.world.neighbour(n, d);
+            let o = self.object(neighbour);
+            // The forester's small hut leaves its W, NW and NE nodes free.
+            // From one of those nodes the hut lies in the opposite direction.
+            if o & 0xc000 == 0x4000
+                && forester == Some(neighbour)
+                && matches!(
+                    d,
+                    Direction::East | Direction::SouthEast | Direction::SouthWest
+                )
+            {
+                continue;
+            }
             if o & 0xc000 == 0x4000 || matches!(o & 0xfc00, 0xcc00 | 0xd000 | 0xdc00 | 0xe000) {
                 return None;
             }
@@ -470,7 +490,7 @@ impl<'a> Queries<'a> {
         if site.road_blocked {
             return site;
         }
-        let Some(tree) = self.nearby_trees(n) else {
+        let Some(tree) = self.nearby_trees(n, None) else {
             return site;
         };
         site.can_grow = terrain.fertile();

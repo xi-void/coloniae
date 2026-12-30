@@ -296,7 +296,8 @@ accelerated playback. **P** pauses or resumes. **F3** toggles the crosshair and 
   button and move the mouse to scroll. The hand stays at the starting point.
   Drag a window by its title. The upper right button folds or restores it.
 - Left-click a yellow marker to open **Aktionsfenster**. Its tabs show what
-  the terrain permits. Choose a size, then a building. The five-column grid
+  the terrain permits. Choose a size, then a building. Thumbnails use your
+  nation's architecture, with a shared design for the Academy. The five-column grid
   includes the [Military Academy](#military-academy) on the large-building
   tab. Grey pictures show unavailable actions. Hover
   over an icon for its localized name. Release on the same icon to confirm.
@@ -364,8 +365,10 @@ and select the building in **Aktionsfenster**. Link the southeast entrance
 to the road network. A grey choice can reflect local terrain, a missing
 harbor marker or proximity to a military site.
 
-- Place **Förster** near open ground and **Holzfäller** nearby. Leave room
-  for saplings to mature. **Steinbruch** needs surface rocks and **Jäger**
+- Place **Förster** near open ground and **Holzfäller** nearby. The forester
+  can plant on clear, fertile ground immediately west, northwest and
+  northeast of the hut. Leave room for saplings to mature.
+  **Steinbruch** needs surface rocks and **Jäger**
   needs game. A mature forest can replenish wildlife.
 - **Lagerhaus** accepts local output and can send its own workers and supplies.
   **Hafen** requires a designated harbor site. Click either store and use the book.
@@ -498,8 +501,10 @@ Bring a helper, beer, a sword and a shield together in the **same**
 HQ, storehouse or harbor. Check the recruitment setting under **M →
 Militär** and the reserves on the third HQ page if soldiers seem scarce.
 Connect a barracks, guardhouse, watchtower or fortress by land. The
-first soldier to arrive claims territory. Keep coin deliveries enabled
-at a post to train the soldiers there.
+first soldier to arrive claims territory. New posts start with coin
+deliveries off, leaving coins available for the [Military Academy](#military-academy).
+To train soldiers at a post, open it and click the crossed coin.
+Each post remembers its own setting across saves.
 
 Keep **Festung** and **Militär** open together to inspect the garrison.
 At minimum defensive strength the strongest soldiers leave first. For

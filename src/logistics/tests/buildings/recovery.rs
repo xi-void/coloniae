@@ -181,6 +181,7 @@ fn military_dismissal_keeps_rank_and_releases_land() {
     let mut stock = supplied(Barracks);
     stock.inventory.wares[Coin as usize] = 4;
     let mut run = single(&mut w, &r, stock, Barracks);
+    enable_post_coins(&mut run);
     until(&mut run, |l| l.production_stats().promotions == 4);
     let expanded = Node { x: 27, y: 16 };
     assert_eq!(run.network().queries().owner(expanded), Some(0));
@@ -526,10 +527,20 @@ fn reject_orphaned_or_impossible_destruction_stages() {
 fn all_garrisons_suspend_new_coin_requests_and_restore_the_switch() {
     for kind in [Barracks, Guardhouse, Watchtower, Fortress] {
         let (mut w, r) = flat();
-        let mut run = single(&mut w, &r, supplied(kind), kind);
+        let mut stock = supplied(kind);
+        stock.inventory.wares[Coin as usize] = 2;
+        let mut run = single(&mut w, &r, stock, kind);
+        run = resume_copy(&run);
         until(&mut run, |l| l.building_at(SITE).unwrap().staffed());
-        let f = run.logistics().unwrap().building_at(SITE).unwrap().flag;
-        for enabled in [false, true] {
+        advance(&mut run, 960);
+        run = resume_copy(&run);
+        let l = run.logistics().unwrap();
+        let f = l.building_at(SITE).unwrap().flag;
+        assert!(!l.management().coins(f));
+        assert_eq!(l.available(Coin), 2);
+        assert_eq!(l.building(f).unwrap().inbound[Coin as usize], 0);
+        assert_eq!(l.production_stats().promotions, 0);
+        for enabled in [true, false] {
             assert_eq!(
                 send(&mut run, Command::Manage(Manage::Coins(f, enabled))),
                 Outcome::Campaign(Ok(()))
@@ -538,7 +549,6 @@ fn all_garrisons_suspend_new_coin_requests_and_restore_the_switch() {
             assert_eq!(copy.checkpoint(), run.checkpoint());
             let mut l = copy.logistics().unwrap().clone();
             assert_eq!(l.management().coins(f), enabled);
-            l.depot.stock.wares[Coin as usize] = 2;
             l.request_nonindustrial(copy.network());
             assert_eq!(
                 l.requests
@@ -577,7 +587,7 @@ fn map_stop_sign_matches_the_installed_sprite_and_national_anchor() {
             })
         };
         assert_eq!(send(&mut off, change(false)), Outcome::Campaign(Ok(())));
-        on.step();
+        assert_eq!(send(&mut on, change(true)), Outcome::Campaign(Ok(())));
         let camera = Camera::at_site(on.world(), on.network(), SITE);
         let mut renderer = Renderer::with_resolution(on.world(), &gfx, size);
         let mut scene = |r: &Replay| {

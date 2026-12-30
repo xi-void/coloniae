@@ -59,6 +59,12 @@ fn help_and_invalid_arguments_leave_legacy_data_alone() {
     let version = home.command().arg("--version").output().unwrap();
     assert!(version.status.success());
     assert_eq!(
+        String::from_utf8(version.stderr)
+            .unwrap()
+            .contains("forest-wildlife v2 enabled"),
+        cfg!(feature = "forest-wildlife")
+    );
+    assert_eq!(
         String::from_utf8(version.stdout).unwrap().trim(),
         format!(
             "coloniae {} (Coloniae II — Vexilla · Viae · Vici)",

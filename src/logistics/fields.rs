@@ -136,14 +136,28 @@ impl Logistics {
         self.works.animals.get(&n)?.first().copied()
     }
     pub(super) fn repopulate(&mut self, net: &Network, rng: &mut GameplayRng) {
-        let w = net.base.world;
         self.works.wildlife_scan = self.works.wildlife_scan.wrapping_add(1);
-        let start = self.works.wildlife_scan;
+        let cursor = self.works.wildlife_scan;
+        // A 256-second sweep, even on smaller maps. Offset passes revisit
+        // the same wood at regular intervals without adding a save clock.
+        let passes = if cfg!(feature = "forest-wildlife") {
+            8
+        } else {
+            1
+        };
+        for phase in 0..passes {
+            self.visit_forest(net, rng, cursor.wrapping_add(phase * 32), phase);
+        }
+    }
+
+    fn visit_forest(&mut self, net: &Network, rng: &mut GameplayRng, start: u8, phase: u8) {
+        let w = net.base.world;
         let x = i32::from(start % 16) * 16;
         let y = i32::from(start / 16) * 16;
         if x >= w.width() || y >= w.height() {
             return;
         }
+        let q = net.queries();
         let mut trees = 0;
         let mut animals = 0;
         let mut first = None;
@@ -159,20 +173,40 @@ impl Logistics {
                 if animals >= 4 {
                     return;
                 }
-                if net.queries().object(n) & 0xfc38 == 0xc430 {
+                if q.object(n) & 0xfc38 == 0xc430 {
                     trees += 1;
-                    first.get_or_insert(n);
+                    if first.is_none()
+                        && (!cfg!(feature = "forest-wildlife")
+                            || (!self.works.animals.contains_key(&n)
+                                && !self.works.claims.contains(&n)))
+                    {
+                        first = Some(n);
+                    }
                 }
             }
         }
-        if trees > 64 {
+        if cfg!(feature = "forest-wildlife") {
+            // Eight 32-second slots. A depleted wood refills twice as
+            // often until it has two prey. Small groves stop at two.
+            let visits = match trees {
+                0..=31 => return,
+                32..=64 if animals < 2 => 1,
+                32..=64 => return,
+                65..=127 if animals < 2 => 4,
+                65..=127 => 2,
+                _ if animals < 2 => 8,
+                _ => 4,
+            };
+            if !phase.is_multiple_of(8 / visits) {
+                return;
+            }
+        } else if trees < 65 {
+            return;
+        }
+        if let Some(at) = first {
             let species = self.works.scripts.species[usize::from(rng.draw() & 7)];
-            self.wildlife.add(first.unwrap(), species);
-            self.works
-                .animals
-                .entry(first.unwrap())
-                .or_default()
-                .push(species);
+            self.wildlife.add(at, species);
+            self.works.animals.entry(at).or_default().push(species);
         }
     }
 
@@ -271,7 +305,7 @@ impl Logistics {
                 }
                 same_land(p)
                     && match work {
-                        Plant => q.can_grow(p),
+                        Plant => q.can_plant_tree(p, b.position),
                         Quarry => stone(q.object(p)),
                         Shoot(_) => self
                             .works
@@ -388,7 +422,8 @@ impl Logistics {
         if step == 0 {
             let q = net.queries();
             let valid = match work {
-                Outdoor::Plant | Outdoor::Sow => q.can_grow(target),
+                Outdoor::Plant => q.can_plant_tree(target, self.works.buildings[&f].position),
+                Outdoor::Sow => q.can_grow(target),
                 Outdoor::Quarry => stone(q.object(target)),
                 Outdoor::Shoot(_) | Outdoor::Dress => self
                     .works
@@ -448,7 +483,8 @@ impl Logistics {
                         winner = Some(kind)
                     }
                 }
-                if let Some(kind) = winner.filter(|_| net.queries().can_grow(target)) {
+                let hut = self.works.buildings[&f].position;
+                if let Some(kind) = winner.filter(|_| net.queries().can_plant_tree(target, hut)) {
                     net.set_object(target, 0xc400 | (kind << 6) | (rng.draw() & 7));
                     self.works.schedule_tree(target, self.tick);
                     self.works.production.trees_planted += 1;

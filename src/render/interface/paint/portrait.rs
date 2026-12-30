@@ -22,6 +22,15 @@ fn bounds(spans: &[Span]) -> Option<Rect> {
 
 impl Desk<'_> {
     pub(super) fn building_portrait(&mut self, nation: &FlagSprites, slot: usize, area: Rect) {
+        self.fitted_house(nation, slot, area, true);
+    }
+
+    pub(super) fn building_thumbnail(&mut self, nation: &FlagSprites, slot: usize, area: Rect) {
+        // A map shadow can spill into the adjacent construction button.
+        self.fitted_house(nation, slot, area, false);
+    }
+
+    fn fitted_house(&mut self, nation: &FlagSprites, slot: usize, area: Rect, shadow: bool) {
         let Some(main) = nation.shape(slot) else {
             return;
         };
@@ -36,7 +45,8 @@ impl Desk<'_> {
             }
             let left = area.0 + (area.2 - w) / 2 - x;
             let top = area.1 + (area.3 - h) / 2 - y;
-            for shape in nation.shape(slot + 1).into_iter().chain([main]) {
+            let shade = nation.shape(slot + 1).filter(|_| shadow);
+            for shape in shade.into_iter().chain([main]) {
                 let id = self.dst.shape_id(shape);
                 blit_runs(
                     self.dst,

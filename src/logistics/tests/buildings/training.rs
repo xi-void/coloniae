@@ -108,6 +108,7 @@ fn release_and_redistribute_generals_to_front_then_replace_from_training_store()
     let resident = l.building(fort).unwrap().assigned.unwrap();
     assert_eq!(l.workers[&resident].job, Private);
     assert_eq!(stock(l, rear, Private), 3);
+    order(&mut run, Manage::Coins(fort, true));
     link(&mut run, SITE.adjacent(SouthEast), 5);
     let front = build(&mut run, FRONT, Storehouse);
     wait_for(&mut run, |l| l.depot_at(FRONT).is_some());
@@ -251,6 +252,7 @@ fn akarte07_train_with_mined_gold_then_move_two_generals_to_front() {
     let fort = connect(&mut run, rear, site, Fortress);
     // The occupied fortress opens access to the goldfield to the northwest.
     advance(&mut run, 10_000);
+    order(&mut run, Manage::Coins(fort, true));
     let front = connect(&mut run, hq, Node { x: 10, y: 56 }, Storehouse);
     connect(&mut run, hq, Node { x: 9, y: 51 }, Mint);
     connect(&mut run, fort, Node { x: 5, y: 43 }, GoldMine);
