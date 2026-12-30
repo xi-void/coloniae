@@ -604,6 +604,7 @@ mod barriers;
 mod defense;
 mod mining;
 mod production;
+mod road_occupancy;
 mod seafaring;
 mod siting;
 

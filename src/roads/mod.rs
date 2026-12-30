@@ -177,7 +177,9 @@ pub(crate) struct OccupancyIndex {
     pub(crate) flags: BTreeMap<Node, Flag>,
     pub(crate) roads: BTreeSet<Node>,
     pub(crate) military: BTreeSet<Node>,
-    // Transient edits drained when settlement views synchronize this tick.
+    // A zero replaces the imported object just as a live object does.
+    pub(crate) scenery: BTreeMap<Node, u16>,
+    pub(crate) changed_objects: BTreeSet<Node>,
     pub(crate) displaced_stones: Vec<Node>,
 }
 
@@ -189,6 +191,42 @@ impl Topology {
     }
     pub(crate) fn generation(&self) -> u64 {
         self.revision
+    }
+
+    pub(crate) fn local_object(&self, at: Node) -> Option<u16> {
+        self.objects
+            .get(&at)
+            .copied()
+            .or_else(|| self.cleared(at).then_some(0))
+    }
+
+    pub(crate) fn object_override(&self, at: Node) -> Option<u16> {
+        if self.foreign.buildings.contains(&at) {
+            return Some(0x4000);
+        }
+        self.foreign
+            .scenery
+            .get(&at)
+            .copied()
+            .or_else(|| self.local_object(at))
+    }
+
+    /// Keep a single writer for a tree, quarry, crop or fading object.
+    /// Fire and ashes already have synchronized timers in each settlement.
+    pub(crate) fn retire_scenery(&mut self, at: Node) {
+        if self
+            .objects
+            .get(&at)
+            .is_some_and(|word| matches!(word & 0xfc00, 0xc400 | 0xcc00 | 0xd000 | 0xd400))
+        {
+            self.objects.insert(at, 0);
+        }
+    }
+
+    // Impact already visits every settlement, including the writer.
+    pub(crate) fn place_stones(&mut self, at: Node) {
+        self.objects.insert(at, SMALL_STONES);
+        self.foreign.scenery.remove(&at);
     }
 
     pub(crate) fn project_into(&self, other: &mut Self) {
@@ -312,8 +350,7 @@ impl Topology {
 
     pub(crate) fn clear_stones(&mut self, n: Node) {
         if self.objects.get(&n) == Some(&SMALL_STONES) {
-            // Let the replacing settlement draw its new object. A zero
-            // override here would hide it when rival overlays are composed.
+            // Keep the underlying map object cleared after the debris is gone.
             self.objects.remove(&n);
             self.cleared.insert(n);
         }
@@ -342,6 +379,7 @@ impl Topology {
             g.add(id);
         }
         self.cleared.insert(n);
+        self.foreign.scenery.remove(&n);
         self.clear_replaced(n);
         if let Some(&(road, i)) = self.interiors.get(&n) {
             let (mut first, age) = self.unlink(road);
@@ -398,6 +436,7 @@ impl<'a> Network<'a> {
                     .insert(self.base.world.neighbour(site, d));
             }
         }
+        self.state.foreign.scenery.remove(&site);
         self.state.objects.insert(site, 0x4000);
         // TRANS::NewBuilding creates ROAD_NORMAL even on a mixed shore.
         // An existing landing flag was rejected at site validation.
@@ -446,11 +485,13 @@ impl<'a> Network<'a> {
 
     pub(crate) fn set_object(&mut self, n: Node, value: u16) {
         let old = self.state.objects.insert(n, value);
-        if old == Some(SMALL_STONES)
-            && value != SMALL_STONES
-            && !self.state.foreign.revisions.is_empty()
-        {
-            self.state.foreign.displaced_stones.push(n);
+        if !self.state.foreign.revisions.is_empty() {
+            if old == Some(SMALL_STONES) && value != SMALL_STONES {
+                self.state.foreign.displaced_stones.push(n);
+            }
+            // The writer must see its own edit even before the next player turn.
+            self.state.foreign.scenery.remove(&n);
+            self.state.foreign.changed_objects.insert(n);
         }
     }
 

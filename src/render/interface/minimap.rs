@@ -225,11 +225,7 @@ impl Minimap {
                         *pixel = UNSEEN;
                         continue;
                     }
-                    let local = q.object(n);
-                    let object = rivals
-                        .iter()
-                        .find_map(|top| top.objects.get(&n).copied())
-                        .unwrap_or(local);
+                    let object = q.object(n);
                     if !self.hide_buildings && object & 0xc000 == 0x4000 {
                         *pixel = 255;
                     } else if !self.hide_roads

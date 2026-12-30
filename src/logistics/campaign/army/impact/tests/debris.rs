@@ -79,7 +79,8 @@ fn occupied_objects_are_never_overwritten_and_new_growth_replaces_debris() {
         c.sync_occupancy(net, l);
         assert_eq!(net.queries().object(HOME), 0xc431);
         assert!(!c.rivals[0].topology.objects.contains_key(&HOME));
-        assert_eq!(net.queries().object(OTHER), 0);
+        assert_eq!(net.queries().object(OTHER), 0xd000);
+        assert!(net.queries().site(OTHER).road_blocked);
         assert_eq!(c.rivals[0].topology.objects[&OTHER], 0xd000);
     })
 }

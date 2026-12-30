@@ -1398,6 +1398,26 @@ for military approaches only. The original sweep and encounter behavior
 on two crossing routes is not fully reproduced. See
 [the Free Play reproducer](M013_CONQUEST.md#additional-free-play-checks).
 
+### Road construction after felling
+
+**Verified original behavior in the reconstruction.**
+`game/world.cpp:138–155` publishes one object layer. The renderer
+(`game/mapview.cpp:1112–1155`) and `SetSite` (`game/sites.cpp:232–331`)
+read the current object. Trees allow walking but block roads. The
+final felling stage substitutes a fading object and updates sites
+(`game/owner.cpp:154–169`). The fading picture later disappears
+(`378–387`). Tree growth updates each node once per row visit
+(`407–424`). Both an adjacent panel move (`game/roadpanel.cpp:99–134`)
+and a route to a distant click (`game/cursorpanel.cpp:49–57,90–127`)
+consult `CanRoadStep` (`game/sites.cpp:544–583`). There is no permanent
+road prohibition for the tree's former position.
+
+**Installed file evidence.** Roman IV's `MIS_0003.RTX:7–10,146,232–236`
+sets computer barriers, a headquarters at (97,84) and the objective
+at (97,68). The barriers concern computer military siting
+(`game/houseground.cpp:58–69`). Neither the barriers nor the objective
+reserve a road corridor. See the [native trace and DOS controls](M013_ROAD_OCCUPANCY.md).
+
 ## M013 · Pennants, evacuation and bones
 
 ### Verified in the reconstruction

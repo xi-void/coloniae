@@ -89,6 +89,7 @@ for the default suite.
 | `S2_INPUT_SAVE` | IV | 69,972 | v14 production supply, `ab58276d` |
 | `S2_WATER_SAVE` | IV | 83,561 | v14 waterways, `a9933438` |
 | `S2_SIEGE_SAVE` | IV | 112,386 | v15 siege, `8c2b15dd` |
+| `S2_GUARDHOUSE_SAVE` | IV | 309,066 | [Guardhouse road](M013_ROAD_OCCUPANCY.md), `474a3f8b` |
 | `S2_ARCHIPELAGO_SAVE` | IV | 316,004 | v12 five-port continuation |
 | `S2_DIRECT_SAVE` | IV | 316,234 | v13 three-service continuation |
 

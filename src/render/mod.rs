@@ -552,6 +552,7 @@ impl<'a> Renderer<'a> {
                 let map = &mut self.candidates;
                 map.mark(EDGE, net.state.edges.keys().copied());
                 map.mark(OBJECT, net.state.cleared_nodes());
+                map.mark(OBJECT, net.state.foreign.scenery.keys().copied());
                 map.mark(OBJECT, net.state.foreign.buildings.iter().copied());
                 for top in std::iter::once(&net.state).chain(rivals.iter().map(|&(t, _)| t)) {
                     map.mark(ROAD, top.road_nodes());
@@ -938,18 +939,10 @@ impl<'a> Renderer<'a> {
                         }
                     }
                 }
-                let local = if bits & OBJECT == 0 {
+                if bits & OBJECT == 0 {
                     self.world.object(n)
                 } else {
                     net.queries().object(n)
-                };
-                if bits & OBJECT == 0 || crate::world::bones(local) {
-                    local
-                } else {
-                    rivals
-                        .iter()
-                        .find_map(|(top, _)| top.objects.get(&n).copied())
-                        .unwrap_or(local)
                 }
             } else {
                 self.world.object(n)

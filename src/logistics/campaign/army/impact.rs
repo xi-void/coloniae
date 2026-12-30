@@ -2,6 +2,7 @@
 //! to change treaties or take possession of what it strikes.
 use super::*;
 use crate::logistics::mail::Notice;
+#[cfg(test)]
 use crate::world::SMALL_STONES;
 
 impl Posts {
@@ -55,9 +56,9 @@ impl Campaign {
                 && net.queries().flag(at).is_none()
                 && !self.domain.signs.contains_key(&at)
             {
-                net.set_object(at, SMALL_STONES);
+                net.state.place_stones(at);
                 for r in &mut self.rivals {
-                    r.topology.objects.insert(at, SMALL_STONES);
+                    r.topology.place_stones(at);
                 }
             }
             return false;

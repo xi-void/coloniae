@@ -262,10 +262,19 @@ impl Logistics {
             return;
         };
         for n in nodes {
-            let obj = net.queries().object(n);
+            // A stale local timer must never advance a rival's replacement.
+            let Some(&obj) = net.state.objects.get(&n) else {
+                continue;
+            };
             let next = if let Some(stage) = Remains::read(obj) {
                 stage.next().map_or(0, Remains::word)
             } else if obj & 0xfc00 == 0xd400 {
+                // Older saves can have a local stump under another
+                // settlement's live tree. Expire only the hidden record.
+                if net.state.foreign.scenery.contains_key(&n) {
+                    net.state.retire_scenery(n);
+                    continue;
+                }
                 if obj & 0x380 != 0 {
                     obj - 0x80
                 } else if obj & 127 == 47 {

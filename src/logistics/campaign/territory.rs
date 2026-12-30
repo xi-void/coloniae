@@ -162,8 +162,6 @@ impl Campaign {
         if self.rivals.is_empty() {
             return;
         }
-        // Growth and survey signs replace scenery without editing a road.
-        // Retire only the other copies of each displaced decoration.
         let mut displaced = std::mem::take(&mut net.state.foreign.displaced_stones);
         for r in &mut self.rivals {
             displaced.append(&mut r.topology.foreign.displaced_stones);
@@ -174,17 +172,72 @@ impl Campaign {
                 r.topology.clear_stones(at);
             }
         }
+        let mut changed: BTreeSet<Node> = BTreeSet::new();
+        for t in std::iter::once(&net.state).chain(self.rivals.iter().map(|r| &r.topology)) {
+            changed.extend(&t.foreign.changed_objects);
+        }
         let sides = std::iter::once((&net.state, home))
             .chain(self.rivals.iter().map(|r| (&r.topology, &r.economy)));
-        if sides.clone().map(|(t, _)| t.generation()).eq(net
+        let rebuild = !sides.clone().map(|(t, _)| t.generation()).eq(net
             .state
             .foreign
             .revisions
             .iter()
-            .copied())
-        {
+            .copied());
+        if !rebuild && changed.is_empty() {
             return;
         }
+        // Growth, felling and quarrying do not advance the road revision.
+        // On a change of writer, retire the old resource so that clearing
+        // the new one cannot resurrect the old one after restore.
+        if !changed.is_empty() {
+            for t in std::iter::once(&mut net.state)
+                .chain(self.rivals.iter_mut().map(|r| &mut r.topology))
+            {
+                for &at in &changed {
+                    if !t.foreign.changed_objects.remove(&at) {
+                        t.retire_scenery(at);
+                    }
+                }
+            }
+        }
+        if rebuild {
+            self.rebuild_infrastructure(net, home);
+        }
+        let mut sides: Vec<_> = std::iter::once(&mut net.state)
+            .chain(self.rivals.iter_mut().map(|r| &mut r.topology))
+            .collect();
+        if rebuild {
+            for t in &sides {
+                changed.extend(t.objects.keys().copied().chain(t.cleared_nodes()));
+            }
+        }
+        for at in changed {
+            // Old saves can contain both a clearance and new growth. A
+            // live object wins over a fading one, both beat a clearance.
+            let word =
+                sides
+                    .iter()
+                    .filter_map(|t| t.local_object(at))
+                    .max_by_key(|&word| match word {
+                        0 => 0,
+                        v if v & 0xfc00 == 0xd400 => 1,
+                        0x4000 => 3,
+                        _ => 2,
+                    });
+            for t in &mut sides {
+                if let Some(v) = word.filter(|&v| t.local_object(at) != Some(v)) {
+                    t.foreign.scenery.insert(at, v);
+                } else {
+                    t.foreign.scenery.remove(&at);
+                }
+            }
+        }
+    }
+
+    fn rebuild_infrastructure(&mut self, net: &mut Network, home: &Logistics) {
+        let sides = std::iter::once((&net.state, home))
+            .chain(self.rivals.iter().map(|r| (&r.topology, &r.economy)));
         let revisions: Vec<_> = sides.clone().map(|(t, _)| t.generation()).collect();
         let mut views = vec![Topology::default(); revisions.len()];
         for (i, (t, l)) in sides.enumerate() {

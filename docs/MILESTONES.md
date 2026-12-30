@@ -11,6 +11,8 @@ pause on the visual overhaul remain in effect.
 [M014 movement and logistics](M014_VERIFICATION.md) is complete.
 [M013](M013_VERIFICATION.md) campaign acceptance and outstanding presentation
 checks continue independently, including [shipping](M013_SEAFARING_VERIFICATION.md).
+The [Roman IV road correction](M013_ROAD_OCCUPANCY.md) extends the M013
+physical map checks to cleared and regrown terrain across settlements.
 [M016.6 recruitment, promotion and defense](M016_6_VERIFICATION.md) adds
 the [Military Academy](PLAYER_GUIDE.md#military-academy) as an intentional
 gameplay extension. It holds [six coins](M016_6_VERIFICATION.md#six-coin-academy-follow-up)

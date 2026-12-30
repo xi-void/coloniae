@@ -442,6 +442,12 @@ and timing of the original cuts remain unverified.
 
 ## M013 · Captured posts and the computer player
 
+* **Corrected.** On Roman IV, the first east step from (97,79) was
+  unavailable on clear meadow and a click on (102,78) took nine steps.
+  Rival woodcutting and planting now reach the same object query used
+  for road construction and drawing. Reload the existing save and build
+  a new road. Previously committed detours remain in place. See the
+  [two guardhouses](M013_ROAD_OCCUPANCY.md).
 * **Confirmed native defect, corrected in current tests.** In Roman II,
   attack the yellow barracks at (36,31) from an established frontier.
   After occupation, press Space, click the house and its southeast flag,

@@ -537,7 +537,7 @@ impl Campaign {
                     l.leave_bones(net, at);
                 }
             }
-            if r.topology.generation() != rev {
+            if r.topology.generation() != rev || !r.topology.foreign.changed_objects.is_empty() {
                 self.sync_occupancy(net, l);
             }
         }

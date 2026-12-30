@@ -258,20 +258,9 @@ impl<'a> Queries<'a> {
 
     pub fn object(self, n: Node) -> u16 {
         let n = self.world.wrap(n);
-        if self
-            .topology
-            .is_some_and(|t| t.foreign.buildings.contains(&n))
-        {
-            return 0x4000;
-        }
-        if let Some(&v) = self.topology.and_then(|t| t.objects.get(&n)) {
-            return v;
-        }
-        if self.topology.is_some_and(|t| t.cleared(n)) {
-            0
-        } else {
-            self.world.object(n)
-        }
+        self.topology
+            .and_then(|t| t.object_override(n))
+            .unwrap_or_else(|| self.world.object(n))
     }
 
     pub fn elevation(self, n: Node) -> u8 {

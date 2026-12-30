@@ -114,6 +114,12 @@ Missing systems are milestone gaps. Record a new entry before deliberately chang
 
 ## M013 · Conquest and engagement timing
 
+* **Cross-player scenery.** Gold has one physical map. Native saves
+  store each settlement's edits separately. A [derived view](M013_ROAD_OCCUPANCY.md)
+  reconciles earlier clearances with live growth and preserves active
+  structures. Old files lack timestamps for contradictory edits.
+  Resolving these conflicts deterministically is an engineering choice.
+  Future routes and resource use can differ from the affected build.
 * **Follow-up attacks (D59, D70).** A sortie opens a vacancy as soon as
   the soldier leaves the roster. Keep the existing warehouse response
   before any casualty. A player can send another wave against the same

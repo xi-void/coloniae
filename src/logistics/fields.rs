@@ -177,8 +177,13 @@ impl Logistics {
     }
 
     pub(super) fn grow_fields(&mut self, net: &mut Network) {
+        // Imported growth deadlines exist in each settlement. Only the
+        // settlement that still owns the object advances a shared stage.
         if let Some(nodes) = self.works.saplings.remove(&self.tick) {
             for n in nodes {
+                if net.state.foreign.scenery.contains_key(&n) {
+                    continue;
+                }
                 let obj = net.queries().object(n);
                 if obj & 0xfc08 == 0xc400 && obj & 0x30 != 0x30 {
                     net.set_object(n, obj + 0x10);
@@ -190,6 +195,9 @@ impl Logistics {
         }
         if let Some(nodes) = self.works.fields.remove(&self.tick) {
             for n in nodes {
+                if net.state.foreign.scenery.contains_key(&n) {
+                    continue;
+                }
                 let obj = net.queries().object(n);
                 if obj & 0xfc00 == 0xd000 && obj & 7 < 3 {
                     net.set_object(n, obj + 1);

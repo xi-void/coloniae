@@ -1313,6 +1313,16 @@ a local cleared-object record. The same Queries and site planning rules
 serve helpers, menus, road drafts and simulation commands. Route searches
 can enter only the local transport graph.
 
+The [scenery projection](M013_ROAD_OCCUPANCY.md) includes explicit zero
+overrides for cleared objects. Rebuild it from sparse settlement edits
+on load and infrastructure changes. Between those changes, propagate only
+the nodes touched by each economy, before the next economy runs. A new
+writer retires the previous resource record so a later clear cannot
+uncover an older tree. Growth and decay stay with their scheduled
+objects. The viewport, minimap, road builder and site checks all read
+`Queries::object`. The derived index and pending changes stay outside
+the save format and road revision counter.
+
 A surviving post moves between the real building, staffing and management
 indexes. Retire the losing gate, interrupt its traffic and register a new
 gate before exposing the post. Keep its original builder separately for
