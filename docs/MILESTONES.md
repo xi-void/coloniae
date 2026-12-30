@@ -92,10 +92,11 @@ The original unnumbered save milestone sits between M008 and M009. See
 the [player guide](PLAYER_GUIDE.md#save-and-load), [format and validation](NATIVE_SAVES.md),
 [initial verification](NATIVE_SAVES_VERIFICATION.md) and [Gold interface verification](GOLD_SAVE_INTERFACE.md).
 
-- Preserve native v1–v18 compatibility. Select extensions only when needed,
+- Preserve native v1–v19 compatibility. Select extensions only when needed,
   including [v3 for pending road orders](NATIVE_SAVES.md#pending-road-command-extension-v3),
-  [v17 for surveys](NATIVE_SAVES.md#surveys-v17) and [v18 for Academies
-  and rival management orders](NATIVE_SAVES.md#military-academy-v18).
+  [v17 for surveys](NATIVE_SAVES.md#surveys-v17), [v18 for Academies
+  and rival management orders](NATIVE_SAVES.md#military-academy-v18),
+  and [v19 for field defense](NATIVE_SAVES.md#field-defense-v19).
   Keep host settings separate from replay state.
 - Save at a tick boundary. Retain the complete mutable settlement, future
   orders, identifiers, timers, scheduler and gameplay RNG. Rebind the
@@ -419,7 +420,9 @@ remaining dependencies. Numbered historical reports keep their original scope.
 ### M016 · AI development, economic planning and expansion
 
 **Implemented through M016.6.** Computer players manage roads, production,
-mining, recruitment, training and defense. They already launch attacks.
+mining, recruitment, training and defense. [Field interception](FIELD_DEFENSE.md)
+now uses the same dispatch and return rules for every player. Attack
+planning and building selection are separate work.
 See [what opponents can do](PLAYER_GUIDE.md#computer-opponents) and the
 [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
 M016.7–M016.9 cover future attack coordination and siege planning, maritime

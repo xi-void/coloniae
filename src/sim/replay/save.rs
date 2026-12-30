@@ -29,6 +29,7 @@ const WATERWAYS: u16 = 15;
 const SIEGE: u16 = 16;
 const SURVEYS: u16 = 17;
 const ACADEMY: u16 = 18;
+const FIELD_DEFENSE: u16 = 19;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -612,6 +613,26 @@ impl Save {
         } else {
             (version, payload)
         };
+        let (version, payload) = if let Some(field) = self
+            .campaign
+            .as_ref()
+            .and_then(|c| c.field_defense_record())
+        {
+            let mut extra = codec().serialize(field).map_err(invalid)?;
+            if !field.displaced.is_empty() {
+                codec()
+                    .serialize_into(&mut extra, &field.displaced)
+                    .map_err(invalid)?;
+            }
+            let mut extended = Vec::with_capacity(5 + extra.len() + payload.len());
+            extended.push(version as u8);
+            extended.extend((extra.len() as u32).to_le_bytes());
+            extended.extend(extra);
+            extended.extend(payload);
+            (FIELD_DEFENSE, extended)
+        } else {
+            (version, payload)
+        };
         if payload.len() > LIMIT {
             return Err(invalid("save exceeds size limit"));
         }
@@ -649,9 +670,10 @@ impl Save {
                 | SIEGE
                 | SURVEYS
                 | ACADEMY
+                | FIELD_DEFENSE
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 18"
+                "unsupported native save version {version}, expected 1 through 19"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -662,6 +684,27 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
+        let (version, payload, defense) = if version == FIELD_DEFENSE {
+            let [inner, a, b, c, d, rest @ ..] = payload else {
+                return Err(invalid("missing defense inner version"));
+            };
+            if !(CAMPAIGN..=ACADEMY).contains(&u16::from(*inner)) {
+                return Err(invalid("invalid defense inner version"));
+            }
+            let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+            let (records, body) = rest
+                .split_at_checked(len)
+                .ok_or_else(|| invalid("bad defense length"))?;
+            let mut tail = records;
+            let mut field: crate::logistics::campaign::FieldDefense =
+                codec().deserialize_from(&mut tail).map_err(invalid)?;
+            if !tail.is_empty() {
+                field.displaced = codec().deserialize(tail).map_err(invalid)?;
+            }
+            (u16::from(*inner), body, Some(field))
+        } else {
+            (version, payload, None)
+        };
         let (version, payload, orders) = if version == ACADEMY {
             let [inner, a, b, c, d, rest @ ..] = payload else {
                 return Err(invalid("missing academy inner version"));
@@ -999,6 +1042,13 @@ impl Save {
                 .ok_or_else(|| invalid("maritime state without campaign"))?;
             session.restore_maritime(records);
             session.restore_trade(trade);
+        }
+        if let Some(field) = defense {
+            snapshot
+                .campaign
+                .as_mut()
+                .ok_or_else(|| invalid("field defense without campaign"))?
+                .restore_field_defense(field);
         }
         if snapshot.encode_version(extended)? != bytes {
             return Err(invalid("noncanonical save records"));

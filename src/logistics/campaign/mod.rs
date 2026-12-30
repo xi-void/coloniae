@@ -23,7 +23,7 @@ use crate::{
     world::Layer,
 };
 pub use army::Battle;
-pub(crate) use army::{Alarms, Fighter, Pose, Posts};
+pub(crate) use army::{Alarms, FieldDefense, Fighter, Pose, Posts};
 use field::Party;
 pub use field::{FieldView, FieldWork};
 use serde::{Deserialize, Serialize};
@@ -181,7 +181,9 @@ impl Campaign {
     pub(super) fn count_campaign_units(&self, home: &Logistics, side: u8, totals: &mut Overview) {
         if side == 0 {
             self.maritime.count_expeditions(totals);
-            for (_, rank, _) in self.defenders() {
+        }
+        for (owner, rank, _) in self.defenders() {
+            if owner == side {
                 totals.add_rank(rank);
             }
         }

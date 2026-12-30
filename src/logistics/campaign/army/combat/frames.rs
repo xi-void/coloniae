@@ -15,7 +15,12 @@ fn consecutive_gate_duels_preserve_checkpoints() {
     let flags = FlagSprites::load(&path, 0).unwrap();
     let art = Workers::load(&path, &gfx, &flags).unwrap();
     let size = Resolution::ALL[3];
-    for attacker in [0, 1] {
+    for (attacker, field, role) in [
+        (0, false, "defender"),
+        (1, true, "attacker"),
+        (0, true, "interceptor"),
+        (1, false, "home_gate"),
+    ] {
         super::super::super::tests::synthetic(|net, l, c| {
             Arc::make_mut(&mut c.spec).actors[1].cast = 9;
             let (origin, defender) = if attacker == 1 {
@@ -25,6 +30,10 @@ fn consecutive_gate_duels_preserve_checkpoints() {
             };
             let target = defender.depot.position;
             defender.depot.stock.workers[Job::Private as usize] = 1;
+            if !field {
+                defender.initialize_reserve();
+                defender.fill_reserve();
+            }
             let w = net.base.world;
             let gate = w.neighbour(target, Direction::SouthEast);
             let start = w.neighbour(gate, Direction::West);
@@ -56,11 +65,6 @@ fn consecutive_gate_duels_preserve_checkpoints() {
             let mut ready = 0;
             let mut fall = 0;
             let mut out = std::env::var_os("S2_DUEL_FRAMES").map(|dir| {
-                let role = if attacker == 1 {
-                    "attacker"
-                } else {
-                    "defender"
-                };
                 let dir = PathBuf::from(dir);
                 (
                     std::io::BufWriter::new(
@@ -75,7 +79,10 @@ fn consecutive_gate_duels_preserve_checkpoints() {
                 let campaign = run.campaign().unwrap();
                 let duel = campaign.combat.duels.get(&target);
                 match duel.map(|d| d.pose) {
-                    Some(Pose::Ready) => ready += 1,
+                    Some(Pose::Ready) => {
+                        assert_eq!(duel.unwrap().field, field);
+                        ready += 1;
+                    }
                     Some(Pose::Fall) => fall += 1,
                     _ => {}
                 }

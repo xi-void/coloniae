@@ -840,7 +840,9 @@ surface. These boundaries apply equally to startup, free play and campaigns.
   settlement uses interior occupation. Check demand on an occupation
   change and at the regular reinforcement phase. Dispatch from reachable stores. A lost
   connection or removed post can put a marching soldier into recovery.
-  Player field defense has one saved decision per attacked target.
+  Each target has at most one active field defender. The alarm decision
+  belongs to the attacker. If a faster soldier reaches the gate first,
+  preserve the original attacker's decision until that soldier leads again.
   Expedition ships share the [maritime scheduler](#maritime-simulation) with freight.
 * **Persistence.** The host calls `Replay::initialize_reserve` on new
   settlements. Headless comparisons to a new host session must do likewise.
@@ -1353,6 +1355,17 @@ charge the recorded rank when present, even after a preference change
 or a new arrival. Older saves
 can have a different rank on the roster. In that case retain the existing
 preference fallback.
+
+[Field defense](FIELD_DEFENSE.md) resolves the defending side from the
+battle. Use its own topology, actual garrison and management settings.
+Search the target first and nearby rings in map order. Count only soldiers
+inside for dispatch. A defender leaving a post is debited immediately.
+Reserve the place through the encounter and walk back. The alarm owns
+the soldier until a loss or handoff to a homebound journey. The latter
+shares rendering and troop counts with reinforcements but walks over
+land. Source loss detaches the commitment before ownership changes.
+A detached survivor uses the same owner's ordinary field recovery.
+See [save boundaries](NATIVE_SAVES.md#field-defense-v19).
 
 After capture, check capacity at both ends of a follower's entry step.
 The new owner may already have connected the road and dispatched a

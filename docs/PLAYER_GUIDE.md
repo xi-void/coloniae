@@ -228,10 +228,11 @@ Each save clears old reminders from **Post**. Cancelling leaves the reminder in 
 
 ### Files and recovery
 
-This build reads native saves from **v1 through v18**. Games with
+This build reads native saves from **v1 through v19**. Games with
 [computer surveys](NATIVE_SAVES.md#surveys-v17) can use v17.
 [Academies and computer management orders](NATIVE_SAVES.md#military-academy-v18)
-can require v18. Keep a separate backup before upgrading. Older builds
+can require v18. An [alarm or returning defender](NATIVE_SAVES.md#field-defense-v19)
+can require v19. Keep a separate backup before upgrading. Older builds
 cannot open newer formats, and computer players can make different
 decisions after an upgrade.
 
@@ -531,6 +532,18 @@ keep the class together, use the production switch to pause enrollment
 and training. A red cross appears beside the entrance.
 [Coins already on the road](KNOWN_ISSUES.md#m016--computer-economies-and-combat)
 can still arrive.
+
+### Field defense
+
+The third row of **Militär** controls how often a soldier goes out to
+meet an attacker. At minimum a post can still respond on a rare zero
+roll. At maximum an eligible post always tries. A building under attack
+can receive help from posts up to eleven steps away. Each sending post keeps
+at least one soldier inside. HQ reserves stay home. A survivor walks
+back to the sending post if it still belongs to the same player.
+
+The second row chooses stronger or weaker defenders. Soldiers still
+defend the door at every setting. Computer players follow the same rules.
 
 ### Attacks and capture
 

@@ -2,6 +2,8 @@ use super::*;
 use field::{path, road_path, Journey};
 use territory::distance;
 mod combat;
+mod defense;
+pub(crate) use defense::FieldDefense;
 mod free;
 mod impact;
 mod siege;
@@ -39,14 +41,14 @@ struct Reinforcement {
     destination: Node,
     trip: Journey,
 }
-impl Reinforcement {
-    fn motion(&self, world: &World) -> Motion {
-        let direction = self.trip.facing;
+impl Journey {
+    fn military_motion(&self, world: &World) -> Motion {
+        let direction = self.facing;
         let speed = (256 / u16::from(REINFORCEMENT_TICKS)) as u8;
         Motion {
-            from: world.neighbour(self.trip.at, direction.opposite()),
+            from: world.neighbour(self.at, direction.opposite()),
             direction,
-            remaining: self.trip.wait.saturating_mul(speed),
+            remaining: self.wait.saturating_mul(speed),
             speed,
         }
     }
@@ -58,22 +60,24 @@ pub(super) struct Military {
     pub fallen: [u32; 7],
     shots: Vec<(u64, Node, u8)>,
 }
-/// One alarm per incoming column. A declined sortie never suppresses
+/// One alarm for the lead attacker at each target. A decline never suppresses
 /// mandatory defense when the column reaches the door.
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub(crate) struct Alarms(BTreeMap<Node, Option<(u8, Journey)>>);
 impl Alarms {
     pub(super) fn valid(&self, w: &World, battles: &[Battle]) -> bool {
         self.0.iter().all(|(target, defense)| {
-            battles.iter().any(|b| {
-                b.defender == 0
-                    && b.target == *target
-                    && defense.as_ref().is_none_or(|(rank, trip)| {
+            battles
+                .iter()
+                .find(|b| b.target == *target)
+                .is_some_and(|b| {
+                    defense.as_ref().is_none_or(|(rank, trip)| {
                         *rank < 5
+                            && trip.wait < REINFORCEMENT_TICKS
                             && trip.valid(w)
                             && trip.route.back().copied().unwrap_or(trip.at) == b.position()
                     })
-            })
+                })
         })
     }
 }
@@ -82,6 +86,8 @@ impl Alarms {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Posts {
     inbound: Vec<Reinforcement>,
+    #[serde(skip)]
+    field: FieldDefense,
     pub(in crate::logistics) ranks: BTreeMap<Node, Vec<u8>>,
 }
 const REINFORCEMENT_TICKS: u8 = 16;
@@ -91,9 +97,12 @@ fn review_due(frame: u16) -> bool {
 }
 
 impl Posts {
+    fn arrivals_in_progress(&self) -> impl Iterator<Item = &Reinforcement> {
+        self.inbound.iter().chain(&self.field.returning)
+    }
+
     pub(in crate::logistics) fn travelling(&self, side: u8) -> impl Iterator<Item = u8> + '_ {
-        self.inbound
-            .iter()
+        self.arrivals_in_progress()
             .filter(move |r| r.side == side)
             .map(|r| r.rank)
     }
@@ -122,17 +131,18 @@ impl Posts {
         &'a self,
         world: &'a World,
     ) -> impl Iterator<Item = (Node, u8, Job, Motion)> + 'a {
-        self.inbound.iter().map(move |r| {
+        self.arrivals_in_progress().map(move |r| {
             (
                 r.trip.at,
                 r.side,
                 Job::RANKS[usize::from(r.rank)],
-                r.motion(world),
+                r.trip.military_motion(world),
             )
         })
     }
     fn march(&mut self, net: &mut Network, l: &mut Logistics) {
         let w = net.base.world;
+        self.march_defenders(net, l);
         self.inbound.retain_mut(|r| {
             if r.side != l.depot.owner {
                 return true;
@@ -200,9 +210,9 @@ impl Posts {
 
     fn committed(&self, side: u8, at: Node) -> usize {
         1 + self.ranks.get(&at).map_or(0, Vec::len)
+            + self.field.sources.values().filter(|&&n| n == at).count()
             + self
-                .inbound
-                .iter()
+                .arrivals_in_progress()
                 .filter(|r| r.side == side && r.destination == at)
                 .count()
     }
@@ -301,7 +311,12 @@ impl Posts {
         let player = army.depot.owner;
         let mut coming = BTreeMap::<Node, usize>::new();
         let mut departing = self.departing(roads.base.world, army);
-        for r in &self.inbound {
+        // Gold counts both the outgoing defender and their return as
+        // coming. Keep their place until a loss, detachment or arrival.
+        for &at in self.field.sources.values() {
+            *coming.entry(at).or_default() += 1;
+        }
+        for r in self.arrivals_in_progress() {
             if r.side == player {
                 *coming.entry(r.destination).or_default() += 1;
             }
@@ -325,11 +340,12 @@ impl Posts {
             let want = usize::from(army.occupation(f, band));
             let here = 1 + self.ranks.get(&at).map_or(0, Vec::len);
             let total = here + coming.get(&at).copied().unwrap_or_default();
-            if want < here {
-                let outside = combat.and_then(|c| c.gate_defender(at));
+            let outside = combat.and_then(|c| c.gate_defender(at));
+            let inside = here - usize::from(outside.is_some());
+            if want < inside {
                 // Gold counts inbound orders when computing the excess, but
                 // only releases present soldiers and always leaves one.
-                for _ in 0..(total - want).min(here - 1) {
+                for _ in 0..(total - want).min(inside.saturating_sub(1)) {
                     if !self.withdraw(roads, army, f, at, outside) {
                         break;
                     }
@@ -372,6 +388,7 @@ impl Posts {
         }
     }
     pub(crate) fn withdraw_post(&mut self, net: &Network, l: &mut Logistics, at: Node) {
+        self.field.detach(net, l, at);
         for rank in self.ranks.remove(&at).unwrap_or_default() {
             l.recover_field(net, at, Job::RANKS[rank as usize], Direction::SouthEast);
         }
@@ -526,20 +543,20 @@ impl Campaign {
     pub(crate) fn posts(&self) -> &Posts {
         &self.military.posts
     }
-    // A defender also waits between exchanges. That timer is not a step.
-    pub(crate) fn defenders(&self) -> impl Iterator<Item = (Node, u8, Direction)> + '_ {
-        self.alarms
-            .0
-            .values()
-            .flatten()
-            .map(|(r, t)| (t.at, *r, t.facing))
+    // One defender per target, even when a column has several attackers.
+    // The lead battle retains the owner after a nearby source changes hands.
+    pub(super) fn defenders(&self) -> impl Iterator<Item = (u8, u8, &Journey)> {
+        self.alarms.0.iter().filter_map(|(target, response)| {
+            let (rank, trip) = response.as_ref()?;
+            let lead = self.armies().iter().find(|b| b.target == *target)?;
+            Some((lead.defender, *rank, trip))
+        })
     }
     pub fn reinforcements(&self) -> impl Iterator<Item = (Node, u8, Direction)> + '_ {
         self.posts()
-            .inbound
-            .iter()
+            .arrivals_in_progress()
             .map(|r| (r.trip.at, r.rank, r.trip.facing))
-            .chain(self.defenders())
+            .chain(self.defenders().map(|(_, rank, t)| (t.at, rank, t.facing)))
     }
     pub fn ranks(&self, n: Node) -> &[u8] {
         self.military.posts.ranks.get(&n).map_or(&[], Vec::as_slice)
@@ -967,6 +984,7 @@ impl Campaign {
         home: &mut Logistics,
     ) -> Result<(), &'static str> {
         self.validate_encounters()?;
+        self.validate_defense(net.base.world, home)?;
         for (at, new) in self.domain.captured.clone() {
             let old = std::iter::once(&*home)
                 .chain(self.opponents())
@@ -1026,10 +1044,13 @@ impl Campaign {
             #[cfg(test)]
             evaluation::destroy_hq(b.attacker, owner, l.tick, b.target);
             if owner == 0 {
+                self.military.posts.field.detach(net, l, b.target);
                 l.destroy_headquarters(net);
             } else {
-                self.rivals[owner as usize - 1]
-                    .on_map(net, |view, army, _| army.destroy_headquarters(view));
+                self.rivals[owner as usize - 1].on_map(net, |view, army, _| {
+                    self.military.posts.field.detach(view, army, b.target);
+                    army.destroy_headquarters(view);
+                });
             }
             self.share_fire(net, l, b.target, owner);
             self.sync_occupancy(net, l);
@@ -1053,59 +1074,6 @@ impl Campaign {
         }
     }
 
-    fn respond(
-        &mut self,
-        net: &Network,
-        l: &mut Logistics,
-        b: &Battle,
-        rng: &mut GameplayRng,
-    ) -> Option<(u8, Journey)> {
-        let w = net.base.world;
-        // The target gets first refusal, followed by occupied nearby posts.
-        let mut sources: Vec<_> = self
-            .domain
-            .origins
-            .iter()
-            .filter_map(|(&n, &(side, _))| {
-                let d = distance(w, n, b.target);
-                (side == 0 && (d == 0 || (2..12).contains(&d))).then_some((d, n))
-            })
-            .collect();
-        sources.sort_unstable();
-        let pct = l.management().military(2);
-        for (_, n) in sources {
-            let at_hq = l.has_headquarters() && n == l.depot.position;
-            if !at_hq && self.reserves(n) == 0 {
-                continue;
-            }
-            if rng.draw() % 101 > u16::from(pct) || pct == 0 {
-                continue;
-            }
-            let gate = w.neighbour(n, Direction::SouthEast);
-            let Some(mut route) = path(net, gate, b.position(), 42, false) else {
-                continue;
-            };
-            let rank = if at_hq {
-                let Some(job) = l.pick_soldier(l.depot()) else {
-                    continue;
-                };
-                l.depot.stock.workers[job as usize] -= 1;
-                job as u8 - 22
-            } else {
-                let posts = &mut self.military.posts;
-                let outside = self.combat.gate_defender(n);
-                let rank = posts
-                    .select(l, n, l.management().prefer_strong(), outside)
-                    .expect("available defender");
-                posts.take(l, n, rank);
-                rank
-            };
-            route.push_front(gate);
-            return Some((rank, Journey::new(n, route)));
-        }
-        None
-    }
-
     pub(super) fn war(
         &mut self,
         net: &mut Network,
@@ -1120,13 +1088,9 @@ impl Campaign {
         }
         let posts = &mut self.military.posts;
         posts.march(net, l);
-        if !posts.inbound.is_empty() {
+        if posts.arrivals_in_progress().next().is_some() {
             for rival in &mut self.rivals {
-                if posts
-                    .inbound
-                    .iter()
-                    .any(|r| r.side == rival.economy.depot.owner)
-                {
+                if posts.travelling(rival.economy.depot.owner).next().is_some() {
                     rival.on_map(net, |view, economy, _| posts.march(view, economy));
                 }
             }
@@ -1161,12 +1125,6 @@ impl Campaign {
             }
         }
         self.engagements(net, l, rng);
-        self.alarms.0.retain(|n, _| {
-            self.military
-                .battles
-                .iter()
-                .any(|b| b.target == *n && b.defender == 0)
-        });
     }
 }
 #[cfg(test)]
@@ -1361,7 +1319,7 @@ fn field_defense_never_consumes_the_hq_reserve_or_skips_door_defense() {
             defense_hp: 0,
             next_attack: true,
         };
-        let mut rng = GameplayRng::new(0);
+        let mut rng = GameplayRng::new(1 << 16);
         for _ in 0..4 {
             assert!(l.manage(0, Manage::Military(2, false)))
         }
@@ -1377,14 +1335,14 @@ fn field_defense_never_consumes_the_hq_reserve_or_skips_door_defense() {
         assert!(c.alarms.valid(net.base.world, c.armies()));
         for _ in 0..3000 {
             c.war(net, l, 2, &mut rng);
-            if c.armies().is_empty() {
+            if c.armies().is_empty() && c.posts().field.returning.is_empty() {
                 break;
             }
         }
         assert!(c.armies().is_empty() && c.alarms.0.is_empty());
         assert_eq!(
             usize::from(l.management().reserve(0).0)
-                + l.workers().count()
+                + usize::from(l.depot.stock.workers[Job::Private as usize])
                 + c.casualties(0).unwrap() as usize,
             2
         );

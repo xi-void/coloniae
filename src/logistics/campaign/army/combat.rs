@@ -81,15 +81,17 @@ impl Combat {
             .map(|d| d.rank)
     }
 
-    fn prioritize_arrivals(&self, column: &mut [Battle], called: bool) {
+    fn prioritize_arrivals(&self, column: &mut [Battle], called: bool) -> bool {
         if called || self.duels.contains_key(&column[0].target) {
-            return;
+            return false;
         }
         // A shorter approach can beat an earlier dispatch to the gate.
         // Leave the relative order of all other marching soldiers intact.
-        if let Some(i) = column.iter().position(|b| b.march.route.is_empty()) {
-            column[..=i].rotate_right(1);
-        }
+        let Some(i @ 1..) = column.iter().position(|b| b.march.route.is_empty()) else {
+            return false;
+        };
+        column[..=i].rotate_right(1);
+        true
     }
 
     fn wait_for_step(
@@ -139,42 +141,44 @@ impl Campaign {
             return;
         }
         self.combat.blocked.retain(|&(_, target), _| target != at);
-        let mut duel = self.combat.duels.remove(&at);
         for b in std::mem::take(&mut self.military.battles) {
-            if b.target != at {
+            if b.target == at {
+                self.cancel_attack(net, home, &b);
+            } else {
                 self.military.battles.push(b);
-                continue;
             }
-            if let Some(d) = duel.take() {
-                if d.pose == Pose::Fall {
-                    home.leave_bones(net, b.position());
+        }
+    }
+
+    fn cancel_attack(&mut self, net: &mut Network, home: &mut Logistics, b: &Battle) {
+        self.military.posts.field.displaced.remove(&b.target);
+        if let Some(d) = self.combat.duels.remove(&b.target) {
+            if d.pose == Pose::Fall {
+                home.leave_bones(net, b.position());
+            }
+            if d.pose == Pose::Fall && b.next_attack {
+                self.finish_defender_loss(home, b, d);
+            } else {
+                if !d.field && !matches!(d.pose, Pose::Return | Pose::Enter) {
+                    // Demolition will dismiss this last worker. Start
+                    // their recovery at the gate where they are fighting.
+                    let army = if b.defender == 0 {
+                        &mut *home
+                    } else {
+                        &mut self.rivals[b.defender as usize - 1].economy
+                    };
+                    if let Some(id) = army.building_at(b.target).and_then(|p| p.assigned) {
+                        army.workers.get_mut(&id).unwrap().node = b.position();
+                    }
                 }
-                if d.pose == Pose::Fall && b.next_attack {
-                    self.finish_defender_loss(home, &b, d);
-                } else {
-                    if !d.field && !matches!(d.pose, Pose::Return | Pose::Enter) {
-                        // Demolition will dismiss this last worker. Start
-                        // their recovery at the gate where they are fighting.
-                        let army = if b.defender == 0 {
-                            &mut *home
-                        } else {
-                            &mut self.rivals[b.defender as usize - 1].economy
-                        };
-                        if let Some(id) = army.building_at(at).and_then(|p| p.assigned) {
-                            army.workers.get_mut(&id).unwrap().node = b.position();
-                        }
-                    }
-                    if matches!(d.pose, Pose::Fall | Pose::Return) {
-                        self.finish_loss(net, home, &b, d);
-                        continue;
-                    }
+                if matches!(d.pose, Pose::Fall | Pose::Return) {
+                    self.finish_loss(net, home, b);
+                    return;
                 }
             }
-            self.recall(net, home, &b);
         }
-        if let Some(Some((rank, trip))) = self.alarms.0.remove(&at) {
-            home.recover_field(net, trip.at, Job::RANKS[rank as usize], trip.facing);
-        }
+        self.return_interceptor(net, home, b);
+        self.recall(net, home, b);
     }
 
     pub(super) fn validate_encounters(&self) -> Result<(), &'static str> {
@@ -206,6 +210,7 @@ impl Campaign {
                 || (d.field
                     && (matches!(d.pose, Pose::Emerge | Pose::Enter | Pose::Return)
                         || !matches!(self.alarms.0.get(n),Some(Some((rank,trip))) if *rank==d.rank && trip.at==b.position())))
+                || (!d.field && matches!(self.alarms.0.get(n), Some(Some(_))))
                 || (d.pose != Pose::Enter && b.defense_hp == 0)
             {
                 return Err("invalid combat phase");
@@ -216,18 +221,16 @@ impl Campaign {
 
     pub(super) fn interception(
         &mut self,
-        net: &Network,
+        net: &mut Network,
         l: &mut Logistics,
         b: &mut Battle,
         rng: &mut GameplayRng,
     ) -> bool {
         let w = net.base.world;
-        if b.defender != 0
-            || distance(w, b.position(), w.neighbour(b.target, Direction::SouthEast)) >= 10
-        {
-            return false;
-        }
         if !self.alarms.0.contains_key(&b.target) {
+            if distance(w, b.position(), w.neighbour(b.target, Direction::SouthEast)) >= 10 {
+                return false;
+            }
             let response = self.respond(net, l, b, rng);
             self.alarms.0.insert(b.target, response);
         }
@@ -244,19 +247,16 @@ impl Campaign {
         true
     }
 
-    fn finish_loss(&mut self, net: &Network, l: &mut Logistics, b: &Battle, d: Duel) {
+    fn finish_loss(&mut self, net: &mut Network, l: &mut Logistics, b: &Battle) {
         self.military.fallen[b.attacker as usize] += 1;
         self.credit_win(l, b.defender);
-        if d.field {
-            if let Some(Some((rank, trip))) = self.alarms.0.remove(&b.target) {
-                l.recover_field(net, trip.at, Job::RANKS[rank as usize], trip.facing);
-            }
-        }
+        self.return_interceptor(net, l, b);
     }
 
     fn finish_defender_loss(&mut self, l: &mut Logistics, b: &Battle, d: Duel) {
         if d.field {
             self.military.fallen[b.defender as usize] += 1;
+            self.military.posts.field.sources.remove(&b.target);
             self.alarms.0.insert(b.target, None);
         } else {
             // A stronger reinforcement or a preference change during the
@@ -336,7 +336,7 @@ impl Campaign {
                     return false;
                 }
                 Pose::Return => {
-                    self.finish_loss(net, l, b, d);
+                    self.finish_loss(net, l, b);
                     return false;
                 }
                 Pose::Fall => {
@@ -345,7 +345,7 @@ impl Campaign {
                     l.leave_bones(net, b.position());
                     if !b.next_attack {
                         if d.field {
-                            self.finish_loss(net, l, b, d);
+                            self.finish_loss(net, l, b);
                             return false;
                         }
                         d.begin(Pose::Return);
@@ -402,29 +402,45 @@ impl Campaign {
         let previous = std::mem::take(&mut self.combat.blocked);
         let mut orders = std::mem::take(&mut self.military.battles);
         for column in orders.chunk_by_mut(|a, b| a.target == b.target) {
-            let called = self
-                .alarms
-                .0
-                .get(&column[0].target)
-                .is_some_and(Option::is_some);
-            self.combat.prioritize_arrivals(column, called);
+            let target = column[0].target;
+            let called = self.alarms.0.get(&target).is_some_and(Option::is_some);
+            if self.combat.prioritize_arrivals(column, called)
+                && self.alarms.0.remove(&target).is_some()
+            {
+                // The old lead is now second. Its alarm has already fired,
+                // but the soldier who reached the gate has a fresh decision.
+                self.military.posts.field.displaced.insert(target);
+            }
         }
         for mut b in orders {
             let first = engaged.insert(b.target);
             let ours = self.domain.captured.get(&b.target) == Some(&b.attacker);
             let owner = if ours { b.attacker } else { b.defender };
             if self.defeated & (1 << owner) != 0 || !self.has_target(l, owner, b.target) {
-                self.combat.duels.remove(&b.target);
-                self.recall(net, l, &b);
+                self.cancel_attack(net, l, &b);
                 continue;
             }
             if let Some(d) = first.then(|| self.combat.duels.remove(&b.target)).flatten() {
                 if self.exchange(net, l, &mut b, d, rng) {
                     self.military.battles.push(b);
+                } else {
+                    self.alarms.0.remove(&b.target);
+                    if self.military.posts.field.displaced.remove(&b.target)
+                        && self.has_target(l, b.defender, b.target)
+                    {
+                        self.alarms.0.insert(b.target, None);
+                    }
                 }
                 continue;
             }
-            if b.march.wait == 0 && first && !ours && self.interception(net, l, &mut b, rng) {
+            // Meet runs on the map, after leaving the attacker's house.
+            // Older saves can already have an alarm at that house.
+            if b.march.wait == 0
+                && first
+                && !ours
+                && (b.position() != b.origin || self.alarms.0.contains_key(&b.target))
+                && self.interception(net, l, &mut b, rng)
+            {
                 self.military.battles.push(b);
                 continue;
             }
@@ -502,7 +518,9 @@ impl Campaign {
                 );
             };
             let Some(d) = d else {
-                if at != b.origin || self.alarms.0.get(&b.target).is_some_and(Option::is_some) {
+                if at != b.origin
+                    || (first && self.alarms.0.get(&b.target).is_some_and(Option::is_some))
+                {
                     travel(at, b.attacker, b.rank, b.facing(), b.march.wait);
                 }
                 if let Some(Some((rank, t))) = first.then(|| self.alarms.0.get(&b.target)).flatten()
@@ -745,3 +763,6 @@ mod frames;
 
 #[cfg(test)]
 mod follow_up;
+
+#[cfg(test)]
+mod defense_tests;

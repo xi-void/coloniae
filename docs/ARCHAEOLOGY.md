@@ -2897,3 +2897,38 @@ On the supplied 120 × 100 map sprite, (+19, −26) relative to the
 southeast threshold places the cross on the stone wall beyond the
 last arch. Only the Academy raises the right half of the eight-pixel
 sign by one row. The placement and six coin slots are native choices.
+
+## M016.6 field defense · 30 December 2026
+
+**Verified original behavior.** In the reconstructed German game,
+`game/mapaimer.cpp:600–635` runs `SOLDIER::Meet` while walking.
+`game/army.cpp:611–630,849–894` raises the attacker's alarm below ten
+steps from the target flag. The target gets first refusal. The scan
+starts northwest of the **building** and walks rings 2 through 11 in
+direction order, testing the target owner's land. The attacker's
+alarm stays set even when no post responds. Each soldier has its own
+alarm, including a later attacker who arrives at the flag first.
+The same handlers apply to every player.
+
+`game/buildings.cpp:2902–2923` and `game/army.cpp:790–844` restrict
+sources to the HQ and occupied military posts. A post needs at least
+two present soldiers. The owner's second military row chooses the
+strongest rank from 50 upward, otherwise the weakest. Each eligible
+source tests the third row separately. `game/priowin.cpp:192–193,389–427`
+allows zero in steps of 25. `game/random.cpp:76–79` includes both
+endpoints, and `TakeSoldier` rejects a draw strictly above the setting.
+At minimum, only a residue of zero modulo 101 succeeds. At maximum all
+draws succeed. The four installed German 1.51 profiles at
+`0x1ce274 + 358 × profile + 188` start with the third row at 100.
+These are initial parameters. This check does not establish later
+dynamic AI settings.
+
+`game/army.cpp:937–998` bypasses the percentage at the door. Only
+this defense can use the weakest held HQ reserve after free stock runs
+out. `game/chaot.cpp:38–66` binds the defender to the sending player,
+house and attacker. Leaving a post increases its incoming count, which
+`game/garrison.cpp:342–371` includes when adjusting occupation.
+`game/army.cpp:704–748,915–932,1024–1067` credits the victor, releases a
+dead soldier's commitment and routes a survivor toward the home flag.
+`game/mapaimer.cpp:300–322` and `game/houseaimer.cpp:71–121` handle
+re-entry. See [native limits and checks](FIELD_DEFENSE.md).

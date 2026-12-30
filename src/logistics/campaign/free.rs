@@ -332,13 +332,16 @@ mod tests {
     const RING: &str = "DATA/MAPS4/KARTE01.WLD";
 
     fn before_academy(bytes: &[u8]) -> (u16, &[u8]) {
-        let outer = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
-        if outer == 18 {
-            let size = u32::from_le_bytes(bytes[19..23].try_into().unwrap()) as usize;
-            (u16::from(bytes[18]), &bytes[23 + size..])
-        } else {
-            (outer, &bytes[18..])
+        let mut outer = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+        let mut body = &bytes[18..];
+        for version in [19, 18] {
+            if outer == version {
+                let size = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
+                outer = u16::from(body[0]);
+                body = &body[5 + size..];
+            }
         }
+        (outer, body)
     }
 
     #[test]
@@ -495,12 +498,24 @@ mod tests {
             })
             .expect("no rival demolition losses in the first 100,000 ticks");
         println!("first rival loss at tick {first}");
+        // Field duels leave fading bones on the map. The v10 evacuation
+        // record now wraps the v9 combat ledger at this checkpoint.
+        assert!(run
+            .network()
+            .state
+            .objects
+            .values()
+            .copied()
+            .any(crate::world::bones));
         let bytes = Save::capture(&run, RING, Scenario::Settlement)
             .unwrap()
             .encode()
             .unwrap();
+        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 19);
         let (outer, body) = before_academy(&bytes);
-        assert_eq!((outer, body[0]), (17, 9));
+        assert_eq!((outer, body[0]), (17, 10));
+        let surveys = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
+        assert_eq!(body[5 + surveys], 9);
         let mut twin = Save::decode(&bytes).unwrap().resume(&run).unwrap();
         assert!(twin.checkpoint() == run.checkpoint());
         for _ in 0..4000 {

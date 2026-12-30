@@ -16,9 +16,7 @@ impl Posts {
             {
                 return true;
             }
-            let job = Job::RANKS[usize::from(r.rank)];
-            let worker = l.recover_field(net, r.trip.at, job, r.trip.facing);
-            worker.motion = Some(r.motion(net.base.world));
+            r.trip.recover_soldier(net, l, r.rank);
             false
         });
     }
@@ -320,8 +318,12 @@ mod tests {
             frontier(net, l, c);
             let army = &mut c.rivals[0].economy;
             assert!(army.manage(1, Manage::Military(1, false)));
+            // Decline interception so the weakest rank must defend the gate.
+            for _ in 0..4 {
+                assert!(army.manage(1, Manage::Military(2, false)));
+            }
             c.command(Order::Attack(OTHER), net, l).unwrap();
-            let mut rng = GameplayRng::new(153);
+            let mut rng = GameplayRng::new(1 << 16);
             for _ in 0..300 {
                 c.engagements(net, l, &mut rng);
                 if c.combat.defender_outside(OTHER) {

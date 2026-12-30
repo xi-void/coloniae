@@ -81,7 +81,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 through [v18](#military-academy-v18).
+Otherwise reject the older version. The reader accepts v1 through [v19](#field-defense-v19).
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -705,3 +705,34 @@ claimed. This applies to every seat after canonical decoding. No stock,
 shipment or timer changes during the repair. Validation still reconciles
 individual shipments and rejects totals above six. Older two-coin builds
 can reject new saves even at two coins because the demand index differs.
+
+## Field defense v19
+
+A field alarm still holds its v4 rank and remaining journey. That route
+forgets its origin as steps are consumed. Use v19 while an interceptor
+has a source, a survivor is walking back, a rival has an alarm or an
+overtaken attacker has already triggered an alarm.
+Older readers require every alarm to belong to player zero, including
+declines. A one-byte inner version (2–18) and a little-endian u32
+record length precede the extra records and the unchanged inner payload.
+The records are an ordered map from attacked building to dispatch
+building and a vector of homebound trips in return order. Each return
+has an owner, rank, destination and journey. An optional trailing set
+lists targets where the second attacker has already triggered an
+alarm. A soldier who overtakes that attacker at the gate gets a separate
+decision. Omit the set when empty. No copy of an active fighter or
+extra RNG state is stored.
+
+The first attacker at the target identifies the defending owner. Check
+the journey against that attacker, validate the source and reject
+unowned destinations, invalid ranks, waits or routes on resume. A
+return must enter through the southeast flag and fit the garrison
+alongside the resident, reinforcements and other commitments. A
+capture or demolition drops the old source link. A legacy interceptor
+without that link rejoins its own settlement through ordinary field
+recovery. Never infer its home from the closest post.
+
+Old readers cannot open v19. Once all returns and source links are gone
+and no rival or second attacker has a pending alarm record, use the
+earliest sufficient envelope again. Future combat draws can differ after
+the gameplay correction.

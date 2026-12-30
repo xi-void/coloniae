@@ -238,7 +238,9 @@ can claim little usable land relative to its supply and staffing costs.
 The controller still lacks new warehouse and maritime planning. Recruitment from initial
 stock and high building counts can mask the absence of sustainable
 industry. Free-game attack scoring sees hidden positions and reserves.
-Home and rival field defense differ. See the [baseline](M016_1_AI_BENCHMARKS.md)
+[Field defense](FIELD_DEFENSE.md) now applies to all sides. Its fixed
+meeting point and one active pair per target still limit pursuit.
+See the [baseline](M016_1_AI_BENCHMARKS.md)
 for stalled runs and expensive searches. These remain open for the
 [planned stages](MILESTONES.md#m016--ai-development-economic-planning-and-expansion).
 
