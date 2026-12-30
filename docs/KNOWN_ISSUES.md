@@ -233,11 +233,13 @@ but no matched seat finished with two. The larger classes improved
 graduate counts while spending more coins per graduate. Gold garrison
 occupation and promotion rules remain unchanged.
 
-In the [v3 Der Ring replay](FOREST_WILDLIFE.md#der-ring-and-the-military-academy)
-with seed 1234, all 23 coins produced by tick 250,000 went to other
-posts. Twelve privates waited in the Academy. A longer run still had
-no graduate by tick 550,000. Another seed exercised the funded class.
-Coin competition remains open.
+In the original [v3 Der Ring replay](FOREST_WILDLIFE.md#der-ring-and-the-military-academy)
+with seed 1234, six fortresses took all 23 coins by tick 250,000.
+The [coin allocation follow-up](M016_8_COINS.md) lets every type of
+computer post yield to a local class. This can delay promotions at the
+front. A coin already sent to a post stays on its route. A staffed
+mine can still lack meals, and two Academies can compete for the same
+output. Human players control each post independently.
 
 A reinforcement can remain at a post whose territorial origin has
 lapsed. Its physical roster is counted while it waits for a resident.

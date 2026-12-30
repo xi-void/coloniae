@@ -2910,9 +2910,10 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
             // Connect the same pair of flags used during the X11 playthrough.
             // With troops divided across three posts the last one receives
             // a private, so this also exercises real coin demand.
-            use coloniae::logistics::{Location, Material};
+            use coloniae::logistics::{Location, Manage, Material};
             let post = targets[2];
             let flag = run.logistics().unwrap().building_at(post).unwrap().flag;
+            assert!(!run.logistics().unwrap().management().coins(flag));
             let at = run.network().flag(flag).unwrap().position;
             for (i, cmd) in [
                 Command::BeginLand { player: 0, at },
@@ -2920,6 +2921,7 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
                     player: 0,
                     at: Node { x: 26, y: 40 },
                 },
+                Command::Manage(Manage::Coins(flag, true)),
             ]
             .into_iter()
             .enumerate()
@@ -2938,10 +2940,11 @@ fn simultaneous_frontier_attacks_restore_and_account_for_both_sides() {
             for tick in 1201..=15000 {
                 let events = run.step();
                 if tick == 1201 {
-                    assert_eq!(events.len(), 2);
-                    assert!(events
+                    assert_eq!(events.len(), 3);
+                    assert!(events[..2]
                         .iter()
                         .all(|e| matches!(e.outcome, Outcome::Build(Ok(_)))));
+                    assert_eq!(events[2].outcome, Outcome::Campaign(Ok(())));
                 }
                 let l = run.logistics().unwrap();
                 let c = run.campaign().unwrap();

@@ -107,9 +107,11 @@ to a busy district. They adjust tool production, send geologists to look
 for minerals and can open a replacement mine after a deposit runs out.
 When weapons are waiting and there is enough food, a mill can pause so
 grain reaches a brewery. A computer player can also rest a well-supplied
-mine to save food, open additional workshops, reduce an Academy class
-when coins run out and give experienced reinforcements priority at
-exposed fortresses. An isolated building may still need a new road or
+mine to save food, open additional workshops and give experienced
+reinforcements priority at exposed fortresses. When coins are scarce,
+computer players can stop deliveries to all four kinds of post to fund
+a local Academy. They can reduce the class if funding runs out.
+An isolated building may still need a new road or
 a replacement if its entrance changes hands.
 
 Rivals already launch attacks and capture buildings. They can still run out
@@ -501,10 +503,12 @@ Bring a helper, beer, a sword and a shield together in the **same**
 HQ, storehouse or harbor. Check the recruitment setting under **M →
 Militär** and the reserves on the third HQ page if soldiers seem scarce.
 Connect a barracks, guardhouse, watchtower or fortress by land. The
-first soldier to arrive claims territory. New posts start with coin
-deliveries off, leaving coins available for the [Military Academy](#military-academy).
-To train soldiers at a post, open it and click the crossed coin.
-Each post remembers its own setting across saves.
+first soldier to arrive claims territory. Newly built and captured posts
+start with coin deliveries off, leaving coins available for the
+[Military Academy](#military-academy). A captured post keeps any coins
+already inside and can spend them on training. To order more, open
+the post and click the crossed coin. Each post remembers its own
+setting across saves.
 
 Keep **Festung** and **Militär** open together to inspect the garrison.
 At minimum defensive strength the strongest soldiers leave first. For

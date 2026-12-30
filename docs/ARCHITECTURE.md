@@ -991,10 +991,11 @@ See [Roman III](M013_FREIGHT.md) and [save recovery](NATIVE_SAVES.md#management-
 
 ### Garrison management
 
-When a human garrison finishes construction, `build_step` records its
-flag in the existing `no_coins` set. Waiting until completion keeps
-construction deliveries open. Restores and captures follow their own
-paths. The Academy and computer posts retain their existing policy.
+`Works::register_garrison` registers the flag and blocks new coin orders
+when a post finishes construction or changes hands. This applies to every
+owner. Building supplies can flow until completion and captured stock
+stays inside. The Academy uses its own enrollment and production controls.
+Restoring an existing post preserves the saved switch.
 
 `Replay::step` samples the three occupation percentages once before
 the first relevant military command or reset. After the tick's ordered
@@ -1805,7 +1806,7 @@ posts and close enrollment without funding or a mint. Require a mature
 class with at least eleven inside, additional soldiers, a funded
 mining and minting chain and one full refill in free warehouse stock
 per existing school before expansion. Use local production and coin
-switches to limit surpluses and favor training over small posts. When
+switches to limit surpluses and favor Academy training. When
 a general is available to reinforce a computer garrison, prefer exposed
 vacancies. Respect the ordinary staffing target, rank preference,
 dispatch checks and road walk. When a contested post loses its resident
@@ -1962,7 +1963,16 @@ brewery and mint do the work. Training decisions inspect actual coins
 and mint inputs. A staffed local mint with staffed gold and coal mines
 can keep its class open between deliveries. Lowering a class target
 sends people home on foot.
-Conventional post training continues through ordinary coin orders.
+
+The [coin allocation follow-up](M016_8_COINS.md) uses the same district
+and review schedule. A working Academy with a positive target and either
+trainees or available lower ranks gets priority below four uncommitted
+warehouse coins. All four post types then receive the ordinary stop order
+if enabled. Otherwise the planner can enable a blocked post when the
+district has a free coin or evidence of mint supply. A temporary gap
+in supply does not by itself disable a post. The switches govern both
+direct output and warehouse requests. No special route or stock is
+reserved for a class.
 
 The [tournament observer](../src/logistics/campaign/evaluation/military.rs)
 adds a private military ledger. Warehouse measurements precede helper

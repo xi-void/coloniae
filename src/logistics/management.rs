@@ -141,9 +141,6 @@ impl Management {
     pub fn coins(&self, f: FlagId) -> bool {
         !self.no_coins.contains(&f)
     }
-    pub(super) fn new_player_garrison(&mut self, f: FlagId) {
-        self.no_coins.insert(f);
-    }
     pub(crate) fn ordering(&self, f: FlagId) -> bool {
         self.producing(f) && self.coins(f)
     }
@@ -186,6 +183,15 @@ fn step(i: usize) -> u8 {
         25
     } else {
         10
+    }
+}
+
+impl Works {
+    /// Completion and conquest start a new owner's orders. Construction
+    /// needs an open entrance, and a restored post already has a switch.
+    pub(super) fn register_garrison(&mut self, f: FlagId) {
+        self.garrisons.insert(f);
+        self.management.no_coins.insert(f);
     }
 }
 

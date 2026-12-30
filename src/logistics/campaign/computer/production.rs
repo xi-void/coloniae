@@ -795,6 +795,10 @@ impl Review {
                 && l.management().producing(f)
                 && (self.soldiers > 0 || !class.is_empty())
         });
+        // A mint can ship directly to a nearby post without ever adding
+        // to depot stock. Let every post yield scarce coins to a local
+        // class. The ordinary switch leaves dispatched loads intact.
+        let scarce = train && stock(Coin) < 4;
         // A nearby mill can win every grain even against a higher
         // distribution weight. When equipment is waiting and food is
         // plentiful, yield one delivery to an empty staffed brewery.
@@ -826,12 +830,12 @@ impl Review {
         {
             let f = b.flag;
             let on = l.management().producing(f);
-            // A two- or three-man post cannot use all four ranks. Give
-            // active classes first call while the treasury is low.
             if b.kind.garrison() > 0 {
-                let allow = !train || b.kind.garrison() >= 4 || stock(Coin) >= 4;
-                if l.management().coins(f) != allow {
-                    orders.push(Manage::Coins(f, allow));
+                let enabled = l.management().coins(f);
+                if scarce && enabled {
+                    orders.push(Manage::Coins(f, false));
+                } else if !scarce && !enabled && (stock(Coin) > 0 || self.mint_supply) {
+                    orders.push(Manage::Coins(f, true));
                 }
                 continue;
             }

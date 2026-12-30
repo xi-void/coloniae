@@ -29,6 +29,8 @@ and the choice of territorial posts. Its [follow-up](M016_7_RECOVERY.md)
 checks survival, district capacity and mining under expansion.
 [M016.8](M016_8_VERIFICATION.md) investigates supply interruptions,
 recruitment, Academy capacity and frontier staffing.
+The [coin allocation follow-up](M016_8_COINS.md) checks competition
+between Academies and all four garrison types in both builds.
 [Offensive planning, shipping and
 integration](#upcoming-vanilla-work) remain separate stages before [general extensions](#future-extension-work).
 
@@ -437,7 +439,8 @@ mining, recruitment, training and defense. [Field interception](FIELD_DEFENSE.md
 uses the same dispatch and return rules for every player. The construction
 planner reviews local supply and compares four types of territorial post.
 It can keep an opening for civilian construction, survey during construction
-and hold additional privates at headquarters.
+and hold additional privates at headquarters. All four kinds of post can
+yield scarce coins to an active [Academy](M016_8_COINS.md).
 See [what opponents can do](PLAYER_GUIDE.md#computer-opponents) and the
 [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
 Remaining work includes attack coordination and siege planning, maritime

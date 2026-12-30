@@ -548,8 +548,7 @@ fn der_ring(seed: u32, mut finished: impl FnMut(u64, &Replay) -> bool) {
 #[test]
 #[ignore = "requires German Gold game files"]
 fn academy_on_der_ring() {
-    // V3's seed 1234 sends its entire coin supply to other posts.
-    // Keep that run below and use a funded class for all three captures.
+    // Retain the original capture controls alongside the competition replay.
     let seed = if cfg!(feature = "forest-wildlife") {
         42
     } else {
@@ -592,37 +591,64 @@ fn academy_on_der_ring() {
     });
 }
 
-#[cfg(feature = "forest-wildlife")]
 #[test]
 #[ignore = "requires German Gold game files"]
 fn academy_on_der_ring_coin_competition() {
+    // The old wildlife replay gave all 23 coins to posts and left twelve
+    // privates waiting. Exercise the same start in both configurations.
     let mut log = DecisionLog::new(1);
+    let mut checked = [false; 2];
+    let mut school = None;
+    let coin = Material::Coin as usize;
     log.observing(|| {
         der_ring(1234, |t, run| {
-            if !matches!(t, 158_240 | 250_000) {
-                return false;
-            }
             let l = run.logistics().unwrap();
-            let b = l.building_at(Node { x: 19, y: 66 }).unwrap();
-            assert_eq!(b.kind, BuildingKind::Academy);
-            let saved = Save::decode(&native(run, RING)).unwrap();
-            assert!(saved.resume(run).unwrap().checkpoint() == run.checkpoint());
-            if t == 158_240 {
-                assert_eq!(b.stage, Stage::Construction);
-                assert!((40..75).contains(&b.progress()));
+            let Some(b) = l.buildings().find(|b| b.kind == BuildingKind::Academy) else {
+                return false;
+            };
+            assert_eq!(*school.get_or_insert(b.position), b.position);
+            let phases = [
+                b.stage == Stage::Construction && (40..75).contains(&b.progress()),
+                l.trainees(b.flag).0.iter().sum::<u8>() == ACADEMY_CAPACITY,
+            ];
+            for (done, reached) in checked.iter_mut().zip(phases) {
+                if reached && !*done {
+                    let saved = Save::decode(&native(run, RING)).unwrap();
+                    assert!(saved.resume(run).unwrap().checkpoint() == run.checkpoint());
+                    *done = true;
+                }
+            }
+            if t != 250_000 {
                 return false;
             }
-            let coin = Material::Coin as usize;
             let p = l.production_stats();
-            assert_eq!(l.trainees(b.flag).0, [ACADEMY_CAPACITY, 0, 0, 0]);
-            assert_eq!((b.stock[coin], b.inbound[coin]), (0, 0));
-            assert_eq!((p.produced[coin], p.used[coin], p.promotions), (23, 23, 23));
+            assert_eq!(
+                p.produced[coin],
+                p.used[coin] + u64::from(run.overview().wares[coin]) + l.demolition_losses()[coin]
+            );
+            eprintln!(
+                "Der Ring minted {}, spent {}",
+                p.produced[coin], p.used[coin]
+            );
             true
         });
     });
-    let events = &log.0[0].events;
-    let mut receipts = events.iter().filter(|e| e.contains(",coin_received,"));
-    assert_eq!(receipts.clone().count(), 23);
-    assert!(receipts.all(|e| !e.contains(",coin_received,19,66,")));
-    assert!(!events.iter().any(|e| e.contains(",academy_pass,")));
+    assert_eq!(checked, [true; 2]);
+    let at = school.unwrap();
+    let receipt = format!(",coin_received,{},{},", at.x, at.y);
+    let pass = format!(",academy_pass,{},{},", at.x, at.y);
+    let (mut delivered, mut spent, mut graduates) = (0, 0, 0);
+    for event in &log.0[0].events {
+        if event.contains(&receipt) {
+            delivered += 1;
+        } else if let Some((_, ranks)) = event.split_once(&pass) {
+            spent += 1;
+            assert!(spent <= delivered, "{event}");
+            if ranks.parse::<u8>().unwrap() & 8 != 0 {
+                graduates += 1;
+            }
+        }
+    }
+    eprintln!("Academy received {delivered}, spent {spent}, graduated {graduates}");
+    assert!(graduates > 0);
 }

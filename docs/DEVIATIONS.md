@@ -119,6 +119,18 @@ If a non-Roman construction icon is missing, the gallery fits the
 national map building inside the button. A matched DOS comparison
 of these sites and windows remains open.
 
+## M016.8 follow-up · Academy funding
+
+The [coin allocation review](M016_8_COINS.md) extends the blocked default
+to newly completed computer posts and to captured posts for every new
+owner. Gold normally enables new posts. Captured stock survives, and
+restoring a saved switch leaves it as set. A computer may opt in using
+the normal control. Its existing low-stock rule now includes watchtowers
+and fortresses. This can delay local promotions and change later decisions.
+The [Gold handlers](ARCHAEOLOGY.md#foresters-and-new-garrisons) still
+inform ordering and delivery. The Academy and its funding policy are
+native additions.
+
 ## M013 · Scrolling and capture latency
 
 * **Engineering deviation.** Share projected terrain corners and restrict

@@ -603,6 +603,19 @@ that flag in `game/bldwin.cpp:597–604`. It gates orders in
 allow three planting positions beside the worker's own hut and start
 new human posts with coin delivery disabled.
 
+**Verified original behavior.** In `game/buildings.cpp:2596–2675`,
+capture replaces the entrance, transfers existing stock and clears
+orders for the old owner. The delivery switch excludes a stopped
+post from both `BUILDING::Prio` (1386–1421) and the request pass in
+`game/orders.cpp:603–651`. The cancellation at
+`game/buildings.cpp:3030–3050` is limited to pending coin requests.
+Delivery at 715–761 accepts an arriving load.
+
+**Intentional gameplay deviation.** The [coin allocation follow-up](M016_8_COINS.md)
+starts each new owner's post with the switch off. The computer uses the
+same switch to fund its training classes. Gold has no Academy. No DOS
+comparison can establish a priority between those two consumers.
+
 ### Stock, sites, production and text
 
 - **High confidence, layout.** `BLDWIN::Setup` and drawing in

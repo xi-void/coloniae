@@ -849,12 +849,7 @@ impl Logistics {
             self.works.vacant.insert(f);
         }
         if b.kind.garrison() > 0 {
-            self.works.garrisons.insert(f);
-            // Opt in to local training once the post is complete. Restores
-            // retain the saved switch, and rivals manage their own budgets.
-            if self.depot.owner == 0 {
-                self.works.management.new_player_garrison(f);
-            }
+            self.works.register_garrison(f);
         }
         self.works.index(f);
         true

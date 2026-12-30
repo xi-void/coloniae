@@ -333,6 +333,67 @@ fn grain_yields_to_waiting_weapons_only_with_food_and_a_working_brewery() {
 }
 
 #[test]
+fn academy_and_all_four_rival_posts_compete_for_the_same_coin() {
+    for kind in [Barracks, Guardhouse, Watchtower, Fortress] {
+        let (_, rules, mut spec) = district(1, false);
+        let mut world = World::new(72, 48).unwrap();
+        let school = Node { x: 26, y: 24 };
+        let a = &mut spec.actors[1];
+        a.sites = vec![(POST, kind), (school, Academy)];
+        a.stock.wares = [0; 31];
+        a.stock.workers[Job::Private as usize] = 12;
+        spec.enabled |= 1 << kind as u8;
+        let (mut n, _, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();
+        assert_eq!(c.initial_failures, 0);
+        c.rivals[0].on_map(&mut n, |net, cpu, planner| {
+            assert!(review_transport(net, cpu));
+            assert!(review_transport(net, cpu));
+            let post = cpu.building_at(POST).unwrap().flag;
+            let class = cpu.building_at(school).unwrap().flag;
+            // Finish two paid sites and isolate delivery decisions from
+            // personnel dispatch. The installed replay exercises both.
+            for f in [post, class] {
+                let b = cpu.works.buildings.get_mut(&f).unwrap();
+                for m in [Board, Stone] {
+                    b.built[m as usize] = b.cost(m);
+                }
+                assert!(cpu.build_step(f));
+                cpu.works.buildings.get_mut(&f).unwrap().manned = true;
+                cpu.works.index(f);
+            }
+            assert!(!cpu.management().coins(post));
+            assert!(cpu.management().ordering(class));
+            let review =
+                |cpu: &mut Logistics, net: &mut Network, planner: &mut computer::Planner| {
+                    cpu.tick += 240;
+                    planner.think(net, cpu, &Posts::default(), 0);
+                };
+            review(cpu, net, planner);
+            assert!(!cpu.management().coins(post));
+            // Reopen local training with ample stock, as in an existing
+            // save, then leave just one coin in the shared warehouse.
+            cpu.depot.stock.wares[Coin as usize] = 4;
+            review(cpu, net, planner);
+            assert!(cpu.management().coins(post));
+            cpu.depot.stock.wares[Coin as usize] = 1;
+            review(cpu, net, planner);
+            assert!(!cpu.management().coins(post), "{kind:?}");
+            assert_eq!(cpu.destination(net, post, Coin), Some(class));
+            cpu.request_nonindustrial(net);
+            assert_eq!(cpu.building(class).unwrap().inbound[Coin as usize], 1);
+            assert_eq!(cpu.building(post).unwrap().inbound[Coin as usize], 0);
+            assert_eq!(cpu.available(Coin), 0);
+            assert!(cpu.manage(1, Manage::Production(class, false)));
+            review(cpu, net, planner);
+            assert_eq!(cpu.available(Coin), 1);
+            assert!(cpu.management().coins(post));
+            cpu.request_nonindustrial(net);
+            assert_eq!(cpu.building(post).unwrap().inbound[Coin as usize], 1);
+        });
+    }
+}
+
+#[test]
 fn academy_bridges_mint_delivery_gaps_but_releases_an_unfunded_class() {
     let (mut w, rules, mut spec) = district(1, false);
     let school = Node { x: 34, y: 24 };

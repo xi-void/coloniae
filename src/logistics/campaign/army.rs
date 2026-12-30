@@ -968,7 +968,7 @@ impl Campaign {
             b.fully_trained = false;
             l.works.at.insert(at, f);
             l.works.buildings.insert(f, b);
-            l.works.garrisons.insert(f);
+            l.works.register_garrison(f);
             l.works.index(f);
         };
         if new == 0 {
@@ -1607,7 +1607,7 @@ fn three_sides_share_a_single_footprint_across_recapture_and_fire() {
                     assert!(view.flag(b.flag).unwrap().exits.iter().all(Option::is_none));
                     assert_eq!(b.stock[Material::Coin as usize], 2);
                     assert_eq!(b.inbound, [0; 31]);
-                    assert!(army.management().coins(b.flag));
+                    assert!(!army.management().coins(b.flag));
                     let entrance = b.flag;
                     army.edit(view, p, Edit::Begin(entrance, Kind::Land))
                         .unwrap();
@@ -1664,7 +1664,7 @@ fn reconnected_post_buys_coins_and_reinforces_from_the_new_owner() {
         l.depot.stock.workers[Job::Private as usize] = 3;
         let coin = Material::Coin as usize;
         l.depot.stock.wares[coin] = 4;
-        assert!(l.manage(0, Manage::Coins(id, false)));
+        assert!(!l.management().coins(id));
         l.edit(net, 0, Edit::Begin(l.depot.flag, Kind::Land))
             .unwrap();
         for _ in 0..6 {

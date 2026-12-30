@@ -322,6 +322,9 @@ keeps the v2 victory tick and final 33-step restore.
 
 #### Der Ring and the Military Academy
 
+The results below describe the v3 playtest before the
+[Academy coin allocation follow-up](M016_8_COINS.md).
+
 The normal-stock, single-seat Free Play replay also changed. On seed
 1234 the default build reached partial construction at tick 77,680,
 a full class with a coin at 85,920 and a returning general at 114,000.
