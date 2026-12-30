@@ -529,6 +529,13 @@ impl Campaign {
                 r.topology.borders.clone_from(&net.state.borders);
                 r.topology.claims.clone_from(&net.state.claims);
             }
+            if !self.open_world() {
+                for (&at, &(side, _)) in &origins {
+                    if !self.domain.origins.contains_key(&at) {
+                        self.scout_frontier(net, home, at, side);
+                    }
+                }
+            }
             self.domain.origins = origins;
             self.lost_buildings(net, home, exposed);
             for (p, cells) in lost {

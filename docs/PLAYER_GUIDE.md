@@ -114,11 +114,15 @@ a local Academy. They can reduce the class if funding runs out.
 An isolated building may still need a new road or
 a replacement if its entrance changes hands.
 
-Rivals already launch attacks and capture buildings. They can still run out
-of food, lose access to supplies or miss deposits. In Free Play they can
-consider hidden positions and reserves when choosing attacks.
-[Coordinated attacks, siege planning and island economies](MILESTONES.md#ai-stages-and-review-gates)
-are planned AI improvements. See the [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
+With exploration enabled, rivals can send a scout from a new frontier
+flag. In a campaign they scout when they see your land nearby.
+They judge enemy posts by the pennants and buildings they can see.
+Several garrisons can contribute to one attack. A post under attack
+keeps its soldiers. Troops waiting in a warehouse must reach a post
+before they can join a sortie. Rivals can still run out of food, lose
+access to supplies or miss deposits.
+[Reinforcement waves, siege planning and island economies](MILESTONES.md#ai-stages-and-review-gates)
+remain planned AI improvements. See the [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
 
 ## Campaign play
 
@@ -242,11 +246,12 @@ Each save clears old reminders from **Post**. Cancelling leaves the reminder in 
 
 ### Files and recovery
 
-This build reads native saves from **v1 through v19**. Games with
+This build reads native saves from **v1 through v20**. Games with
 [computer surveys](NATIVE_SAVES.md#surveys-v17) can use v17.
 [Academies and computer management orders](NATIVE_SAVES.md#military-academy-v18)
 can require v18. An [alarm or returning defender](NATIVE_SAVES.md#field-defense-v19)
-can require v19. Keep a separate backup before upgrading. Older builds
+can require v19. Ending a [campaign protection](NATIVE_SAVES.md#campaign-diplomacy-v20)
+by sending soldiers requires v20. Keep a backup before upgrading. Older builds
 cannot open newer formats, and computer players can make different
 decisions after an upgrade.
 
@@ -588,7 +593,14 @@ defend the door at every setting. Computer players follow the same rules.
 
 In Free Play with teams by nation, a successful order to attack an ally
 breaks your alliance. Computers never leave their teams or order soldiers
-to attack allies. Campaign protections still apply.
+to attack allies.
+
+In the Roman campaign, a rival can promise to leave you alone even
+when you are free to attack it. **Sending soldiers ends that protection**
+as soon as they leave. The rival's direct allies can also turn on you.
+For example, attacking either rival in Roman IV frees both to retaliate.
+They remain allied with each other. Opening the attack window or having
+an order refused changes nothing.
 
 **[Catapults](M015_CATAPULTS.md) can hit allies.** Connect a **Katapult**
 to the road network for a helper and up to four ammunition stones.

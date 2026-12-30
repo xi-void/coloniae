@@ -114,7 +114,7 @@ fn scenario(root: &Path, case: &str) -> (World, WorldRules, Mission) {
     assert!((1..=7).contains(&cast.len()) && teams.len() == cast.len() && teams.is_ascii());
     let mut config = FreeConfig::default();
     config.active = (1 << cast.len()) - 1;
-    config.explore = false;
+    config.explore = setting("S2_AI_EXPLORE", "0") == "1";
     config.stock = stock;
     for (slot, ch) in cast.chars().enumerate() {
         config.leaders[slot] = ch.to_digit(12).expect("cast must be 0..9,a,b") as u8;
@@ -163,7 +163,11 @@ fn step(run: &mut Replay, pilot: &mut Option<computer::Planner>) {
                     // foundation before a checkpoint, as for any other seat.
                     c.sync_occupancy(net, l);
                 }
-                c.free_attacks(net, l, 0, rng);
+                // In campaign probes the home economy develops normally,
+                // but never initiates a sortie or changes a promise.
+                if c.is_free() {
+                    c.plan_attack(net, l, 0, rng);
+                }
             }
         });
     }
@@ -194,7 +198,8 @@ fn run_case(dir: &Path, root: &Path, case: &str, seed: u32, report: &mut Report)
     let (mut world, rules, mut spec) = scenario(root, case);
     let name = spec.path();
     let nations = spec.benchmark_leaders(root).unwrap();
-    let mut pilot = spec.free.map(|_| computer::Planner::default());
+    let develop_home = spec.free.is_some() || setting("S2_AI_SETTLE_HOME", "0") == "1";
+    let mut pilot = develop_home.then(computer::Planner::default);
     let key = format!("{case},{seed}");
     let setup = format!("{key},{name},{:08x}", spec.fingerprint);
     let mut run = Replay::mission(

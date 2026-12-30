@@ -7,6 +7,7 @@ use siting::Survey;
 mod mining;
 pub(crate) use mining::Prospect;
 mod production;
+mod recon;
 mod siting;
 mod transport;
 

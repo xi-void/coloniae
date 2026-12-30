@@ -200,12 +200,91 @@ impl Campaign {
             .and_then(|f| f.roster().nth(owner as usize))
             .map_or(owner, |(slot, _)| slot)
     }
-    pub(crate) fn allied(&self, player: u8, other: u8) -> bool {
-        self.spec.actors.get(player as usize).is_some_and(|p| {
-            other < 7
-                && self.free.map_or(p.allies, |f| f.allies(player, p.allies)) & (1 << other) != 0
-        })
+    pub(super) fn alliance_row(&self, player: u8) -> u8 {
+        let Some(actor) = self.spec.actors.get(usize::from(player)) else {
+            return 0;
+        };
+        if let Some(f) = self.free {
+            f.allies(player, actor.allies)
+        } else if player == 0 {
+            actor.allies & !self.broken_links
+        } else if self.broken_links & (1 << player) != 0 {
+            actor.allies & !1
+        } else {
+            actor.allies
+        }
     }
+
+    pub(crate) fn allied(&self, player: u8, other: u8) -> bool {
+        other < 7 && self.alliance_row(player) & (1 << other) != 0
+    }
+
+    // Gold Unally(0, victim) follows one outgoing row, never its
+    // transitive closure. Only links incident to the human can change.
+    fn severable(&self, victim: u8) -> u8 {
+        let actors = &self.spec.actors;
+        let peers = actors[usize::from(victim)].allies | (1 << victim);
+        let mut linked = actors[0].allies;
+        for (i, actor) in actors.iter().enumerate().skip(1) {
+            if actor.allies & 1 != 0 {
+                linked |= 1 << i;
+            }
+        }
+        peers & linked & !1
+    }
+
+    pub(super) fn human_hostilities(&mut self, victim: u8) {
+        if self.is_free() {
+            if self.allied(0, victim) {
+                self.break_treaty();
+            }
+        } else {
+            self.broken_links |= self.severable(victim);
+        }
+    }
+
+    pub(super) fn restore_diplomacy(&mut self) -> Result<(), &'static str> {
+        if self.is_free() {
+            return if self.broken_links == 0 {
+                Ok(())
+            } else {
+                Err("campaign treaties in Free Play")
+            };
+        }
+        // Older files have no record of completed sorties. A live human
+        // column is unambiguous evidence of a successful dispatch.
+        let mut live = 0;
+        for b in self.armies().iter().filter(|b| b.attacker == 0) {
+            if b.defender == 0 || usize::from(b.defender) >= self.spec.players() {
+                return Err("invalid human target");
+            }
+            live |= self.severable(b.defender);
+        }
+        if self.broken_links == 0 {
+            self.broken_links = live;
+        }
+        // A stored mask must be a union of complete legal one-hop breaks.
+        // A protected target must first be released by a different attack.
+        let mut possible = 0;
+        loop {
+            let before = possible;
+            for p in 1..self.spec.players() as u8 {
+                let links = self.severable(p);
+                let protected = self.spec.actors[0].allies & !possible;
+                if links & !self.broken_links == 0 && protected & (1 << p) == 0 {
+                    possible |= links;
+                }
+            }
+            if possible == before {
+                break;
+            }
+        }
+        if self.broken_links != possible || live & !possible != 0 {
+            return Err("invalid campaign treaty changes");
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_free(&self, base: &Self) -> Result<(), &'static str> {
         if self.free.map(FreeConfig::initial) != base.free.map(FreeConfig::initial) {
             return Err("free game settings differ");

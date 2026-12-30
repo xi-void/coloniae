@@ -109,6 +109,9 @@ pub struct Campaign {
     spec: Arc<Mission>,
     #[serde(skip)]
     pub(crate) free: Option<FreeConfig>,
+    // Only the human's treaty links can change. Optional native v20 record.
+    #[serde(skip)]
+    pub(crate) broken_links: u8,
     chapter: u8,
     world_mode: bool,
     fingerprint: u32,
@@ -294,7 +297,9 @@ impl Campaign {
             }
             let (mut net, mut l) =
                 Logistics::at_headquarters(world, rules, p.hq.unwrap(), i as u8, lands[i], start);
-            if let Some(policy) = &p.computer {
+            // The campaign cast supplies attack pacing only. Keep the
+            // scripted economy and existing occupation settings intact.
+            if let Some(policy) = p.computer.as_ref().filter(|_| spec.free.is_some()) {
                 policy.apply(&mut l);
             }
             for &(n, k) in &p.sites {
@@ -310,6 +315,7 @@ impl Campaign {
             }
             l.disabled = !spec.enabled;
             l.contest = true;
+            l.computer_scouts = i != 0 || p.computer.is_some();
             teams.push((net, l));
         }
         let (mut net, mut l) = teams.remove(0);
@@ -327,6 +333,7 @@ impl Campaign {
             .collect();
         let mut session = Self {
             free: spec.free,
+            broken_links: 0,
             chapter: spec.chapter,
             world_mode: spec.is_world(),
             fingerprint: spec.fingerprint,
@@ -384,6 +391,7 @@ impl Campaign {
         }
         self.validate_free(base)?;
         self.spec = base.spec.clone();
+        self.restore_diplomacy()?;
         let w = net.base.world;
         if self.active.len() != 40
             || self
@@ -435,7 +443,11 @@ impl Campaign {
             side.economy.rebind(&fresh.economy, w, legacy_animals)?;
             // The management extension holds human choices only. Opponent
             // military settings are fixed by their fingerprinted profile.
-            if let Some(policy) = &self.spec.actors[owner as usize].computer {
+            if let Some(policy) = self.spec.actors[owner as usize]
+                .computer
+                .as_ref()
+                .filter(|_| self.free.is_some())
+            {
                 side.economy.works.management.computer_mood(policy.mood);
             }
             side.economy.disabled = !self.spec.enabled;
@@ -503,6 +515,7 @@ impl Campaign {
         self.check_survivors(l);
         self.sync_occupancy(net, l);
         for i in 0..self.rivals.len() {
+            let allies = self.alliance_row((i + 1) as u8);
             let r = &mut self.rivals[i];
             let rev = r.topology.generation();
             let deaths = r.on_map(net, |view, economy, mind| {
@@ -528,8 +541,6 @@ impl Campaign {
                     && self.defeated & (1 << player) == 0
                     && tick % 40 == u64::from(slot)
                 {
-                    let allies = self.spec.actors[player as usize].allies;
-                    let allies = self.free.map_or(allies, |f| f.allies(player, allies));
                     mind.think(view, economy, &self.military.posts, allies);
                 }
                 deaths

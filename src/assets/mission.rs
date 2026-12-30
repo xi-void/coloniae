@@ -117,6 +117,11 @@ impl Mission {
         }
         let bytes = read(&root.join(format!("DATA/MISSIONS/MIS_{:04}.RTX", chapter - 1)))?;
         let mut m = Self::parse(chapter, &bytes)?;
+        let exe = super::records(root)?;
+        for actor in m.actors.iter_mut().skip(1) {
+            let (_, index, _) = super::free::cast_record(&exe, actor.cast)?;
+            actor.computer = Some(super::free::policy(&exe, index)?);
+        }
         let text = read(&root.join(format!(
             "DATA/TXT/MISS_{chapter:03}.{}",
             super::Edition::detect(root)?.extension()
@@ -196,10 +201,15 @@ impl Mission {
         // StartWorld reads the seven MAPHEADER.nations bytes as leader
         // IDs. Resolve their national art through the installed cast table.
         for (p, &cast) in data[85..92].iter().take(usize::from(data[35])).enumerate() {
-            super::free::cast_record(&exe, cast)?;
+            let (_, index, _) = super::free::cast_record(&exe, cast)?;
             m.actors.push(Start {
                 hq: Some(Self::map_start(&data, p)?.ok_or_else(|| invalid("missing world HQ"))?),
                 cast,
+                computer: if p == 0 {
+                    None
+                } else {
+                    Some(super::free::policy(&exe, index)?)
+                },
                 // MENU::StartWorld allies all active computers. Keep the
                 // native convention of excluding self from outgoing links.
                 allies: if p == 0 {

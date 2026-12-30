@@ -601,8 +601,9 @@ They hide no class of object and carry no authoritative state.
 **Intentional engineering deviation.** Gold's conventional dispatch can
 invoke a broad `Unally` even after a candidate filter. See the [source
 trace](M016_1_GOLD_AI.md#alliance-boundary-for-all-m016-work). The native
-engine permits secession only after validating an explicit human order
-in a free game with nation teams. All remaining computer pairs keep
+engine at M016.1 permitted secession only after validating an explicit
+human order in a free game with nation teams. [M016.8a](M016_8A_VERIFICATION.md)
+also handles human attacks on one-way campaign partners. All remaining computer pairs keep
 their links. An AI in any slot must refuse an allied conventional target.
 Neither AI pressure nor M015 friendly fire, demolition or territorial
 loss changes diplomacy. The [regressions](M016_1_VERIFICATION.md) cover
@@ -972,3 +973,27 @@ capacity, training costs, conventional promotions and combat remain
 as in M016.7. The [verification report](M016_8_VERIFICATION.md) separates
 the two original failures and measures the policy against the same
 starts.
+
+## M016.8a · Knowledge, commitment and campaign hostilities
+
+**Intentional engineering deviation.** Gold's attack master reads
+foreign counts and targets without requiring discovery. The native
+planner uses explored nodes and capped pennants. It counts only the
+victim's exposed land, buildings, flags and roads, guards the sources
+and bounds field searches. Free Play commits the feasible column
+up to the leader limit. Campaigns retain the cast intervals, chances,
+troop variation and the existing home-only opponent set. Automatic
+scouting through the ordinary flag service is a native planning choice.
+A missed approach, an underestimate or a slower attack is possible.
+No combatant, information reveal, rate or supply is granted to the AI.
+
+**Original behavior restored, with authority checks.** A legal human
+attack removes the direct campaign protections described in
+[the Gold trace](ARCHAEOLOGY.md#m0168a--attack-orders-and-directed-promises).
+Gold calls its treaty routine even before finding the first attacker.
+Here the target, authority, frontier, routes and requested count have
+to pass first. A computer cannot initiate a break. A human cannot
+break a fixed team by exploiting slot ownership or a stale selection.
+Bombardment, a kill and a territorial change have no treaty side effect.
+[Tests and measurements](M016_8A_VERIFICATION.md) separate protected
+campaigns from competitive games.

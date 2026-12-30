@@ -57,6 +57,7 @@ impl Logistics {
             return Err("invalid HQ or distribution state");
         }
         self.speeds = source.speeds;
+        self.computer_scouts = source.computer_scouts;
         self.computer_barriers = source.computer_barriers.clone();
         self.works.scripts = source.works.scripts.clone();
         self.restore_classes()?;

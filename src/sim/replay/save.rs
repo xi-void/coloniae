@@ -30,6 +30,7 @@ const SIEGE: u16 = 16;
 const SURVEYS: u16 = 17;
 const ACADEMY: u16 = 18;
 const FIELD_DEFENSE: u16 = 19;
+const DIPLOMACY: u16 = 20;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -633,6 +634,15 @@ impl Save {
         } else {
             (version, payload)
         };
+        let (version, payload) =
+            if let Some(c) = self.campaign.as_ref().filter(|c| c.broken_links != 0) {
+                let mut extended = Vec::with_capacity(payload.len() + 2);
+                extended.extend([version as u8, c.broken_links]);
+                extended.extend(payload);
+                (DIPLOMACY, extended)
+            } else {
+                (version, payload)
+            };
         if payload.len() > LIMIT {
             return Err(invalid("save exceeds size limit"));
         }
@@ -671,9 +681,10 @@ impl Save {
                 | SURVEYS
                 | ACADEMY
                 | FIELD_DEFENSE
+                | DIPLOMACY
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 19"
+                "unsupported native save version {version}, expected 1 through 20"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -684,6 +695,20 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
+        let (version, payload, broken) = if version == DIPLOMACY {
+            let [inner, links, rest @ ..] = payload else {
+                return Err(invalid("missing treaty record"));
+            };
+            if !(CAMPAIGN..=FIELD_DEFENSE).contains(&u16::from(*inner))
+                || *links == 0
+                || links & 0x81 != 0
+            {
+                return Err(invalid("invalid treaty record"));
+            }
+            (u16::from(*inner), rest, *links)
+        } else {
+            (version, payload, 0)
+        };
         let (version, payload, defense) = if version == FIELD_DEFENSE {
             let [inner, a, b, c, d, rest @ ..] = payload else {
                 return Err(invalid("missing defense inner version"));
@@ -1049,6 +1074,14 @@ impl Save {
                 .as_mut()
                 .ok_or_else(|| invalid("field defense without campaign"))?
                 .restore_field_defense(field);
+        }
+        if broken != 0 {
+            let session = snapshot
+                .campaign
+                .as_mut()
+                .filter(|c| !c.is_free())
+                .ok_or_else(|| invalid("treaty record outside campaign"))?;
+            session.broken_links = broken;
         }
         if snapshot.encode_version(extended)? != bytes {
             return Err(invalid("noncanonical save records"));

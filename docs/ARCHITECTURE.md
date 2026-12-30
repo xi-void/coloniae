@@ -675,10 +675,10 @@ resource ownership, capture and combat orders.
 scripted actions, event timing, permissions, directed alliances and site
 restrictions. The independent native AI chooses how to use the legal
 opportunities. It may improve production, logistics, infrastructure,
-military preparation and expansion. A harder campaign is an accepted
-consequence. Never add delays, inefficient decisions, free resources
-or compensating handicaps to reproduce Gold's performance. Preserve
-scripted pacing without requiring the same decisions, borders or battles.
+military preparation and expansion. Tune competitive play in Free Play.
+Retain the campaign's uneven starts, directed protections, progression
+and leader pacing. Never add artificial delays, free resources or
+compensating handicaps to reproduce a particular outcome.
 
 Enforce each restriction at the shared simulation operation that commits
 the action. Previews and speculative searches use the same test. A new
@@ -1981,3 +1981,40 @@ Road access uses a cloned topology outside decision timing. The ledger
 travels in the test harness checkpoint only. No native save version,
 simulation timer, random stream or player command changed. See the
 [measured results and limits](M016_8_VERIFICATION.md).
+
+## M016.8a · Reconnaissance, first columns and diplomacy
+
+The [offensive planner](../src/logistics/campaign/army/offense.rs)
+runs in the existing color-slot pass. Campaign starts load the cast's
+attack parameters separately from applying Free Play economy settings.
+Roman and World rivals retain the home-only target set. In Free Play
+a computer can consider every unprotected rival. The tournament pilot
+uses the same authority as a rival, even in slot zero.
+
+Filter territorial origins through permanent exploration **before**
+rotation, scoring or random draws. With exploration disabled the map
+is open. The home pilot uses campaign sight. Each rival uses its own
+HQ disk and the settlement's persistent discoveries from occupied
+posts, lookouts, captures and physical scout steps. A post exposes its
+type and up to four pennants. An HQ never exposes its inventory.
+Score the victim's visible holdings within six rings. Use the existing
+frontier test with explored cells and the ordinary field walk with
+unknown nodes excluded. Validate distance, sortie share, owner, treaty
+and busy source before submitting one column to the common dispatcher.
+Successful routes survive evaluation without a second path search.
+Human route selection, reinforcement authority and combat remain separate.
+
+[Reconnaissance](../src/logistics/campaign/computer/recon.rs) is
+event-driven. A newly occupied frontier can submit one flag request
+when a hostile player exists and unexplored approaches remain. In
+campaigns it must also observe human land near the new flag. The
+ordinary order pass rechecks the walking district, stamped flag,
+available professionals, helper demand, bow commitments and gate.
+The field worker chooses the destinations and discovers the terrain.
+No headquarters stock or invisible world layer enters a target score.
+
+The scenario retains its original alliance rows. The [live row](../src/logistics/campaign/free.rs)
+applies human Free Play secession or a campaign mask shared by
+construction, targeting and save validation. Only an accepted human
+sortie can clear a campaign promise. See [v20](NATIVE_SAVES.md#campaign-diplomacy-v20)
+and the [evidence](ARCHAEOLOGY.md#m0168a--attack-orders-and-directed-promises).

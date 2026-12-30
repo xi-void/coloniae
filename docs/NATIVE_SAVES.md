@@ -81,7 +81,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 through [v19](#field-defense-v19).
+Otherwise reject the older version. The reader accepts v1 through [v20](#campaign-diplomacy-v20).
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -736,3 +736,30 @@ Old readers cannot open v19. Once all returns and source links are gone
 and no rival or second attacker has a pending alarm record, use the
 earliest sufficient envelope again. Future combat draws can differ after
 the gameplay correction.
+
+## Campaign diplomacy v20
+
+Write this envelope only when a human sortie has cleared one or more
+scripted campaign links. Immediately after the standard header store
+the inner version as a byte (2–19), then one byte of broken links to
+seat zero, then the entire unchanged inner payload. Bits 1–6 identify
+the other seats. Reject zero, the self bit, bit seven, Free Play,
+missing campaign data and invalid inner versions. The checksum covers
+both bytes and the nested payload. Older readers cannot open v20.
+
+On resume use the bound mission's original directed rows. The mask
+must be a union of possible one-hop breaks and cover every live human
+column. No computer pair can change. Clearing links in both directions
+does not create reciprocal links where none existed. Human Free Play
+secession remains in its existing record. A pre-v20 campaign with a
+human column still in the field supplies evidence for the corresponding
+break. Earlier completed attacks have no reliable history to migrate.
+A bombardment or captured territory alone is insufficient evidence.
+The record validates possible changes, not the authenticity of past
+commands. The diplomacy state survives after the last battle ends.
+
+Scout orders and journeys continue to use the existing field and
+[survey records](#surveys-v17). The controller identity is rebound
+from the verified setup. Target lists, scores and paths under
+consideration are temporary. Dispatched columns use ordinary battle
+records. Files with unchanged diplomacy need no new envelope.

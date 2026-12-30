@@ -4,8 +4,8 @@ use territory::distance;
 mod combat;
 mod defense;
 pub(crate) use defense::FieldDefense;
-mod free;
 mod impact;
+mod offense;
 mod siege;
 pub(crate) use combat::{Combat, Fighter, Pose};
 pub(crate) use siege::Siege;
@@ -538,6 +538,13 @@ impl Issuer {
 }
 
 type March = (Node, usize, VecDeque<Node>);
+
+struct Column {
+    target: Node,
+    defender: u8,
+    routes: Vec<March>,
+}
+
 impl Campaign {
     pub fn casualties(&self, player: usize) -> Option<u32> {
         self.military.fallen.get(player).copied()
@@ -615,6 +622,7 @@ impl Campaign {
         }
     }
 
+    #[cfg(test)]
     fn launch(
         &mut self,
         net: &Network,
@@ -648,13 +656,14 @@ impl Campaign {
                 .is_some_and(|b| b.kind.garrison() > 0 && b.stage == Stage::Ready)
     }
 
-    fn marches(
+    fn march_target(
         &self,
         net: &Network,
         l: &Logistics,
         issuer: Issuer,
         target: Node,
-    ) -> Result<(u8, Vec<March>), &'static str> {
+        seen: impl Fn(Node) -> bool,
+    ) -> Result<u8, &'static str> {
         let side = issuer.side();
         let w = net.base.world;
         let &(other, radius) = self
@@ -679,14 +688,23 @@ impl Campaign {
         }) {
             return Err("Already under attack");
         }
-        if !fields::nearby(w, target, radius as usize).any(|p| net.queries().border(p)) {
+        if !fields::nearby(w, target, radius as usize).any(|p| seen(p) && net.queries().border(p)) {
             return Err("Not on the frontier");
         }
-        let army = if side == 0 {
-            l
-        } else {
-            &self.rivals[side as usize - 1].economy
-        };
+        Ok(other)
+    }
+
+    fn marches(
+        &self,
+        net: &Network,
+        l: &Logistics,
+        issuer: Issuer,
+        target: Node,
+    ) -> Result<(u8, Vec<March>), &'static str> {
+        let side = issuer.side();
+        let other = self.march_target(net, l, issuer, target, |_| true)?;
+        let w = net.base.world;
+        let army = self.settlement(l, side);
         let mut sources: Vec<_> = army
             .buildings()
             .filter(|b| {
@@ -727,17 +745,43 @@ impl Campaign {
         l: &mut Logistics,
         issuer: Issuer,
         target: Node,
+        count: u8,
+        strong: bool,
+    ) -> Result<(), &'static str> {
+        let (defender, routes) = self.marches(net, l, issuer, target)?;
+        self.dispatch(
+            l,
+            issuer,
+            Column {
+                target,
+                defender,
+                routes,
+            },
+            count,
+            strong,
+        )
+    }
+
+    fn dispatch(
+        &mut self,
+        l: &mut Logistics,
+        issuer: Issuer,
+        column: Column,
         mut count: u8,
         strong: bool,
     ) -> Result<(), &'static str> {
+        let Column {
+            target,
+            defender: other,
+            routes,
+        } = column;
         let side = issuer.side();
-        let (other, routes) = self.marches(net, l, issuer, target)?;
         let wave_len = usize::from(count);
         if wave_len == 0 || routes.iter().map(|r| r.1).sum::<usize>() < wave_len {
             return Err("No eligible sortie");
         }
-        if issuer == Issuer::Human && self.allied(side, other) {
-            self.break_treaty();
+        if issuer == Issuer::Human {
+            self.human_hostilities(other);
         }
         #[cfg(test)]
         evaluation::attack(side, l.tick, target, count);
@@ -966,6 +1010,14 @@ impl Campaign {
             b.home = true;
             b.training = 0;
             b.fully_trained = false;
+            if new != 0 {
+                l.works.revealed.insert(at);
+                l.works.revealed.extend(fields::nearby(
+                    view.base.world,
+                    at,
+                    usize::from(b.kind.sight()),
+                ));
+            }
             l.works.at.insert(at, f);
             l.works.buildings.insert(f, b);
             l.works.register_garrison(f);
@@ -1101,32 +1153,12 @@ impl Campaign {
             }
         }
         self.bombard(net, l, frame, rng);
-        for side in 1..self.spec.players() {
-            if self.is_free() {
-                if l.tick % 40 == u64::from(self.color_slot(side as u8))
-                    && self.defeated & (1 << side) == 0
-                {
-                    self.free_attacks(net, l, side as u8, rng);
-                }
-                continue;
-            }
-            if l.tick % 40 == side as u64
+        for side in 1..self.spec.players() as u8 {
+            if l.tick % 40 == u64::from(self.color_slot(side))
                 && self.defeated & (1 << side) == 0
-                && !self.allied(side as u8, 0)
+                && (self.is_free() || !self.allied(side, 0))
             {
-                #[cfg(test)]
-                let _evaluation = evaluation::decision(side as u8, evaluation::Category::Attack);
-                let targets: Vec<_> = self
-                    .domain
-                    .origins
-                    .iter()
-                    .filter_map(|(&n, &(o, _))| (o == 0).then_some(n))
-                    .collect();
-                for n in targets {
-                    if self.launch(net, l, side as u8, n).is_ok() {
-                        break;
-                    }
-                }
+                self.plan_attack(net, l, side, rng);
             }
         }
         self.engagements(net, l, rng);

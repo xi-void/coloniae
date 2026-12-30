@@ -184,6 +184,7 @@ for controlled scenarios, matched runs and outstanding work.
 | [M016.6 · Military](M016_6_VERIFICATION.md) | Account for recruiting supplies, Academy attendance, promotions, coin use, reserve protection and frontier reinforcements. |
 | [M016.7 · Expansion](M016_7_VERIFICATION.md) | Compare freight and worker arrivals, construction capacity, civilian plots, military choices and land gained per soldier. |
 | [M016.8 · Military supply](M016_8_VERIFICATION.md) | Compare physical kit and coin receipts, blocked recruitment, reserves, vacancies, access interruptions and construction outcomes by seat. |
+| [M016.8a · Offense and diplomacy](M016_8A_VERIFICATION.md) | Compare opening columns, casualties, retained land, supply interruptions, scout departures, bows, meals and CPU. Test one-way promises, human orders and bombardment separately. |
 
 For [matched expansion runs](M016_7_VERIFICATION.md#reproduction), give
 each build a fresh output directory and use identical cases and seeds.

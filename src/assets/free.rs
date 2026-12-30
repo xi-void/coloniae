@@ -22,7 +22,7 @@ pub(crate) fn cast_record(exe: &[u8], id: u8) -> Result<(u8, u8, &str)> {
     Ok((row[0], row[1], name))
 }
 
-fn policy(exe: &[u8], index: u8) -> Result<ComputerPolicy> {
+pub(super) fn policy(exe: &[u8], index: u8) -> Result<ComputerPolicy> {
     // Packed AI_PARAMS records. Only the settings used by the native
     // economy and attack scheduler are materialized.
     let start = 0x1ce274 + usize::from(index) * 358;

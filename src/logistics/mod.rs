@@ -221,6 +221,9 @@ pub struct Logistics {
     computer_barriers: std::sync::Arc<[crate::assets::mission::ComputerBarrier]>,
     #[serde(skip)]
     contest: bool,
+    // Controller identity, derived from the scenario (including the test pilot).
+    #[serde(skip)]
+    computer_scouts: bool,
     #[serde(skip)]
     shipyards: BTreeSet<Node>,
     // Drained by the campaign in the same tick, before any territory changes.
@@ -312,6 +315,7 @@ impl Logistics {
                 disabled: 0,
                 computer_barriers: Default::default(),
                 contest: false,
+                computer_scouts: false,
                 shipyards: Default::default(),
                 yard_events: Vec::new(),
                 wildlife: Wildlife::initial(owner, &works.animals),

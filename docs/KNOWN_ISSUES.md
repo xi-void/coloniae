@@ -135,7 +135,8 @@ See [computer opponents](PLAYER_GUIDE.md#computer-opponents) for the
 current behavior. The [M016.1 baseline](M016_1_AI_BENCHMARKS.md) and
 subsequent comparisons below describe specific builds. The M016.6
 economy can produce recruiting supplies, train soldiers and reinforce
-posts. It still uses the earlier attack planner. Only the human player
+posts. [M016.8a](M016_8A_VERIFICATION.md) replaces the earlier attack
+planner. Only the human player
 can [send more troops to an attack in progress](M013_FOLLOW_UP_ATTACKS.md).
 
 [M016.7](M016_7_VERIFICATION.md) estimates new territory inside one
@@ -157,8 +158,21 @@ site and a separate shortage of beer in Roman IV. With [M016.8
 military supply](M016_8_VERIFICATION.md) both rivals resume recruitment
 on seed 1234. Neither has a disconnected site at 300k. The first
 rival still exhausts its mines. Seven coal inside the mint and armory
-cannot supply the smelter. The second rival has far more troops than
-it can put to work and less territory than before.
+cannot supply the smelter. The second rival had 116 soldiers
+in storage and less territory than before. Both rivals protect the passive
+human and each other. Offensive performance cannot be inferred from that
+surplus. See the [Roman IV comparison](M016_8A_VERIFICATION.md#roman-iv-seed-1234).
+
+The opening attack estimates resistance from at most four pennants.
+Large forces can surprise it. It samples nearby assets, cannot forecast
+the exact post-capture boundary and can miss a longer approach. A scout
+can encounter an impassable coast and return empty-handed. A failed
+mission does not schedule another trip. A new frontier can prompt one.
+The computer has no follow-up waves, recovery plan or siege strategy.
+In the [Roman X expansion probe](M016_8A_VERIFICATION.md#later-roman-missions)
+one rival sent five successive attacks against the same post and
+lost all 25 soldiers. A local garrison floor protects the departure
+post at dispatch but cannot prevent later collapse.
 
 A detached producer can remain in place with paid materials while a
 replacement is considered. A friendly entrance can still have no legal
@@ -282,7 +296,7 @@ build, while mean delivery time more than doubled. On some maps a post
 can claim little usable land relative to its supply and staffing costs.
 The controller still lacks new warehouse and maritime planning. Recruitment from initial
 stock and high building counts can mask the absence of sustainable
-industry. Free-game attack scoring sees hidden positions and reserves.
+industry. The M016.2 attack planner could read hidden positions and reserves.
 [Field defense](FIELD_DEFENSE.md) now applies to all sides. Its fixed
 meeting point and one active pair per target still limit pursuit.
 See the [baseline](M016_1_AI_BENCHMARKS.md)

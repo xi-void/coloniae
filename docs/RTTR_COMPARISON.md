@@ -265,3 +265,24 @@ already tracks its own incoming reinforcements. The resource tally in
 `src/ai/defaultai.cc:1490–1507` reads deposit amounts directly. Native
 planning depends on survey reports, failed extractions and stores.
 Neither reference supplied code, economic ratios or timing.
+
+## M016.8a · First conventional attack
+
+**Secondary-reference behavior.** Rechecked the [AIJH investigation](M016_1_RTTR_AI.md#selecting-an-attack)
+at s25client `ae98f3f488e688a8d0826e9306087fd374a3c23e`
+(GPL-2.0-or-later AI source), with the same map-library checkout
+libsiedler2 `62d848dfcfc9d6be715953377b838ac24f995106` (GPL v3
+COPYING, individual notices). `AIPlayerJH::tryToAttack` samples
+military buildings, requires visibility and permission and aggregates
+attackers. Sampling reduces expected work but offers no strict bound
+on route probes. Empty-HQ inspection, difficulty tests and team
+visibility do not describe Gold's player knowledge.
+
+Widelands `c5ceba048802cea09929a668f1750eca3ea051f9`
+(GPL-2.0-or-later, `src/ai/defaultai_warfare.cc`) rotates observations
+around military sites. See the [earlier comparison](M016_1_WIDELANDS_AI.md).
+A remembered target list can amortize discovery but requires invalidation
+after transfers and save restoration. The native implementation reads the
+current ordered origin index through owner sight, rotates only visible
+targets and limits evaluated targets and walks. No outside code, AI
+parameters, difficulty bonuses, naval attacks or alliance rules were used.

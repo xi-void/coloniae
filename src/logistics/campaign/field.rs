@@ -372,7 +372,12 @@ impl Logistics {
             if self.field_target(net, j.position, job) != Ok(flag) {
                 return false;
             }
-            match self.hiring(net, flag, job) {
+            let hire = if job == Job::Scout && self.computer_scouts {
+                self.scout_source(net, flag)
+            } else {
+                self.hiring(net, flag, job)
+            };
+            match hire {
                 Ok(source) => self.send_specialist(net, source, flag, job),
                 Err(HireError::DoorBusy) => {
                     blocked.insert((flag, job as usize));
@@ -387,6 +392,16 @@ impl Logistics {
     }
 
     fn send_specialist(&mut self, net: &Network, source: FlagId, flag: FlagId, job: Job) {
+        #[cfg(test)]
+        if job == Job::Scout {
+            evaluation::event(
+                self.depot.owner,
+                self.tick,
+                "scout",
+                net.flag(flag).unwrap().position,
+                usize::from(self.store(source).stock.workers[job as usize] == 0),
+            );
+        }
         self.take_employee(source, job);
         let id = self.send_from(net, source, Duty::Expedition, None);
         self.workers.get_mut(&id).unwrap().job = job;
@@ -614,13 +629,7 @@ impl Logistics {
                     return false;
                 }
                 if scout {
-                    let seen = campaign.map_or_else(
-                        || {
-                            self.sight_at(n)
-                                || territory::distance(world, self.depot.position, n) <= 12
-                        },
-                        |c| c.seen(n),
-                    );
+                    let seen = campaign.map_or_else(|| self.scout_seen(world, n), |c| c.seen(n));
                     !seen && net.queries().can_pass(n)
                 } else {
                     !self.field.signs.contains_key(&n) && sign_site(net, n)
@@ -721,11 +730,24 @@ impl Logistics {
                 a.route.pop_front();
                 self.walk(net, w, dir, false);
                 if w.job == Job::Scout {
-                    let disk = std::iter::once(next).chain(fields::nearby(world, next, 4));
+                    let disk = || std::iter::once(next).chain(fields::nearby(world, next, 4));
+                    #[cfg(test)]
+                    let gained = disk()
+                        .filter(|&n| {
+                            campaign
+                                .as_ref()
+                                .map_or_else(|| !self.scout_seen(world, n), |c| !c.seen(n))
+                        })
+                        .count();
+                    if self.computer_scouts || campaign.is_none() {
+                        self.works.revealed.extend(disk());
+                    }
                     if let Some(c) = campaign {
-                        c.contacts |= c.domain.reveal(net, disk);
-                    } else {
-                        self.works.revealed.extend(disk);
+                        c.contacts |= c.domain.reveal(net, disk());
+                    }
+                    #[cfg(test)]
+                    if gained > 0 {
+                        evaluation::event(self.depot.owner, self.tick, "scout_sight", next, gained);
                     }
                 }
                 return true;

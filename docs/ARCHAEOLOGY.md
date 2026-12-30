@@ -3088,3 +3088,50 @@ industries and available stores together. They do not establish an
 optimal stock target or a rule for a Military Academy. The [native
 policy and matched measurements](M016_8_VERIFICATION.md) describe
 intentional engineering decisions.
+
+## M016.8a · Attack orders and directed promises
+
+**Verified original behavior.** The reconstruction's
+`game/setupmenu.cpp` (644–680, 715–740) calls `SetCasts` for World and
+Roman starts. The Roman settings pass starts with empty relations.
+`game/missions.cpp` (591–606) installs barriers separately from each
+directed alliance. `game/settings.cpp` (136–143) resolves the cast
+to its nation and AI parameters. `game/blackboard.cpp` (586–591)
+binds those parameters to the board. `game/attack_master.cpp` (71–217)
+checks the attacker's outgoing row for both garrisons and headquarters.
+The two counters have distinct periods. HQ consideration advances one
+color per period. The planner uses actual resistance and unfiltered
+surroundings. See the [prior investigation](M016_1_GOLD_AI.md#territory-intelligence-and-warfare)
+for the distinction between decision and execution.
+
+`game/actwin.cpp` (1024–1029) hands a human order to the same
+`game/garrison.cpp` dispatch (551–616). At line 567 it calls
+`Unally` before the first soldier leaves, independently of prior
+friendship. `game/settings.cpp` (166–174) clears both directions
+of the pair and both links between the attacker and each remaining
+outgoing ally of the victim. It does not recurse. A third party's
+incoming promise to the victim alone does not qualify. There is no
+such call in catapult fire or impact. A stale selection in the
+original could even affect diplomacy without dispatching a soldier.
+The native engine validates the entire human order first.
+
+**Installed file evidence.** Checked the German RTX alliance and
+cast directives for all ten Roman chapters, plus the leader records
+in S2.EXE. II protects the home player in one direction. III–V and
+VII protect home from both rivals and link those rivals reciprocally.
+VI has no such links. VIII and X link both rivals but only 2 and
+1 respectively protect home. IX links the rivals alone. Thus a human
+attack on the already hostile rival in VIII or X can release the
+other rival. No global hostility flag is involved. CPU placement
+barriers remain separate.
+
+**Verified original behavior.** `game/garrison.cpp` (441–493) applies
+the same-continent, distance, resident and percentage limits.
+`game/gametabs.cpp` assigns a bow to both scout and hunter and a
+scout to the lookout. `game/orders.cpp` (548–554) handles specialist
+requests. `game/mapaimer.cpp` (376–382) sends the scout to another
+unseen spot or home. `game/buildings.cpp` (1832–1843) searches
+through the owning player's view. The [four-pennant limit](M013_RECONNAISSANCE.md)
+is observable. Using that limit to estimate opposition, choosing
+a frontier survey and valuing exposed roads are native policy choices.
+No direct DOS observation of the diplomacy transition was made.
