@@ -61,7 +61,7 @@ fn help_and_invalid_arguments_leave_legacy_data_alone() {
     assert_eq!(
         String::from_utf8(version.stderr)
             .unwrap()
-            .contains("forest-wildlife v2 enabled"),
+            .contains("forest-wildlife v3 enabled"),
         cfg!(feature = "forest-wildlife")
     );
     assert_eq!(

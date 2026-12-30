@@ -1228,6 +1228,15 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
                 );
             }
         }
+        // Block 18 has 47 mature trees. Its second birth slot at 146 seconds
+        // is the first extra v3 birth here, before worker speeds diverge.
+        if forest && matches!(t, 1167 | 1168) {
+            let l = a.logistics().unwrap();
+            assert_eq!(l.wildlife().count(), if t == 1167 { 5 } else { 6 });
+            if t == 1168 {
+                assert_eq!(l.wildlife().last().unwrap().1.node, Node { x: 32, y: 22 });
+            }
+        }
         if first_post.is_none() && a.logistics().unwrap().mailbox().fresh() {
             first_post = Some(t);
         }
@@ -1242,7 +1251,7 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             assert_eq!(a.logistics().unwrap().mailbox().fresh(), t == 50000);
             if t == 50000 {
                 let expected = if forest {
-                    0xb28fae18ceb6cb1d
+                    0x3a6e5dce02366160
                 } else {
                     0x7457d531e82c343c
                 };
@@ -1259,13 +1268,13 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
             );
         }
     }
-    assert_eq!(first_post, Some(if forest { 17_277 } else { 17_373 }));
+    assert_eq!(first_post, Some(if forest { 17_037 } else { 17_373 }));
     let expected = if forest {
         [
             0x9b06f7ee0c8623e3,
-            0xb2903d4c10f9f1de,
-            0xc8cad2269477308d,
-            0xcbdcca529ae4337d,
+            0xe9bbfdce497f9124,
+            0xe42024311b3193b9,
+            0x47fa98c44a335ab4,
         ]
     } else {
         [
@@ -1284,6 +1293,8 @@ fn economy_replays_through_meals_exhaustion_and_tool_return() {
         .all(|b| b.stage == Stage::Ready && b.staffed()));
     let p = l.production_stats();
     println!("production={p:?}, deliveries={}", l.counts().delivered);
+    assert_eq!(l.counts().delivered, if forest { 912 } else { 905 });
+    assert_eq!((p.extracted, p.tools), (53, 26));
     assert_eq!(
         p.extracted,
         p.used[Fish as usize] + p.used[Bread as usize] + p.used[Ham as usize]
@@ -2222,11 +2233,11 @@ fn akarte07_ordinary_store_exports_upgrade_and_staff_a_short_road() {
     // advance the same slope speed phase, so the trip duration can change.
     let (upgrade, departure, inside, frames) = if cfg!(feature = "forest-wildlife") {
         (
-            20694,
-            20725,
-            20783,
+            20729,
+            20758,
+            20810,
             [
-                0x1a946e3a, 0x9cf9b4a3, 0x6156ea3c, 0x82e294fd, 0x851b5be2, 0x13deefa6,
+                0x93ae6db7, 0xc483b60c, 0x2ec80b09, 0x478334a4, 0x70ee0b47, 0xb8fc9e8b,
             ],
         )
     } else {

@@ -506,10 +506,7 @@ fn workable_timber_control_saws_fresh_logs_on_all_seeds() {
 }
 
 /// A normal Free Play base, with no benchmark roster or fingerprint edits.
-/// Optional private native snapshots for manual inspection under --load.
-#[test]
-#[ignore = "requires German Gold game files"]
-fn academy_on_der_ring() {
+fn der_ring(seed: u32, mut finished: impl FnMut(u64, &Replay) -> bool) {
     let root = std::path::PathBuf::from(env::var_os("S2_DATA").unwrap());
     let mut map = Map::load(&root.join(RING)).unwrap();
     let mut config = FreeConfig::default();
@@ -522,12 +519,11 @@ fn academy_on_der_ring() {
         &rules,
         spec,
         GoldStart::load(&root, Stock::Normal).unwrap(),
-        1234,
+        seed,
     )
     .unwrap();
     let mut mind = computer::Planner::default();
-    let mut captured = [false; 3];
-    for t in 1..=250000 {
+    for t in 1..=250_000 {
         run.step();
         if t % 40 != 0 {
             continue;
@@ -536,9 +532,34 @@ fn academy_on_der_ring() {
             mind.think(net, l, c.posts(), 0);
             c.sync_occupancy(net, l);
         });
+        if finished(t, &run) {
+            return;
+        }
+    }
+    let l = run.logistics().unwrap();
+    panic!(
+        "Der Ring seed {seed} missed a checkpoint, output {:?}, recruits {}",
+        l.production_stats().produced,
+        l.counts().trained
+    );
+}
+
+/// Optional private native snapshots for manual inspection under --load.
+#[test]
+#[ignore = "requires German Gold game files"]
+fn academy_on_der_ring() {
+    // V3's seed 1234 sends its entire coin supply to other posts.
+    // Keep that run below and use a funded class for all three captures.
+    let seed = if cfg!(feature = "forest-wildlife") {
+        42
+    } else {
+        1234
+    };
+    let mut captured = [false; 3];
+    der_ring(seed, |t, run| {
         let l = run.logistics().unwrap();
         let Some(b) = l.buildings().find(|b| b.kind == BuildingKind::Academy) else {
-            continue;
+            return false;
         };
         let (here, _) = l.trainees(b.flag);
         let phases = [
@@ -557,9 +578,9 @@ fn academy_on_der_ring() {
                 "{name} tick {t} HQ {:?} academy {:?} inside {here:?}",
                 l.depot.position, b.position
             );
-            let data = native(&run, RING);
+            let data = native(run, RING);
             let saved = Save::decode(&data).unwrap();
-            assert!(saved.resume(&run).unwrap().checkpoint() == run.checkpoint());
+            assert!(saved.resume(run).unwrap().checkpoint() == run.checkpoint());
             if let Some(folder) = env::var_os("S2_ACADEMY_CAPTURE") {
                 fs::File::create_new(Path::new(&folder).join(format!("{name}.s2rs")))
                     .unwrap()
@@ -567,14 +588,41 @@ fn academy_on_der_ring() {
                     .unwrap();
             }
         }
-        if captured == [true; 3] {
-            return;
-        }
-    }
-    let l = run.logistics().unwrap();
-    panic!(
-        "missing academy phases {captured:?}, output {:?}, recruits {}",
-        l.production_stats().produced,
-        l.counts().trained
-    );
+        captured == [true; 3]
+    });
+}
+
+#[cfg(feature = "forest-wildlife")]
+#[test]
+#[ignore = "requires German Gold game files"]
+fn academy_on_der_ring_coin_competition() {
+    let mut log = DecisionLog::new(1);
+    log.observing(|| {
+        der_ring(1234, |t, run| {
+            if !matches!(t, 158_240 | 250_000) {
+                return false;
+            }
+            let l = run.logistics().unwrap();
+            let b = l.building_at(Node { x: 19, y: 66 }).unwrap();
+            assert_eq!(b.kind, BuildingKind::Academy);
+            let saved = Save::decode(&native(run, RING)).unwrap();
+            assert!(saved.resume(run).unwrap().checkpoint() == run.checkpoint());
+            if t == 158_240 {
+                assert_eq!(b.stage, Stage::Construction);
+                assert!((40..75).contains(&b.progress()));
+                return false;
+            }
+            let coin = Material::Coin as usize;
+            let p = l.production_stats();
+            assert_eq!(l.trainees(b.flag).0, [ACADEMY_CAPACITY, 0, 0, 0]);
+            assert_eq!((b.stock[coin], b.inbound[coin]), (0, 0));
+            assert_eq!((p.produced[coin], p.used[coin], p.promotions), (23, 23, 23));
+            true
+        });
+    });
+    let events = &log.0[0].events;
+    let mut receipts = events.iter().filter(|e| e.contains(",coin_received,"));
+    assert_eq!(receipts.clone().count(), 23);
+    assert!(receipts.all(|e| !e.contains(",coin_received,19,66,")));
+    assert!(!events.iter().any(|e| e.contains(",academy_pass,")));
 }

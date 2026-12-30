@@ -217,7 +217,7 @@ fn cancelling_a_paused_draft_requires_explicit_resume() {
 
 fn main() -> std::process::ExitCode {
     #[cfg(feature = "forest-wildlife")]
-    eprintln!("coloniae: forest-wildlife v2 enabled");
+    eprintln!("coloniae: forest-wildlife v3 enabled");
     if let Err(e) = run() {
         eprintln!("coloniae: {e}");
         return std::process::ExitCode::FAILURE;

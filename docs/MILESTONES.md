@@ -280,6 +280,9 @@ faithful and substantially complete vanilla release before extension work.
 **M016.8 follow-up.** Verified [foresters, national construction art and
 coin defaults](PLAYTEST_AKARTE06.md) on AKARTE06 with the German data.
 Matched DOS captures remain open.
+The [v3 forest food comparison](FOREST_WILDLIFE.md#food-comparison)
+is a separate opt-in experiment. It leaves the default rules and W01
+acceptance checks in place.
 
 ## Intermediate milestone · Ship construction, seafaring and maritime logistics
 

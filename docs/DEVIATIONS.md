@@ -700,12 +700,19 @@ to projectile timing, construction, removal or quarry work is implied.
 
 **Intentional gameplay difference.** The optional `forest-wildlife`
 build [scales new births with mature tree cover](FOREST_WILDLIFE.md).
-It skips occupied or claimed trees when placing new animals. Version 2
-doubles the v1 rate for 65 or more trees with fewer than two local prey.
-Blocks with 32–64 trees stop adding prey at two. Denser blocks retain
-the original limit of four. Hunting and transport are unchanged.
+It skips occupied or claimed trees when placing new animals. Version 3
+halves the wait in small groves and raises the local birth limits
+to six prey at 65 mature trees and eight at 128. Dense
+woods keep the 32-second refill even after the first pair. Hunters
+skip reserved prey before picking a target. Hunt timing, recipes and
+physical delivery stay the same.
 The default build keeps the original visit schedule, threshold and
-first tree.
+first tree. It still stops at the first claimed candidate. The
+[original hunter search](ARCHAEOLOGY.md#production-and-wildlife) tests
+individual animals. V3 skips the whole claimed node, so a second
+animal sharing it also waits. Native saves do not encode the feature
+or rule version. Extra roaming can change unrelated worker timing
+and random draws, including in the [AKARTE07 replays](FOREST_WILDLIFE.md#version-3-installed-replays).
 
 ## M017.4b.2 · Wildlife continuity
 

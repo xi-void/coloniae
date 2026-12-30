@@ -232,6 +232,13 @@ through 250k. A second school was demonstrated in a supplied district,
 but no matched seat finished with two. The larger classes improved
 graduate counts while spending more coins per graduate. Gold garrison
 occupation and promotion rules remain unchanged.
+
+In the [v3 Der Ring replay](FOREST_WILDLIFE.md#der-ring-and-the-military-academy)
+with seed 1234, all 23 coins produced by tick 250,000 went to other
+posts. Twelve privates waited in the Academy. A longer run still had
+no graduate by tick 550,000. Another seed exercised the funded class.
+Coin competition remains open.
+
 A reinforcement can remain at a post whose territorial origin has
 lapsed. Its physical roster is counted while it waits for a resident.
 The seven-player run stayed within a tick, but attack assessment still
@@ -885,12 +892,13 @@ also updates individual animals in `FIGURES::RunAnimal`
 rest and repeated restores. A hunter claims one animal and leaves the duck
 on a water edge. The exact DOS claim timing and rival hunters remain open.
 
-**[Forest playtest](FOREST_WILDLIFE.md).** A grove across a 16×16
-boundary can fall below the threshold on both sides. Animals can wander
-away and allow more births. Version 2 checks the current prey count
-before each additional birth. Its local limits still allow animals to
-accumulate elsewhere. Check long games and hunter output on installed
-maps. The startup message identifies the active playtest rules.
+**[Forest playtest v3](FOREST_WILDLIFE.md#food-comparison).** Block
+boundaries strongly affect planting from scratch. Splitting 95 trees
+across four blocks delayed the first ham by about 15,400 ticks compared
+with keeping them together. Local birth limits still allow roaming
+animals to accumulate elsewhere. In [longer runs](FOREST_WILDLIFE.md#population-through-500000-ticks)
+unhunted populations kept growing through tick 500,000. Check several
+groves and competing hunters on installed maps. The experiment remains opt-in.
 
 **M017.4b.2.** [Roman IV polar bears](M017_4B_2_CAMPAIGN.md) were
 lost before actor creation. Fresh starts now place all six. Older native

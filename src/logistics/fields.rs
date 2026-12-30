@@ -158,6 +158,11 @@ impl Logistics {
             return;
         }
         let q = net.queries();
+        let max_prey = if cfg!(feature = "forest-wildlife") {
+            8
+        } else {
+            4
+        };
         let mut trees = 0;
         let mut animals = 0;
         let mut first = None;
@@ -170,7 +175,7 @@ impl Logistics {
                         .filter(|&&kind| self.works.scripts.huntable(kind))
                         .count();
                 }
-                if animals >= 4 {
+                if animals >= max_prey {
                     return;
                 }
                 if q.object(n) & 0xfc38 == 0xc430 {
@@ -186,16 +191,16 @@ impl Logistics {
             }
         }
         if cfg!(feature = "forest-wildlife") {
-            // Eight 32-second slots. A depleted wood refills twice as
-            // often until it has two prey. Small groves stop at two.
+            // Reuse the eight existing slots. Medium woods slow down once
+            // half full. Dense woods sustain the fast rate all the way to eight.
             let visits = match trees {
                 0..=31 => return,
-                32..=64 if animals < 2 => 1,
+                32..=64 if animals < 2 => 2,
                 32..=64 => return,
-                65..=127 if animals < 2 => 4,
-                65..=127 => 2,
-                _ if animals < 2 => 8,
-                _ => 4,
+                65..=127 if animals < 3 => 8,
+                65..=127 if animals < 6 => 4,
+                65..=127 => return,
+                _ => 8,
             };
             if !phase.is_multiple_of(8 / visits) {
                 return;
@@ -293,6 +298,7 @@ impl Logistics {
                 return;
             }
         }
+        let mut claimed_prey = false;
         let mut candidates: Vec<_> = nearby(world, b.position, radius)
             .filter(|&p| {
                 #[cfg(test)]
@@ -307,11 +313,18 @@ impl Logistics {
                     && match work {
                         Plant => q.can_plant_tree(p, b.position),
                         Quarry => stone(q.object(p)),
-                        Shoot(_) => self
-                            .works
-                            .animals
-                            .get(&p)
-                            .is_some_and(|a| a.iter().any(|&v| self.works.scripts.huntable(v))),
+                        Shoot(_) => self.works.animals.get(&p).is_some_and(|group| {
+                            if !group.iter().any(|&v| self.works.scripts.huntable(v)) {
+                                return false;
+                            }
+                            // A hunter only takes one candidate. In a shared
+                            // wood, keep looking past another worker's claim.
+                            if cfg!(feature = "forest-wildlife") && self.works.claims.contains(&p) {
+                                claimed_prey = true;
+                                return false;
+                            }
+                            true
+                        }),
                         Harvest => ripe(q.object(p)),
                         _ => false,
                     }
@@ -328,7 +341,11 @@ impl Logistics {
                     return;
                 }
                 Shoot(_) => {
-                    b.blocked = Some(Blocker::NoGame);
+                    b.blocked = Some(if claimed_prey {
+                        Blocker::NoField
+                    } else {
+                        Blocker::NoGame
+                    });
                     return;
                 }
                 Harvest => {

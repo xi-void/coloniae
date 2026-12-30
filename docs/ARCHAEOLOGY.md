@@ -864,6 +864,20 @@ allow one birth at the first mature tree. Only that birth draws a
 species. The [optional forest experiment](FOREST_WILDLIFE.md) changes
 the thresholds, visit frequency and choice of tree.
 
+**Verified original behavior.** In `game/buildings.cpp:128–139,1938–1955,
+1987–2057`, the hunter searches the same continent up to 21 rings away.
+The one-hit limit applies after testing for a huntable animal without
+a hunter. `game/animals.cpp:280–304` also checks the individual animal
+when assigning it. The native claim covers a node, including any other
+animals there. Only the optional v3 build continues the search past
+such a claim. This is still an approximation of individual pursuit.
+
+**Verified original behavior.** `game/gametabs.cpp:185–225,280–282`
+assigns a helper to the well. Its water and the mill's flour feed the
+bakery. A hunter has 14 work steps, a farm has three and the mill,
+well and bakery each have five. The installed benchmark checks these
+steps, jobs, costs and input slots through `GoldStart::load`.
+
 **Inferred behavior.** The flag ID supplies a stable native building
 phase. Initial animal order, timing of hunter attachment and concurrent
 movement can differ from DOS. See D62 and D63.

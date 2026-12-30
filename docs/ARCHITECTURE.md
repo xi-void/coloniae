@@ -179,9 +179,14 @@ body and shadow together from saved motion, using the same fractional
 step as walkers. Profile, visibility and redraw rate never enter a roll.
 
 The [forest playtest](FOREST_WILDLIFE.md) reuses the saved wildlife
-cursor and the world owner's once-per-second update. Eight staggered
-checks per second let blocks with at least 65 mature trees refill twice
-as often below two local prey as they do with a pair. Each birth takes one
+cursor and the world owner's once-per-second update. In v3, eight
+staggered checks per second allow 32–64 mature trees to refill every
+128 seconds, 65–127 every 32 or 64 seconds depending on local prey,
+and denser woods every 32 seconds. The respective birth limits are
+two, six and eight per block. Roaming crosses block boundaries.
+The hunter skips claimed nodes before taking the first candidate.
+If all prey are claimed the search reports `NoField` without drawing
+a target. An empty search gives `NoGame`. Each birth takes one
 species draw and updates both the actor list and the node index. Animal
 steps and ordinary worker steps share the four-position slope speed
 cycle. Extra roaming can therefore shift delivery ticks even on a map
