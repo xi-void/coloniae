@@ -57,6 +57,7 @@ fn scenario(
     stock.wares[BOARD] = 20;
     stock.wares[Material::Stone as usize] = 20;
     stock.workers[Job::Private as usize] = 2;
+    stock.workers[HELPER] = 8;
     let spec = Mission {
         chapter: 1,
         enabled,

@@ -4,6 +4,7 @@ use super::*;
 use crate::world::{Road, Size};
 use siting::Survey;
 
+mod grid;
 mod mining;
 pub(crate) use mining::Prospect;
 mod production;
@@ -16,6 +17,9 @@ mod transport;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub(super) struct Planner {
+    #[cfg(test)]
+    #[serde(skip)]
+    pub(super) workshop_drill: bool,
     reconsider: u64,
     attempts: u64,
     #[serde(skip)]
@@ -27,12 +31,11 @@ pub(super) struct Planner {
 const TRIALS: usize = 16;
 const PER_KIND: usize = 4;
 
-// One 14-ring observation, the inner nine site rings, at most sixteen
+// Up to two 14-ring observations, inner nine site rings, at most sixteen
 // different kinds. Each trial can recheck an eight-ring catchment and
 // walk at most the observed disk (including the center).
 #[cfg(test)]
-pub(super) const MAX_VISITS: usize = 630
-    + 270
+pub(super) const MAX_VISITS: usize = 2 * (630 + 270)
     + TRIALS * 270 * (630 + 1)
     + TRIALS * (216 + 631)
     + transport::MAX_VISITS
@@ -119,6 +122,18 @@ impl Planner {
             return;
         }
         let mut plan = review.projects(net, l);
+        // The flat-map control supplies demand only. It never specifies a
+        // position or a road and still requires real builders and deliveries.
+        #[cfg(test)]
+        if self.workshop_drill {
+            use BuildingKind::*;
+            let orders = [Mill, Bakery, Sawmill, Brewery, Smelter, Armory];
+            let built = l.buildings().count();
+            plan.clear();
+            if built < 24 && review.can_start_site() {
+                plan.push(orders[built % orders.len()]);
+            }
+        }
         // All eligible posts share one project budget. Preserve its place
         // in the economic queue, then compare type and position together.
         let mut military = Vec::new();
@@ -131,14 +146,15 @@ impl Planner {
         });
         let siege = front.can_build(net, l, &review, origin, &service);
         let idle = plan.is_empty();
-        let depot = l.store(origin);
+        let depot = l.store(origin).position;
         if idle && !siege {
+            grid::complete(net, l, &service);
             return;
         }
 
         // Use the existing saved cursor. Only occupied posts extend the
         // search. No foreign starting coordinates or home fog are inputs.
-        let mut centers = vec![(depot.position, 12)];
+        let mut centers = vec![(depot, 12)];
         centers.extend(
             l.buildings()
                 .filter(|b| {
@@ -164,13 +180,32 @@ impl Planner {
                         <= army::CATAPULT_RANGE as i32 + 9
             })
         {
+            grid::complete(net, l, &service);
             return;
         }
-        let survey = Survey::new(net, l, anchor, sight, allies);
+        let survey = Survey::new(net, l, anchor, sight, allies, origin, &service);
+        let mut core = None;
+        // Preserve the production order within each class. A pending
+        // civilian large foundation must precede adjacent workshops.
+        // Types of military post are compared together in expansion.
+        plan.sort_by_key(|k| !(k.size() == Size::Large && k.garrison() == 0));
+        // A siege order can proceed in a separate part of the district.
+        // Reserve the first large candidate before testing its battery.
+        let mut reserved = None;
         let mut batteries = Vec::new();
         if siege {
-            batteries = survey.batteries(net, l, &front, depot.position);
+            batteries = survey.batteries(net, l, &front, depot);
             if !batteries.is_empty() {
+                if let Some(&large) = plan
+                    .first()
+                    .filter(|k| k.size() == Size::Large && k.garrison() == 0)
+                {
+                    reserved = survey
+                        .rank(net, large, review.supplier(net, l, large))
+                        .into_iter()
+                        .find(|&at| l.plan_site(net, owner, at, large).is_ok())
+                        .map(|at| (large, at));
+                }
                 plan.insert(0, BuildingKind::Catapult);
             }
         }
@@ -182,6 +217,18 @@ impl Planner {
         while let Some(kind) = projects.next() {
             let expansion = kind.garrison() != 0;
             let battery = kind == BuildingKind::Catapult;
+            // Try processors close to their store. Keep the rotating
+            // district for resource jobs and a fallback pass on workshops.
+            let survey = if anchor != depot
+                && !battery
+                && !expansion
+                && (!kind.inputs().is_empty() || kind == BuildingKind::Well)
+                && !(turn / centers.len()).is_multiple_of(3)
+            {
+                core.get_or_insert_with(|| Survey::new(net, l, depot, 12, allies, origin, &service))
+            } else {
+                &survey
+            };
             let mut ranked = if battery {
                 std::mem::take(&mut batteries)
             } else if expansion {
@@ -210,9 +257,7 @@ impl Planner {
                 }
                 // Before the rotated tail, even a free road cannot
                 // improve on a higher-scoring legal proposal.
-                if index + 1 < trials
-                    && best.as_ref().is_some_and(|(old, _, _, _, _)| *old >= score)
-                {
+                if index + 1 < trials && best.as_ref().is_some_and(|(old, _, _, _)| *old >= score) {
                     break;
                 }
                 #[cfg(test)]
@@ -224,7 +269,15 @@ impl Planner {
                 };
                 tried += 1;
                 remaining -= 1;
-                let Some((id, path)) = self.roads.access(net, l, &service, to, n) else {
+                let access = net
+                    .flag_at(to)
+                    .filter(|&f| net.walk_component(f) == net.walk_component(origin))
+                    .map(|f| (f, Vec::new()))
+                    .or_else(|| {
+                        self.roads
+                            .access(net, l, &service, to, kind == BuildingKind::Farm)
+                    });
+                let Some((id, path)) = access else {
                     continue;
                 };
                 if kind == BuildingKind::Academy && (l.full(id) || service.spare(net, id) == 0) {
@@ -236,10 +289,11 @@ impl Planner {
                 if net.walk_component(id) != net.walk_component(origin) {
                     continue;
                 }
-                let score =
-                    score - path.len() as i32 * 5 - l.slots(id).iter().flatten().count() as i32 * 4;
+                let score = score
+                    - path.len() as i32 * 10
+                    - l.slots(id).iter().flatten().count() as i32 * 4;
                 if (expansion || battery) && score <= 0
-                    || best.as_ref().is_some_and(|(old, _, _, _, _)| *old >= score)
+                    || best.as_ref().is_some_and(|(old, _, _, _)| *old >= score)
                 {
                     continue;
                 }
@@ -247,66 +301,63 @@ impl Planner {
                     base: net.base,
                     state: net.state.clone(),
                 };
+                let Some(roads) = grid::Plan::route(
+                    &mut view,
+                    l,
+                    id,
+                    &path,
+                    to,
+                    service.spare(net, id),
+                    kind == BuildingKind::Farm,
+                ) else {
+                    continue;
+                };
+                // Validate the house on the *roaded* map. If any flag
+                // or segment spoils its footprint discard the whole plan.
                 let mut trial = l.clone();
-                let Ok(f) = trial.found_site(&mut view, owner, n, kind) else {
-                    continue;
-                };
-                let Some(linked) = link(&view, owner, id, &path, f) else {
-                    continue;
-                };
-                view.state = linked;
-                if !survey.viable(&view, &trial, kind, n, to) {
+                if trial.found_site(&mut view, owner, n, kind).is_err() {
                     continue;
                 }
-                best = Some((score, kind, n, id, path));
-                if !expansion && !battery {
+                if battery
+                    && reserved.is_some_and(|(k, at)| {
+                        trial.plan_site(&view, owner, at, k).is_err()
+                            || k == BuildingKind::Farm
+                                && !grid::farm_plot(
+                                    &view,
+                                    owner,
+                                    view.base.world.neighbour(at, Direction::SouthEast),
+                                )
+                    })
+                {
+                    continue;
+                }
+                let Some(lost) = survey.loss(&view, &trial, kind) else {
+                    continue;
+                };
+                let score = score - lost as i32 * 6;
+                if best.as_ref().is_some_and(|(old, _, _, _)| *old >= score)
+                    || !survey.viable(&view, &trial, kind, n, to)
+                {
+                    continue;
+                }
+                best = Some((score, kind, n, roads));
+                if !expansion && !battery && (lost == 0 || kind.size() != Size::Medium) {
                     break;
                 }
             }
-            if let Some((_, kind, n, id, path)) = best {
+            if let Some((_, kind, n, roads)) = best {
                 #[cfg(test)]
                 evaluation::record(owner, |s| s.intent = Some(kind));
-                if l.found_site(net, owner, n, kind).is_ok() {
-                    #[cfg(test)]
-                    if let Some(mut a) = checks {
-                        a.hit = true;
-                    }
-                    #[cfg(test)]
-                    evaluation::placed(l, n, kind, path.len());
-                    connect(net, l, id, path);
-                    return;
+                roads.build(net, l, origin, n, kind);
+                #[cfg(test)]
+                if let Some(mut a) = checks {
+                    a.hit = true;
                 }
+                return;
             }
         }
+        grid::complete(net, l, &service);
     }
-}
-
-fn connect(net: &mut Network, l: &mut Logistics, id: FlagId, path: Vec<Direction>) {
-    let p = l.depot.owner;
-    l.edit(net, p, Edit::Begin(id, Kind::Land))
-        .expect("preflighted road");
-    for d in path {
-        l.edit(net, p, Edit::Step(d)).expect("preflighted step");
-    }
-}
-fn link(
-    net: &Network,
-    owner: u8,
-    id: FlagId,
-    path: &[Direction],
-    target: FlagId,
-) -> Option<Topology> {
-    let mut trial = Network {
-        base: net.base,
-        state: net.state.clone(),
-    };
-    trial.apply(owner, Edit::Begin(id, Kind::Land)).ok()?;
-    for (i, &d) in path.iter().enumerate() {
-        if let Change::Built { to, .. } = trial.apply(owner, Edit::Step(d)).ok()? {
-            return (to == target && i + 1 == path.len()).then_some(trial.state);
-        }
-    }
-    None
 }
 
 // Standalone transport controls have no campaign or building planner.

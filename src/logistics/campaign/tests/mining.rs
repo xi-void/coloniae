@@ -205,7 +205,7 @@ fn discovered_ore_reaches_a_store_and_a_spent_mine_is_replaced() {
 fn a_staffed_fortress_opens_its_outer_ridge_for_survey() {
     let (_, rules, mut spec, _) = district(0, IronMine);
     let mut w = World::new(64, 48).unwrap();
-    let post = Node { x: 30, y: 14 };
+    let post = Node { x: 31, y: 14 };
     let ridge = Node { x: 30, y: 4 };
     assert_eq!(territory::direct(post, ridge), 10);
     let opponent = &mut spec.actors[1];

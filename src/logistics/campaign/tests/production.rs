@@ -31,10 +31,10 @@ fn setup(case: Case, allowed: bool) -> (World, WorldRules, Mission) {
     }
     let mut sites = vec![(BAKER, Bakery), (SOURCE, Well)];
     let mines = [
-        Node { x: 30, y: 15 },
-        Node { x: 30, y: 25 },
-        Node { x: 25, y: 24 },
-        Node { x: 35, y: 16 },
+        Node { x: 31, y: 14 },
+        Node { x: 29, y: 26 },
+        Node { x: 24, y: 24 },
+        Node { x: 36, y: 16 },
     ];
     for p in mines
         .into_iter()

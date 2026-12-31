@@ -17,6 +17,7 @@ impl Csv {
 }
 
 pub(super) struct Report {
+    roads: Csv,
     military: Csv,
     summary: Csv,
     resources: Csv,
@@ -47,6 +48,7 @@ fn first(t: Option<u64>) -> String {
 impl Report {
     pub fn new(dir: &Path) -> Self {
         Self {
+            roads: Csv::open(dir,"roads.csv","case,seed,tick,player,carriers,unassigned,blocked,handoffs,cycles,axis_pairs,rhombuses,ready_near_hq,one,two,three,four,longer,max_steps,aligned_flags,four_way,workshops,aligned_workshops"),
             military: Csv::open(dir,"military.csv",concat!(
                 "case,seed,tick,player,recruits_10k,pulses,idle,missing_both,missing_arms,missing_beer,missing_helpers,setting_or_full,reserved_pulses,",
                 "swords,shields,beer,coins,swords_stored,shields_stored,beer_stored,coins_stored,coins_delivered,available,held,unfilled,vacancies,",
@@ -145,6 +147,7 @@ impl Report {
                 .unwrap();
             }
             let (flags, roads) = net.counts();
+            self.roads.network(&id, &net, l);
             let length = net.segments().map(|(_, r)| r.steps.len() as u64).sum();
             let staffed = net.segments().filter(|(r, _)| l.load.staffed(*r)).count() as u64;
             let full = net.junctions().filter(|(f, _)| l.full(*f)).count();
@@ -319,6 +322,7 @@ impl Report {
             });
         }
         for csv in [
+            &mut self.roads,
             &mut self.summary,
             &mut self.buildings,
             &mut self.resources,
@@ -327,5 +331,95 @@ impl Report {
         ] {
             csv.0.flush().unwrap();
         }
+    }
+}
+
+// Count independent land cycles (E - V + C) separately from geometric
+// cells. Four nearby flags need not actually be joined along the edges.
+impl Csv {
+    fn network(&mut self, id: &str, net: &Network, l: &Logistics) {
+        use Direction::*;
+        let mut edges = BTreeSet::new();
+        let mut land = 0;
+        let mut carriers = 0;
+        let mut lengths = [0; 5];
+        let mut longest = 0;
+        let mut degree = BTreeMap::<FlagId, usize>::new();
+        for (r, segment) in net.segments().filter(|(_, s)| s.kind == Kind::Land) {
+            land += 1;
+            let len = segment.steps.len();
+            lengths[len.min(5) - 1] += 1;
+            longest = longest.max(len);
+            for f in [segment.from, segment.to] {
+                *degree.entry(f).or_default() += 1;
+            }
+            carriers += usize::from(l.staff[&r].is_some());
+            if let &[a, b] = segment.steps.as_slice() {
+                if a == b && matches!(a, East | West | NorthEast | SouthWest) {
+                    let (u, v) = (segment.from, segment.to);
+                    edges.insert(if matches!(a, East | NorthEast) {
+                        (u, v)
+                    } else {
+                        (v, u)
+                    });
+                }
+            }
+        }
+        let world = net.base.world;
+        let mut components = BTreeSet::new();
+        let mut cells = 0;
+        let mut aligned = 0;
+        let mut workshops = 0;
+        let mut aligned_workshops = 0;
+        let origin = world.neighbour(l.depot.position, SouthEast);
+        let four_way = degree.values().filter(|&&d| d >= 4).count();
+        for (f, n) in net.junctions() {
+            components.insert(net.walk_component(f));
+            let dy = n.y - origin.y;
+            let on_grid = dy % 2 == 0 && (n.x - origin.x + dy / 2) % 2 == 0;
+            aligned += usize::from(on_grid);
+            if l.building(f).is_some_and(|b| {
+                b.stage == Stage::Ready
+                    && b.kind.size() == crate::world::Size::Medium
+                    && b.kind.garrison() == 0
+                    && !b.kind.inputs().is_empty()
+                    && b.kind != BuildingKind::Catapult
+            }) {
+                workshops += 1;
+                aligned_workshops += usize::from(on_grid);
+            }
+            let offset = |n, d| world.neighbour(world.neighbour(n, d), d);
+            let e = offset(n, East);
+            if let (Some(a), Some(b), Some(c)) = (
+                net.flag_at(e),
+                net.flag_at(offset(n, NorthEast)),
+                net.flag_at(offset(e, NorthEast)),
+            ) {
+                cells += usize::from(
+                    [(f, a), (f, b), (a, c), (b, c)]
+                        .iter()
+                        .all(|edge| edges.contains(edge)),
+                );
+            }
+        }
+        let cycles = land + components.len() - net.counts().0;
+        let near = l
+            .buildings()
+            .filter(|b| {
+                b.stage == Stage::Ready
+                    && territory::distance(world, l.depot.position, b.position) <= 9
+            })
+            .count();
+        let counts = l.counts();
+        let [one, two, three, four, longer] = lengths;
+        writeln!(
+            self.0,
+            "{id},{carriers},{},{},{},{cycles},{},{cells},{near},{one},{two},{three},{four},{longer},{longest},{aligned},{four_way},{workshops},{aligned_workshops}",
+            land - carriers,
+            counts.blocked,
+            counts.handoffs,
+            edges.len()
+        )
+        .unwrap();
     }
 }

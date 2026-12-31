@@ -14,11 +14,11 @@ fn district(side: usize, sustained: bool) -> (World, WorldRules, Mission) {
     let at = |n: Node| (72 * n.y + n.x) as usize;
     let mut sites = vec![(POST, Guardhouse)];
     for (p, kind, tag) in [
-        (Node { x: 25, y: 24 }, CoalMine, 0x47),
-        (Node { x: 30, y: 19 }, IronMine, 0x4f),
-        (Node { x: 30, y: 29 }, GoldMine, 0x57),
-        (Node { x: 25, y: 29 }, CoalMine, 0x47),
-        (Node { x: 35, y: 19 }, CoalMine, 0x47),
+        (Node { x: 24, y: 24 }, CoalMine, 0x47),
+        (Node { x: 29, y: 18 }, IronMine, 0x4f),
+        (Node { x: 31, y: 30 }, GoldMine, 0x57),
+        (Node { x: 25, y: 30 }, CoalMine, 0x47),
+        (Node { x: 35, y: 18 }, CoalMine, 0x47),
     ]
     .into_iter()
     .take(if sustained { 5 } else { 3 })
@@ -41,24 +41,30 @@ fn district(side: usize, sustained: bool) -> (World, WorldRules, Mission) {
     }
     if sustained {
         // Distinct ridges. Only the original five mines are scripted.
-        // Leave the entire central construction district on meadow.
-        for center in fields::nearby(&w, Node { x: 30, y: 24 }, 9)
-            .chain(fields::nearby(&w, POST, 8))
+        // Keep the inner meadow. Widen the outer ridges by one ring
+        // so their replacement mines have aligned entrances as well.
+        for center in fields::nearby(&w, Node { x: 30, y: 24 }, 10)
+            .chain(fields::nearby(&w, POST, 9))
             .collect::<Vec<_>>()
         {
             let at_home = territory::distance(&w, Node { x: 30, y: 24 }, center);
-            if at_home < 7 || territory::distance(&w, POST, center) < 4 || center.x >= 42 {
+            if at_home < 6 || territory::distance(&w, POST, center) < 4 || center.x >= 42 {
                 continue;
             }
             let tag = match center.y {
                 ..=18 => 0x4f,
-                30.. => 0x57,
+                29.. => 0x57,
                 _ => 0x47,
             };
             for layer in [Layer::Lower, Layer::Right] {
                 w.plane_mut(layer)[at(center)] = 1;
             }
-            w.plane_mut(Layer::Resources)[at(center)] = tag;
+            // The grid shifts the SW and NE coal sites onto the gold
+            // and iron rows. Keep the scripted two-ring deposits intact.
+            let cell = &mut w.plane_mut(Layer::Resources)[at(center)];
+            if *cell == 0x27 {
+                *cell = tag;
+            }
         }
     }
     let mut stock = Inventory::default();
@@ -397,7 +403,7 @@ fn academy_and_all_four_rival_posts_compete_for_the_same_coin() {
 fn academy_bridges_mint_delivery_gaps_but_releases_an_unfunded_class() {
     let (mut w, rules, mut spec) = district(1, false);
     let school = Node { x: 34, y: 24 };
-    let mint = Node { x: 35, y: 20 };
+    let mint = Node { x: 34, y: 20 };
     let a = &mut spec.actors[1];
     a.sites
         .retain(|(_, kind)| matches!(kind, GoldMine | CoalMine));

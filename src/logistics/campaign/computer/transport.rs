@@ -22,6 +22,7 @@ pub(super) fn lost_gate(net: &Network, l: &Logistics, b: &Building) -> bool {
 // can carry goods but cannot bring a land carrier or builder across.
 pub(super) struct Service {
     sources: BTreeMap<usize, usize>,
+    pub(super) fields: BTreeSet<Node>,
 }
 
 impl Service {
@@ -37,7 +38,10 @@ impl Service {
                 *n = usize::saturating_sub(*n, 1);
             }
         }
-        Self { sources }
+        Self {
+            sources,
+            fields: grid::reserved(net.base.world, l),
+        }
     }
 
     fn served(&self, net: &Network, f: FlagId) -> bool {
@@ -55,7 +59,7 @@ impl Service {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Goal {
     gate: Node,
-    house: Option<Node>,
+    farm: bool,
     // None accepts any junction served by a depot.
     source: Option<FlagId>,
 }
@@ -94,7 +98,7 @@ impl Searches {
         l: &Logistics,
         service: &Service,
         gate: Node,
-        house: Node,
+        farm: bool,
     ) -> Option<(FlagId, Vec<Direction>)> {
         self.find(
             net,
@@ -102,7 +106,7 @@ impl Searches {
             service,
             Goal {
                 gate,
-                house: Some(house),
+                farm,
                 source: None,
             },
         )
@@ -131,12 +135,34 @@ impl Searches {
         let q = net.queries();
         let w = net.base.world;
         let to = goal.gate;
+        if !grid::intersection(w, l, to)
+            || q.owner(to) != Some(owner)
+            || net.road_at(to).is_some()
+            || service.fields.contains(&to)
+        {
+            return None;
+        }
         let accepts = |f| {
             goal.source
                 .map_or_else(|| service.served(net, f), |src| src == f)
         };
-        let open =
-            |from, d| q.owner(from) == Some(owner) && q.road_step(from, d, Road::Land, owner);
+        let inside =
+            |n| service.fields.contains(&n) || (goal.farm && grid::interior(w, to).any(|p| p == n));
+        // A search vertex is a possible *flag*, never a single road tile.
+        // Test in build order, including both intermediate ownership and
+        // the ability to place the next junction. No diagonal fallback.
+        let open = |from, d| {
+            let mid = w.neighbour(from, d);
+            q.owner(from) == Some(owner)
+                && q.owner(mid) == Some(owner)
+                && !inside(from)
+                && !inside(mid)
+                && grid::intersection(w, l, from)
+                && net.road_at(from).is_none()
+                && (net.flag_at(from).is_some() || net.check_site(owner, from).is_ok())
+                && q.road_step(from, d, Road::Land, owner)
+                && q.road_step(mid, d, Road::Land, owner)
+        };
         if self.revision != net.revision() {
             self.failed.clear();
             self.revision = net.revision();
@@ -158,31 +184,29 @@ impl Searches {
         }
         #[cfg(test)]
         let mut audit = crate::profile::search("ai_road", (owner, to, goal.source));
-        // Search backwards, testing every step in construction order. Use
-        // a complete disk so a budget interruption never becomes a cut.
         let mut queue = VecDeque::from([(to, 0usize)]);
         let mut toward = BTreeMap::new();
         let mut cut = Cut::default();
         let mut best = None;
+        let mut short = false;
         while let Some((n, depth)) = queue.pop_front() {
-            if (recovery && depth >= RECOVERY_RANGE)
-                || best.is_some_and(|(score, _)| depth >= score)
-            {
+            if best.is_some_and(|(score, _)| depth >= score) {
                 break;
             }
             #[cfg(test)]
             if let Some(a) = &mut audit {
                 a.nodes += 1;
             }
-            for d in Direction::ALL {
-                let from = w.neighbour(n, d);
+            for d in grid::AXES {
+                let from = grid::pair(w, n, d);
                 let step = d.opposite();
-                if Some(from) == goal.house
-                    || from == to
+                if from == to
                     || toward.contains_key(&from)
-                    || (!recovery
-                        && depth >= RADIUS
-                        && territory::distance(w, from, to) > RADIUS as i32)
+                    || if recovery {
+                        depth * 2 >= RECOVERY_RANGE
+                    } else {
+                        territory::distance(w, from, to) > RADIUS as i32
+                    }
                 {
                     continue;
                 }
@@ -191,29 +215,20 @@ impl Searches {
                     continue;
                 }
                 toward.insert(from, step);
-                let f = net.flag_at(from);
-                let penalty = if let Some(flag) = f {
-                    if !accepts(flag) {
-                        cut.flags.push(flag);
-                        continue;
-                    }
-                    // Prefer a short detour around a congested junction.
-                    l.slots(flag).iter().flatten().count().saturating_sub(5)
-                } else if let Some(id) = recovery.then(|| net.road_at(from)).flatten() {
-                    // A branch costs another carrier for the split. Only
-                    // consider a served land segment with both helpers.
-                    let road = net.road(id)?;
-                    if road.kind != Kind::Land
-                        || service.spare(net, road.from) < 2
-                        || net.check_site(owner, from).is_err()
-                    {
-                        continue;
-                    }
-                    3
-                } else {
+                let Some(f) = net.flag_at(from) else {
                     queue.push_back((from, depth + 1));
                     continue;
                 };
+                if !accepts(f) {
+                    cut.flags.push(f);
+                    continue;
+                }
+                // A shortage can clear without a topology change. Never memoize it as a cut.
+                if service.spare(net, f) < depth + 1 {
+                    short = true;
+                    continue;
+                }
+                let penalty = l.slots(f).iter().flatten().count().saturating_sub(5);
                 let score = depth + 1 + penalty;
                 if best.is_none_or(|(old, _)| score < old) {
                     best = Some((score, from));
@@ -222,32 +237,28 @@ impl Searches {
         }
         if let Some((_, origin)) = best {
             let mut at = origin;
-            let mut steps = Vec::new();
+            let mut sides = Vec::new();
             while at != to {
                 let step = toward[&at];
-                steps.push(step);
-                at = w.neighbour(at, step);
+                sides.push(step);
+                at = grid::pair(w, at, step);
             }
             #[cfg(test)]
             if let Some(mut a) = audit {
                 a.hit = true;
             }
-            return Some((origin, steps));
+            return Some((origin, sides));
         }
-        if recovery {
-            return None;
+        if !recovery && !short {
+            cut.edges.retain(|(n, _)| !toward.contains_key(n));
+            if self.failed.len() >= CACHE_SIZE {
+                self.failed.pop_first();
+            }
+            self.failed.insert(goal, cut);
         }
-        cut.edges.retain(|(n, _)| !toward.contains_key(n));
-        if self.failed.len() >= CACHE_SIZE {
-            self.failed.pop_first();
-        }
-        self.failed.insert(goal, cut);
         None
     }
 
-    // A cut may leave a post beside a road but boxed out of every
-    // existing junction. Preflight the split AND connection before
-    // changing the road or displacing its carrier.
     fn recover(
         &mut self,
         net: &mut Network,
@@ -259,34 +270,19 @@ impl Searches {
         let Some((at, path)) = self.scan(net, l, service, goal, true) else {
             return false;
         };
-        let owner = l.depot.owner;
-        let src = if let Some(id) = net.flag_at(at) {
-            if service.spare(net, id) == 0 || link(net, owner, id, &path, target).is_none() {
-                return false;
-            }
-            id
-        } else {
-            let mut trial = Network {
-                base: net.base,
-                state: net.state.clone(),
-            };
-            let Ok(Change::Placed(id)) = trial.apply(owner, Edit::Place(at)) else {
-                return false;
-            };
-            if link(&trial, owner, id, &path, target).is_none() {
-                return false;
-            }
-            let Ok(Change::Placed(id)) = l.edit(net, owner, Edit::Place(at)) else {
-                return false;
-            };
-            #[cfg(test)]
-            evaluation::event(owner, l.tick, "repair_split", at, path.len());
-            id
-        };
+        let src = net.flag_at(at).unwrap();
+        let joined = grid::join(net, l, src, &path, target, service.spare(net, src));
         #[cfg(test)]
-        evaluation::event(owner, l.tick, "repair_branch", goal.gate, path.len());
-        connect(net, l, src, path);
-        true
+        if joined {
+            evaluation::event(
+                l.depot.owner,
+                l.tick,
+                "repair_branch",
+                goal.gate,
+                2 * path.len(),
+            );
+        }
+        joined
     }
 
     pub(super) fn maintain(
@@ -349,14 +345,14 @@ impl Searches {
             for &(_, f, gate) in candidates.iter().take(REPAIRS) {
                 let goal = Goal {
                     gate,
-                    house: None,
+                    farm: false,
                     source: None,
                 };
                 if let Some((src, path)) = self.find(net, l, service, goal) {
-                    if service.spare(net, src) > 0 && link(net, owner, src, &path, f).is_some() {
+                    if grid::join(net, l, src, &path, f, service.spare(net, src)) {
                         #[cfg(test)]
-                        evaluation::event(owner, l.tick, "reconnect", gate, path.len());
-                        connect(net, l, src, path);
+                        evaluation::event(owner, l.tick, "reconnect", gate, path.len() * 2);
+
                         return true;
                     }
                 }
@@ -371,7 +367,7 @@ impl Searches {
                 let (f, gate) = urgent.unwrap_or((isolated, entrance));
                 let goal = Goal {
                     gate,
-                    house: None,
+                    farm: false,
                     source: None,
                 };
                 if l.buildings().any(|b| {
@@ -452,25 +448,15 @@ impl Searches {
                     if cost >= direct + 3 {
                         let goal = Goal {
                             gate,
-                            house: None,
+                            farm: false,
                             source: Some(f),
                         };
                         if let Some((_, path)) = self.find(net, l, service, goal) {
-                            let mut n = start;
-                            let plots = path
-                                .iter()
-                                .take(path.len() - 1)
-                                .filter(|&&d| {
-                                    n = net.base.world.neighbour(n, d);
-                                    matches!(net.queries().site(n).size, Size::Large | Size::Mine)
-                                })
-                                .count();
-                            if path.len() + 3 + plots <= cost
-                                && link(net, owner, f, &path, target).is_some()
+                            if path.len() * 2 + 3 <= cost
+                                && grid::join(net, l, f, &path, target, spare)
                             {
                                 #[cfg(test)]
-                                evaluation::event(owner, l.tick, "bypass", start, path.len());
-                                connect(net, l, f, path);
+                                evaluation::event(owner, l.tick, "bypass", start, path.len() * 2);
                                 return true;
                             }
                         }
@@ -478,49 +464,14 @@ impl Searches {
                 }
             }
         }
-        let len = segment.steps.len();
-        if len < 5 || spare < 2 || (l.donkeys.contains_key(&r) && !line.bulk && line.count < 6) {
-            return false;
-        }
-        // Under sustained one-way pressure, keep an odd remainder on
-        // the sending side. For lighter traffic favour fewer handoffs.
-        // Price the whole replacement crew while the old carrier returns.
-        let legs = (if line.bulk || line.count >= 5 {
-            len / 2
-        } else {
-            len / 3
-        })
-        .clamp(2, 3)
-        .min(spare);
-        let mut trial = Network {
-            base: net.base,
-            state: net.state.clone(),
-        };
-        let mut flags = Vec::new();
-        for i in 1..legs {
-            let offset = (len * i).div_ceil(legs);
-            let at = segment.nodes[if segment.from == f {
-                offset
-            } else {
-                len - offset
-            }];
-            if trial.apply(owner, Edit::Place(at)).is_ok() {
-                flags.push(at);
-            }
-        }
-        for &at in &flags {
-            l.edit(net, owner, Edit::Place(at))
-                .expect("preflighted split");
-            #[cfg(test)]
-            evaluation::event(owner, l.tick, "split", at, len);
-        }
-        !flags.is_empty()
+        false
     }
 }
 
 #[test]
 fn unchanged_cut_skips_the_flood_and_a_new_border_reopens_it() {
     crate::logistics::campaign::tests::synthetic(|net, l, _| {
+        l.depot.stock.workers[HELPER] = 2;
         let origin = net.flag(l.depot.flag).unwrap().position;
         let gate = Node {
             x: origin.x + 4,
@@ -528,7 +479,7 @@ fn unchanged_cut_skips_the_flood_and_a_new_border_reopens_it() {
         };
         let goal = Goal {
             gate,
-            house: None,
+            farm: false,
             source: None,
         };
         let service = Service::new(net, l);
@@ -546,7 +497,7 @@ fn unchanged_cut_skips_the_flood_and_a_new_border_reopens_it() {
         assert_eq!(net.revision(), rev);
         let reopened = queries.find(net, l, &service, goal).unwrap();
         assert_eq!(queries.floods, 2);
-        assert_eq!(reopened, (l.depot.flag, vec![Direction::East; 4]));
+        assert_eq!(reopened, (l.depot.flag, vec![Direction::East; 2]));
         assert_eq!(
             Searches::default().find(net, l, &service, goal),
             Some(reopened)
@@ -555,53 +506,73 @@ fn unchanged_cut_skips_the_flood_and_a_new_border_reopens_it() {
 }
 
 #[test]
-fn isolated_post_can_branch_off_a_served_segment_with_two_spare_carriers() {
+fn isolated_post_needs_a_full_crew_and_cannot_branch_off_grid() {
     crate::logistics::campaign::tests::synthetic(|net, l, _| {
-        let start = net.flag(l.depot.flag).unwrap().position;
-        let mid = Node {
-            x: start.x + 3,
-            ..start
-        };
-        let end = Node {
-            x: start.x + 6,
-            ..start
-        };
-        let gate = Node {
-            y: start.y + 4,
-            ..mid
+        let origin = net.flag(l.depot.flag).unwrap().position;
+        let at = |x| Node {
+            x: origin.x + x,
+            ..origin
         };
         let owner = l.depot.owner;
-        l.depot.stock.workers[Job::Helper as usize] = 4;
-        l.edit(net, owner, Edit::Place(end)).unwrap();
-        connect(net, l, l.depot.flag, vec![Direction::East; 6]);
-        let Change::Placed(target) = l.edit(net, owner, Edit::Place(gate)).unwrap() else {
+        let Change::Placed(target) = l.edit(net, owner, Edit::Place(at(4))).unwrap() else {
             panic!()
-        };
-        // Only the interior of the served road faces the enclave.
-        for n in fields::nearby(net.base.world, gate, 6) {
-            if n.y > mid.y && (n.x != mid.x || n.y > gate.y) {
-                net.state.claims.insert(n, 7);
-            }
-        }
-        let goal = Goal {
-            gate,
-            house: None,
-            source: None,
         };
         let mut queries = Searches::default();
         for helpers in [1, 2] {
-            l.depot.stock.workers[Job::Helper as usize] = helpers + l.needed.len() as u16;
+            l.depot.stock.workers[HELPER] = helpers;
             let service = Service::new(net, l);
-            assert!(queries.find(net, l, &service, goal).is_none());
+            let goal = Goal {
+                gate: at(4),
+                farm: false,
+                source: None,
+            };
             assert_eq!(
                 queries.recover(net, l, &service, goal, target),
                 helpers == 2
             );
-            assert_eq!(net.junctions().count(), if helpers == 2 { 4 } else { 3 });
-            assert_eq!(
-                net.walk_component(l.depot.flag) == net.walk_component(target),
-                helpers == 2
-            );
+            assert_eq!(net.counts(), if helpers == 1 { (2, 0) } else { (3, 2) });
         }
+        assert_eq!(l.needed.len(), 2);
+        let Change::Placed(off) = l.edit(net, owner, Edit::Place(at(-3))).unwrap() else {
+            panic!()
+        };
+        l.depot.stock.workers[HELPER] = 20;
+        let service = Service::new(net, l);
+        let goal = Goal {
+            gate: at(-3),
+            farm: false,
+            source: None,
+        };
+        assert!(!queries.recover(net, l, &service, goal, off));
+        assert_eq!(net.counts(), (4, 2));
+    });
+}
+
+#[test]
+fn blocked_intersection_takes_a_whole_cell_detour_or_nothing() {
+    crate::logistics::campaign::tests::synthetic(|net, l, _| {
+        let owner = l.depot.owner;
+        let home = l.depot.flag;
+        let w = net.base.world;
+        let blocked = grid::pair(w, net.flag(home).unwrap().position, Direction::East);
+        let gate = grid::pair(w, blocked, Direction::East);
+        net.state.claims.insert(blocked, 6);
+        let Change::Placed(target) = l.edit(net, owner, Edit::Place(gate)).unwrap() else {
+            panic!()
+        };
+        let goal = Goal {
+            gate,
+            farm: false,
+            source: Some(home),
+        };
+        let mut search = Searches::default();
+        l.depot.stock.workers[HELPER] = 3;
+        assert!(!search.recover(net, l, &Service::new(net, l), goal, target));
+        assert_eq!(net.counts(), (2, 0));
+        l.depot.stock.workers[HELPER] = 4;
+        assert!(search.recover(net, l, &Service::new(net, l), goal, target));
+        assert_eq!(net.counts(), (5, 4));
+        assert!(net.flag_at(blocked).is_none());
+        assert_eq!(l.needed.len(), 4);
     });
 }

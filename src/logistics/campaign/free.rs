@@ -538,15 +538,31 @@ mod tests {
             .encode()
             .unwrap();
         let save = Save::decode(&bytes).unwrap();
-        let (outer, body) = before_academy(&bytes);
-        assert_eq!(
-            if outer == 17 {
-                u16::from(body[0])
-            } else {
-                outer
-            },
-            8
-        );
+        let c = run.campaign().unwrap();
+        let (mut version, mut body) = before_academy(&bytes);
+        if version == 17 {
+            (version, body) = before_surveys(&bytes, !c.siege.is_empty());
+        }
+        // The 100k shuffle can reach a field battle before capture.
+        // Match live losses and remains, keeping the peaceful 5k control.
+        let home = run.logistics().unwrap();
+        let evacuation = home.evacuation.searched
+            || std::iter::once((&run.network().state, home))
+                .chain(c.rival_states())
+                .any(|(t, l)| {
+                    !l.has_headquarters()
+                        || l.workers().any(|w| matches!(w.duty, Duty::Homeless(_)))
+                        || t.objects.values().copied().any(crate::world::bones)
+                });
+        assert_eq!(version == 10, evacuation);
+        let combat = c.combat != Default::default() || c.opponents().any(|l| l.lost != [0; 31]);
+        if ticks == 5000 {
+            assert_eq!(version, 8);
+        }
+        if evacuation {
+            version = body[0].into();
+        }
+        assert_eq!(version, if combat { 9 } else { 8 });
         assert_eq!(save.mission(), None);
         let base = Replay::mission(
             &mut b.world,

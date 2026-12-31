@@ -891,6 +891,16 @@ staff dispatch, transport cost, route choice for goods, promotion and
 diplomacy retain their existing rules. The [road tests](M016_3_VERIFICATION.md)
 compare latency, throughput, staffing, cuts and saved continuations.
 
+**M016.3 follow-up · Intentional engineering deviation.** Computer
+settlements require straight two-step east–west or northeast–southwest
+links from the HQ grid. Farms reserve double-width blocks. Computers
+can close a block before a queue forms. A second path may
+leave the shortest walk unchanged. It still costs real carriers and
+can increase handoffs. The [matched runs](M016_3_GRID.md) measure
+both effects. This changes future computer orders in existing saves.
+Human building controls, road editing, freight limits, staffing and
+the simulation clock retain their shared rules.
+
 **M016.4 · Intentional engineering deviation.** Use observed vacancies,
 accessible unreserved supplies, physical orders, construction bills and
 two intervals of the player's production statistics when choosing

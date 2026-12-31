@@ -2860,6 +2860,23 @@ behavior.** Six stalled M016.2 economies had lost all dispatch points.
 A seventh retained inventory but had a cut network. The new planner
 compares viable connections and actual queues within those mechanics.
 
+### M016.3 follow-up · Settlement grid · 31 December 2026
+
+**Verified original behavior.** In the reconstructed German game,
+`sites.cpp:317–412` checks flag separation, a southeast entrance,
+mountain ground and the west, northwest and northeast footprint for a
+large house. `trans.cpp:702–737` steps southeast from the foundation.
+`trans.cpp:338–409,875–893` orders a helper for a land link and treats
+donkey promotion separately. The spacing check in `flagconnect.cpp:57–123`
+depends on permission to put down a flag. The store-distance evaluation
+in `transnet.cpp:168–261` and detours in `trans_net_master.cpp:94–229`
+do not establish a fixed settlement lattice.
+
+**Intentional engineering deviation.** The [mandatory rhombus layout](M016_3_GRID.md)
+comes from the player's supplied layout. No claim of a corresponding
+German AI policy or DOS observation. The reference image supplies no
+art, resource information or map coordinates to the engine.
+
 ## M016.4 · Production and capacity · 29 December 2026
 
 **Verified original behavior.** Rechecked the [Gold audit](M016_1_GOLD_AI.md).

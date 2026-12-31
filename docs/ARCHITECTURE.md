@@ -1657,8 +1657,8 @@ tick and attempt counter. One eligible owner reviews every 240 ticks at
 its existing color offset. The counter rotates through the supplying
 depot and staffed military origins. Each review discards its temporary
 [local observations](../src/logistics/campaign/computer/siting.rs).
-The planner receives no scenario roster. The sample covers only the
-selected origin's sight disk. A warehouse without
+The planner receives no scenario roster. A review can sample the rotating
+district and its supplying depot for processors. A warehouse without
 its own sight contributes owned land only. The controller does not use
 the human's exploration set, foreign starts, concealed deposits or fish
 amounts for placement.
@@ -1671,10 +1671,11 @@ supplies, employment and occupation. Estimate gain from unowned terrain
 within the prospective post's spread and visible from the current origin.
 Only occupation changes the frontier.
 
-The speculative site uses the ordinary validator, then a trial road
-and worker search with the proposed obstacles present. A small project
-must leave the last legal farm plot usable. Commit through `found_site`
-and `Logistics::edit`. Failed probes consume deterministic work without
+The survey uses the ordinary site validator. Trial edits place flags
+and roads first, then the building, then check worker access with all
+obstacles present. A small project must leave the last legal farm plot
+usable. Commit through `Logistics::edit` before `found_site` reuses the
+connected entrance. Failed probes consume deterministic work without
 advancing the RNG or changing the map. The [measurements](M016_2_VERIFICATION.md)
 distinguish search visits from full review CPU time. No save extension
 or host inputs are required. Existing buildings retain their positions.
@@ -1696,12 +1697,31 @@ Recheck those dependencies even if the topology revision has not changed.
 A structural edit invalidates the memo. It is absent from save bytes and
 equality, and skipping a proven failure consumes the same trial slot.
 
-Group actual queued goods by outgoing segment and use their recipients,
-waiting times, export commitments and road use to evaluate a bypass or
-new flags. Recheck edits on a trial topology, then apply the same
-`Logistics::edit` commands as the player. The existing transport system
-retires old assignments, updates routes and staffs the new segments.
-See the [controls and limits](M016_3_VERIFICATION.md).
+The [grid](../src/logistics/campaign/computer/grid.rs) fixes all new
+computer entrances relative to the original HQ's southeast entrance.
+In odd-row coordinates, two steps east add (2, 0) and two northeast
+add (1, −2). Every search transition covers one straight pair. Its
+middle vertex must be passable and the endpoint must accept a flag.
+A detour uses more pairs, never a turn between flags. Connecting a
+store, surveying a mine, repairing a cut and relieving a queue share
+this search. Existing incompatible roads and gates stay in place.
+
+Rank only compatible foundations. Review pending large civilian
+projects before workshops. Check remaining construction quality on
+the trial topology after all flags, footprints and roads. A farm uses
+the southeast corner of a four-by-four cell. Its eight perimeter links
+must be possible together. Derive the nine reserved interior vertices
+from the actual farms, including unfinished sites, on each review.
+
+The planner prepares an edit list on a private topology, charging one
+helper per missing side after outstanding assignments. Each new pair
+terminates immediately at a flag. Commit through `Logistics::edit`.
+Ordinary dispatch, walking and the depot door can delay staffing.
+Physical queues, recipients and export commitments still guide bypasses.
+Otherwise idle reviews inspect a rotating window of flags to close
+sides and corners near active buildings, even on equal-cost paths.
+See the [original controls](M016_3_VERIFICATION.md) and
+[mandatory-grid comparison](M016_3_GRID.md).
 
 ## M016.4 · Production and capacity planning
 
@@ -2063,8 +2083,8 @@ guard, with a bounded delay for impossible connections. See the
 Only the per-review source list is shared across target evaluations.
 Check reach and headcount before searching the frontier. When both road
 repair attempts fail, competitive Free Play periodically checks a longer
-approach or a branch from a served segment for a cut military district.
-Preflight the split and the whole route before changing either. The
+grid approach for a cut military district. The former branch from the
+interior of a segment would make adjacent flags under two-step spacing. The
 [review](M016_8B_REVIEW.md) records the costs and limitations.
 
 ## M016.8c · Siege investment

@@ -78,6 +78,7 @@ struct Plot {
     at: Node,
     site: Site,
     level: bool,
+    grid: i32,
 }
 
 #[derive(Default)]
@@ -94,6 +95,8 @@ pub(super) struct Survey {
     water: Vec<(Node, i32)>,
     frontier: Vec<Frontier>,
     enemy: Vec<Node>,
+    large: Vec<Node>,
+    farms: Vec<Node>,
     last_large: Option<Node>,
     dry_well: Option<Node>,
     fished_out: Option<Node>,
@@ -106,6 +109,8 @@ impl Survey {
         anchor: Node,
         sight: usize,
         allies: u8,
+        origin: FlagId,
+        service: &transport::Service,
     ) -> Self {
         let w = net.base.world;
         let q = net.queries();
@@ -177,7 +182,14 @@ impl Survey {
             .filter(|b| b.kind.garrison() != 0 && !b.staffed())
             .map(|b| (b.position, i32::from(b.kind.radius())))
             .collect();
-        let mut large = 0;
+        let large_kind = [
+            BuildingKind::Farm,
+            BuildingKind::Academy,
+            BuildingKind::PigFarm,
+            BuildingKind::DonkeyBreeder,
+        ]
+        .into_iter()
+        .find(|&k| l.building_permitted(k));
         for (index, n) in fields::nearby(w, anchor, sight).enumerate() {
             #[cfg(test)]
             if let Some(a) = &mut observations {
@@ -191,18 +203,29 @@ impl Survey {
             }
             if index < 270 && held == Some(owner) {
                 let site = q.site(n);
-                if site.allows(Size::Small) {
-                    if large < 2
-                        && site.size == Size::Large
-                        && l.plan_site(net, owner, n, BuildingKind::Farm).is_ok()
+                let gate = w.neighbour(n, Direction::SouthEast);
+                if site.allows(Size::Small)
+                    && grid::intersection(w, l, gate)
+                    && net.road_at(gate).is_none()
+                    && !service.fields.contains(&gate)
+                    && !service.fields.contains(&n)
+                {
+                    if site.size == Size::Large
+                        && large_kind.is_some_and(|k| l.plan_site(net, owner, n, k).is_ok())
                     {
-                        large += 1;
-                        sample.last_large = (large == 1).then_some(n);
+                        sample.large.push(n);
+                        sample.last_large = (sample.large.len() == 1).then_some(n);
+                        if large_kind == Some(BuildingKind::Farm)
+                            && grid::farm_plot(net, owner, gate)
+                        {
+                            sample.farms.push(n);
+                        }
                     }
                     sample.plots.push(Plot {
                         at: n,
                         site,
                         level: q.slope(n) != 0,
+                        grid: grid::fit(net, origin, gate),
                     });
                 }
             }
@@ -259,7 +282,13 @@ impl Survey {
                 } else if w.harbor(n) {
                     32
                 } else if terrain.mountain() {
-                    4
+                    // Only one phase can host a mine. Give a reachable
+                    // mountain row more weight than an unusable ridge.
+                    if grid::intersection(w, l, w.neighbour(n, Direction::SouthEast)) {
+                        24
+                    } else {
+                        4
+                    }
                 } else if terrain.fertile() && q.can_pass(n) {
                     2
                 } else {
@@ -350,7 +379,13 @@ impl Survey {
         }
         #[cfg(test)]
         let mut audit = crate::profile::search("ai_score", self.anchor);
-        for &Plot { at, site, level } in &self.plots {
+        for &Plot {
+            at,
+            site,
+            level,
+            grid,
+        } in &self.plots
+        {
             if w.harbor(at) || Some(at) == self.last_large {
                 continue;
             }
@@ -415,6 +450,7 @@ impl Survey {
                 // extra reach in proportion to the visible opportunity.
                 let potential = area.additional(kind.radius()) * gain / (gain + cost);
                 let score = benefit
+                    + grid / 3
                     + gain
                     + strength
                     + potential
@@ -477,7 +513,13 @@ impl Survey {
             .map(|b| b.position)
             .collect();
         let mut ranked = Vec::new();
-        for &Plot { at, site, level } in &self.plots {
+        for &Plot {
+            at,
+            site,
+            level,
+            grid,
+        } in &self.plots
+        {
             if !site.allows(Size::Medium)
                 || net.queries().border(at)
                 || avoid
@@ -500,7 +542,7 @@ impl Survey {
                 let cost = distance(w, store, at)
                     + 12 * i32::from(level)
                     + 15 * i32::from(site.size == Size::Large);
-                ranked.push((80 + coverage - cost, BuildingKind::Catapult, at));
+                ranked.push((80 + coverage + grid / 3 - cost, BuildingKind::Catapult, at));
             }
         }
         ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
@@ -529,8 +571,14 @@ impl Survey {
         #[cfg(test)]
         let mut audit = crate::profile::search("ai_score", kind);
         let mut ranked = Vec::new();
-        for &Plot { at, site, level } in &self.plots {
-            if !site.allows(kind.size()) {
+        for &Plot {
+            at,
+            site,
+            level,
+            grid,
+        } in &self.plots
+        {
+            if !site.allows(kind.size()) || (kind == Farm && !self.farms.contains(&at)) {
                 continue;
             }
             if kind == Well && self.dry_well.is_some_and(|dry| distance(w, dry, at) <= 4) {
@@ -587,7 +635,7 @@ impl Survey {
             } else {
                 0
             };
-            let score = yield_score * 2
+            let score = yield_score * 2 + grid
                 - exposure * 16
                 - distance(w, self.anchor, at) * 3
                 - input_steps * 3
@@ -603,6 +651,33 @@ impl Survey {
         ranked.into_iter().map(|(_, at)| at).collect()
     }
 
+    // Evaluate the result of the entire edit, including road vertices
+    // far from the foundation. A building on ring two can reduce a large
+    // plot to medium even without directly covering its footprint.
+    pub(super) fn loss(&self, view: &Network, l: &Logistics, kind: BuildingKind) -> Option<usize> {
+        if kind.size() == Size::Large && kind.garrison() == 0 {
+            return Some(0);
+        }
+        let remains = |p| view.queries().site(p).size == Size::Large;
+        let lost = self.large.iter().filter(|&&p| !remains(p)).count();
+        if lost > 0 && lost == self.large.len() {
+            return None;
+        }
+        if !self.farms.is_empty()
+            && !self.farms.iter().any(|&p| {
+                remains(p)
+                    && grid::farm_plot(
+                        view,
+                        l.depot.owner,
+                        view.base.world.neighbour(p, Direction::SouthEast),
+                    )
+            })
+        {
+            return None;
+        }
+        Some(lost)
+    }
+
     /// Check the *completed draft*, including its gate, road and footprint.
     /// A continent label alone cannot prove a worker can get through.
     pub(super) fn viable(
@@ -614,13 +689,6 @@ impl Survey {
         gate: Node,
     ) -> bool {
         use BuildingKind::*;
-        if (kind.size() != Size::Large || kind.garrison() > 0)
-            && self
-                .last_large
-                .is_some_and(|p| l.plan_site(net, l.depot.owner, p, Farm).is_err())
-        {
-            return false;
-        }
         let w = net.base.world;
         let q = net.queries();
         let known = |n| {

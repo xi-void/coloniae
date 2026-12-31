@@ -235,9 +235,17 @@ checks a reachable outcrop and verifies new stone receipts. Existing saves
 keep previously ordered sites, including unproductive quarries.
 
 The controller can skip a blocked project and revisit a district later.
-It still samples one local area at a time. Newly observed ground, a walk
+It can also look near the supplying depot for workshops. Newly observed ground, a walk
 outside the sample or congestion can change eventual productivity. Water
 at the coast gives no evidence of fish stock.
+
+The [mandatory grid](M016_3_GRID.md) can strand an off-grid scripted
+or captured building, including a post on a rival HQ's different grid.
+An apparently open pass may have no complete pair of legal steps.
+A mineral sign does not guarantee a compatible mine entrance in range.
+A farm needs eight legal perimeter links, which rules out some large
+plots. Previously built roads retain their exact routes on load.
+These restrictions apply only to new computer orders.
 
 [M016.3](M016_3_VERIFICATION.md) can repair a severed group with internal
 roads. Its local search can miss a long detour, a new junction
@@ -326,7 +334,10 @@ fewer weapons and 136 less land than the original. The one-crucible
 opening on that seed had three sites waiting for freight. A pin for
 a bakery founded at 140,680 was still waiting at 300k and was equipped
 by 355k. Three open sites can delay a replacement mine for a long time
-even with plenty of materials. Supply and military outcomes vary by map.
+even with plenty of materials. On the [150k checkpoint](M016_3_GRID.md#the-delayed-bakery)
+the grid controller still had all three sites waiting at 525k. It could
+not reroute the old backlog under the new constraints. Supply and
+military outcomes vary by map.
 
 In Roman III seed 42 P1's farm had no field and its fishery ran dry.
 Stored meals lasted, but no new meals were made in the last 25k.

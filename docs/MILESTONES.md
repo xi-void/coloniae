@@ -23,6 +23,8 @@ for the shared gateway and frame. It builds on
 [M016.4 production and capacity](M016_4_VERIFICATION.md),
 [M016.3 roads and logistics](M016_3_VERIFICATION.md),
 [M016.2 siting](M016_2_VERIFICATION.md) and the [M016.1 audit](M016_1_VERIFICATION.md).
+The [M016.3 grid follow-up](M016_3_GRID.md) checks two-step road loops,
+carrier costs and the delayed one-crucible bakery.
 The optional [visual overhaul](#visual-overhaul) is paused until further notice.
 [M016.7](M016_7_VERIFICATION.md) covers early freight, construction supply
 and the choice of territorial posts. Its [follow-up](M016_7_RECOVERY.md)

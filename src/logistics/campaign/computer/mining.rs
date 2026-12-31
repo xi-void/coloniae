@@ -144,6 +144,10 @@ impl Planner {
         // A geologist can work while builders are occupied. The survey
         // still needs a feasible future mine and ordinary flag access.
         let build = review.can_start_site();
+        // Surveying through the existing network can continue while all
+        // builders are busy. Avoid extra road crews and depot departures
+        // for speculative access when freight is already backing up.
+        let extend = build || !l.slots.keys().any(|&f| local(f) && l.full(f));
         if !search && (!build || l.prospect.finds.is_empty()) {
             return false;
         }
@@ -195,6 +199,13 @@ impl Planner {
             let Ok((_, gate, _)) = l.plan_site(net, owner, at, first) else {
                 continue;
             };
+            if !grid::intersection(w, l, gate)
+                || service.fields.contains(&gate)
+                || service.fields.contains(&at)
+                || net.road_at(gate).is_some()
+            {
+                continue;
+            }
             let mut weight = [0u16; 4];
             let mut reported = [false; 4];
             let mut area = 0;
@@ -240,7 +251,7 @@ impl Planner {
                     ));
                 }
             }
-            if unseen {
+            if unseen && (extend || nearby.is_some() || reuse) {
                 surveys.push((
                     (nearby.is_none(), Reverse(area), walk, at),
                     Plot {
@@ -306,27 +317,12 @@ impl Planner {
         let Plot { at, gate, kind } = plot;
         let owner = l.depot.owner;
         let local = |f| net.walk_component(f) == net.walk_component(origin);
-        let split = net
-            .road_at(gate)
-            .and_then(|r| net.road(r))
-            .is_some_and(|s| s.kind == Kind::Land && local(s.from));
-        if !survey && (net.flag_at(gate).is_some_and(local) || split) {
-            if (split && service.spare(net, origin) == 0)
-                || l.found_site(net, owner, at, kind).is_err()
-            {
-                return false;
-            }
-            #[cfg(test)]
-            evaluation::placed(l, at, kind, 0);
-            return true;
-        }
-        if service.spare(net, origin) == 0 {
-            return false;
-        }
-        if split {
-            return l.edit(net, owner, Edit::Place(gate)).is_ok();
-        }
-        let Some((id, path)) = self.roads.access(net, l, service, gate, at) else {
+        let access = net
+            .flag_at(gate)
+            .filter(|&f| local(f))
+            .map(|f| (f, Vec::new()))
+            .or_else(|| self.roads.access(net, l, service, gate, false));
+        let Some((id, path)) = access else {
             return false;
         };
         if !local(id) {
@@ -336,36 +332,20 @@ impl Planner {
             base: net.base,
             state: net.state.clone(),
         };
-        let mut trial = l.clone();
-        let place = |v: &mut Network, side: &mut Logistics| {
-            if survey {
-                let Change::Placed(f) = side.edit(v, owner, Edit::Place(gate)).ok()? else {
-                    return None;
-                };
-                Some(f)
-            } else {
-                side.found_site(v, owner, at, kind).ok()
-            }
-        };
-        let Some(f) = place(&mut view, &mut trial) else {
+        let Some(roads) =
+            grid::Plan::route(&mut view, l, id, &path, gate, service.spare(net, id), false)
+        else {
             return false;
         };
-        let Some(linked) = link(&view, owner, id, &path, f) else {
-            return false;
-        };
-        view.state = linked;
-        // Don't consume the only usable mine entrance on a survey trip.
-        if survey && trial.plan_site(&view, owner, at, kind).is_err() {
+        // Survey access must also preserve the eventual mine entrance.
+        if l.plan_site(&view, owner, at, kind).is_err() {
             return false;
         }
-        if place(net, l).is_none() {
-            return false;
+        if survey {
+            roads.commit(net, l);
+        } else {
+            roads.build(net, l, origin, at, kind);
         }
-        #[cfg(test)]
-        if !survey {
-            evaluation::placed(l, at, kind, path.len());
-        }
-        connect(net, l, id, path);
         true
     }
 }

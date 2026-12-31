@@ -34,19 +34,19 @@ fn district(case: Case) -> Mission {
     ] {
         stock.workers[j as usize] = n;
     }
-    let mut sites = vec![(Node { x: 25, y: 24 }, Metalworks)];
+    let mut sites = vec![(Node { x: 24, y: 24 }, Metalworks)];
     if case != Case::Idle {
-        sites.push((Node { x: 35, y: 24 }, Armory));
+        sites.push((Node { x: 36, y: 24 }, Armory));
     }
     if matches!(case, Case::Competing | Case::Shared) {
         sites.extend([
-            (Node { x: 30, y: 19 }, Bakery),
-            (Node { x: 30, y: 29 }, Bakery),
-            (Node { x: 25, y: 29 }, Farm),
-            (Node { x: 35, y: 19 }, Storehouse),
+            (Node { x: 29, y: 18 }, Bakery),
+            (Node { x: 31, y: 30 }, Bakery),
+            (Node { x: 25, y: 30 }, Farm),
+            (Node { x: 35, y: 18 }, Storehouse),
         ]);
         if case == Case::Shared {
-            sites.push((Node { x: 33, y: 27 }, Metalworks));
+            sites.push((Node { x: 33, y: 26 }, Metalworks));
             stock.workers[Job::Baker as usize] = 1;
             stock.wares[Scythe as usize] = 1;
         }

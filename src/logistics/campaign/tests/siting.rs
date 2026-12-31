@@ -112,19 +112,19 @@ fn staffed_pass_keeps_the_only_large_plot_and_opens_another() {
         for y in 18..=22 {
             world.plane_mut(layer)[y * 64 + 22..y * 64 + 48].fill(1);
         }
-        for x in [6, 25, 30, 37, 43] {
+        for x in [6, 26, 30, 36, 42] {
             for y in [19, 20] {
                 world.plane_mut(layer)[y * 64 + x - 1..=y * 64 + x].fill(2);
             }
         }
         world.plane_mut(layer)[21 * 64 + 6] = 1;
     }
-    world.plane_mut(Layer::ObjectHigh)[19 * 64 + 37] = 0xc4;
-    world.plane_mut(Layer::ObjectLow)[19 * 64 + 37] = 0x30;
+    world.plane_mut(Layer::ObjectHigh)[19 * 64 + 36] = 0xc4;
+    world.plane_mut(Layer::ObjectLow)[19 * 64 + 36] = 0x30;
     let spec = scenario(6, &[Guardhouse, Farm]);
     let mut run = Replay::mission(&mut world, &rules, spec, fixture_stock(), 1234).unwrap();
-    let farm = Node { x: 25, y: 20 };
-    let beyond = Node { x: 43, y: 20 };
+    let farm = Node { x: 26, y: 20 };
+    let beyond = Node { x: 42, y: 20 };
     let inspect = |run: &Replay, expanded: bool| {
         let c = run.campaign().unwrap();
         let r = &c.rivals[0];
@@ -144,7 +144,7 @@ fn staffed_pass_keeps_the_only_large_plot_and_opens_another() {
         } else {
             assert_eq!(large, [farm]);
             assert_eq!(view.queries().owner(beyond), None);
-            assert_eq!(view.queries().site(Node { x: 37, y: 20 }).size, Size::Small);
+            assert_eq!(view.queries().site(Node { x: 36, y: 20 }).size, Size::Small);
         }
         l.depot.land()
     };
@@ -184,7 +184,10 @@ fn material_shortfall_and_permissions_apply_to_the_fallback_too() {
                 expected
             );
             assert_eq!(cpu.depot.stock.wares[Material::Stone as usize], 3);
-            assert_eq!(view.segments().count(), expected.len());
+            assert!(view.segments().all(|(_, r)| r.steps.len() == 2));
+            assert!(cpu
+                .buildings()
+                .all(|b| view.walk_component(b.flag) == view.walk_component(cpu.depot.flag)));
         });
     }
 }
@@ -247,10 +250,10 @@ fn an_isolated_site_does_not_spend_a_local_construction_slot() {
         let mut world = World::new(80, 56).unwrap();
         let rules = WorldRules::uniform_fixture(Ground::Meadow);
         let mut spec = scenario(6, &[Well]);
-        let remote = Node { x: 30, y: 26 };
+        let remote = Node { x: 31, y: 26 };
         spec.actors[1].sites = vec![
-            (Node { x: 25, y: 20 }, Woodcutter),
-            (Node { x: 35, y: 20 }, Woodcutter),
+            (Node { x: 24, y: 20 }, Woodcutter),
+            (Node { x: 36, y: 20 }, Woodcutter),
             (remote, Sawmill),
         ];
         if isolated {
@@ -284,8 +287,8 @@ fn large_post_leaves_the_last_opening_for_a_civilian_build() {
             spec.enabled |= 1 << Well as u8;
         }
         spec.actors[1].sites = vec![
-            (Node { x: 25, y: 20 }, Fortress),
-            (Node { x: 35, y: 20 }, Armory),
+            (Node { x: 24, y: 20 }, Fortress),
+            (Node { x: 36, y: 20 }, Armory),
         ];
         spec.actors[1].stock.workers[Job::Private as usize] = 50;
         let (mut n, _, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();
@@ -306,8 +309,8 @@ fn expanding_home_guard_is_paid_from_available_privates() {
         let rules = WorldRules::uniform_fixture(Ground::Meadow);
         let mut spec = scenario(6, &[]);
         spec.actors[1].sites = vec![
-            (Node { x: 25, y: 20 }, Fortress),
-            (Node { x: 35, y: 20 }, Armory),
+            (Node { x: 24, y: 20 }, Fortress),
+            (Node { x: 36, y: 20 }, Armory),
         ];
         spec.actors[1].stock.workers[Job::Private as usize] = available;
         let (mut n, _, mut c) = Campaign::start(&mut world, &rules, spec, fixture_stock()).unwrap();

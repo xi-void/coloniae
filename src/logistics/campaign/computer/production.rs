@@ -267,6 +267,7 @@ pub(super) struct Review {
     iron_ready: usize,
     tool_bills: usize,
     spare_miners: usize,
+    quarry_crew: bool,
     soldiers: usize,
     generals: usize,
     openings: usize,
@@ -315,6 +316,7 @@ impl Review {
             iron_ready: 0,
             tool_bills: 0,
             spare_miners: 0,
+            quarry_crew: false,
             soldiers: 0,
             generals: 0,
             openings: 0,
@@ -504,7 +506,12 @@ impl Review {
                 _ => {}
             }
         }
-        r.spare_miners = workers[Job::Miner as usize] + tools[Pickaxe as usize];
+        let picks = tools[Pickaxe as usize];
+        r.spare_miners = workers[Job::Miner as usize] + picks;
+        // A pickaxe budgeted for a mine under construction is still
+        // visible to can_hire until the miner actually departs.
+        r.quarry_crew = workers[Job::Stonemason as usize] > 0
+            || picks > 0 && r.spare_miners > r.missing_mines(l, Quarry);
         r
     }
 
@@ -650,22 +657,25 @@ impl Review {
             .is_some_and(|at| l.demolish(net, l.depot.owner, at))
     }
 
+    fn missing_mines(&self, l: &Logistics, proposed: BuildingKind) -> usize {
+        [IronMine, CoalMine]
+            .into_iter()
+            .filter(|&mine| {
+                mine != proposed && self.line(mine).committed == 0 && l.building_permitted(mine)
+            })
+            .count()
+    }
+
     // Requiring a spare tool before proposing the next workplace can
     // permanently hide a shortage. Accept a feasible replacement, but
     // order it only for a funded site or an actual vacancy.
     fn crew(&self, net: &Network, l: &Logistics, k: BuildingKind) -> bool {
         let local = |d: &&Depot| net.walk_component(d.flag) == net.walk_component(self.origin);
         let available = |job| l.depots().filter(local).any(|d| l.can_hire(d, job));
-        let hired = available(k.job());
+        let hired = available(k.job()) && (k != Quarry || self.quarry_crew);
         // Budget the first weapon as well as an armorer's hammer.
         // Once delivered to the armory a bar cannot equip a miner.
-        let mining = [IronMine, CoalMine]
-            .into_iter()
-            .filter(|&mine| {
-                mine != k && self.line(mine).committed == 0 && l.building_permitted(mine)
-            })
-            .count()
-            .saturating_sub(self.spare_miners);
+        let mining = self.missing_mines(l, k).saturating_sub(self.spare_miners);
         let bars = self.iron_ready + self.stock[Iron as usize];
         if k == Armory
             && self.stock[Iron as usize] > 0
@@ -1261,4 +1271,25 @@ impl Review {
             l.manage(side, order);
         }
     }
+}
+
+#[test]
+fn extra_quarry_leaves_tools_for_both_mines() {
+    crate::logistics::campaign::tests::synthetic(|net, l, _| {
+        l.depot.stock.workers[HELPER] = 10;
+        let service = transport::Service::new(net, l);
+        for (miners, masons, picks, allowed) in [
+            (0, 0, 2, false),
+            (0, 0, 3, true),
+            (1, 0, 2, true),
+            (0, 1, 0, true),
+        ] {
+            l.depot.stock.workers[Job::Miner as usize] = miners;
+            l.depot.stock.workers[Job::Stonemason as usize] = masons;
+            l.depot.stock.wares[Pickaxe as usize] = picks;
+            let review = Review::observe(net, l, l.depot.flag, &service, &Posts::default(), None);
+            assert!(l.can_hire(&l.depot, Job::Stonemason));
+            assert_eq!(review.crew(net, l, Quarry), allowed);
+        }
+    });
 }

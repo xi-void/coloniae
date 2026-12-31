@@ -39,11 +39,19 @@ fn trial(start: &GoldStart, steps: u8, animals: u16, load: u16, detour: bool, pl
                 y: GATE.y + 3,
             }),
         );
-    } else {
+    } else if !plan || !steps.is_multiple_of(2) {
+        // Odd-length roads are inherited controls. They cannot be
+        // subdivided on the HQ lattice without moving an endpoint.
         link(&mut run, GATE, steps);
     }
     let at = gate.adjacent(NorthWest);
     let store = build(&mut run, at, Storehouse);
+    if plan && !detour && steps.is_multiple_of(2) {
+        assert!(run.settlement_turn(review_transport));
+        assert_eq!(run.network().segments().count(), usize::from(steps / 2));
+        assert!(run.network().segments().all(|(_, r)| r.steps == [East; 2]));
+        resume_copy(&run);
+    }
     while run.simulation().ticks() < 6000 {
         run.step();
     }
@@ -114,8 +122,10 @@ fn trial(start: &GoldStart, steps: u8, animals: u16, load: u16, detour: bool, pl
             if plan && detour {
                 assert!(used && route.cost == u32::from(steps));
             }
-            if plan && !detour && load > 1 {
-                assert!(layout.len() >= 2);
+            if plan && steps.is_multiple_of(2) {
+                assert_eq!(layout, vec![2; usize::from(steps / 2)]);
+            } else if !detour {
+                assert_eq!(layout, [usize::from(steps)]);
             }
             if load == 1 {
                 assert!(edits.is_empty());
@@ -131,7 +141,8 @@ fn trial(start: &GoldStart, steps: u8, animals: u16, load: u16, detour: bool, pl
 fn adaptive_corridors_and_parallel_freight() {
     let root = std::path::PathBuf::from(std::env::var_os("S2_DATA").unwrap());
     let start = GoldStart::load(&root, Stock::Normal).unwrap();
-    for steps in 5..=7 {
+    // Eight steps east would put the store entrance on the border.
+    for steps in 4..=7 {
         trial(&start, steps, 0, 1, false, true);
         for animals in [0, 1, 3] {
             let unsplit = trial(&start, steps, animals, 236, false, false);
@@ -286,9 +297,9 @@ fn uphill_return_and_competing_exports() {
                         .map(|&id| run.network().road(id).unwrap().steps.len())
                         .collect();
                     eprintln!("reverse mixed={mixed} plan={plan} ticks={t} layout={lengths:?}");
-                    if plan && !mixed {
-                        assert_eq!(lengths, [3, 2, 2]);
-                    }
+                    // An inherited odd span cannot be split into pairs.
+                    // Even under load the AI must leave this road intact.
+                    assert_eq!(lengths, [7]);
                     break;
                 }
                 assert!(t < 40000);

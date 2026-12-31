@@ -26,6 +26,9 @@ fn setting(key: &str, fallback: &str) -> String {
 // installed economy scripts, inventory and leader records.
 fn synthetic(case: &str, spec: &mut Mission) -> (World, WorldRules) {
     let mut world = World::new(64, 48).unwrap();
+    if case == "flat" {
+        world.plane_mut(Layer::Light).fill(64);
+    }
     let mut rules = WorldRules::uniform_fixture(Ground::Meadow);
     rules.grounds[1] = Ground::Mountain1;
     rules.grounds[2] = Ground::Water;
@@ -59,7 +62,7 @@ fn synthetic(case: &str, spec: &mut Mission) -> (World, WorldRules) {
                     world.plane_mut(Layer::ObjectHigh)[i] = 0xcc;
                     world.plane_mut(Layer::ObjectLow)[i] = 5;
                 }
-            } else if case != "scarce" {
+            } else if !matches!(case, "flat" | "scarce") {
                 world.plane_mut(Layer::Resources)[i] = 0x27;
                 if (4..=9).contains(&radius) && (x + 3 * y) % 5 == 0 {
                     let obj: u16 = if (x + y) % 4 == 0 { 0xcc04 } else { 0xc430 };
@@ -93,7 +96,7 @@ fn scenario(root: &Path, case: &str) -> (World, WorldRules, Mission) {
         "islands" => ("DATA/MAPS3/AKARTE04.WLD", "0369", "ABCD", Stock::Normal),
         "alpine" => ("DATA/MAPS3/AKARTE07.WLD", "036", "ABC", Stock::Normal),
         "archipelago" => (RING, "03", "AB", Stock::Normal),
-        "rich" | "scarce" | "cramped" | "granite" => (RING, "0", "A", Stock::Normal),
+        "flat" | "rich" | "scarce" | "cramped" | "granite" => (RING, "0", "A", Stock::Normal),
         "custom" => (custom.as_str(), "0369", "ABCD", Stock::Normal),
         _ => panic!("unknown case {case}"),
     };
@@ -120,6 +123,12 @@ fn scenario(root: &Path, case: &str) -> (World, WorldRules, Mission) {
         config.leaders[slot] = ch.to_digit(12).expect("cast must be 0..9,a,b") as u8;
     }
     let mut spec = config.mission(root, map).unwrap();
+    if case == "flat" {
+        // Equal finite construction stock for two dozen medium workshops.
+        let stock = &mut spec.actors[0].stock;
+        stock.wares[Material::Board as usize] = 48;
+        stock.wares[Material::Stone as usize] = 48;
+    }
     // Same opening as solo, changing only the initial inventory. No
     // buildings, resource deposits, orders or later grants are scripted.
     if matches!(case, "lastaxe" | "depleted" | "retool") {
@@ -151,7 +160,7 @@ fn scenario(root: &Path, case: &str) -> (World, WorldRules, Mission) {
     spec.fingerprint ^= crc32fast::hash(teams.as_bytes());
     if matches!(
         case,
-        "rich" | "scarce" | "cramped" | "granite" | "archipelago"
+        "flat" | "rich" | "scarce" | "cramped" | "granite" | "archipelago"
     ) {
         let (world, rules) = synthetic(case, &mut spec);
         (world, rules, spec)
@@ -275,6 +284,9 @@ fn run_case(dir: &Path, root: &Path, case: &str, seed: u32, report: &mut Report)
         PLAYERS.set((0..nations.len()).map(|_| Metrics::default()).collect());
         observe(&run);
     }
+    if case == "flat" {
+        pilot.as_mut().unwrap().workshop_drill = true;
+    }
     let start = run.simulation().ticks();
     assert!(start < end);
     let mut clock = Clock::default();
@@ -296,6 +308,18 @@ fn run_case(dir: &Path, root: &Path, case: &str, seed: u32, report: &mut Report)
         crc.update(&data);
         crc.update(&bincode::serialize(&pilot).unwrap());
         report.snapshot(&run, &key, &nations, crc.finalize(), &clock);
+        if tick != 0
+            && (tick == 25_000 || tick.is_multiple_of(100_000))
+            && develop_home
+            && setting("S2_AI_SCREENSHOTS", "0") == "1"
+        {
+            screenshot(
+                &run,
+                root,
+                &name,
+                &dir.join(format!("{case}-{seed}-{tick}.png")),
+            );
+        }
         if tick == checkpoint && tick != 0 {
             let restored = Save::decode(&data).unwrap().resume(&run).unwrap();
             assert!(
@@ -795,4 +819,123 @@ fn academy_on_der_ring_coin_competition() {
     }
     eprintln!("Academy received {delivered}, spent {spent}, graduated {graduates}");
     assert!(graduates > 0);
+}
+
+// Native renderer, fixed HQ camera and palette phase. Only for installed
+// maps with the benchmark home pilot. Keep private captures beside the CSVs.
+fn screenshot(run: &Replay, root: &Path, name: &str, path: &Path) {
+    use crate::{
+        assets::{FlagSprites, Graphics, InterfaceArt, Workers},
+        render::{Camera, Interface, Renderer, Resolution},
+    };
+    // Synthetic meadow has no map file. Use the same landscape art as
+    // Der Ring while drawing the actual synthetic world and settlement.
+    let map = if root.join(name).is_file() {
+        name
+    } else {
+        RING
+    };
+    let set = Map::load(&root.join(map)).unwrap().set;
+    let gfx = Graphics::load(root, set).unwrap();
+    let flags = FlagSprites::load(root, set).unwrap();
+    let workers = Workers::load(root, &gfx, &flags).unwrap();
+    let size = Resolution::full_hd_fixture();
+    let ui = Interface::with_resolution(InterfaceArt::load(root, &gfx).unwrap(), size);
+    let mut scene = Renderer::with_resolution(run.world(), &gfx, size);
+    let camera =
+        Camera::at(run.world(), run.logistics().unwrap().depot.position).with_resolution(size);
+    let pixels = scene.draw_play(camera, 0, run, &flags, &workers, &ui);
+    let rgb: Vec<_> = pixels
+        .iter()
+        .flat_map(|c| {
+            let [_, r, g, b] = c.to_be_bytes();
+            [r, g, b]
+        })
+        .collect();
+    let (w, h) = size.size();
+    let mut png = png::Encoder::new(fs::File::create_new(path).unwrap(), w as u32, h as u32);
+    png.set_color(png::ColorType::Rgb);
+    png.write_header().unwrap().write_image_data(&rgb).unwrap();
+}
+
+#[test]
+fn construction_orders_connect_the_gate_before_founding_a_workshop() {
+    crate::logistics::campaign::tests::synthetic(|net, l, _| {
+        l.depot.stock.workers[HELPER] = 20;
+        l.depot.stock.wares[Material::Board as usize] = 10;
+        l.depot.stock.wares[Material::Stone as usize] = 10;
+        let mut mind = computer::Planner::default();
+        mind.workshop_drill = true;
+        PLAYERS.set(vec![Metrics::default()]);
+        mind.think(net, l, &Posts::default(), 0);
+        let trace = PLAYERS.take();
+        let events: Vec<_> = trace[0]
+            .events
+            .iter()
+            .map(|line| line.split(',').nth(2).unwrap())
+            .collect();
+        assert_eq!(events, ["grid_leg", "connected_gate", "found_Mill"]);
+        let mill = l.buildings().next().unwrap();
+        assert_eq!(
+            net.flag_at(
+                net.base
+                    .world
+                    .neighbour(mill.position, Direction::SouthEast)
+            ),
+            Some(mill.flag)
+        );
+        assert_eq!(
+            net.walk_component(mill.flag),
+            net.walk_component(l.depot.flag)
+        );
+        assert_eq!(net.counts(), (2, 1));
+        assert_eq!(l.needed.len(), 1);
+    });
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn flat_industry_forms_interconnected_rows() {
+    let path = env::var_os("S2_DATA").unwrap();
+    let root = Path::new(&path);
+    let (mut w, rules, mut spec) = scenario(root, "flat");
+    spec.benchmark_leaders(root).unwrap();
+    let mut run = Replay::mission(
+        &mut w,
+        &rules,
+        spec,
+        GoldStart::load(root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut pilot = Some(computer::Planner::default());
+    pilot.as_mut().unwrap().workshop_drill = true;
+    for _ in 0..25000 {
+        step(&mut run, &mut pilot);
+    }
+    let net = run.network();
+    let l = run.logistics().unwrap();
+    assert_eq!(
+        l.buildings().filter(|b| b.stage == Stage::Ready).count(),
+        24
+    );
+    let h = net.flag(l.depot.flag).unwrap().position;
+    for (_, n) in net.junctions() {
+        let dy = n.y - h.y;
+        assert_eq!(dy % 2, 0);
+        assert_eq!((n.x - h.x + dy / 2) % 2, 0);
+    }
+    assert!(net.segments().all(|(r, s)| s.kind == Kind::Land
+        && l.load.staffed(r)
+        && s.steps.len() == 2
+        && s.steps[0] == s.steps[1]
+        && !matches!(s.steps[0], Direction::NorthWest | Direction::SouthEast)));
+    let (flags, roads) = net.counts();
+    assert!(roads + 1 >= flags + 12);
+    assert!(
+        net.junctions()
+            .filter(|&(f, _)| net.flag(f).unwrap().exits.iter().flatten().count() == 4)
+            .count()
+            >= 6
+    );
 }

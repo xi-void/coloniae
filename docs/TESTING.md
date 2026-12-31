@@ -198,7 +198,7 @@ for controlled scenarios, matched runs and outstanding work.
 | Implemented stage | What to check |
 | --- | --- |
 | [M016.2 · Construction](M016_2_VERIFICATION.md) | Compare [campaign barriers](CAMPAIGN_BARRIERS.md) and follow stone from the first Roman X quarry to its recipient. |
-| [M016.3 · Roads](M016_3_VERIFICATION.md) | Check flag spacing, staffed routes, bypasses and recovery after a cut. |
+| [M016.3 · Roads](M016_3_VERIFICATION.md) | Check flag spacing, staffed routes, bypasses and recovery after a cut. See the [grid replay](M016_3_GRID.md) for civilian spacing, redundancy, traffic and fixed-view captures. |
 | [M016.4 · Production](M016_4_VERIFICATION.md) | Distinguish tool and input shortages from capacity limits. Track sustained meal and board production. Run `cargo test --locked --lib one_batch_per_missing_tool`, the [tool supply comparisons](M016_4_TOOLS.md#reproduction) and the [one-axe continuation checks](M016_4_IRON.md#reproduction). |
 | [M016.5 · Mining](M016_5_VERIFICATION.md) | Follow geologists, signs, mine placement, deliveries and replacement after depletion. |
 | [M016.6 · Military](M016_6_VERIFICATION.md) | Account for recruiting supplies, Academy attendance, promotions, coin use, reserve protection and frontier reinforcements. |

@@ -503,7 +503,8 @@ fn a_mixed_front_sends_just_the_generals_and_remembers_across_versions() {
 
 #[test]
 fn trained_replacements_join_a_live_column_and_supply_the_conquest() {
-    synthetic(|net, home, c| {
+    // The captured post and the supplied origin share a grid row.
+    settlements([12, 33], |net, home, c| {
         front(net, home, c, Fortress);
         c.military
             .posts
@@ -512,7 +513,7 @@ fn trained_replacements_join_a_live_column_and_supply_the_conquest() {
         c.rivals[0].on_map(net, |v, army, _| {
             army.edit(v, 1, Edit::Begin(army.depot.flag, Kind::Land))
                 .unwrap();
-            for _ in 0..7 {
+            for _ in 0..6 {
                 army.edit(v, 1, Edit::Step(Direction::West)).unwrap();
             }
             army.depot.stock.workers[Job::General as usize] = 16;
