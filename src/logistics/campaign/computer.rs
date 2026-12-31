@@ -7,6 +7,7 @@ use siting::Survey;
 mod mining;
 pub(crate) use mining::Prospect;
 mod production;
+pub(super) use production::follow_tools;
 mod recon;
 mod siege;
 pub(super) use siege::Opposition;
@@ -38,6 +39,19 @@ pub(super) const MAX_VISITS: usize = 630
     + mining::MAX_VISITS;
 
 impl Planner {
+    // A new shop can request both inputs before the next construction
+    // turn. Start it stopped. The normal review reopens it for a job.
+    pub(super) fn completed(l: &mut Logistics) {
+        let shops: Vec<_> = l
+            .buildings()
+            .filter(|b| b.kind == BuildingKind::Metalworks && b.completed == Some(l.tick))
+            .map(|b| b.flag)
+            .collect();
+        for f in shops {
+            l.manage(l.depot.owner, Manage::Production(f, false));
+        }
+    }
+
     pub(super) fn due(&self, tick: u64) -> bool {
         tick >= self.reconsider
     }
@@ -74,6 +88,7 @@ impl Planner {
         let competitive = front.competitive;
         let service = transport::Service::new(net, l);
         front.manage(net, l);
+        let tools = production::tools(net, l);
         if self
             .roads
             .maintain(net, l, &service, captured, competitive, front.relief)
@@ -91,14 +106,14 @@ impl Planner {
             .nth((l.tick / 240) as usize % stores)
             .unwrap()
             .flag;
-        let mut review = production::Review::observe(net, l, origin, &service, posts);
+        let tool = tools.get(&net.walk_component(origin)).copied();
+        let mut review = production::Review::observe(net, l, origin, &service, posts, tool);
         if competitive {
             review.prepare_training(l);
         }
-        if review.cancel_unstarted(net, l) {
+        if review.cancel_unstarted(net, l) || review.recover_miner(net, l) {
             return;
         }
-        review.tools(l);
         review.defense(net, l);
         if self.mining(net, l, &service, &review, origin, stores) {
             return;

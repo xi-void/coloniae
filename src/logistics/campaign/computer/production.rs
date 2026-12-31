@@ -10,7 +10,6 @@ const PROJECTS: usize = 3;
 enum State {
     Cut,
     Waiting,
-    Tool(Material),
     Exhausted,
     Blocked,
     Input(Material),
@@ -18,12 +17,198 @@ enum State {
     Working,
 }
 
+// A busy gate is a dispatch delay. Keep helpers and unreserved tools
+// together at their actual source, as in staff_building.
+fn missing_tool(net: &Network, l: &Logistics, district: usize, job: Job) -> Option<Material> {
+    let tool = job.tool()?;
+    let local = |d: &&Depot| net.walk_component(d.flag) == district;
+    (l.depots().filter(local).any(|d| d.stock.helpers() > 0)
+        && !l.depots().filter(local).any(|d| l.can_hire(d, job)))
+    .then_some(tool)
+}
+
+fn incoming(net: &Network, l: &Logistics, district: usize, job: Job, tool: Material) -> bool {
+    let local = |f| net.walk_component(f) == district;
+    let store = |f| l.controls_store(f) && local(f);
+    // A new product first waits indoors, then travels with its maker
+    // (target == source) before the flag chooses a receiving warehouse.
+    // The to_building bit stays set throughout a warehouse delivery.
+    l.buildings()
+        .any(|p| p.pending_output() == Some(tool) && local(p.flag))
+        || l.wares().any(|(_, w)| {
+            w.material == tool
+                && w.to_building
+                && (store(w.target)
+                    || w.target == w.source
+                        && l.building(w.source)
+                            .is_some_and(|p| p.kind == Metalworks && local(p.flag))
+                    || w.target == FlagId::UNASSIGNED
+                        && matches!(w.location, Location::Flag { flag, .. } if local(flag)))
+        })
+        || l.workers().any(|w| {
+            w.job == job
+                && w.waiting != Some(Wait::Disconnected)
+                && match w.duty {
+                    Duty::Transfer(to) => store(to),
+                    Duty::Returning => store(w.home),
+                    _ => false,
+                }
+        })
+}
+
+// Use the same ten-point controls as the distribution window. Return
+// to this player's opening weights as soon as the bar is spoken for.
+fn distribute_iron(l: &mut Logistics, request: bool) {
+    let normal = l.priorities().normal_iron();
+    for (kind, base) in [Armory, Metalworks].into_iter().zip(normal) {
+        let row = Priority::Input(kind, Iron);
+        let mut weight = l.priorities().get(row).unwrap();
+        // Keep the adjustment reversible even for a non-decimal profile.
+        let want = match (request, kind) {
+            (true, Armory) => base % 10,
+            (true, Metalworks) => base + (100 - base) / 10 * 10,
+            _ => base,
+        };
+        while weight.abs_diff(want) >= 10 {
+            weight = l.adjust(l.depot.owner, row, weight < want).unwrap();
+        }
+    }
+}
+
+// Stopping a shop cancels reservations still at the source. Wait for
+// the porter to actually leave with each missing ingredient.
+fn shipped(l: &Logistics, b: &Building, m: Material) -> bool {
+    let i = m as usize;
+    if b.stock[i] > 0 || b.inbound[i] == 0 {
+        return b.stock[i] > 0;
+    }
+    let reserved = l.requests.iter().filter(|id| {
+        let w = &l.wares[id];
+        w.target == b.flag && w.material == m
+    });
+    reserved.count() < usize::from(b.inbound[i])
+}
+
+fn awaiting_inputs(l: &Logistics, b: &Building) -> bool {
+    (b.stock[Iron as usize] == 0 || b.stock[Board as usize] == 0)
+        && shipped(l, b, Iron)
+        && shipped(l, b, Board)
+}
+
+// Between construction turns use the ordinary board pulse to close the
+// selected shop's orders. Otherwise it can fill six slots for a single
+// job while the first shipment is still on the road.
+pub(in crate::logistics::campaign) fn follow_tools(l: &mut Logistics) {
+    let Some(b) = l.works.consumers[Iron as usize]
+        .iter()
+        .map(|f| &l.works.buildings[f])
+        .find(|b| b.kind == Metalworks && l.management().producing(b.flag))
+    else {
+        return;
+    };
+    let paid = b.started.is_some();
+    let restore = paid || shipped(l, b, Iron);
+    if paid || awaiting_inputs(l, b) {
+        l.manage(l.depot.owner, Manage::Production(b.flag, false));
+    }
+    if restore {
+        distribute_iron(l, false);
+    }
+}
+
+// Weights are player-wide, even when the construction turn rotates to
+// another warehouse. Consider one outstanding request per walking district
+// in stable vacancy order. Recheck after each physical delivery.
+pub(super) fn tools(net: &Network, l: &mut Logistics) -> BTreeMap<usize, Material> {
+    let mut needs = BTreeMap::new();
+    for f in &l.works.vacant {
+        let b = &l.works.buildings[f];
+        if b.exhausted || b.kind.store() || b.kind.garrison() > 0 || !l.management().producing(*f) {
+            continue;
+        }
+        let district = net.walk_component(*f);
+        let Some(tool) = missing_tool(net, l, district, b.job()) else {
+            continue;
+        };
+        if !needs.contains_key(&district) && !incoming(net, l, district, b.job(), tool) {
+            needs.insert(district, tool);
+        }
+    }
+
+    let shops = || l.buildings().filter(|b| b.kind == Metalworks);
+    if shops().next().is_none() {
+        distribute_iron(l, false);
+        return needs;
+    }
+    // Serve open vacancies first. A committed site will need its
+    // own trade when the builder leaves. Stores keep their builder.
+    for site in l
+        .buildings()
+        .filter(|b| b.stage != Stage::Ready && !b.kind.store())
+    {
+        let job = site.kind.job();
+        let district = net.walk_component(site.flag);
+        if needs.contains_key(&district) {
+            continue;
+        }
+        if let Some(tool) = missing_tool(net, l, district, job) {
+            if !incoming(net, l, district, job, tool) {
+                needs.insert(district, tool);
+            }
+        }
+    }
+    let paid = shops().any(|b| b.started.is_some());
+    // A batch takes fourteen 48-tick work passes. Even if follow_tools
+    // missed a full shop, the 240-tick review can stop the next start.
+    // Keep the live weights until the paid lot finishes.
+    let next = shops()
+        .filter(|b| {
+            !paid
+                && b.staffed()
+                && b.stage == Stage::Ready
+                && !l.full(b.flag)
+                && b.pending_output().is_none()
+        })
+        .filter_map(|b| {
+            let &tool = needs.get(&net.walk_component(b.flag))?;
+            let supplied = |m: Material| b.stock[m as usize] + b.inbound[m as usize] > 0;
+            Some((!supplied(Iron), !supplied(Board), b.flag, tool))
+        })
+        .min();
+    let switches: Vec<_> = shops()
+        .filter(|b| b.stage == Stage::Ready)
+        .filter_map(|b| {
+            let on = next.is_some_and(|(_, _, flag, _)| flag == b.flag) && !awaiting_inputs(l, b);
+            (l.management().producing(b.flag) != on).then_some(Manage::Production(b.flag, on))
+        })
+        .collect();
+    let owner = l.depot.owner;
+    for order in switches {
+        l.manage(owner, order);
+    }
+    distribute_iron(l, next.is_some_and(|(no_bar, ..)| no_bar));
+    if !paid {
+        for m in Material::TOOLS {
+            let row = Priority::Tool(m);
+            let want = if next.is_some_and(|(_, _, _, tool)| tool == m) {
+                100
+            } else {
+                0
+            };
+            let mut weight = l.priorities().get(row).unwrap();
+            while weight != want {
+                weight = l.adjust(owner, row, weight < want).unwrap();
+            }
+        }
+    }
+    needs
+}
+
 fn diagnose(net: &Network, l: &Logistics, b: &Building, origin: FlagId) -> State {
     if b.exhausted {
         return State::Exhausted;
     }
     let district = net.walk_component(origin);
-    let local = |d: &&Depot| net.walk_component(d.flag) == district;
     if net.walk_component(b.flag) != district {
         return State::Cut;
     }
@@ -31,15 +216,11 @@ fn diagnose(net: &Network, l: &Logistics, b: &Building, origin: FlagId) -> State
         return State::Blocked;
     }
     if b.assigned.is_none() {
-        let job = b.job();
-        if let Some(tool) = job.tool() {
-            if l.depots().filter(local).any(|d| d.stock.helpers() > 0)
-                && !l.depots().filter(local).any(|d| l.can_hire(d, job))
-            {
-                return State::Tool(tool);
-            }
-        }
-        return State::Waiting;
+        return if missing_tool(net, l, district, b.job()).is_some() {
+            State::Blocked
+        } else {
+            State::Waiting
+        };
     }
     if b.stage != Stage::Ready || !b.staffed() {
         return State::Waiting;
@@ -78,7 +259,14 @@ pub(super) struct Review {
     sites: usize,
     large_post_underway: bool,
     meals_needed: usize,
+    mines_fed: bool,
+    metal_needs_coal: bool,
     tool: Option<Material>,
+    smith: bool,
+    waiting_shop: Option<FlagId>,
+    iron_ready: usize,
+    tool_bills: usize,
+    spare_miners: usize,
     soldiers: usize,
     generals: usize,
     openings: usize,
@@ -108,6 +296,7 @@ impl Review {
         origin: FlagId,
         service: &transport::Service,
         posts: &Posts,
+        tool: Option<Material>,
     ) -> Self {
         let local = |f| net.walk_component(f) == net.walk_component(origin);
         let mut r = Self {
@@ -118,7 +307,14 @@ impl Review {
             sites: 0,
             large_post_underway: false,
             meals_needed: 0,
-            tool: None,
+            mines_fed: true,
+            metal_needs_coal: false,
+            tool,
+            smith: false,
+            waiting_shop: None,
+            iron_ready: 0,
+            tool_bills: 0,
+            spare_miners: 0,
             soldiers: 0,
             generals: 0,
             openings: 0,
@@ -131,13 +327,24 @@ impl Review {
             switched: false,
             abandon: None,
         };
+        // Budget each spare specialist or usable tool once. A pickaxe
+        // waiting for a quarry is not also a crew for both missing mines.
+        let mut workers = [0usize; Job::ALL.len()];
+        let mut tools = [0usize; Material::ALL.len()];
         for d in l.depots().filter(|d| local(d.flag)) {
+            for (free, &n) in workers.iter_mut().zip(&d.stock.workers) {
+                *free += usize::from(n);
+            }
             r.generals += usize::from(d.stock.workers[Job::General as usize]);
             for j in &Job::RANKS[..4] {
                 r.soldiers += usize::from(d.stock.workers[*j as usize]);
             }
             for m in Material::ALL {
-                r.stock[m as usize] += l.stock_left(d, m);
+                let free = l.stock_left(d, m);
+                r.stock[m as usize] += free;
+                if d.stock.helpers() > 0 {
+                    tools[m as usize] += free;
+                }
             }
         }
         for b in l.buildings() {
@@ -173,10 +380,42 @@ impl Review {
             }
             if b.stage == Stage::Ready && local(b.flag) {
                 let on = l.management().producing(b.flag);
-                r.switched |= !on || !l.management().coins(b.flag);
+                r.switched |= b.kind != Metalworks && (!on || !l.management().coins(b.flag));
+                if b.kind == Metalworks && b.staffed() {
+                    // Idle shops are stopped, but retain their crew and buffer.
+                    r.smith = true;
+                    let bars = b.stock[Iron as usize] + b.inbound[Iron as usize];
+                    r.iron_ready += usize::from(bars);
+                    if on
+                        && bars == 0
+                        && b.stock[Board as usize] > 0
+                        && b.blocked == Some(Blocker::Missing(Iron))
+                    {
+                        r.waiting_shop = Some(b.flag);
+                    }
+                }
+                if b.kind == Smelter && b.staffed() {
+                    r.iron_ready +=
+                        usize::from(b.started.is_some() || b.pending_output() == Some(Iron));
+                }
+                if on
+                    && b.staffed()
+                    && matches!(b.kind, Smelter | Armory)
+                    && b.deficit(Coal) == b.kind.capacity(Coal)
+                    && b.started.is_none()
+                    && b.pending_output().is_none()
+                    && !l.full(b.flag)
+                {
+                    let other = if b.kind == Smelter { Ore } else { Iron };
+                    r.metal_needs_coal |= b.stock[other as usize] > 0;
+                }
+                // Depot counts omit meals already going to mines. A mine
+                // with a meal on its way can spare the next grain for beer.
+                if b.kind.size() == Size::Mine && on && b.staffed() && !b.exhausted {
+                    r.mines_fed &= b.deficit(Fish) < b.kind.capacity(Fish);
+                }
                 r.empty_brewery |= b.kind == Brewery
                     && b.staffed()
-                    && on
                     && b.stock[Water as usize] > 0
                     && b.stock[Grain as usize] + b.inbound[Grain as usize] == 0
                     && b.started.is_none()
@@ -230,29 +469,29 @@ impl Review {
             }
             line.committed += 1;
             if local(b.flag) {
+                // A foundation will release its builder and need its
+                // own trade. Do not promise the same last bar twice.
+                if (b.stage != Stage::Ready || b.assigned.is_none())
+                    && l.management().producing(b.flag)
+                {
+                    let job = b.kind.job();
+                    if let Some(tool) = job.tool() {
+                        if workers[job as usize] > 0 {
+                            workers[job as usize] -= 1;
+                        } else if tools[tool as usize] > 0 {
+                            tools[tool as usize] -= 1;
+                        } else {
+                            r.tool_bills += 1;
+                        }
+                    }
+                }
                 line.local += 1;
                 line.pending |= b.stage != Stage::Ready || !b.staffed();
                 line.staffed |=
                     b.stage == Stage::Ready && b.staffed() && l.management().producing(b.flag);
-                line.stalled |= matches!(state, State::Cut | State::Blocked | State::Tool(_));
+                line.stalled |= matches!(state, State::Cut | State::Blocked);
             }
             match state {
-                State::Tool(tool) => {
-                    // A tool already on its way to a local store must be
-                    // allowed to arrive before asking for another batch.
-                    if r.tool.is_none()
-                        && !l.wares().any(|(_, w)| {
-                            w.material == tool
-                                && !w.to_building
-                                && l.depots().any(|d| d.flag == w.target && local(d.flag))
-                        })
-                        && !l
-                            .buildings()
-                            .any(|p| local(p.flag) && p.pending_output() == Some(tool))
-                    {
-                        r.tool = Some(tool);
-                    }
-                }
                 State::Input(m) => r.short[m as usize] = true,
                 State::Meal => r.meals_needed += 1,
                 State::Working
@@ -265,6 +504,7 @@ impl Review {
                 _ => {}
             }
         }
+        r.spare_miners = workers[Job::Miner as usize] + tools[Pickaxe as usize];
         r
     }
 
@@ -288,27 +528,6 @@ impl Review {
 
     fn line(&self, k: BuildingKind) -> Line {
         self.lines[k as usize]
-    }
-
-    // Only the normal ten-point player controls change tool selection.
-    // Leave a paid batch's selection intact until its product exists.
-    pub(super) fn tools(&self, l: &mut Logistics) {
-        if self.line(Metalworks).committed == 0
-            || self.tool.is_none()
-                && l.buildings()
-                    .any(|b| b.kind == Metalworks && b.started.is_some())
-        {
-            return;
-        }
-        let owner = l.depot.owner;
-        for m in Material::TOOLS {
-            let row = Priority::Tool(m);
-            let want = if self.tool == Some(m) { 100 } else { 0 };
-            let mut weight = l.priorities().get(row).unwrap();
-            while weight != want {
-                weight = l.adjust(owner, row, weight < want).unwrap();
-            }
-        }
     }
 
     // Only the competitive Free Play economy adjusts its priorities.
@@ -380,6 +599,107 @@ impl Review {
         self.sites < PROJECTS
     }
 
+    // The miner remains at an exhausted mine until it is demolished.
+    // Prefer losing the fewest meals, and leave the road intact.
+    fn spent_mine(&self, net: &Network, l: &Logistics) -> Option<Node> {
+        let district = net.walk_component(self.origin);
+        l.buildings()
+            .filter(|b| {
+                b.exhausted
+                    && b.staffed()
+                    && b.kind.size() == Size::Mine
+                    && net.walk_component(b.flag) == district
+            })
+            .min_by_key(|b| (b.stock.iter().map(|&n| u16::from(n)).sum::<u16>(), b.flag))
+            .map(|b| b.position)
+    }
+
+    // A replacement may have lost the last bar while it was being
+    // built. Release a miner only once a real workplace needs him.
+    // He must still walk back to a depot before he can be dispatched.
+    pub(super) fn recover_miner(&self, net: &mut Network, l: &mut Logistics) -> bool {
+        if self.tool != Some(Pickaxe)
+            || self.iron_ready + self.stock[Iron as usize] != 0
+            || net.draft().is_some()
+        {
+            return false;
+        }
+        let district = net.walk_component(self.origin);
+        let local = |f| net.walk_component(f) == district;
+        let stalled = l.works.vacant.iter().any(|f| {
+            let b = &l.works.buildings[f];
+            matches!(b.kind, CoalMine | IronMine)
+                && b.stage == Stage::Ready
+                && local(*f)
+                && l.management().producing(*f)
+                && self.line(b.kind).committed == 1
+                && self.line(b.kind).exhausted > 0
+                && self.stock[b.kind.output().unwrap() as usize] == 0
+        });
+        if !stalled
+            || missing_tool(net, l, district, Job::Miner).is_none()
+            || incoming(net, l, district, Job::Miner, Pickaxe)
+            || l.buildings()
+                .any(|b| local(b.flag) && b.kind == Metalworks && b.started.is_some())
+            || l.wares()
+                .any(|(_, w)| w.material == Iron && net.flag(w.source).is_some() && local(w.source))
+        {
+            return false;
+        }
+        self.spent_mine(net, l)
+            .is_some_and(|at| l.demolish(net, l.depot.owner, at))
+    }
+
+    // Requiring a spare tool before proposing the next workplace can
+    // permanently hide a shortage. Accept a feasible replacement, but
+    // order it only for a funded site or an actual vacancy.
+    fn crew(&self, net: &Network, l: &Logistics, k: BuildingKind) -> bool {
+        let local = |d: &&Depot| net.walk_component(d.flag) == net.walk_component(self.origin);
+        let available = |job| l.depots().filter(local).any(|d| l.can_hire(d, job));
+        let hired = available(k.job());
+        // Budget the first weapon as well as an armorer's hammer.
+        // Once delivered to the armory a bar cannot equip a miner.
+        let mining = [IronMine, CoalMine]
+            .into_iter()
+            .filter(|&mine| {
+                mine != k && self.line(mine).committed == 0 && l.building_permitted(mine)
+            })
+            .count()
+            .saturating_sub(self.spare_miners);
+        let bars = self.iron_ready + self.stock[Iron as usize];
+        if k == Armory
+            && self.stock[Iron as usize] > 0
+            && mining > 0
+            && bars <= self.tool_bills + mining + usize::from(!hired)
+        {
+            return false;
+        }
+        if hired {
+            return true;
+        }
+        if k.job().tool().is_none() || k == Metalworks || !available(Job::Helper) {
+            return false;
+        }
+        let mut boards = k.cost(Board) + 1;
+        let mut stone = k.cost(Stone);
+        if !self.smith {
+            if self.line(Metalworks).committed > 0
+                || !l.building_permitted(Metalworks)
+                || !available(Job::Metalworker)
+            {
+                return false;
+            }
+            boards += Metalworks.cost(Board);
+            stone += Metalworks.cost(Stone);
+        }
+        // Without spare miners, optional expansion must leave enough
+        // metal to equip the missing ore and coal crews. No pickaxe
+        // is actually ordered until a surveyed mine needs its worker.
+        bars > self.tool_bills + mining
+            && self.stock[Board as usize] >= usize::from(boards)
+            && self.stock[Stone as usize] >= usize::from(stone)
+    }
+
     // Rank missing chains, not hidden reserves. A site, an idle miner
     // or a repairable mine still counts. A lost gate or exhaustion
     // releases the slot without granting a new sign or a free crew.
@@ -395,13 +715,7 @@ impl Review {
             .iter()
             .map(|&k| self.line(k).committed)
             .sum::<usize>();
-        if meals == 0
-            || (competing != 0 && meals < 6 * (competing + 1))
-            || !l.depots().any(|d| {
-                net.walk_component(d.flag) == net.walk_component(self.origin)
-                    && l.can_hire(d, Job::Miner)
-            })
-        {
+        if meals == 0 {
             return Vec::new();
         }
         // Coal is shared by three separate military lines. One more mine
@@ -417,8 +731,18 @@ impl Review {
             && self.loaded(l, CoalMine);
         let mut kinds = vec![IronMine, CoalMine, GraniteMine, GoldMine];
         kinds.retain(|&k| {
-            (self.line(k).committed == 0 || k == CoalMine && coal_pressure)
+            // The loss of the last fuel or ore producer is a replacement,
+            // not a capacity increase. Requiring a new six-meal reserve
+            // for every other mine can keep metalworking idle indefinitely.
+            let replace = matches!(k, IronMine | CoalMine)
+                && self.line(k).committed == 0
+                && self.line(k).exhausted > 0
+                && self.line(Smelter).staffed
+                && self.stock[k.output().unwrap() as usize] == 0;
+            (replace || competing == 0 || meals >= 6 * (competing + 1))
+                && (self.line(k).committed == 0 || k == CoalMine && coal_pressure)
                 && l.building_permitted(k)
+                && (self.crew(net, l, k) || replace && self.spent_mine(net, l).is_some())
                 && self.stock[Board as usize] >= usize::from(k.cost(Board))
         });
         kinds.sort_by_key(|&k| {
@@ -552,10 +876,7 @@ impl Review {
                     continue;
                 }
             }
-            if l.depots().any(|d| {
-                net.walk_component(d.flag) == net.walk_component(self.origin)
-                    && l.can_hire(d, k.job())
-            }) {
+            if self.crew(net, l, k) {
                 plan.push(k);
             }
         }
@@ -574,8 +895,7 @@ impl Review {
         if !self.can_start_site() {
             return Vec::new();
         }
-        let local = |d: &&Depot| net.walk_component(d.flag) == net.walk_component(self.origin);
-        let crew = |k: BuildingKind| l.depots().filter(local).any(|d| l.can_hire(d, k.job()));
+        let crew = |k| self.crew(net, l, k);
         let free = |m: Material| self.stock[m as usize];
         let count = |k| self.line(k).committed;
         let need = |m: Material| self.short[m as usize] && free(m) == 0;
@@ -598,7 +918,10 @@ impl Review {
         {
             plan.push(Smelter);
         }
-        if forge && free(Iron) > 0 && free(Board) > usize::from(Metalworks.cost(Board)) {
+        if forge
+            && (free(Iron) > 0 || self.iron_ready > 0)
+            && free(Board) > usize::from(Metalworks.cost(Board))
+        {
             plan.push(Metalworks);
         }
 
@@ -856,14 +1179,15 @@ impl Review {
         // class. The ordinary switch leaves dispatched loads intact.
         let scarce = train && stock(Coin) < 4;
         // A nearby mill can win every grain even against a higher
-        // distribution weight. When equipment is waiting and food is
-        // plentiful, yield one delivery to an empty staffed brewery.
+        // distribution weight. When equipment is waiting and the mines
+        // have food, yield a delivery to an empty staffed brewery.
         // Leave all paid batches and existing shipments intact.
         let backlog = kits >= 3 && stock(Beer) == 0 && self.line(Brewery).local > 0;
+        let backed = backlog && self.mines_fed && self.line(Bakery).staffed;
         let brew_next = self.empty_brewery
             && kits > 0
             && stock(Beer) == 0
-            && (meal_count >= 12 || backlog && meal_count >= 6 && self.meals_needed == 0);
+            && (backed || meal_count >= 12 || backlog && meal_count >= 6 && self.meals_needed == 0);
         // Where the armory is waiting on beer and mine food is scarce,
         // rest a mine with two complete refills banked per consumer.
         // Leave the entire first refill available for a cold restart.
@@ -874,6 +1198,10 @@ impl Review {
                 stock(m) < buffer || meal_count >= 12 || count(Brewery) == 0,
             )
         };
+        // The mint can win every new coal delivery. Yield the next one
+        // when there is no kit and only fuel stands in the way of a
+        // smelt or weapon. Inbound fuel clears the stall.
+        let yield_fuel = self.metal_needs_coal && kits == 0 && stock(Coal) == 0;
         let goal = if self.recruiting() {
             self.guard().max(6)
         } else {
@@ -904,12 +1232,25 @@ impl Review {
                 Mill => (brew_next, !brew_next),
                 Brewery => (
                     stock(Beer) >= goal
-                        || (meal_count < 3 && stock(Grain) < 3 && count(Bakery) > 0),
+                        || (meal_count < 3
+                            && stock(Grain) < 3
+                            && count(Bakery) > 0
+                            && !backed
+                            && b.stock[Grain as usize] + b.inbound[Grain as usize] == 0),
                     stock(Beer) < goal.div_ceil(2),
                 ),
-                Armory => (kits >= goal, kits < goal.div_ceil(2)),
+                Armory => {
+                    // A nearer armory can win every new bar. Yield only
+                    // when both shops are empty and the requested tool
+                    // actually failed to start. An inbound bar suffices.
+                    let yield_bar = b.stock[Iron as usize] + b.inbound[Iron as usize] == 0
+                        && self
+                            .waiting_shop
+                            .is_some_and(|shop| net.freight_connected(f, shop, l.load()));
+                    (kits >= goal || yield_bar, kits < goal.div_ceil(2))
+                }
                 Smelter => (stock(Iron) >= 8, stock(Iron) < 4 || self.tool.is_some()),
-                Mint => (stock(Coin) >= 12, stock(Coin) < 6),
+                Mint => (stock(Coin) >= 12 || yield_fuel, stock(Coin) < 6),
                 _ => continue,
             };
             if (on && surplus) || (!on && short && !surplus) {

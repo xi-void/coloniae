@@ -59,7 +59,7 @@ impl Report {
                 "minerals,discovered,active_mines,exhausted,food,grain,meals,logs,boards,iron,gold,swords,shields,paths,misses,nodes,site_checks,intent,",
                 "first_timber,first_mine,first_food,first_expansion,first_recruit,first_promotion,first_general,first_attack,first_stall,first_recovery,civilian_plots,stationed"
             )),
-            resources: Csv::open(dir,"resources.csv","case,seed,tick,player,material,inventory,depot_stock,produced,used,produced_min,used_min,destroyed"),
+            resources: Csv::open(dir,"resources.csv","case,seed,tick,player,material,inventory,depot_stock,produced,used,produced_min,used_min,destroyed,equipped,ready_tool_short"),
             buildings: Csv::open(dir,"buildings.csv","case,seed,tick,player,kind,ready,sites"),
             events: Csv::open(dir,"decisions.csv","case,seed,tick,player,event,x,y,value"),
             performance: Csv::open(dir,"performance.csv","case,seed,tick,player,category,calls,cpu_ns,mean_ns,max_ns,ticks_s,worst_tick_ns,process_peak_kib,planner_visits,peak_planner_visits"),
@@ -85,6 +85,31 @@ impl Report {
             let values = totals.comparison(l);
             let p = l.production_stats();
             let rate = |n: u64| mean(480 * n, tick);
+            // Exercise routing on a copy. A census cannot warm a live cache.
+            let net = Network {
+                base: physical.base,
+                state: topology.clone(),
+            };
+            // Separate actual workplace vacancies from unstaffed sites,
+            // cut roads, pending workers and a busy warehouse exit.
+            let mut short = [0usize; 31];
+            for b in l.buildings().filter(|b| {
+                b.stage == Stage::Ready
+                    && !b.kind.store()
+                    && !b.exhausted
+                    && b.assigned.is_none()
+                    && l.management().producing(b.flag)
+            }) {
+                if let Some(tool) = b.job().tool() {
+                    let local =
+                        |d: &&Depot| net.walk_component(d.flag) == net.walk_component(b.flag);
+                    if l.depots().filter(local).any(|d| d.stock.helpers() > 0)
+                        && !l.depots().filter(local).any(|d| l.can_hire(d, b.job()))
+                    {
+                        short[tool as usize] += 1;
+                    }
+                }
+            }
             let mut stored = 0u64;
             for m in Material::ALL {
                 let i = m as usize;
@@ -99,12 +124,14 @@ impl Report {
                     };
                 writeln!(
                     self.resources.0,
-                    "{id},{m:?},{},{stocks},{},{used},{},{},{}",
+                    "{id},{m:?},{},{stocks},{},{used},{},{},{},{},{}",
                     totals.wares[i],
                     p.produced[i],
                     rate(p.produced[i]),
                     rate(used),
-                    l.demolition_losses()[i]
+                    l.demolition_losses()[i],
+                    p.equipped[i],
+                    short[i]
                 )
                 .unwrap();
             }
@@ -117,11 +144,6 @@ impl Report {
                 )
                 .unwrap();
             }
-            // Exercise routing on a copy. A census cannot warm a live cache.
-            let net = Network {
-                base: physical.base,
-                state: topology.clone(),
-            };
             let (flags, roads) = net.counts();
             let length = net.segments().map(|(_, r)| r.steps.len() as u64).sum();
             let staffed = net.segments().filter(|(r, _)| l.load.staffed(*r)).count() as u64;

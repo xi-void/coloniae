@@ -900,6 +900,26 @@ without consulting hidden deposits. Keep the existing recipes, mine meal
 alternatives, worker conversion, dispatch, draw and travel rules. Changed
 projects can change later RNG consumption. See the [capacity controls](M016_4_VERIFICATION.md).
 
+**Tool supply follow-up.** Gold leaves existing weights when it finds
+no positive deficit. The [native planner](M016_4_TOOLS.md) clears the
+weights when idle and uses the ordinary stop switch to avoid filling
+unused shops. It selects one shop at a time because a single lottery
+governs every completion. This can delay simultaneous shortages.
+Workers still draw tools from their own depot and paid work finishes.
+The [iron follow-up](M016_4_IRON.md) temporarily favors one shop
+using the ordinary distribution controls and closes orders when both
+ingredients have left their sources. A surveyed replacement for a
+district's last exhausted fuel or ore producer can use a single
+available meal when its staffed smelter has no local depot supply.
+With kits waiting, meals at or bound for the mines can also justify
+sparing grain for beer. These are native planning choices. The mines
+still pay for their meals and the brewery must receive its inputs.
+With no kit and no free coal, the mint can also yield fuel to the
+armory or smelter. The response to a stranded replacement miner is
+narrower than Gold's exhausted workplace sweep. Remove a spent pit
+only for a blocked crew, preferring the least remaining stock. Keep
+the road and flag. The usual demolition losses and return travel apply.
+
 **M016.5 · Intentional engineering deviation.** Replace the privileged
 mineral totals available to Gold's strategic planner with dated evidence
 from the same geologist order available to the player. Keep a record

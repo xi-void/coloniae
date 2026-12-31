@@ -1726,6 +1726,23 @@ rules and native save layout are unchanged. Recheck the combined
 project and its road through the [siting and transport checks](M016_3_VERIFICATION.md).
 See [capacity measurements and limits](M016_4_VERIFICATION.md).
 
+The [tool supply follow-up](M016_4_TOOLS.md) reviews the ordered
+vacancy index before road work can take the construction turn. Tool
+weights are global to a player. Demand and the choice of a shop use
+walking components. A paid batch keeps its selection while the ordinary
+stop switch prevents another start. Idle shops stop ordering inputs.
+Budget for the initial mining crews. The [iron review](M016_4_IRON.md)
+considers the future trade of an actual site after present vacancies.
+The selected shop can temporarily receive higher iron priority. An
+empty armory can also yield a bar to a connected, blocked metalworks.
+Between construction turns the existing 40-tick pulse checks the iron
+consumer index for a paid order or departing inputs. Restore the
+scenario's two iron weights from the same profile used at startup and
+reload. No job, order, delivery or batch needs a second saved queue.
+If the last local fuel or ore producer needs a pickaxe and production
+cannot restart, the review can release a miner by demolishing a spent
+pit. The regular evacuation, storage and hiring paths handle his return.
+
 ## M016.5 · Survey and extraction
 
 The [planner](../src/logistics/campaign/computer/mining.rs) reviews

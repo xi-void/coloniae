@@ -571,6 +571,10 @@ pub struct Priorities {
     default_tools: [u8; 12],
     #[serde(skip)]
     pub(crate) base: [u8; 32],
+    // The Free Play profile can differ from the edition's defaults.
+    // Like base, this is scenario input, never another saved setting.
+    #[serde(skip)]
+    computer_iron: Option<[u8; 2]>,
     // Smaller transport rank takes precedence at a flag.
     #[serde(skip)]
     pub(crate) rank: [u8; 31],
@@ -599,6 +603,12 @@ impl Priorities {
                 }
             }
         }
+        self.computer_iron = Some([Armory, Metalworks].map(|k| self.weight(k, Iron)));
+    }
+
+    pub(super) fn normal_iron(&self) -> [u8; 2] {
+        self.computer_iron
+            .unwrap_or_else(|| [Armory, Metalworks].map(|k| self.base[k as usize]))
     }
 
     pub(crate) fn new(tools: [u8; 12], base: [u8; 32], rank: [u8; 31]) -> Self {
@@ -606,6 +616,7 @@ impl Priorities {
             tools,
             default_tools: tools,
             base,
+            computer_iron: None,
             rank,
             boards: 100,
             overrides: Default::default(),
@@ -714,6 +725,7 @@ impl Priorities {
     pub(super) fn restore_defaults(&mut self, source: &Self) -> bool {
         self.default_tools = source.default_tools;
         self.base = source.base;
+        self.computer_iron = source.computer_iron;
         self.rank = source.rank;
         self.boards <= 100
             && self.tools.iter().all(|&n| n <= 100)

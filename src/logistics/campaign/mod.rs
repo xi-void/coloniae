@@ -521,9 +521,9 @@ impl Campaign {
         for i in 0..self.rivals.len() {
             let side = (i + 1) as u8;
             let allies = self.alliance_row(side);
-            let due = tick % 40 == u64::from(self.color_slot(side))
-                && self.rivals[i].mind.due(tick)
-                && self.defeated & (1 << side) == 0;
+            let pulse =
+                tick % 40 == u64::from(self.color_slot(side)) && self.defeated & (1 << side) == 0;
+            let due = pulse && self.rivals[i].mind.due(tick);
             // Observe before the owner's topology is lent to the economy.
             let opposition = due.then(|| self.opposition(net, l, side));
             let r = &mut self.rivals[i];
@@ -532,8 +532,12 @@ impl Campaign {
                 // Gold has one store search across all figures. Pass that
                 // opportunity through the roster and persist it only at home.
                 economy.evacuation.searched = l.evacuation.searched;
+                let built = economy.works.stats.built;
                 let deaths =
                     economy.advance_economy(view, tick, frame, rng, Some(&self.military.posts));
+                if built != economy.works.stats.built {
+                    computer::Planner::completed(economy);
+                }
                 // Use the ordinary expedition phase in this owner's map.
                 // Rival reports cannot trigger home discoveries or letters.
                 economy.advance_field(view, None, rng);
@@ -550,6 +554,8 @@ impl Campaign {
                         &self.domain.captured,
                         front,
                     );
+                } else if pulse && !due {
+                    computer::follow_tools(economy);
                 }
                 deaths
             });

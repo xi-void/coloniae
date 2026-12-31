@@ -2875,6 +2875,30 @@ the bakery had no baker and the iron mine had no meal. The repeated test
 follows the tool into employment and bread into actual mine consumption.
 The decision to scale a busy supplier is an engineering choice.
 
+**Tool supply follow-up, 31 December 2026.** The zero-deficit return in
+`game/priority.cpp:400–409` leaves the previous selection in place.
+The [native controls](M016_4_TOOLS.md) distinguish selection from
+input orders. On the baseline a stopped selection consumed no iron
+but an open shop still took six bars out of circulation. A shipment
+from the metalworker to a depot retains the building-delivery bit.
+The previous AI missed it while checking for outstanding tools.
+
+**Verified original behavior.** The iron group in
+`game/priority.cpp:86–93,338–360` addresses the armory first and the
+metalworks second. Applying it sets two independent preferences.
+The installed V1.51 Free Play computer profiles start at 100 and 100,
+while the ordinary campaign defaults are 80 and 40. An empty recipient
+still has a missing-input score at zero preference. See the
+[distribution evidence](#m007-food-mines-tools-and-distribution).
+The [timing of the native AI's changes](M016_4_IRON.md) is a planner
+decision. There is no claim of a matched DOS strategy.
+Rechecked `game/trans_net_master.cpp:146–190` against the
+[network review](M016_1_GOLD_AI.md). The original can remove a
+staffed exhausted mine and its flag and request another mine. Native
+demolition destroys the remaining building stock and releases the
+worker for ordinary return travel. The new rescue leaves roads and
+the entrance flag in place.
+
 ## M016.5 · Survey and extraction · 29 December 2026
 
 **Verified original behavior.** Rechecked the [field work evidence](M012_EXPEDITIONS.md).

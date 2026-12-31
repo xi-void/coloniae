@@ -298,9 +298,11 @@ produced long outliers in tournament games.
 [M016.5 surveys](M016_5_VERIFICATION.md) sample a district. They can
 miss an isolated deposit. A report can outlive a sign and become stale.
 A visit suppresses another trip to the same patch. A new claim outside
-the patch can reopen exploration. Spent mines remain on the map and a
-replacement needs ordinary equipment and crew. A staffed, unexhausted
-mine can still have no food. In the 48 games, 18 automated seats had
+the patch can reopen exploration. Spent mines normally remain on the
+map. The [replacement crew check](M016_4_IRON.md#what-the-stress-tests-exposed)
+can release a miner from one at the cost of its remaining food.
+A staffed, unexhausted mine can still have no food. In the 48 games,
+18 automated seats had
 fewer than six meals at 100k and three had none. More goods arrived but
 mean delivery time and failed supply attempts increased. No new iron
 bars were produced in those matches. All four [endpoint stalls](M016_5_VERIFICATION.md#stalls-and-losses)
@@ -309,11 +311,23 @@ followed loss of the only HQ. Earlier executables cannot load the
 
 [M016.4](M016_4_VERIFICATION.md) can order another quarry near observed
 stone, or try a different well or fishing ground after exhaustion.
-A blind replacement can fail. The planner leaves spent sites in place.
+A blind replacement can fail.
 It cannot escape a tool shortage with no metal, crew or means of making
 the missing tool. Production history groups foods together. Local
 staffing, buffers, blockers and activity qualify that signal. A busy
 workshop can still be limited by a shared route or warehouse gate.
+The [tool supply tests](M016_4_TOOLS.md) include an opening with ore
+and coal but no iron, founder or crucible. A metalworker cannot start
+that chain. Stopping a shop also leaves stock and departed cargo in
+place. Interrupted deliveries can delay the next request.
+The [one-axe rerun](M016_4_IRON.md#matched-results) recovered most
+of the initial regression on seed 1234. At 300k it still had nine
+fewer weapons and 136 less land than the original. The one-crucible
+opening on that seed had three sites waiting for freight. A pin for
+a bakery founded at 140,680 was still waiting at 300k and was equipped
+by 355k. Three open sites can delay a replacement mine for a long time
+even with plenty of materials. Supply and military outcomes vary by map.
+
 In Roman III seed 42 P1's farm had no field and its fishery ran dry.
 Stored meals lasted, but no new meals were made in the last 25k.
 Five [M016.4 settlements stalled](M016_4_VERIFICATION.md#stalls-and-territorial-losses)

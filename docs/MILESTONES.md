@@ -38,6 +38,10 @@ tests recovery, reinforcement and consolidation. See the [final review](M016_8B_
 [M016.8c](M016_8C_VERIFICATION.md) adds competitive siege planning.
 [M016.8d](M016_8D_VERIFICATION.md) investigates counter-siege warfare
 and consolidation of occupied territory.
+The [M016.4 tool supply follow-up](M016_4_TOOLS.md) tests depleted
+openings and competition with armories through 300k ticks.
+The [one-axe investigation](M016_4_IRON.md) traces iron distribution,
+replacement mines and recruitment in the same openings.
 Shipping and [integration](#upcoming-vanilla-work) remain separate stages before
 [general extensions](#future-extension-work).
 

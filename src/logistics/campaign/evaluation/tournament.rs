@@ -85,7 +85,7 @@ fn scenario(root: &Path, case: &str) -> (World, WorldRules, Mission) {
     }
     let custom = setting("S2_AI_MAP", RING);
     let (map, cast, teams, stock) = match case {
-        "solo" => (RING, "0", "A", Stock::Normal),
+        "solo" | "lastaxe" | "depleted" | "retool" => (RING, "0", "A", Stock::Normal),
         "duel" => ("DATA/MAPS3/AKARTE01.WLD", "03", "AB", Stock::Normal),
         "ffa" => (RING, "0369", "ABCD", Stock::High),
         "teams" => (RING, "0369", "AABB", Stock::High),
@@ -120,6 +120,25 @@ fn scenario(root: &Path, case: &str) -> (World, WorldRules, Mission) {
         config.leaders[slot] = ch.to_digit(12).expect("cast must be 0..9,a,b") as u8;
     }
     let mut spec = config.mission(root, map).unwrap();
+    // Same opening as solo, changing only the initial inventory. No
+    // buildings, resource deposits, orders or later grants are scripted.
+    if matches!(case, "lastaxe" | "depleted" | "retool") {
+        let stock = &mut spec.actors[0].stock;
+        stock.workers[Job::Woodcutter as usize] = 0;
+        stock.wares[Material::Axe as usize] = 1;
+        if case != "lastaxe" {
+            for m in Material::TOOLS {
+                stock.wares[m as usize] = 0;
+            }
+            // Normal stock has ore and coal, but no founder. Keep one
+            // crucible in the recoverable variant to start smelting.
+            stock.wares[Material::Crucible as usize] = u16::from(case == "retool");
+            for job in [Job::Carpenter, Job::Stonemason, Job::Miner, Job::Armorer] {
+                stock.workers[job as usize] = 0;
+            }
+        }
+        spec.fingerprint ^= crc32fast::hash(case.as_bytes());
+    }
     // A fixed team is a scenario input. No right to secede in the test
     // scenario, regardless of nation or ownership of the first slot.
     for (i, actor) in spec.actors.iter_mut().enumerate() {
@@ -150,7 +169,11 @@ fn step(run: &mut Replay, pilot: &mut Option<computer::Planner>) {
         )
         .unwrap();
     }
+    let built = run.logistics().unwrap().works.stats.built;
     run.step();
+    if pilot.is_some() && built != run.logistics().unwrap().works.stats.built {
+        run.automate_home(|_, _, l, _| computer::Planner::completed(l));
+    }
     if let Some(mind) = pilot.as_mut().filter(|_| tick.is_multiple_of(40)) {
         run.automate_home(|c, net, l, rng| {
             if c.defeated & 1 == 0 {
@@ -161,6 +184,8 @@ fn step(run: &mut Replay, pilot: &mut Option<computer::Planner>) {
                     if mind.due(tick) {
                         let front = c.opposition(net, l, 0);
                         mind.review(net, l, c.posts(), allies, &c.domain.captured, front);
+                    } else {
+                        computer::follow_tools(l);
                     }
                     // The test pilot acts after Campaign::advance. Publish a new
                     // foundation before a checkpoint, as for any other seat.
@@ -324,6 +349,117 @@ fn ai_tournament() {
                 &mut report,
             );
         }
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn retooling_supplies_its_own_miners() {
+    let path = env::var_os("S2_DATA").unwrap();
+    let root = Path::new(&path);
+    for (case, seed) in [
+        ("depleted", 1234),
+        ("retool", 1234),
+        ("retool", 8675309),
+        ("retool", 42),
+    ] {
+        let (mut w, rules, mut spec) = scenario(root, case);
+        spec.benchmark_leaders(root).unwrap();
+        let mut run = Replay::mission(
+            &mut w,
+            &rules,
+            spec,
+            GoldStart::load(root, Stock::Normal).unwrap(),
+            seed,
+        )
+        .unwrap();
+        let mut pilot = Some(computer::Planner::default());
+        let initial_ore = run.logistics().unwrap().depot.stock.wares[Material::Ore as usize];
+        for _ in 0..100_000 {
+            step(&mut run, &mut pilot);
+        }
+        let l = run.logistics().unwrap();
+        let s = l.production_stats();
+        let made = |m: Material| s.produced[m as usize];
+        if case == "retool" {
+            assert!(made(Material::Iron) > u64::from(initial_ore));
+            // With seed 8675309 the armory used to take every bar
+            // while a quarry waited through the last coal delivery.
+            assert!(l.buildings().all(|b| {
+                b.stage != Stage::Ready
+                    || b.exhausted
+                    || b.job().tool() != Some(Material::Pickaxe)
+                    || b.assigned.is_some()
+            }));
+            for m in [
+                Material::Ore,
+                Material::Coal,
+                Material::Board,
+                Material::Sword,
+                Material::Shield,
+            ] {
+                assert!(made(m) > 0, "{m:?}");
+            }
+            for m in [
+                Material::Pickaxe,
+                Material::Axe,
+                Material::Saw,
+                Material::Hammer,
+            ] {
+                assert!(made(m) > 0 && s.equipped[m as usize] > 0, "{m:?}");
+            }
+        } else {
+            assert_eq!(made(Material::Iron), 0);
+            assert_eq!(s.tools, 0);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires German Gold game files"]
+fn last_axe_keeps_expanding() {
+    let path = env::var_os("S2_DATA").unwrap();
+    let root = Path::new(&path);
+    let (mut w, rules, mut spec) = scenario(root, "lastaxe");
+    spec.benchmark_leaders(root).unwrap();
+    let mut run = Replay::mission(
+        &mut w,
+        &rules,
+        spec,
+        GoldStart::load(root, Stock::Normal).unwrap(),
+        1234,
+    )
+    .unwrap();
+    let mut pilot = Some(computer::Planner::default());
+    let weights = |l: &Logistics| {
+        [BuildingKind::Armory, BuildingKind::Metalworks].map(|k| {
+            l.priorities()
+                .get(Priority::Input(k, Material::Iron))
+                .unwrap()
+        })
+    };
+    let opening = weights(run.logistics().unwrap());
+    let mut prior = [0; 5];
+    for interval in [50_000, 50_000, 200_000] {
+        for _ in 0..interval {
+            step(&mut run, &mut pilot);
+        }
+        let l = run.logistics().unwrap();
+        let s = l.production_stats();
+        let made = |m: Material| s.produced[m as usize];
+        // The last cutter used to be waiting for his axe at 50k.
+        assert!(made(Material::Axe) >= 5);
+        assert_eq!(made(Material::Axe) + 1, s.equipped[Material::Axe as usize]);
+        assert_eq!(weights(l), opening);
+        let current = [
+            made(Material::Board),
+            made(Material::Iron),
+            made(Material::Sword),
+            made(Material::Shield),
+            u64::from(l.depot.land),
+        ];
+        assert!(current.iter().zip(prior).all(|(&now, then)| now > then));
+        prior = current;
     }
 }
 

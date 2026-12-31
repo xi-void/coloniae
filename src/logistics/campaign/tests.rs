@@ -619,6 +619,7 @@ mod production;
 mod road_occupancy;
 mod seafaring;
 mod siting;
+mod tools;
 
 #[test]
 #[ignore = "requires installed Gold missions"]
