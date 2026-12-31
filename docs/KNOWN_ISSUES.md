@@ -180,7 +180,18 @@ post can fall again while the new garrison is marching. In the
 were faster but later conquests left more isolated buildings overall.
 Long quiet endings persisted on both gold-poor maps. Mean attack CPU
 fell, but one late Der Ring review took 129 ms on the X270.
-Autonomous siege remains deferred.
+
+[Free Play siege planning](M016_8C_VERIFICATION.md#results-at-300k)
+gives settlements without generals a way to destroy posts. It can
+also prevent occupation. In eight extended games bombardment erased
+51 conquests, all at the hands of the previous owner. The AI prefers
+safer targets when it sees a gun but cannot anticipate later construction.
+Total deaths rose and fewer captured posts survived. A retreat can expose a newly
+paid site before it fires. The planner can stop an obsolete weapon
+but does not dismantle it. Two surviving positions can preclude a
+third on a different frontier. A new or unseen ally can still come
+under automatic fire. This never ends a treaty. Long quiet endings
+and occasional slow planning passes remain possible.
 
 A detached producer can remain in place with paid materials while a
 replacement is considered. A friendly entrance can still have no legal

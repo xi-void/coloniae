@@ -2049,3 +2049,25 @@ repair attempts fail, competitive Free Play periodically checks a longer
 approach or a branch from a served segment for a cut military district.
 Preflight the split and the whole route before changing either. The
 [review](M016_8B_REVIEW.md) records the costs and limitations.
+
+## M016.8c · Siege investment
+
+A due Free Play construction review takes a temporary observation of the
+other settlements before the acting settlement borrows its topology.
+The tournament home pilot supplies the same information. It contains
+visible military objectives and places to avoid. At most twenty targets
+per review receive a new investment score based on the same eligible
+generals as a sortie. A settlement with no room for a new position
+skips the column estimates. No siege estimate lives beyond the review.
+
+[Site ranking](../src/logistics/campaign/computer/siting.rs) uses the
+existing survey, trial roads, queue penalties, construction budget and
+foundation command. [Operation](../src/logistics/campaign/computer/siege.rs)
+uses ordinary production switches. Guns in the same walking component
+share one estimate of available stone. Conventional openings also
+consider the risk of fire from the defender's observed catapults after
+occupation. A successful dispatch can stop a gun covering the objective.
+Work orders, soldiers and committed shots
+still belong to their original systems. No new native save field,
+version, stateful timer or combat RNG draw is needed by planning.
+See the [verification report](M016_8C_VERIFICATION.md).

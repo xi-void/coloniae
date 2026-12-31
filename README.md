@@ -22,9 +22,11 @@ XWayland without DOSBox or Wine.
   Roman chapters and use supported script commands.
 - Set up a [Free Play](docs/PLAYER_GUIDE.md#starting-a-game) match against
   computer opponents. They expand, repair roads, prospect for minerals,
-  recruit and train soldiers, reinforce posts and attack.
+  recruit and train soldiers, reinforce posts and attack. They can also
+  [build and supply catapults](docs/PLAYER_GUIDE.md#computer-opponents)
+  and hold fire while their generals advance.
   [Their economies can stall](docs/KNOWN_ISSUES.md#m016--computer-economies-and-combat),
-  and coordinated sieges and overseas expansion by the AI are still planned.
+  and overseas expansion by the AI is still planned.
 - **Train generals behind the lines.** All four nations can build the
   [Militärakademie (Military Academy)](docs/PLAYER_GUIDE.md#military-academy)
   once the mint and fortress are unlocked. This addition to Gold holds

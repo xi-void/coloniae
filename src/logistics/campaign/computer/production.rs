@@ -92,6 +92,15 @@ pub(super) struct Review {
     abandon: Option<(Node, FlagId)>,
 }
 
+// Include leveling sites, which have a bill before they can accept loads.
+pub(super) fn unpaid(b: &Building, material: Material) -> usize {
+    let i = material as usize;
+    usize::from(
+        b.cost(material)
+            .saturating_sub(b.built[i] + b.stock[i] + b.inbound[i]),
+    )
+}
+
 impl Review {
     pub(super) fn observe(
         net: &Network,
@@ -159,10 +168,7 @@ impl Review {
                 // Stock left already excludes the source's reservations.
                 for m in [Board, Stone] {
                     let i = m as usize;
-                    let due = b
-                        .cost(m)
-                        .saturating_sub(b.built[i] + b.stock[i] + b.inbound[i]);
-                    r.stock[i] = r.stock[i].saturating_sub(usize::from(due));
+                    r.stock[i] = r.stock[i].saturating_sub(unpaid(b, m));
                 }
             }
             if b.stage == Stage::Ready && local(b.flag) {
@@ -424,6 +430,34 @@ impl Review {
             )
         });
         kinds
+    }
+
+    // Stock already excludes reservations and every local construction
+    // bill. Leave a fortress in reserve and fund a full rack. A dwindling
+    // or inactive source needs an extra rack in hand.
+    pub(super) fn siege_budget(&self, l: &Logistics) -> bool {
+        // A district still gaining the area of a post without fighting
+        // has a better use for builders and stone. Use the same public
+        // land series as capacity planning over a longer interval.
+        let prior = l.history().row(2, 4).values[0];
+        if prior > 0 && u32::from(l.depot.land).saturating_sub(prior) > 120 {
+            return false;
+        }
+        let replenishing = (self.line(Quarry).staffed || self.line(GraniteMine).staffed)
+            && (0..2).any(|i| l.history().row(2, i).wares[Stone.group() as usize] > 0);
+        let rack = Catapult.capacity(Stone);
+        self.room
+            && self.sites < PROJECTS
+            && self.line(Sawmill).staffed
+            && self.stock[Board as usize]
+                >= usize::from(Catapult.cost(Board) + Fortress.cost(Board))
+            && self.stock[Stone as usize]
+                >= usize::from(
+                    Catapult.cost(Stone)
+                        + Fortress.cost(Stone)
+                        + if replenishing { rack } else { 2 * rack },
+                )
+            && !self.short[Stone as usize]
     }
 
     // Build a second district while the first is still supplying the opening.

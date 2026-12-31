@@ -519,13 +519,16 @@ impl Campaign {
         self.check_survivors(l);
         self.sync_occupancy(net, l);
         for i in 0..self.rivals.len() {
-            let allies = self.alliance_row((i + 1) as u8);
-            let competitive = self.is_free()
-                && (0..self.spec.players() as u8).any(|p| self.can_plan_against((i + 1) as u8, p));
+            let side = (i + 1) as u8;
+            let allies = self.alliance_row(side);
+            let due = tick % 40 == u64::from(self.color_slot(side))
+                && self.rivals[i].mind.due(tick)
+                && self.defeated & (1 << side) == 0;
+            // Observe before the owner's topology is lent to the economy.
+            let opposition = due.then(|| self.opposition(net, l, side));
             let r = &mut self.rivals[i];
             let rev = r.topology.generation();
             let deaths = r.on_map(net, |view, economy, mind| {
-                let player = economy.depot.owner;
                 // Gold has one store search across all figures. Pass that
                 // opportunity through the roster and persist it only at home.
                 economy.evacuation.searched = l.evacuation.searched;
@@ -538,22 +541,14 @@ impl Campaign {
                 // TRANS calls a board every tenth tick. BLACK_BOARD::Tick
                 // runs its master agents only when the low three bits also
                 // equal this color slot, i.e. every fortieth tick.
-                let slot = self
-                    .free
-                    .as_ref()
-                    .and_then(|f| f.roster().nth(player as usize))
-                    .map_or(player, |(s, _)| s);
-                if economy.depots().next().is_some()
-                    && self.defeated & (1 << player) == 0
-                    && tick % 40 == u64::from(slot)
-                {
+                if let Some(front) = opposition.filter(|_| economy.depots().next().is_some()) {
                     mind.review(
                         view,
                         economy,
                         &self.military.posts,
                         allies,
                         &self.domain.captured,
-                        competitive,
+                        front,
                     );
                 }
                 deaths

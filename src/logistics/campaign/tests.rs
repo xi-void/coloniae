@@ -206,18 +206,29 @@ pub(super) fn settlements<const N: usize>(
     actors: [i32; N],
     test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign),
 ) {
-    coastal_map(actors, "synthetic", test)
+    coastal_map(actors, "synthetic", None, test)
 }
 
 pub(super) fn roman_coast(test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign)) {
     // The world campaign uses a named map. Only Roman chapters expose
     // the seagoing recipe, so exercise its commands in that mode.
-    coastal_map([12, 34], "", test)
+    coastal_map([12, 34], "", None, test)
+}
+
+pub(super) fn free_coast<const N: usize>(
+    actors: [i32; N],
+    test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign),
+) {
+    let mut f = FreeConfig::default();
+    f.reset_roster(N as u8);
+    f.explore = false;
+    coastal_map(actors, "synthetic", Some(f), test)
 }
 
 fn coastal_map<const N: usize>(
     actors: [i32; N],
     world_map: &str,
+    free: Option<FreeConfig>,
     test: impl FnOnce(&mut Network, &mut Logistics, &mut Campaign),
 ) {
     use crate::{assets::mission::Start, world::Ground};
@@ -232,7 +243,8 @@ fn coastal_map<const N: usize>(
         world.plane_mut(Layer::Lower)[9 * 64 + x] |= 0x40
     }
     let spec = Mission {
-        chapter: 1,
+        chapter: u8::from(free.is_none()),
+        free,
         world_map: world_map.into(),
         enabled: u32::MAX,
         successors: 2,

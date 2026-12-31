@@ -110,6 +110,19 @@ pub(crate) fn search(kind: &str, nodes: usize, hit: bool) {
     }
 }
 
+// Observation runs before borrowing the settlement for the ordinary
+// construction review. Keep this time separate from the nested site work.
+pub(super) struct SiegeClock(&'static str, u64);
+pub(super) fn siege_clock(label: &'static str) -> Option<SiegeClock> {
+    LATENCY.with(|enabled| enabled.then(|| SiegeClock(label, cpu_ns())))
+}
+impl Drop for SiegeClock {
+    fn drop(&mut self) {
+        let duration = cpu_ns() - self.1;
+        eprintln!("latency {} {duration}", self.0);
+    }
+}
+
 pub(super) enum Category {
     Build,
     Attack,

@@ -446,6 +446,67 @@ impl Survey {
         army::threat(w, at, &self.enemy)
     }
 
+    // Consider only owned sites in this review's ordinary survey.
+    // Filter the known collateral risks before ranking the return on a
+    // stone. The normal project trials price the actual road and queue.
+    pub(super) fn batteries(
+        &self,
+        net: &Network,
+        l: &Logistics,
+        front: &Opposition,
+        store: Node,
+    ) -> Vec<(i32, BuildingKind, Node)> {
+        #[cfg(test)]
+        let _cost = evaluation::siege_clock("siting");
+        let w = net.base.world;
+        let range = army::CATAPULT_RANGE as i32;
+        let local = |n| distance(w, self.anchor, n) <= range + 9;
+        let targets: Vec<_> = front
+            .posts
+            .iter()
+            .copied()
+            .filter(|&(n, v)| v > 0 && local(n))
+            .collect();
+        if targets.is_empty() {
+            return Vec::new();
+        }
+        let avoid: Vec<_> = front.avoid.iter().copied().filter(|&n| local(n)).collect();
+        let existing: Vec<_> = l
+            .buildings()
+            .filter(|b| b.kind == BuildingKind::Catapult)
+            .map(|b| b.position)
+            .collect();
+        let mut ranked = Vec::new();
+        for &Plot { at, site, level } in &self.plots {
+            if !site.allows(Size::Medium)
+                || net.queries().border(at)
+                || avoid
+                    .iter()
+                    .chain(&existing)
+                    .any(|&n| distance(w, at, n) <= range)
+            {
+                continue;
+            }
+            let mut coverage = 0;
+            for &(n, value) in &targets {
+                let d = distance(w, at, n);
+                if (1..=range).contains(&d) {
+                    // Prefer several useful targets and the safer end
+                    // of the range, away from a contested border.
+                    coverage += value + d * 2;
+                }
+            }
+            if coverage > 0 {
+                let cost = distance(w, store, at)
+                    + 12 * i32::from(level)
+                    + 15 * i32::from(site.size == Size::Large);
+                ranked.push((80 + coverage - cost, BuildingKind::Catapult, at));
+            }
+        }
+        ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
+        ranked
+    }
+
     pub(super) fn rank(
         &self,
         net: &Network,

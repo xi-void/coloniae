@@ -10,6 +10,7 @@ pub(crate) use offense::Offensives;
 mod siege;
 pub(crate) use combat::{Combat, Fighter, Pose};
 pub(crate) use siege::Siege;
+pub(super) use siege::RANGE as CATAPULT_RANGE;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Battle {

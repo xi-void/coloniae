@@ -571,3 +571,5 @@ fn trained_replacements_join_a_live_column_and_supply_the_conquest() {
         panic!("no consolidated capture, sent {sent}, supported {supported}, captured {captured}");
     });
 }
+
+mod siege;

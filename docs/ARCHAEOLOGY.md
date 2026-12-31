@@ -3153,3 +3153,27 @@ record of battles guide commitment and recovery. No corresponding
 generals-only rule or sampled trend test was found in that Gold decision.
 The [native investigation](M016_8B_VERIFICATION.md) distinguishes the
 historical comparison values from the new choices made with them.
+
+## M016.8c · Planning a catapult
+
+**Verified original behavior.** The reconstructed Gold
+`game/military_master.cpp:69–178` requests a new emplacement on the
+basis of nearby *own* investment. Mints, stores, harbors, watchtowers
+and fortresses contribute. The master uses a profile chance, checks
+existing and planned weapons in two different neighborhoods, and vetoes
+the request in Roman II. This last check does not remove a scripted
+foundation. The installed Roman II control still finishes one at (41,16).
+
+I checked `game/buildings.cpp:1621–1727,1733–1754` and
+`game/shots.cpp:49–84` again against the [M015 findings](#m015--catapults).
+A start needs ammunition and a military target. The physical impact
+uses the current occupant of the landing tile. There is no call to
+conventional treaty dissolution. The original acquisition list can
+fill with friendly posts. The previously documented M015 correction
+remains in force.
+
+**Intentional engineering deviation.** A new [Free Play planner](M016_8C_VERIFICATION.md)
+estimates whether spending stone can overcome a visible military obstacle.
+It changes investment, production orders and the ranking of legal sorties.
+It has no input to the automatic weapon's random draw. No new DOSBox
+observation or matching claim for Gold's investment choices was made.

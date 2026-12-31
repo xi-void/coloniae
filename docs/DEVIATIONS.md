@@ -1013,3 +1013,15 @@ receives equipment, movement, sight or combat advantages.
 The [investigation and comparison](M016_8B_VERIFICATION.md) cover
 the opportunity cost, the public graph, bounded battle memory, support
 and ordinary road repair. Scripted restrictions still take precedence.
+
+## M016.8c · Competitive siege policy
+
+**Intentional engineering deviation.** Gold's investment score protects
+own assets. In competitive Free Play a commander looks for an observed
+post that its available generals cannot readily take, allows for local
+building bills, and avoids known allied positions. The AI can suspend
+an obsolete weapon or hold fire for a conventional attack. These are
+computer decisions using existing commands, with no change to the
+weapon, the human's controls or the original campaign scripts. An
+automatic shot can still hit an ally. The [comparison](M016_8C_VERIFICATION.md)
+separates direct siege losses from subsequent captures.

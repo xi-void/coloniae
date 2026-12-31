@@ -87,6 +87,8 @@ impl Campaign {
         if let Some(rank) = inside.iter().position(|&n| n != 0) {
             #[cfg(test)]
             evaluation::record(shooter, |s| s.siege_kills += 1);
+            #[cfg(test)]
+            evaluation::event(shooter, home.tick, "siege_kill", at, owner.into());
             self.casualty(home, owner, at, rank as u8);
             inside[rank] -= 1;
         }
@@ -107,6 +109,8 @@ impl Campaign {
                 self.domain.captured.remove(&at);
                 self.combat.builders.remove(&at);
             }
+            #[cfg(test)]
+            evaluation::event(shooter, home.tick, "siege_destroyed", at, owner.into());
             self.share_fire(net, home, at, owner);
             // Keep the old origin until the ordinary end-of-tick borders
             // pass compares all losses and prunes newly exposed roads.

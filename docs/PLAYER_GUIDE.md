@@ -127,8 +127,14 @@ Rivals compare the military strength graph, remember failed attacks and
 can send one additional group into a promising fight. After a capture
 they try to reconnect and staff the new post. Your own rank selection
 and follow-up orders still work as before.
-[Siege planning and island economies](MILESTONES.md#ai-stages-and-review-gates)
-remain planned AI improvements. See the [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
+
+In Free Play a rival short of generals can build a **Katapult** to
+break through a defended frontier. It needs a road, a helper and stone.
+The commander can stop firing to save stone or let an assault reach the
+post. A stone already in flight will still land. A rival may also favor
+a post outside the reach of your catapults. This planning applies
+only to Free Play. Campaign missions keep their scripted siege conditions.
+See the [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
 
 ## Campaign play
 

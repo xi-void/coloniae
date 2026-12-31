@@ -1,7 +1,7 @@
 //! Automatic catapult work and independent, position-bound flying stones.
 use super::*;
 
-const RANGE: usize = 12;
+pub(in crate::logistics::campaign) const RANGE: usize = 12;
 // TRANS updates shots on the same tick as StartCatapult. A saved state
 // at age zero has therefore already completed the first of 22 aim ticks.
 const RELEASE: u64 = 22 - 1;
@@ -216,6 +216,14 @@ impl Campaign {
             };
             match result {
                 Ok(shot) => {
+                    #[cfg(test)]
+                    evaluation::event(
+                        owner,
+                        now,
+                        "shot",
+                        shot.target,
+                        usize::from(shot.target == shot.landing),
+                    );
                     l.consume_ammunition(gate);
                     self.siege.0.insert((owner, gate), shot);
                 }

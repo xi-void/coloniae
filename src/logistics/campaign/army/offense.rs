@@ -117,6 +117,29 @@ impl Front<'_, '_> {
         score
     }
 
+    // A conquest can become a target for its former owner's guns.
+    // Rank safer openings higher without vetoing a necessary attack.
+    // A visible site is weaker evidence than a completed emplacement.
+    fn siege_risk(&self, at: Node, owner: u8) -> i32 {
+        let enemy = self.campaign.settlement(self.home, owner);
+        let mut risk = 0;
+        for n in fields::nearby(self.net.base.world, at, CATAPULT_RANGE) {
+            if !self.seen(n) {
+                continue;
+            }
+            if let Some(b) = enemy
+                .building_at(n)
+                .filter(|b| b.kind == BuildingKind::Catapult)
+            {
+                if b.stage == Stage::Ready {
+                    return 80;
+                }
+                risk = 40;
+            }
+        }
+        risk
+    }
+
     // Presence, defensive commitments and rank counts are invariant
     // while comparing targets. Keep the range adjustment per target.
     fn ready_posts(&self) -> Vec<Source> {
@@ -358,7 +381,21 @@ impl Front<'_, '_> {
             } else {
                 0
             };
-            let score = self.value(at, owner)
+            let exposed = flags <= 2
+                && self.campaign.is_free()
+                && self.army.buildings().any(|b| {
+                    b.kind == BuildingKind::Catapult
+                        && b.staffed()
+                        && self.army.management().producing(b.flag)
+                        && distance(w, b.position, at) <= CATAPULT_RANGE as i32
+                });
+            let risk = if self.campaign.is_free() && !support && kind.is_some() {
+                self.siege_risk(at, owner)
+            } else {
+                0
+            };
+            let score = self.value(at, owner) - risk
+                + if exposed { 80 } else { 0 }
                 + if support { 160 } else { 0 }
                 + record.advantage()
                 + priority
@@ -432,6 +469,77 @@ impl Campaign {
         }
     }
 
+    pub(in crate::logistics::campaign) fn opposition(
+        &self,
+        net: &Network,
+        home: &Logistics,
+        side: u8,
+    ) -> computer::Opposition {
+        let mut view = computer::Opposition::default();
+        if !self.is_free() {
+            return view;
+        }
+        #[cfg(test)]
+        let _cost = evaluation::siege_clock("observe");
+        view.free = true;
+        view.competitive = (0..self.spec.players() as u8).any(|p| self.can_plan_against(side, p));
+        if !view.competitive {
+            return view;
+        }
+        let army = self.settlement(home, side);
+        let front = Front {
+            campaign: self,
+            net,
+            home,
+            army,
+            policy: self.spec.actors[usize::from(side)].computer.as_ref(),
+        };
+        // A headquarters or harbor also projects territory, but the
+        // automatic weapon can only target manned military posts.
+        for (&at, &(owner, _)) in &self.domain.origins {
+            if owner != side
+                && front.seen(at)
+                && (!self.can_plan_against(side, owner)
+                    || self
+                        .armies()
+                        .iter()
+                        .any(|b| b.attacker == side && b.target == at))
+                && self
+                    .settlement(home, owner)
+                    .building_at(at)
+                    .is_some_and(|b| b.kind.garrison() > 0)
+            {
+                view.avoid.push(at);
+            }
+        }
+        let targets = front.targets(true, false);
+        view.posts.extend(targets.iter().map(|&(at, ..)| (at, 0)));
+        // Operating a gun needs the observed locations but no comparison
+        // of assault columns. Skip the latter when we cannot add a site.
+        if !view.needs_position(net.base.world, army) {
+            return view;
+        }
+        let sources = front.ready_posts();
+        let start = ((home.tick / 240) as usize).wrapping_mul(MAX_TARGETS) % targets.len();
+        for offset in 0..MAX_TARGETS.min(targets.len()) {
+            let i = (start + offset) % targets.len();
+            let (at, _, kind, flags) = targets[i];
+            let force = front
+                .sources(&sources, at)
+                .0
+                .iter()
+                .map(|s| s.2)
+                .sum::<usize>();
+            if force <= flags {
+                let radius = kind
+                    .expect("post observation excludes headquarters")
+                    .radius();
+                view.posts[i].1 = i32::from(radius) * 5 + (flags - force) as i32 * 8;
+            }
+        }
+        view
+    }
+
     pub(in crate::logistics::campaign) fn plan_attack(
         &mut self,
         net: &Network,
@@ -458,9 +566,41 @@ impl Campaign {
             } else {
                 Issuer::Computer(side)
             };
+            let target = column.target;
+            let hold_fire = self.is_free()
+                && self
+                    .settlement(home, column.defender)
+                    .building_at(target)
+                    .is_some_and(|b| b.kind.garrison() > 0);
             self.dispatch(home, issuer, column, count, true)
                 .expect("validated offensive column");
             self.offensives.commit(record, count);
+            // Do not demolish the post that the marching generals are
+            // trying to capture. Stones already in flight remain physical.
+            if hold_fire {
+                let army = if side == 0 {
+                    &mut *home
+                } else {
+                    &mut self.rivals[usize::from(side) - 1].economy
+                };
+                let stop: Vec<_> = army
+                    .buildings()
+                    .filter(|b| {
+                        b.kind == BuildingKind::Catapult
+                            && b.stage == Stage::Ready
+                            && army.management().producing(b.flag)
+                            && distance(net.base.world, b.position, target) <= CATAPULT_RANGE as i32
+                    })
+                    .map(|b| b.flag)
+                    .collect();
+                #[cfg(test)]
+                if !stop.is_empty() {
+                    evaluation::event(side, army.tick, "siege_assault", target, usize::from(count));
+                }
+                for f in stop {
+                    army.manage(side, Manage::Production(f, false));
+                }
+            }
         } else if rotation && !restore && front.rotate(round) {
             self.adjust_frontier(home, side, false);
         }

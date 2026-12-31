@@ -432,6 +432,24 @@ mod tests {
         (outer, body)
     }
 
+    // A demolition can now happen during an automatic shot. Verify the
+    // survey and optional siege records before checking the loss ledger.
+    fn before_surveys(bytes: &[u8], firing: bool) -> (u16, &[u8]) {
+        let (mut version, mut body) = before_academy(bytes);
+        assert_eq!(version, 17);
+        for layer in [17, 16] {
+            if layer == 16 {
+                assert_eq!(version == 16, firing);
+            }
+            if version == layer {
+                let size = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
+                version = body[0].into();
+                body = &body[5 + size..];
+            }
+        }
+        (version, body)
+    }
+
     #[test]
     fn free_roster_retains_colors_with_gaps_and_swaps_the_human() {
         let mut f = FreeConfig::default();
@@ -615,13 +633,12 @@ mod tests {
         } else {
             assert_eq!(version, 18);
         }
-        let (outer, body) = before_academy(&bytes);
-        assert_eq!(outer, 17);
-        let surveys = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
-        let ledger = if body[0] == 10 {
-            body[5 + surveys]
+        let firing = !run.campaign().unwrap().siege.is_empty();
+        let (outer, body) = before_surveys(&bytes, firing);
+        let ledger = if outer == 10 {
+            u16::from(body[0])
         } else {
-            body[0]
+            outer
         };
         assert_eq!(ledger, 9);
         let mut twin = Save::decode(&bytes).unwrap().resume(&run).unwrap();
@@ -647,10 +664,8 @@ mod tests {
             .unwrap()
             .encode()
             .unwrap();
-        let (outer, body) = before_academy(&with_bones);
-        assert_eq!((outer, body[0]), (17, 10));
-        let surveys = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
-        assert_eq!(body[5 + surveys], 9);
+        let (outer, body) = before_surveys(&with_bones, firing);
+        assert_eq!((outer, body[0]), (10, 9));
         let copy = Save::decode(&with_bones).unwrap().resume(&run).unwrap();
         assert!(copy.checkpoint() == field.checkpoint());
 

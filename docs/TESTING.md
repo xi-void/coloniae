@@ -128,6 +128,16 @@ S2_FREE_TICKS=100000 cargo test --release --locked --lib free_settlements_resume
 S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
 ```
 
+### M016.8c verification on 31 December 2026
+
+The [siege checks](M016_8C_VERIFICATION.md#verification-and-continuation)
+passed 593 default and 808 installed tests. The six separate historical
+failures reproduced unchanged. The [comparison procedure](M016_8C_VERIFICATION.md#verification-method)
+uses the same 48 short games and nine extensions as M016.8b.
+[Seat results](M016_8C_COMPARISON.csv) distinguish guns built, stone
+received, shots, losses, captures and subsequent destruction. Enable
+`S2_AI_LATENCY=1` for the extra observation and site timing samples.
+
 ### M016.8b verification on 31 December 2026
 
 The [offensive doctrine checks](M016_8B_REVIEW.md#final-checks)

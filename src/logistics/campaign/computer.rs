@@ -8,6 +8,8 @@ mod mining;
 pub(crate) use mining::Prospect;
 mod production;
 mod recon;
+mod siege;
+pub(super) use siege::Opposition;
 mod siting;
 mod transport;
 
@@ -36,9 +38,20 @@ pub(super) const MAX_VISITS: usize = 630
     + mining::MAX_VISITS;
 
 impl Planner {
+    pub(super) fn due(&self, tick: u64) -> bool {
+        tick >= self.reconsider
+    }
+
     #[cfg(test)]
     pub fn think(&mut self, net: &mut Network, l: &mut Logistics, posts: &Posts, allies: u8) {
-        self.review(net, l, posts, allies, &BTreeMap::new(), false);
+        self.review(
+            net,
+            l,
+            posts,
+            allies,
+            &BTreeMap::new(),
+            Opposition::default(),
+        );
     }
 
     pub(super) fn review(
@@ -48,7 +61,7 @@ impl Planner {
         posts: &Posts,
         allies: u8,
         captured: &BTreeMap<Node, u8>,
-        competitive: bool,
+        front: Opposition,
     ) {
         if l.tick < self.reconsider {
             return;
@@ -58,7 +71,9 @@ impl Planner {
         let _evaluation = evaluation::decision(owner, evaluation::Category::Build);
         self.reconsider = l.tick.saturating_add(240);
 
+        let competitive = front.competitive;
         let service = transport::Service::new(net, l);
+        front.manage(net, l);
         if self.roads.maintain(net, l, &service, captured, competitive) {
             return;
         }
@@ -96,9 +111,10 @@ impl Planner {
             military.push(k);
             military.len() == 1
         });
-        plan.truncate(TRIALS);
+        let siege = front.can_build(net, l, &review, origin, &service);
+        let idle = plan.is_empty();
         let depot = l.store(origin);
-        if plan.is_empty() {
+        if idle && !siege {
             return;
         }
 
@@ -115,17 +131,42 @@ impl Planner {
                 })
                 .map(|b| (b.position, usize::from(b.kind.radius()) + 2)),
         );
-        let turn = self.attempts as usize;
-        self.attempts = self.attempts.wrapping_add(1);
+        let turn = if idle {
+            (l.tick / 240) as usize
+        } else {
+            let turn = self.attempts as usize;
+            self.attempts = self.attempts.wrapping_add(1);
+            turn
+        };
         let (anchor, sight) = centers[turn % centers.len()];
+        if idle
+            && !front.posts.iter().any(|&(n, v)| {
+                v > 0
+                    && territory::distance(net.base.world, anchor, n)
+                        <= army::CATAPULT_RANGE as i32 + 9
+            })
+        {
+            return;
+        }
         let survey = Survey::new(net, l, anchor, sight, allies);
+        let mut batteries = Vec::new();
+        if siege {
+            batteries = survey.batteries(net, l, &front, depot.position);
+            if !batteries.is_empty() {
+                plan.insert(0, BuildingKind::Catapult);
+            }
+        }
+        plan.truncate(TRIALS);
         #[cfg(test)]
         let mut checks = crate::profile::search("ai_check", anchor);
         let mut remaining = TRIALS;
         let mut projects = plan.into_iter();
         while let Some(kind) = projects.next() {
             let expansion = kind.garrison() != 0;
-            let mut ranked = if expansion {
+            let battery = kind == BuildingKind::Catapult;
+            let mut ranked = if battery {
+                std::mem::take(&mut batteries)
+            } else if expansion {
                 survey.expansion(net, l, posts, &review, origin, &military)
             } else {
                 survey
@@ -171,12 +212,15 @@ impl Planner {
                 if kind == BuildingKind::Academy && (l.full(id) || service.spare(net, id) == 0) {
                     continue;
                 }
+                if battery && (l.full(id) || service.spare(net, id) < 3) {
+                    continue;
+                }
                 if net.walk_component(id) != net.walk_component(origin) {
                     continue;
                 }
                 let score =
                     score - path.len() as i32 * 5 - l.slots(id).iter().flatten().count() as i32 * 4;
-                if expansion && score <= 0
+                if (expansion || battery) && score <= 0
                     || best.as_ref().is_some_and(|(old, _, _, _, _)| *old >= score)
                 {
                     continue;
@@ -197,7 +241,7 @@ impl Planner {
                     continue;
                 }
                 best = Some((score, kind, n, id, path));
-                if !expansion {
+                if !expansion && !battery {
                     break;
                 }
             }

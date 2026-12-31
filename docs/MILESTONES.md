@@ -35,8 +35,8 @@ between Academies and all four garrison types in both builds.
 coordinated attack and campaign treaty changes.
 [M016.8b](M016_8B_VERIFICATION.md) uses generals for offensives and
 tests recovery, reinforcement and consolidation. See the [final review](M016_8B_REVIEW.md).
-Siege planning, shipping
-and [integration](#upcoming-vanilla-work) remain separate stages before
+[M016.8c](M016_8C_VERIFICATION.md) adds competitive siege planning.
+Shipping and [integration](#upcoming-vanilla-work) remain separate stages before
 [general extensions](#future-extension-work).
 
 | Priority | What counts as complete |
@@ -441,17 +441,19 @@ remaining dependencies. Numbered historical reports keep their original scope.
 
 ### M016 · AI development, economic planning and expansion
 
-**[M016.8b](M016_8B_REVIEW.md) verified.** Computer players manage roads, production,
+**[M016.8c](M016_8C_VERIFICATION.md) verified.** Computer players manage roads, production,
 mining, recruitment, training and defense. [Field interception](FIELD_DEFENSE.md)
 uses the same dispatch and return rules for every player. The construction
 planner reviews local supply and compares four types of territorial post.
 It can keep an opening for civilian construction, survey during construction
 and hold additional privates at headquarters. All four kinds of post can
-yield scarce coins to an active [Academy](M016_8_COINS.md).
+yield scarce coins to an active [Academy](M016_8_COINS.md). Free Play
+opponents can supply catapults and coordinate fire with an assault.
+The [extended matches](M016_8C_VERIFICATION.md#results-at-300k) show
+how often bombardment undoes a capture.
 See [what opponents can do](PLAYER_GUIDE.md#computer-opponents) and the
 [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
-Remaining work includes siege planning, maritime
-expansion, difficulty and integration. The [tournament and observer](TESTING.md#ai-and-campaigns)
+Remaining work includes maritime expansion, difficulty and integration. The [tournament and observer](TESTING.md#ai-and-campaigns)
 are development tools.
 
 **Scenario authority applies at every stage.** Keep scripted constraints
@@ -505,7 +507,7 @@ isolate a later stage.
 | [M016.8 · Military economy and recruitment](M016_8_VERIFICATION.md) | Trace both Roman IV shortages, replace inaccessible supply, fund training from physical deliveries and verify army reserves. Repeat the 48 matched games and extended continuations against M016.7. |
 | [M016.8a · Offensive planning, reconnaissance, strategic target evaluation, troop concentration and coordinated attacks](M016_8A_VERIFICATION.md) | Capture a reachable weak post with a coordinated column. Vary hidden targets, supplies and defenses independently. Preserve frontier guards, HQ reserves and every diplomatic protection. Trace real scout trips, bow and food costs. Compare 48 matched games, extended runs, planning CPU and reloads. |
 | [M016.8b · Sustained offensives, reinforcement and territorial consolidation](M016_8B_VERIFICATION.md) | Compare public strength trends and track losses. Commit only generals, including on counterattacks and reinforcement waves. Verify training and measure inactivity where gold is scarce. After a repulse preserve the reserve, recover and reassess before retrying. Supply and hold captured ground across a reload. |
-| M016.8c · Catapult construction, positioning, ammunition logistics and coordinated siege warfare (deferred) | Build and position a legal catapult, deliver stone and coordinate real fire with an assault. Repeat the allied lethal-shot regressions. Require zero hostile conventional orders against protected players on every seed. |
+| [M016.8c · Coordinated siege warfare](M016_8C_VERIFICATION.md) | Build and position a legal catapult, deliver stone and coordinate real fire with an assault. Repeat the allied lethal-shot regressions. Require zero hostile conventional orders against protected players on every seed. |
 | Deferred · Ships and island economies, after .3–.8 | On a viable two-island fixture build a ship, found an overseas port and complete a physical outbound and return shipment by 250k. Restore mid-voyage and after a service cut. Reconcile all cargo and crews, preserve manual routes and detect a stranded island separately from a global shortage. |
 | M016.9 · Difficulty, optimization and integration, after .2–.8c (deferred) | Replay the full baseline and swapped seats at each proposed level, all ten Roman and nine World starts, treaty tests and interrupted saves. Verify player access through normal German setup. Publish competence distributions, failures, tail CPU and memory on X270 for one, four and seven seats. Demonstrate sustained 8 Hz without growing debt, no starvation, no difficulty grants or hidden knowledge and identical future commands across reload and display/audio variants. |
 
