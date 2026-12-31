@@ -14,6 +14,7 @@ pub(in crate::logistics::campaign) struct Opposition {
     // gun working, but not a new investment for an easy assault.
     pub posts: Vec<(Node, i32)>,
     pub avoid: Vec<Node>,
+    pub relief: Option<Node>,
 }
 
 fn covers(w: &World, from: Node, at: Node) -> bool {

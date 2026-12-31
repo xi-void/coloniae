@@ -1025,3 +1025,18 @@ computer decisions using existing commands, with no change to the
 weapon, the human's controls or the original campaign scripts. An
 automatic shot can still hit an ally. The [comparison](M016_8C_VERIFICATION.md)
 separates direct siege losses from subsequent captures.
+
+## M016.8d · Counter-siege warfare
+
+**Intentional engineering deviation.** The [Gold attack master](ARCHAEOLOGY.md#m0168d--capturing-the-land-beneath-a-catapult)
+values nearby holdings. The competitive Free Play computer also estimates
+whether taking an observed garrison will undermine a visible catapult,
+coordinates pressure on positions supporting one another and prioritizes
+repair of an exposed conquest. It can concentrate generals through the
+ordinary sortie setting after losing ground or reconsider committing
+to the same exposed objective. These priorities affect target order,
+troop distribution and later consumption of gameplay RNG. A previous
+save can therefore develop differently after loading. The existing
+diplomatic rules, campaign policy, physical deliveries, finite deposits,
+shared stone budgets, M015 weapon and combat rules still apply. See
+the [matched replay report](M016_8D_VERIFICATION.md).

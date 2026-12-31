@@ -206,6 +206,8 @@ for controlled scenarios, matched runs and outstanding work.
 | [M016.8 · Military supply](M016_8_VERIFICATION.md) | Compare physical kit and coin receipts, blocked recruitment, reserves, vacancies, access interruptions and construction outcomes by seat. |
 | [M016.8a · Offense and diplomacy](M016_8A_VERIFICATION.md) | Compare opening columns, casualties, retained land, supply interruptions, scout departures, bows, meals and CPU. Test one-way promises, human orders and bombardment separately. |
 | [M016.8b · Sustained offensives](M016_8B_VERIFICATION.md) | Run `cargo test --locked --lib offense::`. Pair the full tournament folders with `python3 -B tools/ai_sustain.py 100000 BEFORE AFTER`. Use a 5,000 tick sample period. Repeat at 300,000 for the named extended runs. Compare general readiness, losses, repeat attacks, retention, strength and economy by seat. |
+| [M016.8c · Coordinated siege](M016_8C_VERIFICATION.md) | Use `tools/ai_siege.py` for the M016.8b to M016.8c comparison. Check diplomatic protections, physical ammunition, automatic hits, losses and occupation separately. |
+| [M016.8d · Counter-siege](M016_8D_VERIFICATION.md#matched-measurement) | Run `cargo test --locked --lib offense::tests::siege`. Use `python3 -B tools/ai_counter_siege.py 100000 BEFORE AFTER` with M016.8c and M016.8d folders. Repeat at 300,000. For retrospective analysis only, enable `S2_AI_SIEGE_TRACE=1` on the open-map competitive extensions and run `tools/ai_conquests.py` on those folders. |
 
 For [matched expansion runs](M016_7_VERIFICATION.md#reproduction), give
 each build a fresh output directory and use identical cases and seeds.

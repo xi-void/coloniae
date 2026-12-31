@@ -296,6 +296,7 @@ impl Searches {
         service: &Service,
         captured: &BTreeMap<Node, u8>,
         competitive: bool,
+        relief: Option<Node>,
     ) -> bool {
         if net.draft().is_some() {
             return false;
@@ -362,8 +363,12 @@ impl Searches {
             }
             // One wider search every eighth review. Rotate independently
             // so that a besieged gate cannot monopolize recovery.
-            if competitive && round.is_multiple_of(8) {
-                let (f, gate) = (isolated, entrance);
+            let urgent = relief
+                .and_then(|at| l.building_at(at))
+                .filter(|b| !service.served(net, b.flag))
+                .and_then(|b| net.flag(b.flag).map(|gate| (b.flag, gate.position)));
+            if competitive && (round.is_multiple_of(8) || urgent.is_some()) {
+                let (f, gate) = urgent.unwrap_or((isolated, entrance));
                 let goal = Goal {
                     gate,
                     house: None,

@@ -3177,3 +3177,32 @@ estimates whether spending stone can overcome a visible military obstacle.
 It changes investment, production orders and the ranking of legal sorties.
 It has no input to the automatic weapon's random draw. No new DOSBox
 observation or matching claim for Gold's investment choices was made.
+
+## M016.8d · Capturing the land beneath a catapult
+
+**Verified original behavior.** In the reconstructed German Gold
+`game/attack_master.cpp:80–176`, an attack is directed at a garrison.
+The master compares nearby investment and the original builder after
+checking threat, alliance, chance and strength. `game/garrison.cpp:425–438`
+requests physical replacements. Lines 551–616 send soldiers from posts.
+`game/buildings.cpp:2524–2574` handles nearby attackers and limited room
+when the target changes hands. In `game/owner.cpp:634–747` occupation
+spreads diminishing strength, protecting marked ground and leaving
+equal opposing strength in place. `ClearSpot` (1047–1067) can remove
+a building or break a road. The shot update in `game/shots.cpp:49–84`
+still resolves against the landing tile. `game/buildings.cpp:1733–1754`
+removes the weakest present soldier and checks for an empty garrison.
+
+**Native evidence.** The [territory pass](../src/logistics/campaign/territory.rs)
+also protects gates, checks the old border and processes exposed buildings
+of a side that lost an origin. An emplacement may burn when the new
+border reaches it. The spread stops at the map edge, unlike the wrapped
+[M015 firing disk](M015_CATAPULTS.md). A stronger nearby origin, protected
+ground or a blocked spread can leave the weapon intact. Losing a supply
+road alone does not remove a gun or recall an airborne stone.
+
+**Inference and deliberate difference.** Using visible territorial
+support to plan a sequence of sorties is native strategy. I found no
+equivalent prediction in the Gold garrison selection above. The
+[matched observations](M016_8D_VERIFICATION.md) use the installed German
+maps in the native engine. No new DOSBox observation is claimed.

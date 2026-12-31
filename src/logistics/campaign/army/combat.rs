@@ -288,6 +288,10 @@ impl Campaign {
                 self.casualty(l, b.defender, b.target, rank);
             }
         }
+        #[cfg(test)]
+        if evaluation::siege_trace() {
+            evaluation::event(b.attacker, l.tick, "defender_fallen", b.target, 1);
+        }
         self.offensives.exchange(b, true);
         self.credit_win(l, b.attacker);
     }

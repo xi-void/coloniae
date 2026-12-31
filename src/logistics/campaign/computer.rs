@@ -74,7 +74,10 @@ impl Planner {
         let competitive = front.competitive;
         let service = transport::Service::new(net, l);
         front.manage(net, l);
-        if self.roads.maintain(net, l, &service, captured, competitive) {
+        if self
+            .roads
+            .maintain(net, l, &service, captured, competitive, front.relief)
+        {
             return;
         }
         // A depot without boards may still be able to equip a worker.
@@ -295,5 +298,5 @@ fn link(
 #[cfg(test)]
 pub(in crate::logistics) fn review_transport(net: &mut Network, l: &mut Logistics) -> bool {
     let service = transport::Service::new(net, l);
-    transport::Searches::default().maintain(net, l, &service, &BTreeMap::new(), false)
+    transport::Searches::default().maintain(net, l, &service, &BTreeMap::new(), false, None)
 }

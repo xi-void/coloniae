@@ -210,3 +210,65 @@ fn recruitment_opportunities_use_free_local_kits_and_pre_growth_helpers() {
     m.receive(Material::Coin, false);
     assert_eq!((m.receipts[3], m.tuition), (1, 1));
 }
+
+// Optional retrospective diagnostics. No change to benchmark envelopes,
+// orders or visibility. Report changes only, including the first sample.
+#[derive(Default)]
+pub(super) struct Conquests {
+    land: Option<u16>,
+    posts: BTreeMap<Node, [usize; 5]>,
+}
+
+impl Conquests {
+    pub(super) fn observe(
+        &mut self,
+        c: &Campaign,
+        roads: &Topology,
+        l: &Logistics,
+        events: &mut Vec<String>,
+    ) {
+        let side = l.depot.owner;
+        let tick = l.tick;
+        let land = l.depot.land;
+        if self.land.replace(land) != Some(land) {
+            events.push(format!("{tick},{side},area,0,0,{land}"));
+        }
+        self.posts
+            .retain(|at, _| c.domain.captured.get(at) == Some(&side));
+        for (&at, &owner) in &c.domain.captured {
+            if owner != side {
+                continue;
+            }
+            let Some(b) = l.building_at(at) else {
+                continue;
+            };
+            let inside = l.garrison_inside(b, Some(c));
+            let committed = c.posts().committed(side, at);
+            let mut local = 0;
+            let mut total = 0;
+            for d in l.depots() {
+                let spare = Job::RANKS
+                    .into_iter()
+                    .map(|j| usize::from(d.stock.workers[j as usize]))
+                    .sum::<usize>();
+                total += spare;
+                if spare > 0 && roads.walk_component(d.flag) == roads.walk_component(b.flag) {
+                    local += spare;
+                }
+            }
+            let state = [
+                inside,
+                committed,
+                local,
+                total,
+                usize::from(b.kind.garrison()),
+            ];
+            if self.posts.insert(at, state) != Some(state) {
+                events.push(format!(
+                    "{tick},{side},post:{committed}:{local}:{total}:{},{},{},{inside}",
+                    state[4], at.x, at.y
+                ));
+            }
+        }
+    }
+}

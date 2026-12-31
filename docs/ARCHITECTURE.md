@@ -2071,3 +2071,37 @@ Work orders, soldiers and committed shots
 still belong to their original systems. No new native save field,
 version, stateful timer or combat RNG draw is needed by planning.
 See the [verification report](M016_8C_VERIFICATION.md).
+
+## M016.8d · Counter-siege and consolidation
+
+[Counter-siege estimates](../src/logistics/campaign/army/offense/counter.rs)
+are local to a Free Play review. Each possible new assault uses the
+defender's visible guns and sites in the wrapped firing disk. At the
+launcher, compare the proposed capture's remaining influence with that
+of the defender's other visible origins. Use direct distance for spread,
+retain ties for the incumbent and leave actual border resolution to
+`Campaign::borders`. Occupied and currently attacked positions can
+increase urgency. The planner never issues a direct shot or reads enemy
+magazines, crew, switches, traffic or plans.
+
+[Offensive history](../src/logistics/campaign/army/offense/sustain.rs)
+uses existing v21 records. A previous win, current possession and the
+public frontier answer different questions. A nearby win can move a
+weak gate ahead in the queue. A lost gain under an observed gun can
+justify a higher ordinary sortie share for the review. The previous
+share is restored before the tick ends. Each source still needs its
+guard, generals and a route. A column in the field cannot be recalled.
+The decision to withdraw concerns further commitments. After two
+columns perish at the same enemy post with unfavorable exchanges,
+promotions elsewhere no longer justify repeating the same force
+against an equally strong gate. A visible decline in its pennants
+or a larger local force can justify another attempt.
+
+The construction review receives at most one new, threatened gate
+for early branch repair. The same [repair search](../src/logistics/campaign/computer/transport.rs)
+checks the walking district, available helpers and the trial network.
+A restored route allows the normal warehouse and garrison review to
+send reinforcements. Neither a proposed route nor a soldier on the
+road counts as a defender inside. No additional authoritative state
+or save extension is required. [Investigation and measurements](M016_8D_VERIFICATION.md)
+separate the optional test observer from live decisions.

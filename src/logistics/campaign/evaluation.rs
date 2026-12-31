@@ -12,6 +12,7 @@ mod tournament;
 thread_local! {
     static PLAYERS: RefCell<Vec<Metrics>> = const { RefCell::new(Vec::new()) };
     static CURRENT: Cell<Option<u8>> = const { Cell::new(None) };
+    static SIEGE_TRACE: bool = std::env::var_os("S2_AI_SIEGE_TRACE").is_some();
     static LATENCY: bool = std::env::var_os("S2_AI_LATENCY").is_some();
 }
 
@@ -66,6 +67,8 @@ pub(in crate::logistics) struct Metrics {
     last_change: u64,
     progress: u64,
     initial_land: u16,
+    #[serde(skip)]
+    trace: military::Conquests,
     last_meal: u64,
     meal_count: u64,
     streak: u8,
@@ -374,6 +377,10 @@ impl Metrics {
     }
 }
 
+pub(super) fn siege_trace() -> bool {
+    SIEGE_TRACE.with(|&trace| trace)
+}
+
 fn observe(run: &Replay) {
     let c = run.campaign().unwrap();
     for (topology, l) in
@@ -382,6 +389,9 @@ fn observe(run: &Replay) {
         let owner = l.depot.owner;
         record(owner, |s| {
             s.observe(l, c);
+            if siege_trace() {
+                s.trace.observe(c, topology, l, &mut s.events);
+            }
             s.military.access(run, topology, l, &mut s.events);
             let fallen = c.casualties(owner.into()).unwrap();
             if let Some(old) = s.last_fallen.replace(fallen) {

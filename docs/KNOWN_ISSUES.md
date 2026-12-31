@@ -193,6 +193,22 @@ third on a different frontier. A new or unseen ally can still come
 under automatic fire. This never ends a treaty. Long quiet endings
 and occasional slow planning passes remain possible.
 
+[Counter-siege planning](M016_8D_VERIFICATION.md) estimates which
+garrison controls a gun. Other claims, blocked terrain and unseen
+posts can invalidate that estimate. Even a successful capture cannot
+recall a stone, and a replacement gun can cover the same ground.
+Reconnecting the gate can still leave too little time for a soldier
+to arrive. Concentrating more generals can open a second front or
+increase losses. Destroying a headquarters can strand a settlement
+for tens of thousands of ticks without formally defeating it.
+In the [reviewed extensions](M016_8D_VERIFICATION.md#results-at-300k),
+116 conquests stayed connected but 15 did not. Duel 1234 retained
+eight with only one link. The extra early road search has no measured
+success outside the existing periodic review. The higher minimum after
+two costly routs still allowed repeated losses on Der Ring. The
+[short comparison](M016_8D_VERIFICATION.md#results-at-100k) also
+lost three openings and six holds overall.
+
 A detached producer can remain in place with paid materials while a
 replacement is considered. A friendly entrance can still have no legal
 road. The number of open cuts fell across the 48 games, but successful

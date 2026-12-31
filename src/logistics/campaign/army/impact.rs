@@ -89,6 +89,10 @@ impl Campaign {
             evaluation::record(shooter, |s| s.siege_kills += 1);
             #[cfg(test)]
             evaluation::event(shooter, home.tick, "siege_kill", at, owner.into());
+            #[cfg(test)]
+            if evaluation::siege_trace() {
+                evaluation::event(owner, home.tick, "hit_rank", at, rank);
+            }
             self.casualty(home, owner, at, rank as u8);
             inside[rank] -= 1;
         }

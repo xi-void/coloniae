@@ -224,6 +224,16 @@ impl Campaign {
                         shot.target,
                         usize::from(shot.target == shot.landing),
                     );
+                    #[cfg(test)]
+                    if evaluation::siege_trace() {
+                        evaluation::event(
+                            owner,
+                            now,
+                            &format!("launch:{}:{}", shot.from.x, shot.from.y),
+                            shot.landing,
+                            1,
+                        );
+                    }
                     l.consume_ammunition(gate);
                     self.siege.0.insert((owner, gate), shot);
                 }

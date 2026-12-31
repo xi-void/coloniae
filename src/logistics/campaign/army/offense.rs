@@ -1,6 +1,7 @@
 //! Evaluate a single opening or supporting column per due review.
 use super::*;
 use std::cmp::Reverse;
+mod counter;
 mod sustain;
 use sustain::Attack;
 pub(crate) use sustain::Offensives;
@@ -115,29 +116,6 @@ impl Front<'_, '_> {
             score += if built { weight } else { weight / 2 };
         }
         score
-    }
-
-    // A conquest can become a target for its former owner's guns.
-    // Rank safer openings higher without vetoing a necessary attack.
-    // A visible site is weaker evidence than a completed emplacement.
-    fn siege_risk(&self, at: Node, owner: u8) -> i32 {
-        let enemy = self.campaign.settlement(self.home, owner);
-        let mut risk = 0;
-        for n in fields::nearby(self.net.base.world, at, CATAPULT_RANGE) {
-            if !self.seen(n) {
-                continue;
-            }
-            if let Some(b) = enemy
-                .building_at(n)
-                .filter(|b| b.kind == BuildingKind::Catapult)
-            {
-                if b.stage == Stage::Ready {
-                    return 80;
-                }
-                risk = 40;
-            }
-        }
-        risk
     }
 
     // Presence, defensive commitments and rank counts are invariant
@@ -292,7 +270,7 @@ impl Front<'_, '_> {
             let support = live > 0;
             let record = self.assessment(at, owner, flags, support);
             if !support
-                && (consolidating
+                && ((consolidating && (!self.campaign.is_free() || !record.dominant()))
                     || engaged.len() >= 2
                     || (!engaged.is_empty() && !record.dominant()))
             {
@@ -327,12 +305,13 @@ impl Front<'_, '_> {
                 )
             };
             let recapture = self.campaign.builder(at, owner) == side;
-            let Some(minimum) = record.requirement(
+            let Some(mut minimum) = record.requirement(
                 &self.campaign.offensives,
                 floor,
                 resistance,
                 recapture,
                 live,
+                self.campaign.is_free() && kind.is_some(),
             ) else {
                 continue;
             };
@@ -353,6 +332,18 @@ impl Front<'_, '_> {
             {
                 continue;
             }
+            let radius = self.campaign.domain.origins[&at].1;
+            let counter = if !support && kind.is_some() && force >= minimum {
+                self.counter_siege(at, owner, radius)
+            } else {
+                counter::Counter::default()
+            };
+            if !support && consolidating && !counter.relief {
+                continue;
+            }
+            if counter.risk > 0 && counter.priority < counter.risk {
+                minimum = minimum.max(self.retry_force(at, owner, flags));
+            }
             #[cfg(test)]
             evaluation::event(
                 side,
@@ -365,6 +356,10 @@ impl Front<'_, '_> {
                 at,
                 force,
             );
+            #[cfg(test)]
+            if evaluation::siege_trace() {
+                evaluation::event(side, self.home.tick, "required", at, minimum);
+            }
             if force < minimum
                 || (kind.is_some()
                     && self
@@ -373,7 +368,7 @@ impl Front<'_, '_> {
             {
                 continue;
             }
-            let radius = i32::from(self.campaign.domain.origins[&at].1);
+            let radius = i32::from(radius);
             let priority = if kind.is_none() {
                 200
             } else if recapture {
@@ -389,12 +384,12 @@ impl Front<'_, '_> {
                         && self.army.management().producing(b.flag)
                         && distance(w, b.position, at) <= CATAPULT_RANGE as i32
                 });
-            let risk = if self.campaign.is_free() && !support && kind.is_some() {
-                self.siege_risk(at, owner)
-            } else {
-                0
-            };
+            let risk = counter.risk;
+            let exploit =
+                !support && self.campaign.is_free() && flags <= 2 && self.breach(at, owner);
             let score = self.value(at, owner) - risk
+                + counter.priority
+                + if exploit { 40 } else { 0 }
                 + if exposed { 80 } else { 0 }
                 + if support { 160 } else { 0 }
                 + record.advantage()
@@ -402,6 +397,16 @@ impl Front<'_, '_> {
                 + radius * 6
                 + 12 * (force as i32 - resistance as i32)
                 - near * 4;
+            #[cfg(test)]
+            if evaluation::siege_trace() {
+                evaluation::event(
+                    side,
+                    self.home.tick,
+                    &format!("choice:{flags}:{force}:{risk}"),
+                    at,
+                    score.max(0) as usize,
+                );
+            }
             choices.push(Proposal {
                 record,
                 target: at,
@@ -487,13 +492,8 @@ impl Campaign {
             return view;
         }
         let army = self.settlement(home, side);
-        let front = Front {
-            campaign: self,
-            net,
-            home,
-            army,
-            policy: self.spec.actors[usize::from(side)].computer.as_ref(),
-        };
+        let front = self.front(net, home, side);
+        view.relief = front.relief_road();
         // A headquarters or harbor also projects territory, but the
         // automatic weapon can only target manned military posts.
         for (&at, &(owner, _)) in &self.domain.origins {
@@ -540,6 +540,21 @@ impl Campaign {
         view
     }
 
+    fn front<'a, 'w>(
+        &'a self,
+        net: &'a Network<'w>,
+        home: &'a Logistics,
+        side: u8,
+    ) -> Front<'a, 'w> {
+        Front {
+            campaign: self,
+            net,
+            home,
+            army: self.settlement(home, side),
+            policy: self.spec.actors[usize::from(side)].computer.as_ref(),
+        }
+    }
+
     pub(in crate::logistics::campaign) fn plan_attack(
         &mut self,
         net: &Network,
@@ -549,15 +564,13 @@ impl Campaign {
     ) {
         #[cfg(test)]
         let _evaluation = evaluation::decision(side, evaluation::Category::Attack);
-        let policy = self.spec.actors[usize::from(side)].computer.as_ref();
-        let front = Front {
-            campaign: self,
-            net,
-            home,
-            army: self.settlement(home, side),
-            policy,
-        };
         let round = home.tick / 40 + 1;
+        let regroup = self.front(net, home, side).regroup(round);
+        if regroup {
+            self.adjust_military(home, side, 3, true);
+        }
+        let front = self.front(net, home, side);
+        let policy = front.policy;
         let rotation = self.is_free() && policy.is_some_and(|p| p.mood[6] == 100);
         let restore = rotation && front.army.management().military(6) == 90;
         if let Some((column, count, record)) = front.plan(round, rng) {
@@ -602,20 +615,23 @@ impl Campaign {
                 }
             }
         } else if rotation && !restore && front.rotate(round) {
-            self.adjust_frontier(home, side, false);
+            self.adjust_military(home, side, 6, false);
+        }
+        if regroup {
+            self.adjust_military(home, side, 3, false);
         }
         if restore {
-            self.adjust_frontier(home, side, true);
+            self.adjust_military(home, side, 6, true);
         }
     }
 
-    fn adjust_frontier(&mut self, home: &mut Logistics, side: u8, up: bool) {
+    fn adjust_military(&mut self, home: &mut Logistics, side: u8, setting: u8, up: bool) {
         let army = if side == 0 {
             home
         } else {
             &mut self.rivals[usize::from(side) - 1].economy
         };
-        army.manage(side, Manage::Military(6, up));
+        army.manage(side, Manage::Military(setting, up));
     }
 }
 
