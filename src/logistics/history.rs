@@ -37,6 +37,18 @@ impl History {
             .unwrap_or(&EMPTY)
     }
 
+    /// Compare short-chart samples, never the zero fill beyond the last
+    /// actual observation. Average before comparing two players.
+    pub(super) fn military_trend(&self) -> Option<(u64, u64)> {
+        let rows = &self.series[0];
+        let sum = |indices: [usize; 3]| {
+            indices.into_iter().try_fold(0, |total, i| {
+                Some(total + u64::from(rows.get(i)?.values[4]))
+            })
+        };
+        Some((sum([0, 1, 2])?, sum([10, 20, 30])?))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.kills == 0 && self.pending == [0; 14] && self.series.iter().all(VecDeque::is_empty)
     }

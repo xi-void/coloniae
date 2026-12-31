@@ -31,6 +31,7 @@ const SURVEYS: u16 = 17;
 const ACADEMY: u16 = 18;
 const FIELD_DEFENSE: u16 = 19;
 const DIPLOMACY: u16 = 20;
+const OFFENSIVES: u16 = 21;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -643,6 +644,18 @@ impl Save {
             } else {
                 (version, payload)
             };
+        let (version, payload) =
+            if let Some(c) = self.campaign.as_ref().filter(|c| !c.offensives.is_empty()) {
+                let extra = codec().serialize(&c.offensives).map_err(invalid)?;
+                let mut extended = Vec::with_capacity(5 + extra.len() + payload.len());
+                extended.push(version as u8);
+                extended.extend((extra.len() as u32).to_le_bytes());
+                extended.extend(extra);
+                extended.extend(payload);
+                (OFFENSIVES, extended)
+            } else {
+                (version, payload)
+            };
         if payload.len() > LIMIT {
             return Err(invalid("save exceeds size limit"));
         }
@@ -682,9 +695,10 @@ impl Save {
                 | ACADEMY
                 | FIELD_DEFENSE
                 | DIPLOMACY
+                | OFFENSIVES
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 20"
+                "unsupported native save version {version}, expected 1 through 21"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -695,6 +709,25 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
+        let (version, payload, offensives) = if version == OFFENSIVES {
+            let [inner, a, b, c, d, rest @ ..] = payload else {
+                return Err(invalid("missing offensive history"));
+            };
+            let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+            if !(CAMPAIGN..=DIPLOMACY).contains(&u16::from(*inner)) || len > 4096 {
+                return Err(invalid("invalid offensive history"));
+            }
+            let (records, body) = rest
+                .split_at_checked(len)
+                .ok_or_else(|| invalid("bad offensive history length"))?;
+            (
+                u16::from(*inner),
+                body,
+                Some(codec().deserialize(records).map_err(invalid)?),
+            )
+        } else {
+            (version, payload, None)
+        };
         let (version, payload, broken) = if version == DIPLOMACY {
             let [inner, links, rest @ ..] = payload else {
                 return Err(invalid("missing treaty record"));
@@ -1082,6 +1115,13 @@ impl Save {
                 .filter(|c| !c.is_free())
                 .ok_or_else(|| invalid("treaty record outside campaign"))?;
             session.broken_links = broken;
+        }
+        if let Some(records) = offensives {
+            snapshot
+                .campaign
+                .as_mut()
+                .ok_or_else(|| invalid("offensive history outside campaign"))?
+                .offensives = records;
         }
         if snapshot.encode_version(extended)? != bytes {
             return Err(invalid("noncanonical save records"));

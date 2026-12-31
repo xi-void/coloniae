@@ -248,6 +248,9 @@ impl Campaign {
     }
 
     fn finish_loss(&mut self, net: &mut Network, l: &mut Logistics, b: &Battle) {
+        #[cfg(test)]
+        evaluation::event(b.attacker, l.tick, "sortie_fallen", b.target, b.rank.into());
+        self.offensives.exchange(b, false);
         self.military.fallen[b.attacker as usize] += 1;
         self.credit_win(l, b.defender);
         self.return_interceptor(net, l, b);
@@ -285,6 +288,7 @@ impl Campaign {
                 self.casualty(l, b.defender, b.target, rank);
             }
         }
+        self.offensives.exchange(b, true);
         self.credit_win(l, b.attacker);
     }
 

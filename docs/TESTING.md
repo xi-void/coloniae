@@ -128,6 +128,16 @@ S2_FREE_TICKS=100000 cargo test --release --locked --lib free_settlements_resume
 S2_SESSION=2 S2_SESSION_TICKS=100000 cargo run --release --locked --example campaign
 ```
 
+### M016.8b verification on 31 December 2026
+
+The [offensive doctrine checks](M016_8B_REVIEW.md#final-checks)
+passed 587 default tests and 802 installed tests. The six separate
+private comparisons still fail as in M016.8a. See the [reproduction
+commands](M016_8B_VERIFICATION.md#reproduction-and-measurement-definitions)
+and [seat data](M016_8B_COMPARISON.csv) for 48 matched short games,
+nine extended games, the protected control and the definitions of
+offensive losses, retention and road access.
+
 ### M016.8 verification on 30 December 2026
 
 The [military economy checks](M016_8_VERIFICATION.md#verification)
@@ -185,6 +195,7 @@ for controlled scenarios, matched runs and outstanding work.
 | [M016.7 · Expansion](M016_7_VERIFICATION.md) | Compare freight and worker arrivals, construction capacity, civilian plots, military choices and land gained per soldier. |
 | [M016.8 · Military supply](M016_8_VERIFICATION.md) | Compare physical kit and coin receipts, blocked recruitment, reserves, vacancies, access interruptions and construction outcomes by seat. |
 | [M016.8a · Offense and diplomacy](M016_8A_VERIFICATION.md) | Compare opening columns, casualties, retained land, supply interruptions, scout departures, bows, meals and CPU. Test one-way promises, human orders and bombardment separately. |
+| [M016.8b · Sustained offensives](M016_8B_VERIFICATION.md) | Run `cargo test --locked --lib offense::`. Pair the full tournament folders with `python3 -B tools/ai_sustain.py 100000 BEFORE AFTER`. Use a 5,000 tick sample period. Repeat at 300,000 for the named extended runs. Compare general readiness, losses, repeat attacks, retention, strength and economy by seat. |
 
 For [matched expansion runs](M016_7_VERIFICATION.md#reproduction), give
 each build a fresh output directory and use identical cases and seeds.

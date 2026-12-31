@@ -2018,3 +2018,34 @@ applies human Free Play secession or a campaign mask shared by
 construction, targeting and save validation. Only an accepted human
 sortie can clear a campaign promise. See [v20](NATIVE_SAVES.md#campaign-diplomacy-v20)
 and the [evidence](ARCHAEOLOGY.md#m0168a--attack-orders-and-directed-promises).
+
+## M016.8b · Sustained offensives
+
+The [strategy review](../src/logistics/campaign/army/offense/sustain.rs)
+compares only completed public strength samples for the two seats. Local
+resistance still comes from observed buildings and pennants. Each
+computer remembers its eight latest commitments, recording exchanges
+only in battles it initiated. [Native v21](NATIVE_SAVES.md#offensive-history-v21)
+saves this history separately from troops, training and diplomatic authority.
+
+At each source the ordinary range, sortie share and guard limit bound
+the number that can leave. Intersect that allowance with the count of
+generals inside. The dispatcher checks the entire column before taking
+any soldier, then withdraws that exact rank. An army can support its own
+live battle once, using the existing contiguous column and arrival order.
+Human orders retain the normal rank selector. The combat exchange,
+defender selection, credit for victories and physical journeys are shared.
+
+The road planner weights the disconnected component of an occupied
+capture by the garrison it can supply. It retains its second rotating
+repair opportunity. Ordinary occupation dispatch and actual arriving
+survivors fill the post. New operations wait for the road and a viable
+guard, with a bounded delay for impossible connections. See the
+[controlled battles and competitive runs](M016_8B_VERIFICATION.md).
+
+Only the per-review source list is shared across target evaluations.
+Check reach and headcount before searching the frontier. When both road
+repair attempts fail, competitive Free Play periodically checks a longer
+approach or a branch from a served segment for a cut military district.
+Preflight the split and the whole route before changing either. The
+[review](M016_8B_REVIEW.md) records the costs and limitations.

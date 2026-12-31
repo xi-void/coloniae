@@ -410,9 +410,18 @@ mod tests {
 
     const RING: &str = "DATA/MAPS4/KARTE01.WLD";
 
+    fn before_offensives(bytes: &[u8]) -> (u16, &[u8]) {
+        let outer = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+        let body = &bytes[18..];
+        if outer == 21 {
+            let size = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
+            return (u16::from(body[0]), &body[5 + size..]);
+        }
+        (outer, body)
+    }
+
     fn before_academy(bytes: &[u8]) -> (u16, &[u8]) {
-        let mut outer = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
-        let mut body = &bytes[18..];
+        let (mut outer, mut body) = before_offensives(bytes);
         for version in [19, 18] {
             if outer == version {
                 let size = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
@@ -579,7 +588,7 @@ mod tests {
                         .unwrap()
                         .encode()
                         .unwrap();
-                    assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 19);
+                    assert_eq!(before_offensives(&bytes).0, 19);
                     let copy = Save::decode(&bytes).unwrap().resume(&run).unwrap();
                     assert!(copy.checkpoint() == run.checkpoint());
                     defended = Some(copy);
@@ -592,15 +601,6 @@ mod tests {
             .expect("no rival demolition losses in the first 100,000 ticks");
         println!("first rival loss at tick {first}");
         assert!(defended.unwrap().checkpoint() == run.checkpoint());
-        // Field duels leave fading bones on the map. The v10 evacuation
-        // record now wraps the v9 combat ledger at this checkpoint.
-        assert!(run
-            .network()
-            .state
-            .objects
-            .values()
-            .copied()
-            .any(crate::world::bones));
         let bytes = Save::capture(&run, RING, Scenario::Settlement)
             .unwrap()
             .encode()
@@ -608,19 +608,52 @@ mod tests {
         // The economic decisions move the loss relative to the alarm.
         // Require the v18 Academy layer even when a live field defense
         // puts a v19 envelope around it.
-        let version = u16::from_le_bytes([bytes[8], bytes[9]]);
+        let (version, nested) = before_offensives(&bytes);
         if run.campaign().unwrap().field_defense_record().is_some() {
             assert_eq!(version, 19);
-            assert_eq!(bytes[18], 18);
+            assert_eq!(nested[0], 18);
         } else {
             assert_eq!(version, 18);
         }
         let (outer, body) = before_academy(&bytes);
+        assert_eq!(outer, 17);
+        let surveys = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
+        let ledger = if body[0] == 10 {
+            body[5 + surveys]
+        } else {
+            body[0]
+        };
+        assert_eq!(ledger, 9);
+        let mut twin = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+        assert!(twin.checkpoint() == run.checkpoint());
+
+        // Gate casualties cannot place remains on a flag. Exercise the
+        // combined v10/v9 record on a separate copy of the exact loss,
+        // with a controlled field death on an empty home tile.
+        let mut field = Save::decode(&bytes).unwrap().resume(&run).unwrap();
+        field.automate_home(|session, net, l, _| {
+            let at = fields::nearby(net.base.world, l.depot.position, 6)
+                .find(|&at| {
+                    net.queries().object(at) == 0
+                        && net.queries().flag(at).is_none()
+                        && net.queries().can_pass(at)
+                })
+                .unwrap();
+            l.leave_bones(net, at);
+            session.sync_occupancy(net, l);
+            assert!(crate::world::bones(net.queries().object(at)));
+        });
+        let with_bones = Save::capture(&field, RING, Scenario::Settlement)
+            .unwrap()
+            .encode()
+            .unwrap();
+        let (outer, body) = before_academy(&with_bones);
         assert_eq!((outer, body[0]), (17, 10));
         let surveys = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
         assert_eq!(body[5 + surveys], 9);
-        let mut twin = Save::decode(&bytes).unwrap().resume(&run).unwrap();
-        assert!(twin.checkpoint() == run.checkpoint());
+        let copy = Save::decode(&with_bones).unwrap().resume(&run).unwrap();
+        assert!(copy.checkpoint() == field.checkpoint());
+
         for _ in 0..4000 {
             assert_eq!(twin.step(), run.step());
             peak = peak.max(run.campaign().unwrap().armies().len());

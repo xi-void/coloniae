@@ -5,9 +5,11 @@ use std::cmp::Reverse;
 
 const REPAIRS: usize = 2;
 const RADIUS: usize = 16;
+const RECOVERY_RANGE: usize = 24;
 const CACHE_SIZE: usize = 64;
 #[cfg(test)]
-pub(super) const MAX_VISITS: usize = (TRIALS + REPAIRS + 1) * (1 + 3 * RADIUS * (RADIUS + 1));
+pub(super) const MAX_VISITS: usize = (TRIALS + REPAIRS + 1) * (1 + 3 * RADIUS * (RADIUS + 1))
+    + (1 + 3 * RECOVERY_RANGE * (RECOVERY_RANGE + 1));
 
 // A legal foundation needs both tiles. A cut with a friendly flag
 // remains a repair job, even when the current flood has no solution.
@@ -113,6 +115,18 @@ impl Searches {
         service: &Service,
         goal: Goal,
     ) -> Option<(FlagId, Vec<Direction>)> {
+        let (at, path) = self.scan(net, l, service, goal, false)?;
+        Some((net.flag_at(at)?, path))
+    }
+
+    fn scan(
+        &mut self,
+        net: &Network,
+        l: &Logistics,
+        service: &Service,
+        goal: Goal,
+        recovery: bool,
+    ) -> Option<(Node, Vec<Direction>)> {
         let owner = l.depot.owner;
         let q = net.queries();
         let w = net.base.world;
@@ -127,12 +141,17 @@ impl Searches {
             self.failed.clear();
             self.revision = net.revision();
         }
-        if self.failed.get(&goal).is_some_and(|cut| {
-            !cut.flags.iter().any(|&f| accepts(f)) && !cut.edges.iter().any(|&(n, d)| open(n, d))
-        }) {
+        if !recovery
+            && self.failed.get(&goal).is_some_and(|cut| {
+                !cut.flags.iter().any(|&f| accepts(f))
+                    && !cut.edges.iter().any(|&(n, d)| open(n, d))
+            })
+        {
             return None;
         }
-        self.failed.remove(&goal);
+        if !recovery {
+            self.failed.remove(&goal);
+        }
         #[cfg(test)]
         {
             self.floods += 1;
@@ -146,7 +165,9 @@ impl Searches {
         let mut cut = Cut::default();
         let mut best = None;
         while let Some((n, depth)) = queue.pop_front() {
-            if best.is_some_and(|(score, _, _)| depth >= score) {
+            if (recovery && depth >= RECOVERY_RANGE)
+                || best.is_some_and(|(score, _)| depth >= score)
+            {
                 break;
             }
             #[cfg(test)]
@@ -159,7 +180,9 @@ impl Searches {
                 if Some(from) == goal.house
                     || from == to
                     || toward.contains_key(&from)
-                    || (depth >= RADIUS && territory::distance(w, from, to) > RADIUS as i32)
+                    || (!recovery
+                        && depth >= RADIUS
+                        && territory::distance(w, from, to) > RADIUS as i32)
                 {
                     continue;
                 }
@@ -168,24 +191,37 @@ impl Searches {
                     continue;
                 }
                 toward.insert(from, step);
-                let Some(f) = net.flag_at(from) else {
+                let f = net.flag_at(from);
+                let penalty = if let Some(flag) = f {
+                    if !accepts(flag) {
+                        cut.flags.push(flag);
+                        continue;
+                    }
+                    // Prefer a short detour around a congested junction.
+                    l.slots(flag).iter().flatten().count().saturating_sub(5)
+                } else if let Some(id) = recovery.then(|| net.road_at(from)).flatten() {
+                    // A branch costs another carrier for the split. Only
+                    // consider a served land segment with both helpers.
+                    let road = net.road(id)?;
+                    if road.kind != Kind::Land
+                        || service.spare(net, road.from) < 2
+                        || net.check_site(owner, from).is_err()
+                    {
+                        continue;
+                    }
+                    3
+                } else {
                     queue.push_back((from, depth + 1));
                     continue;
                 };
-                if !accepts(f) {
-                    cut.flags.push(f);
-                    continue;
-                }
-                // A short detour around a nearly full transfer point is
-                // cheaper than making it the hub of another branch.
-                let waiting = l.slots(f).iter().flatten().count();
-                let score = depth + 1 + waiting.saturating_sub(5);
-                if best.is_none_or(|(old, _, _)| score < old) {
-                    best = Some((score, f, from));
+                let score = depth + 1 + penalty;
+                if best.is_none_or(|(old, _)| score < old) {
+                    best = Some((score, from));
                 }
             }
         }
-        if let Some((_, f, mut at)) = best {
+        if let Some((_, origin)) = best {
+            let mut at = origin;
             let mut steps = Vec::new();
             while at != to {
                 let step = toward[&at];
@@ -196,7 +232,10 @@ impl Searches {
             if let Some(mut a) = audit {
                 a.hit = true;
             }
-            return Some((f, steps));
+            return Some((origin, steps));
+        }
+        if recovery {
+            return None;
         }
         cut.edges.retain(|(n, _)| !toward.contains_key(n));
         if self.failed.len() >= CACHE_SIZE {
@@ -206,11 +245,57 @@ impl Searches {
         None
     }
 
+    // A cut may leave a post beside a road but boxed out of every
+    // existing junction. Preflight the split AND connection before
+    // changing the road or displacing its carrier.
+    fn recover(
+        &mut self,
+        net: &mut Network,
+        l: &mut Logistics,
+        service: &Service,
+        goal: Goal,
+        target: FlagId,
+    ) -> bool {
+        let Some((at, path)) = self.scan(net, l, service, goal, true) else {
+            return false;
+        };
+        let owner = l.depot.owner;
+        let src = if let Some(id) = net.flag_at(at) {
+            if service.spare(net, id) == 0 || link(net, owner, id, &path, target).is_none() {
+                return false;
+            }
+            id
+        } else {
+            let mut trial = Network {
+                base: net.base,
+                state: net.state.clone(),
+            };
+            let Ok(Change::Placed(id)) = trial.apply(owner, Edit::Place(at)) else {
+                return false;
+            };
+            if link(&trial, owner, id, &path, target).is_none() {
+                return false;
+            }
+            let Ok(Change::Placed(id)) = l.edit(net, owner, Edit::Place(at)) else {
+                return false;
+            };
+            #[cfg(test)]
+            evaluation::event(owner, l.tick, "repair_split", at, path.len());
+            id
+        };
+        #[cfg(test)]
+        evaluation::event(owner, l.tick, "repair_branch", goal.gate, path.len());
+        connect(net, l, src, path);
+        true
+    }
+
     pub(super) fn maintain(
         &mut self,
         net: &mut Network,
         l: &mut Logistics,
         service: &Service,
+        captured: &BTreeMap<Node, u8>,
+        competitive: bool,
     ) -> bool {
         if net.draft().is_some() {
             return false;
@@ -225,7 +310,15 @@ impl Searches {
         let mut demand = BTreeMap::new();
         for b in l.buildings() {
             *demand.entry(net.walk_component(b.flag)).or_insert(0usize) +=
-                if b.stage == Stage::Ready { 1 } else { 3 };
+                if b.kind.garrison() > 0 && captured.get(&b.position) == Some(&owner) {
+                    // A takeover loses its old supply road. Count the
+                    // garrison it can support, retaining the rotating repair.
+                    3 + usize::from(b.kind.garrison())
+                } else if b.stage == Stage::Ready {
+                    1
+                } else {
+                    3
+                };
         }
         for (&f, slots) in &l.slots {
             if net.flag(f).is_none() {
@@ -246,11 +339,13 @@ impl Searches {
         if !candidates.is_empty() {
             // Reserve the first slot for the largest unmet demand. Rotate
             // the other across every gate, even when the best is boxed in.
+            let round = l.tick / 240;
+            let (_, isolated, entrance) = candidates[(round / 8) as usize % candidates.len()];
             let others = candidates.len() - 1;
             if others > 0 {
                 candidates[1..].rotate_left((l.tick / 240) as usize % others);
             }
-            for (_, f, gate) in candidates.into_iter().take(REPAIRS) {
+            for &(_, f, gate) in candidates.iter().take(REPAIRS) {
                 let goal = Goal {
                     gate,
                     house: None,
@@ -263,6 +358,24 @@ impl Searches {
                         connect(net, l, src, path);
                         return true;
                     }
+                }
+            }
+            // One wider search every eighth review. Rotate independently
+            // so that a besieged gate cannot monopolize recovery.
+            if competitive && round.is_multiple_of(8) {
+                let (f, gate) = (isolated, entrance);
+                let goal = Goal {
+                    gate,
+                    house: None,
+                    source: None,
+                };
+                if l.buildings().any(|b| {
+                    b.kind.garrison() > 0
+                        && b.staffed()
+                        && net.walk_component(b.flag) == net.walk_component(f)
+                }) && self.recover(net, l, service, goal, f)
+                {
+                    return true;
                 }
             }
         }
@@ -433,5 +546,57 @@ fn unchanged_cut_skips_the_flood_and_a_new_border_reopens_it() {
             Searches::default().find(net, l, &service, goal),
             Some(reopened)
         );
+    });
+}
+
+#[test]
+fn isolated_post_can_branch_off_a_served_segment_with_two_spare_carriers() {
+    crate::logistics::campaign::tests::synthetic(|net, l, _| {
+        let start = net.flag(l.depot.flag).unwrap().position;
+        let mid = Node {
+            x: start.x + 3,
+            ..start
+        };
+        let end = Node {
+            x: start.x + 6,
+            ..start
+        };
+        let gate = Node {
+            y: start.y + 4,
+            ..mid
+        };
+        let owner = l.depot.owner;
+        l.depot.stock.workers[Job::Helper as usize] = 4;
+        l.edit(net, owner, Edit::Place(end)).unwrap();
+        connect(net, l, l.depot.flag, vec![Direction::East; 6]);
+        let Change::Placed(target) = l.edit(net, owner, Edit::Place(gate)).unwrap() else {
+            panic!()
+        };
+        // Only the interior of the served road faces the enclave.
+        for n in fields::nearby(net.base.world, gate, 6) {
+            if n.y > mid.y && (n.x != mid.x || n.y > gate.y) {
+                net.state.claims.insert(n, 7);
+            }
+        }
+        let goal = Goal {
+            gate,
+            house: None,
+            source: None,
+        };
+        let mut queries = Searches::default();
+        for helpers in [1, 2] {
+            l.depot.stock.workers[Job::Helper as usize] = helpers + l.needed.len() as u16;
+            let service = Service::new(net, l);
+            assert!(queries.find(net, l, &service, goal).is_none());
+            assert_eq!(
+                queries.recover(net, l, &service, goal, target),
+                helpers == 2
+            );
+            assert_eq!(net.junctions().count(), if helpers == 2 { 4 } else { 3 });
+            assert_eq!(
+                net.walk_component(l.depot.flag) == net.walk_component(target),
+                helpers == 2
+            );
+        }
     });
 }

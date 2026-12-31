@@ -12,6 +12,7 @@ mod tournament;
 thread_local! {
     static PLAYERS: RefCell<Vec<Metrics>> = const { RefCell::new(Vec::new()) };
     static CURRENT: Cell<Option<u8>> = const { Cell::new(None) };
+    static LATENCY: bool = std::env::var_os("S2_AI_LATENCY").is_some();
 }
 
 #[derive(Default)]
@@ -138,6 +139,15 @@ impl Drop for Decision {
             time.total += duration;
             time.worst = time.worst.max(duration);
         });
+        // Stream samples after timing. Never persist host time in observer
+        // checkpoints or let an unusually long tournament grow a histogram.
+        if LATENCY.with(|enabled| *enabled) {
+            let category = match self.0 {
+                Category::Build => "build",
+                Category::Attack => "attack",
+            };
+            eprintln!("latency {category} {duration}");
+        }
     }
 }
 

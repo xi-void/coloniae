@@ -118,10 +118,16 @@ With exploration enabled, rivals can send a scout from a new frontier
 flag. In a campaign they scout when they see your land nearby.
 They judge enemy posts by the pennants and buildings they can see.
 Several garrisons can contribute to one attack. A post under attack
-keeps its soldiers. Troops waiting in a warehouse must reach a post
-before they can join a sortie. Rivals can still run out of food, lose
-access to supplies or miss deposits.
-[Reinforcement waves, siege planning and island economies](MILESTONES.md#ai-stages-and-review-gates)
+keeps its soldiers. Computer opponents send only generals on the
+offensive. These soldiers must reach a garrison first. Other ranks
+can defend, occupy land and train. Without coins or a road to the front
+an opponent may expand for a long time without attacking.
+
+Rivals compare the military strength graph, remember failed attacks and
+can send one additional group into a promising fight. After a capture
+they try to reconnect and staff the new post. Your own rank selection
+and follow-up orders still work as before.
+[Siege planning and island economies](MILESTONES.md#ai-stages-and-review-gates)
 remain planned AI improvements. See the [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
 
 ## Campaign play
@@ -246,12 +252,13 @@ Each save clears old reminders from **Post**. Cancelling leaves the reminder in 
 
 ### Files and recovery
 
-This build reads native saves from **v1 through v20**. Games with
+This build reads native saves from **v1 through v21**. Games with
 [computer surveys](NATIVE_SAVES.md#surveys-v17) can use v17.
 [Academies and computer management orders](NATIVE_SAVES.md#military-academy-v18)
 can require v18. An [alarm or returning defender](NATIVE_SAVES.md#field-defense-v19)
 can require v19. Ending a [campaign protection](NATIVE_SAVES.md#campaign-diplomacy-v20)
-by sending soldiers requires v20. Keep a backup before upgrading. Older builds
+by sending soldiers requires v20. Games with [computer attack history](NATIVE_SAVES.md#offensive-history-v21)
+require v21. Keep a backup before upgrading. Older builds
 cannot open newer formats, and computer players can make different
 decisions after an upgrade.
 

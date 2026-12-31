@@ -146,6 +146,13 @@ enum Decision {
     Route,
 }
 
+impl super::Topology {
+    pub(crate) fn walk_component(&self, flag: FlagId) -> usize {
+        self.graph()
+            .component(flag, Water::Exclude, &Load::default())
+    }
+}
+
 impl Network<'_> {
     pub fn route(&self, from: FlagId, to: FlagId, mode: Mode) -> Result<Search, Error> {
         self.search(from, to, mode, FIND_LIMIT, &Load::default())
@@ -330,9 +337,7 @@ impl Network<'_> {
 
     /// A carrier walking to a new segment cannot cross a water road.
     pub(crate) fn walk_component(&self, flag: FlagId) -> usize {
-        self.state
-            .graph()
-            .component(flag, Water::Exclude, &Load::default())
+        self.state.walk_component(flag)
     }
 
     pub(crate) fn service_changed(&mut self) {

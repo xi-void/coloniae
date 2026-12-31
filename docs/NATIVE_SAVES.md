@@ -81,7 +81,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 through [v20](#campaign-diplomacy-v20).
+Otherwise reject the older version. The reader accepts v1 through [v21](#offensive-history-v21).
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -763,3 +763,22 @@ Scout orders and journeys continue to use the existing field and
 from the verified setup. Target lists, scores and paths under
 consideration are temporary. Dispatched columns use ordinary battle
 records. Files with unchanged diplomacy need no new envelope.
+
+## Offensive history v21
+
+The optional outer record follows the v19 framing. It contains a
+one-byte inner version (2–20), a little-endian u32 extension length,
+the offensive history and the previous payload. The normal size,
+checksum and canonical re-encoding checks include the whole record.
+The extension is limited to 4,096 bytes. It can wrap the campaign
+treaty mask, the field defense record and the other existing layers.
+
+The history holds up to eight recent operations per seat. Each records
+the sides, target, opening and optional capture ticks, observed pennants,
+relative strength, starting recruitment, promotion and casualty counters,
+committed soldiers, losses, victories and whether support has left.
+The graph samples, actual troops, garrison orders and roads remain in
+their existing records. Rebinding checks seat and map bounds, chronology
+and counts. Empty histories omit the extension. Older saves resume with
+empty memory and keep any live mixed-rank marches. Only new computer
+orders require generals. Older readers cannot open v21.

@@ -36,7 +36,20 @@ pub(super) const MAX_VISITS: usize = 630
     + mining::MAX_VISITS;
 
 impl Planner {
+    #[cfg(test)]
     pub fn think(&mut self, net: &mut Network, l: &mut Logistics, posts: &Posts, allies: u8) {
+        self.review(net, l, posts, allies, &BTreeMap::new(), false);
+    }
+
+    pub(super) fn review(
+        &mut self,
+        net: &mut Network,
+        l: &mut Logistics,
+        posts: &Posts,
+        allies: u8,
+        captured: &BTreeMap<Node, u8>,
+        competitive: bool,
+    ) {
         if l.tick < self.reconsider {
             return;
         }
@@ -46,7 +59,7 @@ impl Planner {
         self.reconsider = l.tick.saturating_add(240);
 
         let service = transport::Service::new(net, l);
-        if self.roads.maintain(net, l, &service) {
+        if self.roads.maintain(net, l, &service, captured, competitive) {
             return;
         }
         // A depot without boards may still be able to equip a worker.
@@ -60,7 +73,10 @@ impl Planner {
             .nth((l.tick / 240) as usize % stores)
             .unwrap()
             .flag;
-        let review = production::Review::observe(net, l, origin, &service, posts);
+        let mut review = production::Review::observe(net, l, origin, &service, posts);
+        if competitive {
+            review.prepare_training(l);
+        }
         if review.cancel_unstarted(net, l) {
             return;
         }
@@ -235,5 +251,5 @@ fn link(
 #[cfg(test)]
 pub(in crate::logistics) fn review_transport(net: &mut Network, l: &mut Logistics) -> bool {
     let service = transport::Service::new(net, l);
-    transport::Searches::default().maintain(net, l, &service)
+    transport::Searches::default().maintain(net, l, &service, &BTreeMap::new(), false)
 }

@@ -136,8 +136,8 @@ current behavior. The [M016.1 baseline](M016_1_AI_BENCHMARKS.md) and
 subsequent comparisons below describe specific builds. The M016.6
 economy can produce recruiting supplies, train soldiers and reinforce
 posts. [M016.8a](M016_8A_VERIFICATION.md) replaces the earlier attack
-planner. Only the human player
-can [send more troops to an attack in progress](M013_FOLLOW_UP_ATTACKS.md).
+planner. [M016.8b](M016_8B_VERIFICATION.md) adds computer follow-ups
+through the [existing dispatch path](M013_FOLLOW_UP_ATTACKS.md).
 
 [M016.7](M016_7_VERIFICATION.md) estimates new territory inside one
 observed district. Unseen land, changes in foreign influence and competing
@@ -168,11 +168,19 @@ Large forces can surprise it. It samples nearby assets, cannot forecast
 the exact post-capture boundary and can miss a longer approach. A scout
 can encounter an impassable coast and return empty-handed. A failed
 mission does not schedule another trip. A new frontier can prompt one.
-The computer has no follow-up waves, recovery plan or siege strategy.
-In the [Roman X expansion probe](M016_8A_VERIFICATION.md#later-roman-missions)
-one rival sent five successive attacks against the same post and
-lost all 25 soldiers. A local garrison floor protects the departure
-post at dispatch but cannot prevent later collapse.
+Only trained generals can take part in new computer offensives. This
+can delay combat indefinitely if a settlement cannot obtain gold or
+connect trained soldiers to the front. That also applies to a hostile
+campaign actor with insufficient generals. The [Vier Inseln investigation](M016_8B_VERIFICATION.md)
+separates this from diplomatic inactivity. A promising fight can still
+end before support arrives. A repair can fail or arrive too late, and a
+post can fall again while the new garrison is marching. In the
+[final extended matches](M016_8B_REVIEW.md#final-measurements)
+19 of 191 retained posts lacked a walking link to a depot. Repairs
+were faster but later conquests left more isolated buildings overall.
+Long quiet endings persisted on both gold-poor maps. Mean attack CPU
+fell, but one late Der Ring review took 129 ms on the X270.
+Autonomous siege remains deferred.
 
 A detached producer can remain in place with paid materials while a
 replacement is considered. A friendly entrance can still have no legal

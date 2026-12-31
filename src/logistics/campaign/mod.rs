@@ -112,6 +112,8 @@ pub struct Campaign {
     // Only the human's treaty links can change. Optional native v20 record.
     #[serde(skip)]
     pub(crate) broken_links: u8,
+    #[serde(skip)]
+    pub(crate) offensives: army::Offensives,
     chapter: u8,
     world_mode: bool,
     fingerprint: u32,
@@ -334,6 +336,7 @@ impl Campaign {
         let mut session = Self {
             free: spec.free,
             broken_links: 0,
+            offensives: Default::default(),
             chapter: spec.chapter,
             world_mode: spec.is_world(),
             fingerprint: spec.fingerprint,
@@ -393,7 +396,8 @@ impl Campaign {
         self.spec = base.spec.clone();
         self.restore_diplomacy()?;
         let w = net.base.world;
-        if self.active.len() != 40
+        if !self.offensives.valid(w, self.spec.players(), tick)
+            || self.active.len() != 40
             || self
                 .active
                 .iter()
@@ -516,6 +520,8 @@ impl Campaign {
         self.sync_occupancy(net, l);
         for i in 0..self.rivals.len() {
             let allies = self.alliance_row((i + 1) as u8);
+            let competitive = self.is_free()
+                && (0..self.spec.players() as u8).any(|p| self.can_plan_against((i + 1) as u8, p));
             let r = &mut self.rivals[i];
             let rev = r.topology.generation();
             let deaths = r.on_map(net, |view, economy, mind| {
@@ -541,7 +547,14 @@ impl Campaign {
                     && self.defeated & (1 << player) == 0
                     && tick % 40 == u64::from(slot)
                 {
-                    mind.think(view, economy, &self.military.posts, allies);
+                    mind.review(
+                        view,
+                        economy,
+                        &self.military.posts,
+                        allies,
+                        &self.domain.captured,
+                        competitive,
+                    );
                 }
                 deaths
             });

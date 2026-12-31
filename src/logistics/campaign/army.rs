@@ -6,6 +6,7 @@ mod defense;
 pub(crate) use defense::FieldDefense;
 mod impact;
 mod offense;
+pub(crate) use offense::Offensives;
 mod siege;
 pub(crate) use combat::{Combat, Fighter, Pose};
 pub(crate) use siege::Siege;
@@ -527,12 +528,18 @@ pub(super) fn threat(w: &World, n: Node, enemies: &[Node]) -> u8 {
 enum Issuer {
     Human,
     Computer(u8),
+    Reinforcement(u8),
+    // Explicit combat fixtures, including pre-doctrine saves and mixed ranks.
+    #[cfg(test)]
+    Fixture(u8),
 }
 impl Issuer {
     fn side(self) -> u8 {
         match self {
             Self::Human => 0,
-            Self::Computer(side) => side,
+            Self::Computer(side) | Self::Reinforcement(side) => side,
+            #[cfg(test)]
+            Self::Fixture(side) => side,
         }
     }
 }
@@ -630,7 +637,7 @@ impl Campaign {
         side: u8,
         target: Node,
     ) -> Result<(), &'static str> {
-        self.send(net, l, Issuer::Computer(side), target, 1, true)
+        self.send(net, l, Issuer::Fixture(side), target, 1, true)
     }
     pub(super) fn sortie(
         &mut self,
@@ -684,7 +691,9 @@ impl Campaign {
         // Only a player reinforcing their own attack can join an existing column.
         if self.military.battles.iter().any(|b| {
             b.target == target
-                && (issuer != Issuer::Human || b.attacker != side || b.defender != other)
+                && (!matches!(issuer, Issuer::Human | Issuer::Reinforcement(_))
+                    || b.attacker != side
+                    || b.defender != other)
         }) {
             return Err("Already under attack");
         }
@@ -780,11 +789,34 @@ impl Campaign {
         if wave_len == 0 || routes.iter().map(|r| r.1).sum::<usize>() < wave_len {
             return Err("No eligible sortie");
         }
+        let generals = matches!(issuer, Issuer::Computer(_) | Issuer::Reinforcement(_));
+        if generals {
+            // Validate every source before withdrawing the first soldier.
+            // A missing general must never fall back to another rank.
+            let army = self.settlement(l, side);
+            let mut left = wave_len;
+            let mut used = BTreeSet::new();
+            for (at, quota, _) in &routes {
+                let need = left.min(*quota);
+                let post = army.building_at(*at).ok_or("Missing source post")?;
+                if !used.insert(*at) || need > self.sortie_generals(army, post) {
+                    return Err("Insufficient generals");
+                }
+                left -= need;
+                if left == 0 {
+                    break;
+                }
+            }
+        }
         if issuer == Issuer::Human {
             self.human_hostilities(other);
         }
         #[cfg(test)]
-        evaluation::attack(side, l.tick, target, count);
+        if matches!(issuer, Issuer::Reinforcement(_)) {
+            evaluation::event(side, l.tick, "follow_up", target, wave_len);
+        } else {
+            evaluation::attack(side, l.tick, target, count);
+        }
         let army = if side == 0 {
             l
         } else {
@@ -802,9 +834,13 @@ impl Campaign {
                 .sort_unstable();
             for _ in 0..limit.min(usize::from(count)) {
                 let posts = &mut self.military.posts;
-                let rank = posts
-                    .select(army, origin, strong, self.combat.gate_defender(origin))
-                    .expect("eligible sortie");
+                let rank = if generals {
+                    offense::GENERAL
+                } else {
+                    posts
+                        .select(army, origin, strong, self.combat.gate_defender(origin))
+                        .expect("eligible sortie")
+                };
                 posts.take(army, origin, rank);
                 battles.push(Battle {
                     target,
@@ -1091,6 +1127,7 @@ impl Campaign {
         } else if b.attacker == 0 {
             self.post_building(l, b.target, Notice::Captured);
         }
+        self.offensives.won(b, l.tick);
         let owner = b.defender;
         let economy = if owner == 0 {
             &*l
@@ -1792,8 +1829,7 @@ fn enemy_fortress_counts_only_soldiers_left_inside_after_a_sortie() {
             army.garrison_inside(army.building_at(fort).unwrap(), Some(c))
         };
         assert_eq!(inside(c), 9);
-        c.send(net, l, Issuer::Computer(1), target, 7, true)
-            .unwrap();
+        c.send(net, l, Issuer::Fixture(1), target, 7, true).unwrap();
         assert_eq!(c.launch(net, l, 1, target), Err("Already under attack"));
         assert_eq!(c.armies().len(), 7);
         assert_eq!(inside(c), 2);
@@ -1857,8 +1893,7 @@ fn explored_enemy_pennants_show_depletion_without_exposing_rank() {
         Arc::make_mut(&mut ally.spec).actors[0].allies |= 2;
         assert!(ally.allied(0, 1));
         assert_eq!(snap(l, &ally, size), full);
-        c.send(net, l, Issuer::Computer(1), target, 7, true)
-            .unwrap();
+        c.send(net, l, Issuer::Fixture(1), target, 7, true).unwrap();
         let depleted = snap(l, c, size);
         assert_ne!(depleted, full);
         let owner_pixels = |pixels: &[u32]| {

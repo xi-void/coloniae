@@ -85,6 +85,7 @@ pub(super) struct Review {
     vacancies: usize,
     mint_supply: bool,
     training: usize,
+    mobilizing: bool,
     room: bool,
     empty_brewery: bool,
     switched: bool,
@@ -115,6 +116,7 @@ impl Review {
             vacancies: 0,
             mint_supply: false,
             training: 0,
+            mobilizing: false,
             room: service.spare(net, origin) >= 2 && !l.full(origin),
             empty_brewery: false,
             switched: false,
@@ -303,6 +305,24 @@ impl Review {
         }
     }
 
+    // Only the competitive Free Play economy adjusts its priorities.
+    pub(super) fn prepare_training(&mut self, l: &mut Logistics) {
+        self.mobilizing = self.generals < self.guard() && self.soldiers > self.openings;
+        if self.mobilizing
+            && self.line(Mint).staffed
+            && self.stock[Coin as usize] < 4
+            && self.stock[Gold as usize] > 0
+        {
+            let priority = Priority::Input(Mint, Coal);
+            if l.priorities()
+                .get(priority)
+                .is_some_and(|weight| weight < 80)
+            {
+                l.adjust(l.depot.owner, priority, true);
+            }
+        }
+    }
+
     fn recruiting(&self) -> bool {
         self.soldiers + self.generals < self.vacancies + self.guard()
     }
@@ -398,7 +418,7 @@ impl Review {
         kinds.sort_by_key(|&k| {
             let item = k.output().unwrap() as usize;
             (
-                !self.short[item],
+                !(self.short[item] || self.mobilizing && matches!(k, GoldMine | CoalMine)),
                 self.line(k).exhausted == 0,
                 self.stock[item],
             )
@@ -631,14 +651,16 @@ impl Review {
             // Direct shipments to the smelter or armory can leave the
             // depot empty even when a local coal mine is productive.
             let coal = free(Coal) > 0 || meals >= 6 && self.line(CoalMine).busy > 0;
-            if count(Mint) == 0 && free(Gold) > 0 && coal && crew(Mint) {
+            let mint_coal = coal || (self.mobilizing && meals >= 6 && self.line(CoalMine).staffed);
+            if count(Mint) == 0 && free(Gold) > 0 && mint_coal && crew(Mint) {
                 plan.push(Mint);
             }
             let schools = count(Academy);
             let tuition = free(Coin) > 0
                 || count(Mint) > 0
                     && (free(Gold) > 0 || l.production_stats().produced[Coin as usize] > 0);
-            let demand = self.soldiers >= 4
+            let demand = self.mobilizing && self.soldiers >= 2
+                || self.soldiers >= 4
                 || self.soldiers > 0 && count(Armory) > 0
                 || self.soldiers == 0 && count(Armory) > 0 && count(Brewery) > 0;
             // Keep a full refill per existing school in uncommitted stores.

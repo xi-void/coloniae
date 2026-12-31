@@ -427,3 +427,147 @@ fn roman_promises_and_attack_intervals_survive_a_hostile_human_order() {
         });
     }
 }
+
+#[test]
+fn generals_are_a_hard_limit_even_on_a_weak_rank_order() {
+    synthetic(|net, home, c| {
+        front(net, home, c, Guardhouse);
+        let mut rng = GameplayRng::new(1);
+        for at in POSTS {
+            c.military
+                .posts
+                .ranks
+                .insert(at, vec![0, 0, 1, 1, 2, 2, 3, 3]);
+        }
+        c.rivals[0].economy.depot.stock.workers[Job::General as usize] = 20;
+        c.plan_attack(net, home, 1, &mut rng);
+        assert!(c.armies().is_empty() && c.offensives.is_empty());
+        // A single eligible general cannot carry a column of officers.
+        c.military.posts.ranks.get_mut(&POSTS[0]).unwrap()[7] = GENERAL;
+        c.plan_attack(net, home, 1, &mut rng);
+        assert!(c.armies().is_empty());
+        let before = c.clone();
+        assert_eq!(
+            c.send(net, home, Issuer::Computer(1), TARGET, 2, false),
+            Err("Insufficient generals")
+        );
+        assert!(before == *c);
+        c.send(net, home, Issuer::Computer(1), TARGET, 1, false)
+            .unwrap();
+        assert_eq!(c.armies()[0].rank, GENERAL);
+        assert_eq!(
+            c.rivals[0].economy.depot.stock.workers[Job::General as usize],
+            20
+        );
+        for at in POSTS {
+            assert!(c.ranks(at).iter().all(|&rank| rank < GENERAL));
+        }
+    });
+}
+
+#[test]
+fn a_mixed_front_sends_just_the_generals_and_remembers_across_versions() {
+    synthetic(|net, home, c| {
+        front(net, home, c, Guardhouse);
+        for at in POSTS {
+            c.military
+                .posts
+                .ranks
+                .insert(at, vec![0, 0, 1, 1, 2, 3, 4, 4]);
+        }
+        c.plan_attack(net, home, 1, &mut GameplayRng::new(5));
+        assert_eq!(c.armies().len(), 4);
+        assert!(c.armies().iter().all(|b| b.rank == GENERAL));
+        let replay = |session| {
+            Replay::prepared(Network::from_queries(net.queries()), home.clone(), 5)
+                .with_test_campaign(session)
+        };
+        let run = replay(c.clone());
+        let data = snapshot(&run);
+        assert_eq!(data[8], 21);
+        restore(&run);
+        let mut legacy = c.clone();
+        legacy.offensives = Offensives::default();
+        let old = replay(legacy);
+        assert_ne!(snapshot(&old)[8], 21);
+        assert!(restore(&old).campaign().unwrap().offensives.is_empty());
+        for pos in [18, 19, 20, 21, 22] {
+            let mut damaged = data.clone();
+            damaged[pos] = u8::MAX;
+            let checksum = crc32fast::hash(&damaged[18..]);
+            damaged[14..18].copy_from_slice(&checksum.to_le_bytes());
+            assert!(Save::decode(&damaged).is_err());
+        }
+    });
+}
+
+#[test]
+fn trained_replacements_join_a_live_column_and_supply_the_conquest() {
+    synthetic(|net, home, c| {
+        front(net, home, c, Fortress);
+        c.military
+            .posts
+            .ranks
+            .insert(TARGET, vec![0, 0, 0, 0, 0, 0, 3, 3]);
+        c.rivals[0].on_map(net, |v, army, _| {
+            army.edit(v, 1, Edit::Begin(army.depot.flag, Kind::Land))
+                .unwrap();
+            for _ in 0..7 {
+                army.edit(v, 1, Edit::Step(Direction::West)).unwrap();
+            }
+            army.depot.stock.workers[Job::General as usize] = 16;
+            army.depot.stock.workers[HELPER] = 8;
+        });
+        c.sync_occupancy(net, home);
+        let mut rng = GameplayRng::new(1234);
+        c.plan_attack(net, home, 1, &mut rng);
+        assert_eq!(c.armies().len(), 8);
+        let mut run = Replay::prepared(Network::from_queries(net.queries()), home.clone(), 1234)
+            .with_test_campaign(c.clone());
+        let mut sent = 8;
+        let mut supported = false;
+        let mut captured = false;
+        let mut twin = restore(&run);
+        for _ in 0..9000 {
+            assert_eq!(run.step(), twin.step());
+            let session = run.campaign().unwrap();
+            if !captured && session.domain.captured.get(&TARGET) == Some(&1) {
+                captured = true;
+                twin = restore(&run);
+            }
+            let committed = session.armies().len() + session.casualties(1).unwrap() as usize;
+            if !captured && committed > sent {
+                assert!(!supported);
+                supported = true;
+                assert!(session.casualties(0).unwrap() > 0);
+                assert!(session
+                    .armies()
+                    .iter()
+                    .all(|b| b.rank == GENERAL && b.target == TARGET));
+                let at_home = session
+                    .armies()
+                    .iter()
+                    .filter(|b| b.position() == b.origin)
+                    .count();
+                assert!(at_home >= 2);
+                // The first follower may already have reached the exit.
+                sent = committed;
+                twin = restore(&run);
+            }
+            if captured && session.armies().is_empty() {
+                let rival = &session.rivals[0];
+                let post = rival.economy.building_at(TARGET).unwrap();
+                if rival.topology.walk_component(post.flag)
+                    == rival.topology.walk_component(rival.economy.depot.flag)
+                    && rival.economy.garrison_inside(post, Some(session)) >= 3
+                {
+                    assert!(supported);
+                    assert!(run.checkpoint() == twin.checkpoint());
+                    restore(&run);
+                    return;
+                }
+            }
+        }
+        panic!("no consolidated capture, sent {sent}, supported {supported}, captured {captured}");
+    });
+}

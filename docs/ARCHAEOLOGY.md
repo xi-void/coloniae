@@ -3135,3 +3135,21 @@ through the owning player's view. The [four-pennant limit](M013_RECONNAISSANCE.m
 is observable. Using that limit to estimate opposition, choosing
 a frontier survey and valuing exposed roads are native policy choices.
 No direct DOS observation of the diplomacy transition was made.
+
+## M016.8b · Comparison statistics and support
+
+**Verified original behavior.** In the Gold source tree,
+`game/playerst.cpp` lines 359–419 compute the comparison values,
+including one through five points per soldier according to rank.
+`game/trans.cpp` lines 1147–1162 advance the series. See
+`game/statswin.cpp` for the player graph. The attack master in
+`game/attack_master.cpp` lines 80–176 selects a variable force and
+a rank preference. The [garrison investigation](M013_FOLLOW_UP_ATTACKS.md)
+documents repeated orders against a live target.
+
+**Intentional engineering deviation.** The computer now requires
+generals for offensive duty. The public strength comparison and a short
+record of battles guide commitment and recovery. No corresponding
+generals-only rule or sampled trend test was found in that Gold decision.
+The [native investigation](M016_8B_VERIFICATION.md) distinguishes the
+historical comparison values from the new choices made with them.

@@ -158,7 +158,9 @@ fn step(run: &mut Replay, pilot: &mut Option<computer::Planner>) {
                     let allies = (1..7)
                         .filter(|&p| c.allied(0, p))
                         .fold(0, |mask, p| mask | (1 << p));
-                    mind.think(net, l, c.posts(), allies);
+                    let competitive = c.is_free()
+                        && (1..c.spec.players() as u8).any(|p| c.can_plan_against(0, p));
+                    mind.review(net, l, c.posts(), allies, &c.domain.captured, competitive);
                     // The test pilot acts after Campaign::advance. Publish a new
                     // foundation before a checkpoint, as for any other seat.
                     c.sync_occupancy(net, l);

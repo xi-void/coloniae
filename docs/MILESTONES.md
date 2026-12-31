@@ -32,9 +32,12 @@ recruitment, Academy capacity and frontier staffing.
 The [coin allocation follow-up](M016_8_COINS.md) checks competition
 between Academies and all four garrison types in both builds.
 [M016.8a](M016_8A_VERIFICATION.md) covers reconnaissance, the first
-coordinated attack and campaign treaty changes. Reinforcement waves,
-siege planning, shipping and [integration](#upcoming-vanilla-work)
-remain separate stages before [general extensions](#future-extension-work).
+coordinated attack and campaign treaty changes.
+[M016.8b](M016_8B_VERIFICATION.md) uses generals for offensives and
+tests recovery, reinforcement and consolidation. See the [final review](M016_8B_REVIEW.md).
+Siege planning, shipping
+and [integration](#upcoming-vanilla-work) remain separate stages before
+[general extensions](#future-extension-work).
 
 | Priority | What counts as complete |
 |---|---|
@@ -102,12 +105,13 @@ The original unnumbered save milestone sits between M008 and M009. See
 the [player guide](PLAYER_GUIDE.md#save-and-load), [format and validation](NATIVE_SAVES.md),
 [initial verification](NATIVE_SAVES_VERIFICATION.md) and [Gold interface verification](GOLD_SAVE_INTERFACE.md).
 
-- Preserve native v1–v20 compatibility. Select extensions only when needed,
+- Preserve native v1–v21 compatibility. Select extensions only when needed,
   including [v3 for pending road orders](NATIVE_SAVES.md#pending-road-command-extension-v3),
   [v17 for surveys](NATIVE_SAVES.md#surveys-v17), [v18 for Academies
   and rival management orders](NATIVE_SAVES.md#military-academy-v18),
-  [v19 for field defense](NATIVE_SAVES.md#field-defense-v19) and
-  [v20 for campaign diplomacy](NATIVE_SAVES.md#campaign-diplomacy-v20).
+  [v19 for field defense](NATIVE_SAVES.md#field-defense-v19),
+  [v20 for campaign diplomacy](NATIVE_SAVES.md#campaign-diplomacy-v20) and
+  [v21 for offensive history](NATIVE_SAVES.md#offensive-history-v21).
   Keep host settings separate from replay state.
 - Save at a tick boundary. Retain the complete mutable settlement, future
   orders, identifiers, timers, scheduler and gameplay RNG. Rebind the
@@ -437,7 +441,7 @@ remaining dependencies. Numbered historical reports keep their original scope.
 
 ### M016 · AI development, economic planning and expansion
 
-**[M016.8a](M016_8A_VERIFICATION.md) in review.** Computer players manage roads, production,
+**[M016.8b](M016_8B_REVIEW.md) verified.** Computer players manage roads, production,
 mining, recruitment, training and defense. [Field interception](FIELD_DEFENSE.md)
 uses the same dispatch and return rules for every player. The construction
 planner reviews local supply and compares four types of territorial post.
@@ -446,7 +450,7 @@ and hold additional privates at headquarters. All four kinds of post can
 yield scarce coins to an active [Academy](M016_8_COINS.md).
 See [what opponents can do](PLAYER_GUIDE.md#computer-opponents) and the
 [current limits](KNOWN_ISSUES.md#m016--computer-economies-and-combat).
-Remaining work includes reinforcement waves, recovery, siege planning, maritime
+Remaining work includes siege planning, maritime
 expansion, difficulty and integration. The [tournament and observer](TESTING.md#ai-and-campaigns)
 are development tools.
 
@@ -500,10 +504,10 @@ isolate a later stage.
 | [M016.7 · Construction logistics, economic scaling and territorial expansion](M016_7_VERIFICATION.md) | Verify worker-independent delivery and leveling, bounded planning on poor and productive terrain, overlapping claims and affordable choices among all four posts. Compare the three changes independently and check continuation. |
 | [M016.8 · Military economy and recruitment](M016_8_VERIFICATION.md) | Trace both Roman IV shortages, replace inaccessible supply, fund training from physical deliveries and verify army reserves. Repeat the 48 matched games and extended continuations against M016.7. |
 | [M016.8a · Offensive planning, reconnaissance, strategic target evaluation, troop concentration and coordinated attacks](M016_8A_VERIFICATION.md) | Capture a reachable weak post with a coordinated column. Vary hidden targets, supplies and defenses independently. Preserve frontier guards, HQ reserves and every diplomatic protection. Trace real scout trips, bow and food costs. Compare 48 matched games, extended runs, planning CPU and reloads. |
-| M016.8b · Reinforcement waves, offensive recovery, territorial consolidation and reassessment after repulsed attacks (deferred) | Reinforce an ongoing engagement legally. After a repulse preserve the reserve, recover and reassess before retrying. Supply and hold captured ground across a reload. |
+| [M016.8b · Sustained offensives, reinforcement and territorial consolidation](M016_8B_VERIFICATION.md) | Compare public strength trends and track losses. Commit only generals, including on counterattacks and reinforcement waves. Verify training and measure inactivity where gold is scarce. After a repulse preserve the reserve, recover and reassess before retrying. Supply and hold captured ground across a reload. |
 | M016.8c · Catapult construction, positioning, ammunition logistics and coordinated siege warfare (deferred) | Build and position a legal catapult, deliver stone and coordinate real fire with an assault. Repeat the allied lethal-shot regressions. Require zero hostile conventional orders against protected players on every seed. |
 | Deferred · Ships and island economies, after .3–.8 | On a viable two-island fixture build a ship, found an overseas port and complete a physical outbound and return shipment by 250k. Restore mid-voyage and after a service cut. Reconcile all cargo and crews, preserve manual routes and detect a stranded island separately from a global shortage. |
-| M016.9 · Difficulty, optimization and integration, after .2–.8c | Replay the full baseline and swapped seats at each proposed level, all ten Roman and nine World starts, treaty tests and interrupted saves. Verify player access through normal German setup. Publish competence distributions, failures, tail CPU and memory on X270 for one, four and seven seats. Demonstrate sustained 8 Hz without growing debt, no starvation, no difficulty grants or hidden knowledge and identical future commands across reload and display/audio variants. |
+| M016.9 · Difficulty, optimization and integration, after .2–.8c (deferred) | Replay the full baseline and swapped seats at each proposed level, all ten Roman and nine World starts, treaty tests and interrupted saves. Verify player access through normal German setup. Publish competence distributions, failures, tail CPU and memory on X270 for one, four and seven seats. Demonstrate sustained 8 Hz without growing debt, no starvation, no difficulty grants or hidden knowledge and identical future commands across reload and display/audio variants. |
 
 For each stage keep a reviewable diff, old-save migration evidence where
 applicable, a fixed replay, a failure case and a comparison against .1.

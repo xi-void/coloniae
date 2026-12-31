@@ -1,7 +1,11 @@
-//! Evaluate one opening column. The approved marches go directly to the
-//! ordinary dispatcher. No pending plan, follow-up orders or private RNG.
+//! Evaluate a single opening or supporting column per due review.
 use super::*;
 use std::cmp::Reverse;
+mod sustain;
+use sustain::Attack;
+pub(crate) use sustain::Offensives;
+
+pub(super) const GENERAL: u8 = Job::General as u8 - Job::Private as u8;
 
 const MAX_TARGETS: usize = 20;
 const MAX_PATHS: usize = 6;
@@ -14,9 +18,17 @@ struct Front<'a, 'w> {
     policy: Option<&'a ComputerPolicy>,
 }
 
+struct Source {
+    at: Node,
+    inside: usize,
+    spare: usize,
+    generals: usize,
+}
+
 struct Proposal {
     target: Node,
     owner: u8,
+    record: Attack,
     score: i32,
     minimum: usize,
     sources: Vec<(i32, Node, usize)>,
@@ -37,9 +49,8 @@ impl Front<'_, '_> {
         let c = self.campaign;
         let side = self.army.depot.owner;
         let mut targets = Vec::new();
-        for &at in c.domain.origins.keys().filter(|&&n| self.seen(n)) {
-            let owner = c.domain.origins[&at].0;
-            if !c.can_plan_against(side, owner) {
+        for (&at, &(owner, _)) in &c.domain.origins {
+            if !self.seen(at) || !c.can_plan_against(side, owner) {
                 continue;
             }
             let victim = c.settlement(self.home, owner);
@@ -106,34 +117,118 @@ impl Front<'_, '_> {
         score
     }
 
-    fn sources(&self, target: Node) -> Vec<(i32, Node, usize)> {
-        let w = self.net.base.world;
-        let mut sources = Vec::new();
+    // Presence, defensive commitments and rank counts are invariant
+    // while comparing targets. Keep the range adjustment per target.
+    fn ready_posts(&self) -> Vec<Source> {
+        let mut posts = Vec::new();
         for f in &self.army.works.garrisons {
             let post = &self.army.works.buildings[f];
             let at = post.position;
             if !post.staffed()
                 || self.campaign.armies().iter().any(|b| b.target == at)
                 || self.net.queries().owner(at) != Some(self.army.depot.owner)
-                || w.get(Layer::Continent, at) != w.get(Layer::Continent, target)
             {
                 continue;
             }
-            let range = distance(w, at, target);
             let inside = self.army.garrison_inside(post, Some(self.campaign));
             let guard = usize::from(post.kind.garrison()).div_ceil(3);
-            let count = available(inside, range, self.army.management().military(3))
-                .min(inside.saturating_sub(guard));
+            if inside > guard && inside > 1 {
+                posts.push(Source {
+                    at,
+                    inside,
+                    spare: inside - guard,
+                    generals: self.campaign.sortie_generals(self.army, post),
+                });
+            }
+        }
+        posts
+    }
+
+    fn sources(&self, posts: &[Source], target: Node) -> (Vec<(i32, Node, usize)>, i32, usize) {
+        let mut quota = 0;
+        let mut closest = i32::MAX;
+        let w = self.net.base.world;
+        let continent = w.get(Layer::Continent, target);
+        let mut sources = Vec::new();
+        for &Source {
+            at,
+            inside,
+            spare,
+            generals,
+        } in posts
+        {
+            if w.get(Layer::Continent, at) != continent {
+                continue;
+            }
+            let range = distance(w, at, target);
+            let count = available(inside, range, self.army.management().military(3)).min(spare);
+            if count == 0 {
+                continue;
+            }
+            closest = closest.min(range);
+            quota += count;
+            let count = count.min(generals);
             if count > 0 {
                 sources.push((range, at, count));
             }
         }
         sources.sort_unstable();
         sources.truncate(MAX_PATHS);
-        sources
+        (sources, closest, quota)
     }
 
-    fn plan(&self, round: u64, rng: &mut GameplayRng) -> Option<(Column, u8)> {
+    fn roads(&self) -> &Topology {
+        let side = self.army.depot.owner;
+        if side == 0 {
+            &self.net.state
+        } else {
+            &self.campaign.rivals[usize::from(side) - 1].topology
+        }
+    }
+
+    // Give trained soldiers an opening in a full frontier using one
+    // ordinary occupation step. The regular review withdraws the weakest
+    // and later requests a physical replacement through the warehouse.
+    fn rotate(&self, round: u64) -> bool {
+        let side = self.army.depot.owner;
+        if !round.is_multiple_of(72)
+            || !self.army.management().prefer_strong()
+            || self
+                .campaign
+                .armies()
+                .iter()
+                .any(|b| b.defender == side || b.attacker == side)
+            || self.campaign.posts().travelling(side).next().is_some()
+            || self.consolidating()
+        {
+            return false;
+        }
+        let roads = self.roads();
+        let trained = self
+            .army
+            .depots()
+            .filter(|d| d.stock.workers[Job::General as usize] > 0)
+            .map(|d| roads.walk_component(d.flag))
+            .collect::<BTreeSet<_>>();
+        if trained.is_empty() {
+            return false;
+        }
+        let targets = self.targets(true, true);
+        let w = self.net.base.world;
+        self.army.works.garrisons.iter().any(|f| {
+            let post = &self.army.works.buildings[f];
+            let capacity = usize::from(post.kind.garrison());
+            trained.contains(&roads.walk_component(*f))
+                && self.army.garrison_inside(post, Some(self.campaign)) == capacity
+                && self.campaign.sortie_generals(self.army, post) < capacity / 2
+                && targets.iter().take(MAX_TARGETS).any(|&(n, ..)| {
+                    distance(w, post.position, n) < 18
+                        && w.get(Layer::Continent, post.position) == w.get(Layer::Continent, n)
+                })
+        })
+    }
+
+    fn plan(&self, round: u64, rng: &mut GameplayRng) -> Option<(Column, u8, Attack)> {
         let side = self.army.depot.owner;
         let period = self.policy.map_or(1, |p| u64::from(p.attack_tick));
         let posts = round.is_multiple_of(period);
@@ -158,15 +253,33 @@ impl Front<'_, '_> {
         let cap = self.policy.map_or(12, |p| usize::from(p.max_soldiers));
         let w = self.net.base.world;
         let mut choices = Vec::new();
+        let consolidating = self.consolidating();
+        let mut engaged = BTreeMap::new();
+        for b in self.campaign.armies() {
+            if b.attacker == side && self.campaign.domain.captured.get(&b.target) != Some(&side) {
+                *engaged.entry((b.target, b.defender)).or_insert(0usize) += 1;
+            }
+        }
+        let mut ready = None;
         for &(at, owner, kind, flags) in targets.iter().cycle().skip(first).take(limit) {
             if !self.seen(w.neighbour(at, Direction::SouthEast)) {
                 continue;
             }
-            let sources = self.sources(at);
-            let Some(&(near, _, _)) = sources.first() else {
+            let live = engaged.get(&(at, owner)).copied().unwrap_or_default();
+            let support = live > 0;
+            let record = self.assessment(at, owner, flags, support);
+            if !support
+                && (consolidating
+                    || engaged.len() >= 2
+                    || (!engaged.is_empty() && !record.dominant()))
+            {
                 continue;
-            };
-            let (minimum, resistance) = if let Some(k) = kind {
+            }
+            let (sources, closest, quota) =
+                self.sources(ready.get_or_insert_with(|| self.ready_posts()), at);
+            let force = sources.iter().map(|s| s.2).sum::<usize>().min(cap);
+            let near = sources.first().map_or(closest, |s| s.0);
+            let (floor, resistance) = if let Some(k) = kind {
                 let risk = if flags == 4 {
                     (usize::from(k.garrison()) - flags) / 2
                 } else {
@@ -176,45 +289,84 @@ impl Front<'_, '_> {
                 let mut floor = 2;
                 if let Some(p) = self.policy {
                     let pressure = u8::from(near < 24) + u8::from(near < 18);
-                    if pressure < p.min_threat || rng.draw() % 101 > u16::from(p.attack_chance) {
+                    if pressure < p.min_threat {
                         continue;
                     }
                     let adjust = p.bonus[k as usize - BuildingKind::Barracks as usize];
                     estimate = estimate.saturating_add_signed(isize::from(adjust)).max(1);
                     floor = floor.max(usize::from(p.min_attackers));
                 }
-                (floor.max(estimate + 1), estimate)
+                (floor, estimate)
             } else {
                 (
                     self.policy.map_or(4, |p| usize::from(p.hq_min).max(4)),
                     flags,
                 )
             };
-            let force = sources.iter().map(|s| s.2).sum::<usize>().min(cap);
+            let recapture = self.campaign.builder(at, owner) == side;
+            let Some(minimum) = record.requirement(
+                &self.campaign.offensives,
+                floor,
+                resistance,
+                recapture,
+                live,
+            ) else {
+                continue;
+            };
+            if quota.min(cap) < minimum {
+                continue;
+            }
+            // The frontier check can visit an entire influence disk.
+            // Only pay for it when a column could meet this requirement.
+            let issuer = if support {
+                Issuer::Reinforcement(side)
+            } else {
+                Issuer::Computer(side)
+            };
+            if self
+                .campaign
+                .march_target(self.net, self.home, issuer, at, |n| self.seen(n))
+                .is_err()
+            {
+                continue;
+            }
+            #[cfg(test)]
+            evaluation::event(
+                side,
+                self.home.tick,
+                if force < minimum {
+                    "short_generals"
+                } else {
+                    "ready_column"
+                },
+                at,
+                force,
+            );
             if force < minimum
-                || self
-                    .campaign
-                    .march_target(self.net, self.home, Issuer::Computer(side), at, |n| {
-                        self.seen(n)
-                    })
-                    .is_err()
+                || (kind.is_some()
+                    && self
+                        .policy
+                        .is_some_and(|p| rng.draw() % 101 > u16::from(p.attack_chance)))
             {
                 continue;
             }
             let radius = i32::from(self.campaign.domain.origins[&at].1);
             let priority = if kind.is_none() {
                 200
-            } else if self.campaign.builder(at, owner) == side {
+            } else if recapture {
                 self.policy.map_or(80, |p| i32::from(p.own_bonus))
             } else {
                 0
             };
             let score = self.value(at, owner)
+                + if support { 160 } else { 0 }
+                + record.advantage()
                 + priority
                 + radius * 6
                 + 12 * (force as i32 - resistance as i32)
                 - near * 4;
             choices.push(Proposal {
+                record,
                 target: at,
                 owner,
                 score,
@@ -244,6 +396,9 @@ impl Front<'_, '_> {
             }
             if force >= p.minimum {
                 let mut count = force.min(cap);
+                if p.record.follow_up() {
+                    count = count.min(p.minimum + 1);
+                }
                 // Campaign leaders retain the Gold variation in commitment.
                 if !self.campaign.is_free() && self.policy.is_some() && count > p.minimum {
                     count = p.minimum + usize::from(rng.draw() % 101) * (count - p.minimum) / 100;
@@ -255,6 +410,7 @@ impl Front<'_, '_> {
                         routes,
                     },
                     count as u8,
+                    p.record,
                 ));
             }
         }
@@ -263,6 +419,11 @@ impl Front<'_, '_> {
 }
 
 impl Campaign {
+    pub(super) fn sortie_generals(&self, army: &Logistics, post: &Building) -> usize {
+        let outside = self.combat.gate_defender(post.position);
+        self.posts().inside(army, post, outside)[usize::from(GENERAL)]
+    }
+
     pub(super) fn settlement<'a>(&'a self, home: &'a Logistics, side: u8) -> &'a Logistics {
         if side == 0 {
             home
@@ -288,11 +449,33 @@ impl Campaign {
             army: self.settlement(home, side),
             policy,
         };
-        if let Some((column, count)) = front.plan(home.tick / 40 + 1, rng) {
-            let strong = policy.is_none_or(|p| rng.draw() % 101 < u16::from(p.strong_chance));
-            self.dispatch(home, Issuer::Computer(side), column, count, strong)
+        let round = home.tick / 40 + 1;
+        let rotation = self.is_free() && policy.is_some_and(|p| p.mood[6] == 100);
+        let restore = rotation && front.army.management().military(6) == 90;
+        if let Some((column, count, record)) = front.plan(round, rng) {
+            let issuer = if record.follow_up() {
+                Issuer::Reinforcement(side)
+            } else {
+                Issuer::Computer(side)
+            };
+            self.dispatch(home, issuer, column, count, true)
                 .expect("validated offensive column");
+            self.offensives.commit(record, count);
+        } else if rotation && !restore && front.rotate(round) {
+            self.adjust_frontier(home, side, false);
         }
+        if restore {
+            self.adjust_frontier(home, side, true);
+        }
+    }
+
+    fn adjust_frontier(&mut self, home: &mut Logistics, side: u8, up: bool) {
+        let army = if side == 0 {
+            home
+        } else {
+            &mut self.rivals[usize::from(side) - 1].economy
+        };
+        army.manage(side, Manage::Military(6, up));
     }
 }
 

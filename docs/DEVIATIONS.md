@@ -997,3 +997,19 @@ break a fixed team by exploiting slot ownership or a stale selection.
 Bombardment, a kill and a territorial change have no treaty side effect.
 [Tests and measurements](M016_8A_VERIFICATION.md) separate protected
 campaigns from competitive games.
+
+## M016.8b · Computer offensive doctrine
+
+**Intentional engineering deviation.** Computer players use generals
+exclusively for new offensive orders. A strong-rank preference in Gold
+can select another soldier. Here a shortage postpones the order.
+This can materially change the pace of a hostile mission and can
+prevent combat indefinitely in a poor economy. Existing columns,
+human orders, promotions, minimum guards, defense and settlement of
+new territory retain their normal rules. Only competitive Free Play
+adds training priorities and deliberate frontier rotation. No actor
+receives equipment, movement, sight or combat advantages.
+
+The [investigation and comparison](M016_8B_VERIFICATION.md) cover
+the opportunity cost, the public graph, bounded battle memory, support
+and ordinary road repair. Scripted restrictions still take precedence.
