@@ -39,6 +39,9 @@ tests recovery, reinforcement and consolidation. See the [final review](M016_8B_
 Shipping and [integration](#upcoming-vanilla-work) remain separate stages before
 [general extensions](#future-extension-work).
 
+The proposed [M017 launcher and gameplay profiles](#m017--native-launcher-gameplay-profiles--mod-configuration)
+follow M016.9 verification. Current game rules and startup paths stay in effect.
+
 | Priority | What counts as complete |
 |---|---|
 | Presentation | Match Blue Byte graphics, sound and interaction. A player can find and operate each mechanic through its intended original interface without diagnostic commands. |
@@ -406,8 +409,9 @@ Manual camera and motion review remains open.
 
 ## Visual overhaul
 
-M017 is paused. Preserve the original
-presentation by default and test the same saves with optional artwork.
+The M017 visual overhaul remains paused. Its M017.1–M017.7 identifiers
+stay with the visual work. Preserve the original presentation by default
+and test the same saves with optional artwork.
 The [installation inventory](M017_1_ASSET_INDEPENDENCE.md) tracks the
 remaining dependencies. Numbered historical reports keep their original scope.
 
@@ -534,6 +538,205 @@ quarry during the replay. Keep military barriers in force and civilian
 placement legal inside them.
 Any productive site qualifies. The earlier (49, 67) site with 37 stone
 in range is a comparison point, never a scripted choice.
+
+## M017 — Native Launcher, Gameplay Profiles & Mod Configuration
+
+**Planning only.** M017.L1–L7 cover built-in rules and an optional
+launcher. They depend on M016.9 verification and leave M016.8c, the
+[AI review gates](#ai-stages-and-review-gates) and open vanilla checks
+unchanged. The [visual overhaul](#visual-overhaul) stays paused.
+The Academy remains part of normal play under M016.6 until gameplay
+profiles are implemented.
+
+### M017.L1 · Persistent profiles and rule selection
+
+For new games, offer **Classic** by default for original rules wherever
+supported. Recommend **Coloniae II** for players who choose native
+enhancements. Create **Custom** from either preset and let players change
+each setting independently. Review Classic against [documented deviations](DEVIATIONS.md)
+and preserve [continuous production supply](M014_CONTINUOUS_SUPPLY.md).
+Test Classic independently with external packs present and discovery disabled.
+
+| Proposed new-game defaults | Classic | Coloniae II | Custom |
+|---|---|---|---|
+| Forest Wildlife v3 | Off | On, subject to playtest review | On or off |
+| Military Academy | Off | On | On or off |
+| Coin delivery at new or captured garrisons | On | Off | On or off |
+| Advanced AI siege warfare | Off | On in competitive Free Play | On or off where permitted |
+| Granite mines | Finite | Infinite | Finite or infinite |
+| Granite without natural deposits | Off | On | On or off |
+| Coal mines | Finite | Finite | Finite or infinite |
+| Iron mines | Finite | Finite | Finite or infinite |
+| Gold mines | Finite | Finite | Finite or infinite |
+
+Store one versioned TOML file per profile under the platform's
+`coloniae` configuration directory (`profiles/` beside `config.toml` on
+Linux). Give each a stable ID, editable name, schema version and explicit
+values in `[rules]`, `[mines]` and `[ai]`. Keep four independent depletion
+flags and a separate granite placement flag. Copy the chosen defaults so
+later preset edits cannot change a Custom profile. Let players create,
+duplicate, rename, import and export profiles. Give duplicates fresh IDs.
+Validate imports and resolve ID collisions before writing files atomically.
+Keep local paths, campaign progress, saves and assets out of exports.
+
+Use one registry of built-in modules with stable IDs, versions, typed
+settings, dependencies and conflicts. Reject unknown gameplay fields,
+unsupported versions, missing dependencies, cycles and conflicting choices
+before launch. Resolve in stable order. Apply [scenario permissions](ARCHITECTURE.md#campaign-rules-and-computer-strategy)
+to every seat and report incompatible choices before starting. Keep
+scripted unlocks, barriers, alliances and pacing authoritative throughout play.
+
+Freeze the effective rules at session creation. Resolve module choices
+once into policies for building eligibility, extraction, training and AI.
+Previews, commands, planners and replay use the same policies. Keep TOML,
+profile names, file access and module discovery outside the tick loop.
+Move suitable Cargo switches to runtime settings, starting with
+[`forest-wildlife`](FOREST_WILDLIFE.md). Compare both runtime choices
+with their respective builds, including hunting and RNG draws.
+
+### M017.L2 · Saves, replay and compatibility
+
+Establish the [native save](NATIVE_SAVES.md) contract before enabling
+configurable games. Add a bounded, versioned `.s2rs` extension containing
+the resolved simulation settings, rule and module versions, and gameplay
+content fingerprints. Include AI settings and any mutable module state.
+Record the same initial rules in replays. A profile name or hash alone
+cannot restore a game.
+
+- **Continue and Load** rebuild the session from the saved rules even
+  after a profile is edited, renamed or removed. Leave the selected
+  new-game profile alone. Validate map, campaign, rules, orders and
+  checksums in a separate candidate. Report missing or incompatible
+  gameplay content and retain the live session on failure.
+- **Legacy saves.** Retain all existing readers, including v1–v21 and
+  [v18 Academy state](NATIVE_SAVES.md#military-academy-v18). Use a fixed
+  set of pre-profile rules regardless of launcher selection. Preserve
+  finite deposits, Academy availability even without a built Academy,
+  saved coin switches and existing Free Play siege planning.
+  Older files omit the experimental wildlife build choice. Document the
+  standard-build assumption and allow explicit recovery with known matching
+  experimental rules. Exact continuation cannot be inferred from those bytes.
+- **Future multiplayer** compares a canonical digest of the simulation
+  contract, effective rules, ordered gameplay modules, map and scenario
+  before play. Reject mismatches with a field-level explanation. Exclude
+  display, shoreline, audio, language and host paths from saves, replay
+  identity and peer checks. Networking remains future work.
+
+### M017.L3 · Military economy with and without the Academy
+
+Apply the same rules to every nation, human and computer. With the Academy
+off, remove it from construction menus, reject its orders and omit it from
+AI site selection, budgets and production plans. Disable Academy recruitment,
+trainee dispatch, class promotions and all Academy coin requests, reservations
+and [funding priority](M016_8_COINS.md). Verify warehouse recruitment, physical
+mint and store deliveries, and ordinary promotions at all four garrison
+types through to a general without any Academy dependency.
+
+With it on, preserve [M016.6](M016_6_VERIFICATION.md), including fortress
+and mint permissions, non-territorial siting, 0–12 occupancy, six coin
+slots, Gold timing and at most four distinct rank advances per coin.
+The independent [coin default](ARCHAEOLOGY.md#foresters-and-new-garrisons)
+initializes posts on completion or change of owner. Preserve captured
+stock, subsequent player and AI orders, in-flight deliveries and restored
+switches. Verify the Classic capture default against Gold. Test both
+initial settings with each Academy choice.
+
+### M017.L4 · Mine depletion and granite placement
+
+Keep the [Gold mine site and extraction checks](ARCHAEOLOGY.md#m007-food-mines-tools-and-distribution)
+distinct. Mountain terrain, entrance, ownership and scenario permissions
+govern construction. A natural source means a matching deposit within the
+normal two-ring search, with no hidden mineral test in the build menu.
+For each mineral, infinite extraction changes only depletion. Retain
+construction costs, staffing, work cycles, food consumption, transport
+and blocked output. Coal, iron and gold always need their own deposits.
+
+| Granite placement option | Finite extraction | Infinite extraction |
+|---|---|---|
+| Natural deposit required for output | Consume accessible granite until exhausted. | Require accessible granite and leave it intact. |
+| Any otherwise valid mountain mine site | Use natural granite where present. For sites originally without any in reach, draw down a separate finite reserve tied to the site. | Produce on the normal cycle even without granite. Leave the mineral layer intact. |
+
+The finite reserve is a **proposal**. Review its size against finite mine
+yields before choosing a value. Persist depletion by map node across
+demolition, rebuilding, ownership changes and reloads. Exhausting natural
+granite must never create a fresh reserve. Neither mode may consume, replace
+or destroy underlying coal, iron or gold. Surface quarries stay separate.
+
+**Zero-stone recovery.** The Gold construction bill (`game/gametabs.cpp:253–255`)
+and [native cost](../src/logistics/economy.rs) agree on four boards and
+zero stone. Test a settlement with no accessible stone or working quarry.
+Trace boards, road access, builder, miner, tools and meals through the
+first delivered stone. Check whether a prerequisite or AI budget still
+requires stone. Repeat with a missing input to distinguish shortages
+from planning deadlocks. Preserve the construction bill.
+
+### M017.L5 · AI integration
+
+Build on [survey and extraction](M016_5_VERIFICATION.md) and
+[M016.8c](M016_8C_VERIFICATION.md). Use ordinary observations and orders.
+Plan food from observed prey and hunter deliveries under either wildlife
+rule. Fund training at eligible garrisons when the Academy is disabled.
+Replace exhausted finite sources, keep productive infinite mines supplied
+and consider legal granite sites without a survey when deposits are optional.
+Budget actual stone deliveries and competing construction and ammunition
+needs even with renewable granite. Exclude disabled mechanisms throughout
+planning, including fallback orders. Grant no resources or hidden knowledge.
+
+The siege switch controls advanced investment and coordination. Preserve
+unrestricted catapult construction under ordinary site, cost and scenario
+rules, [M015 firing](M015_CATAPULTS.md) and diplomatic protections in both
+modes. Add no artificial catapult cap. Use only difficulty settings verified
+by M016.9. Compare matched seeds, swapped seats and worlds differing only
+in hidden resources or opponents.
+
+### M017.L6 · Optional native launcher
+
+Plan a lightweight, cross-platform Rust launcher inspired by OpenMW's
+tabbed setup. Keep it separate from the Gold and [Cozy](M017_6_COZY_MENU.md)
+game menus. Consider Roman inscription lettering and a legionary standard
+for Coloniae II. Evaluate toolkits for startup time, memory, packaging and
+accessibility. Keep UI dependencies optional and avoid Electron, embedded
+browsers and unnecessary runtimes.
+
+| Tab | Player actions |
+|---|---|
+| Play | Choose the active gameplay profile, launch a new game or continue a validated save. |
+| Game Data | Select a read-only original installation, maps and supported [custom campaigns](PLAYER_GUIDE.md#legacy-fan-campaigns). |
+| Graphics | Set resolution, fullscreen, scaling, visual packs and enhanced shoreline effects independently. |
+| Audio | Configure music, ambient soundscape and sound effects separately. |
+| Gameplay | Edit economic, mining and military choices in a Custom profile. |
+| AI | Select difficulty and optional strategies, including advanced siege warfare. |
+| Mods | Enable and configure available modules, inspect dependencies and resolve conflicts. |
+
+Reuse [session startup](ARCHITECTURE.md#m010-startup-and-session-lifetime),
+data checks and save preflight. Remember the launcher's active profile ID
+in host preferences. Bare `coloniae` still opens the game menu. Direct
+CLI and headless starts can select a profile through the same resolver
+without opening the launcher. Preserve [XDG migration, existing flags and `S2_*`](MIGRATION.md).
+German Gold presentation stays the default. Keep Cozy and
+[enhanced shores](M017_3_SHORELINE.md) opt-in under every gameplay profile.
+
+### M017.L7 · Acceptance and extension boundary
+
+- Exercise profile management, failed imports, all seven tabs, new games
+  and Continue through normal controls. Compare launcher, menu and CLI
+  starts. Verify startup without the launcher or any external packs.
+- Run all 32 mine combinations, including mixed deposits, exhaustion,
+  rebuilding and interrupted deliveries. Repeat military and wildlife
+  controls for human and computer seats. Check campaign restrictions and
+  retain independent Classic, enhanced and pre-profile regression fixtures.
+- At fixed seeds compare uninterrupted and resumed 8 Hz runs across
+  profile changes, legacy loads, headless play, visual choices and audio
+  enabled, muted or absent. Require identical ordered commands, RNG,
+  inventories and checkpoints for the same rules. Test corrupt saves,
+  dependency failures and simulated peer mismatches before session replacement.
+
+Limit M017 to built-in modules and supported local content. M018 can reuse
+the profile model for community mods. TOML for settings leaves the package
+format comparison open. M019 covers custom buildings, production chains,
+alternative economic and military rules, graphics and sound packs.
+Consider declarative TOML scripting for custom campaigns in M020.
+M021 retains its separate decision on executable scripting.
 
 ## Future extension work
 
