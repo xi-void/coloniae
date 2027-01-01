@@ -1,5 +1,11 @@
 # Coloniae II project conventions
 
+## CRITICAL: Testing & Token Discipline
+- **No Full Suites:** NEVER run the full test suite (`npm test`, `pytest`, `cargo test`, etc.) unless explicitly instructed in the prompt.
+- **Surgical Verification Only:** For edits under 20 lines, run ONLY the single test file or specific test case (`-k` / `-t`) directly covering the modified function.
+- **2-Strike Retry Cap:** If a targeted test fails twice after an edit, STOP immediately. Do not run more tests or guess further fixes—report the exact error output and ask for direction.
+- **Quiet Output:** Always pass quiet/minimal flags (e.g., `pytest -q`, `--silent`) so terminal logs do not bloat the context window.
+
 *Vexilla · Viae · Vici*
 
 Coloniae II is an independent native Rust strategy game engine compatible with The Settlers II Gold Edition. Use `coloniae` for the Cargo package, executable and application directories. Preserve the [user data migration](docs/MIGRATION.md), existing `S2_*` environment variables and the native `.s2rs` format.
