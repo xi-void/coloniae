@@ -1,0 +1,16 @@
+Coloniae II — Military Academy artwork
+
+The Coloniae II team generated these three sprites specifically for
+Coloniae II using ChatGPT image generation. On 1 January 2027 the project
+maintainer confirmed their origin and authorized inclusion in Public
+Playtest 1. The HTML supplied during development carried the gateway
+image. None of the three sprites came from the original Gold installation.
+
+The source archive includes the editable PNG inputs under src/assets/
+
+  academy.png        96 × 80     building window and construction icon
+  academy-map.png   120 × 100    completed building on the map
+  academy-frame.png 120 × 100    construction frame on the map
+
+The engine applies the player's installed terrain palette at run time.
+The original game, its art and its palette data remain separate.

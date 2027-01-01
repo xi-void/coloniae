@@ -2,106 +2,96 @@
 
 *Vexilla · Viae · Vici*
 
-Coloniae II is an independent native Rust strategy game engine compatible
-with **The Settlers II Gold Edition**. Play solo on Linux. Build a settlement,
-connect its workshops by road and watch carriers move goods from flag to flag.
+Build roads between flags, supply your mines and watch a settlement grow.
+Coloniae II is an independent, single-player Rust engine for **The Settlers II
+Gold Edition**. It is developed separately from Return to the Roots (RTTR).
 
-**Bring your own game files.** Use German Gold V1.51 or English GOG Gold V1.51.
-The game reads your installation without modifying it and runs on X11 or
-XWayland without DOSBox or Wine.
+**Public Playtest 1 · v0.1.0-playtest.1** is an experimental release candidate.
+Windows still needs native playtesting. Back up your saves before upgrading.
 
-## What you can play
+## Start playing
 
-- <a name="campaign-play"></a>Explore [ten Roman missions and nine World Campaign maps](docs/PLAYER_GUIDE.md#campaign-play).
-  The Roman campaign includes [expeditions and sea trade](docs/PLAYER_GUIDE.md#ships-and-trade-routes).
-  Full playthroughs of both campaigns still need verification.
-- Install [native TOML campaigns](docs/NATIVE_CAMPAIGNS.md) alongside Gold.
-  **Die Schuhe** uses the external Tyrannus manifest and its SWD map.
-- **Revisit a [legacy fan campaign](docs/PLAYER_GUIDE.md#legacy-fan-campaigns).**
-  The engine reads Gold `.WLD` maps and runs `.RTX` scripts natively.
-  A scout exploring a pass can trigger a diary entry. A geologist finding
-  iron can unlock buildings. Each mission must replace one of the ten
-  Roman chapters and use supported script commands.
-- Set up a [Free Play](docs/PLAYER_GUIDE.md#starting-a-game) match against
-  computer opponents. They expand, repair roads, prospect for minerals,
-  recruit and train soldiers, reinforce posts and attack. They can also
-  [build and supply catapults](docs/PLAYER_GUIDE.md#computer-opponents)
-  and hold fire while their generals advance.
-  [Their economies can stall](docs/KNOWN_ISSUES.md#m016--computer-economies-and-combat),
-  and overseas expansion by the AI is still planned.
-- **Train generals behind the lines.** All four nations can build the
-  [Militärakademie (Military Academy)](docs/PLAYER_GUIDE.md#military-academy)
-  once the mint and fortress are unlocked. This addition to Gold holds
-  twelve soldiers and six coins. Each coin promotes up to four soldiers,
-  one per rank. Generals walk back to a warehouse.
-- [Capture enemy posts](docs/PLAYER_GUIDE.md#soldiers-and-combat) and send
-  reinforcements during a battle.
+Bring your own installed **German Gold 1.51** or **English GOG Gold 1.51**.
+Keep `S2.EXE`, `DATA`, `GFX`, `DRIVERS` and `README.TXT` together.
+The engine reads your files in place. No original game data is included.
 
-## Build on Debian Linux
+Once available, choose the matching archive in
+[GitHub Releases](https://github.com/xi-void/coloniae/releases).
 
-Install [stable Rust with Cargo](https://rustup.rs/), then run
+- **Windows 10 or 11, x64** — Download the Windows ZIP. Right-click it,
+  choose **Extract All**, open the extracted folder and double-click
+  **coloniae.exe**. Keep `SDL2.dll` beside it. If prompted, select the
+  folder containing `S2.EXE`. The game checks common GOG locations and
+  remembers your selection. No administrator access or Rust installation is needed.
+- **Linux x86_64** — Extract the Linux tar.gz. In the extracted folder run
+  `./coloniae` on X11 or XWayland. This build needs glibc 2.35 or later.
+  On Debian install `libx11-6 libxcursor1`
+  and optionally `libsdl2-2.0-0` for sound. OpenGL is optional.
+  The game checks `~/Games/siedler2` and `~/Games/settlers2` in order.
+  Keep original filename case.
 
-```sh
-sudo apt update
-sudo apt install git build-essential pkg-config libx11-6 libxcursor1 libsdl2-2.0-0
-```
+Use `--data "path to Gold"` for a different folder. It takes precedence over
+`S2_DATA` and automatic discovery. Try `--silent` for audio problems.
 
-If you already have a checkout, keep it in place and
-[check the remote](docs/MIGRATION.md#repository-rename). For a new checkout, run
+[English quick start](packaging/QUICKSTART-EN.txt) ·
+[Deutscher Schnellstart](packaging/SCHNELLSTART-DE.txt) ·
+[Player guide](docs/PLAYER_GUIDE.md)
 
-```sh
-git clone https://github.com/xi-void/coloniae.git
-cd coloniae
-```
+<a name="starting-a-game"></a>
+## Your first settlement
 
-Build from the repository root.
+Click the title, then choose **Campaigns → Roman campaign** and play chapter I.
+Press **Enter** for the diary, **Space** for building sites and left-click
+to build. Connect the flags to your HQ by road. Right-drag to pan, use the
+wheel to zoom, **P** to pause and **V** to change speed. **Alt+Enter** switches
+fullscreen. Pick a classic resolution in Options or use `--resolution 1280x720`.
 
-```sh
-cargo build --release --locked
-```
+<a name="build-with-the-mouse"></a><a name="statistics-and-mail"></a><a name="display"></a>
+[Construction and roads](docs/PLAYER_GUIDE.md#build-with-the-mouse) ·
+[Statistics and mail](docs/PLAYER_GUIDE.md#statistics-and-mail) ·
+[Display options](docs/PLAYER_GUIDE.md#display)
 
-## Starting a game
-
-Replace the example path with the [installation folder](docs/PLAYER_GUIDE.md#run-with-an-original-installation)
-containing `S2.EXE` and `DATA/`. Keep the original filename case.
-
-```sh
-./target/release/coloniae --data "$HOME/Games/settlers2"
-```
-
-Choose the first Roman chapter in the menu or add `--campaign 1` to the
-launch command. Press **Enter** to close the diary and **Space** to show building sites.
-<a name="build-with-the-mouse"></a>[Connect a woodcutter’s hut, quarry and sawmill](docs/PLAYER_GUIDE.md#build-with-the-mouse)
-to your HQ by road. **P** pauses play and **V** changes speed.
-
-Gold is the default style. Select [Cozy](docs/PLAYER_GUIDE.md#cozy) in
-**Options → Visual style** to try the optional artwork. Both styles use the same saves.
-
-[Player guide](docs/PLAYER_GUIDE.md) ·
-<a name="display"></a>[Display and zoom](docs/PLAYER_GUIDE.md#display) ·
-<a name="statistics-and-mail"></a>[Statistics and mail](docs/PLAYER_GUIDE.md#statistics-and-mail)
+- <a name="campaign-play"></a>Explore [ten Roman chapters and nine World maps](docs/PLAYER_GUIDE.md#campaign-play),
+  including expeditions and maritime trade. Complete playthroughs still need testing.
+- Play [Free Play](docs/PLAYER_GUIDE.md#starting-a-game) against computer opponents.
+  They build roads, run workshops, train soldiers and coordinate sieges.
+  Their economies can stall and overseas expansion remains open.
+- Install [external TOML campaigns](docs/NATIVE_CAMPAIGNS.md) such as **Die Schuhe**
+  with their matching maps. For a fan SWD, put it directly in `WORLDS` in
+  a separate Gold copy and select that copy with `--data`. Choose Free Play,
+  the map name and custom maps. [Legacy WLD/RTX campaigns](docs/PLAYER_GUIDE.md#legacy-fan-campaigns)
+  use Roman chapter slots and supported scripts.
+- [Differences from Gold](docs/DEVIATIONS.md) include continuous workshop
+  supply, a Military Academy for all four nations and new computer strategies.
+  Gold visuals are standard. Cozy artwork is excluded pending review.
 
 ## Save and load
 
-On first launch, Coloniae II [imports existing settings and saves](docs/MIGRATION.md)
-without replacing files or removing the old directories. Your `.s2rs` saves
-work directly. No conversion is needed.
+**Ctrl+S** opens Save. Choose a slot before leaving. **Ctrl+O** opens Load.
+Continue selects the latest compatible save. Autosave starts off and there
+is no save on exit. Keep the same game data and campaign files with your
+`.s2rs` saves. [Save recovery](docs/PLAYER_GUIDE.md#files-and-recovery) ·
+[Linux migration](docs/MIGRATION.md)
 
-**Ctrl+S** opens Save and **Ctrl+O** opens Load, even while paused.
-Choose a slot before quitting. Autosave is off by default and the game
-never saves on exit. See [save slots, backups and recovery](docs/PLAYER_GUIDE.md#save-and-load).
+| Files | Windows under `%LOCALAPPDATA%\coloniae` | Linux defaults |
+| --- | --- | --- |
+| Settings | `config.toml` | `~/.config/coloniae/config.toml` |
+| Saves | `state\saves` | `~/.local/state/coloniae/saves` |
+| Campaign books | `campaigns` | `~/.local/share/coloniae/campaigns` |
 
-## Further reading
+Progress lives beside the saves folder. Linux respects XDG directories.
 
-<a name="try-a-road-on-miss200"></a>[Build a road](docs/EXAMPLES.md#try-a-road-on-miss200),
-<a name="follow-a-board-from-the-hq"></a>[follow a board](docs/EXAMPLES.md#follow-a-board-from-the-hq)
-or <a name="play-the-economy-on-akarte07"></a>[try a working settlement](docs/EXAMPLES.md#play-the-economy-on-akarte07).
+## Help with the playtest
 
-<a name="verify"></a>[Installation checks and benchmarks](docs/TESTING.md#installation-checks) ·
-[Known issues](docs/KNOWN_ISSUES.md) · [Differences from Gold](docs/DEVIATIONS.md) ·
-[Roadmap](docs/MILESTONES.md)
+[Known issues](packaging/KNOWN-ISSUES.txt) · [What to try](packaging/PLAYTEST.txt) ·
+[Report a problem](https://github.com/xi-void/coloniae/issues/new/choose)
 
-## License
+<a name="build-on-debian-linux"></a><a name="verify"></a>
+[Build, package and verify](docs/PLAYTEST_BUILD.md) ·
+[Engineering checks](docs/TESTING.md#installation-checks) · [Roadmap](docs/MILESTONES.md)
 
-The [GPL-3.0-only license](LICENSE) covers the engine. The original game files
-retain their own terms. See [sources, credits and licensing](docs/TESTING.md#references-and-licensing).
+<a name="try-a-road-on-miss200"></a><a name="follow-a-board-from-the-hq"></a><a name="play-the-economy-on-akarte07"></a>
+[Road, delivery and economy examples](docs/EXAMPLES.md)
+
+The engine is licensed under [GPL-3.0-only](LICENSE). Original game files
+retain their own terms. See [credits and licensing](docs/TESTING.md#references-and-licensing).

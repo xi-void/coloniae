@@ -1,0 +1,32 @@
+Coloniae II • Public Playtest 1 • Known issues
+
+Please back up existing saves. There is no save on exit. Keep the same
+engine version, game edition, map and campaign manifest when continuing
+on another computer. Even a small edit to a book can invalidate its saves.
+DOS saves are not interchangeable with .s2rs files.
+
+• Windows 10 and 11 still need real-machine testing. Please report issues
+  with the folder picker, scaling, focus, right drag and sound. Unzip the
+  whole folder. Keep SDL2.dll beside the executable. If sound fails, try
+  --silent. Do not download loose DLLs from third-party sites.
+• On Linux a player once saw a loading picture remain on screen after
+  starting a map at 1920x1080 in a window. Try Alt+Enter once. Tell us
+  whether the settlement appeared, if audio continued, and whether starting
+  with S2_PRESENT=cpu changed the result. Large maps may take time to open.
+• X11 or XWayland is required on Linux. For a missing GL driver the engine
+  can fall back to software. Use glibc 2.35 or newer for this build.
+  If a window fails to open, check DISPLAY and the input method. On an
+  isolated display with no input service try XMODIFIERS=@im=none ./coloniae.
+  Windows uses CPU presentation.
+• Computer economies can stall, suffer repeated combat losses or plan
+  slowly. Do not rely on computer opponents expanding overseas. Campaign
+  difficulty, siege tactics, supply and maritime trade need longer games.
+• Full Roman and World playthroughs remain open. German AKARTE08 has
+  shifted map data and cannot start. Some fan maps fail HQ placement.
+  Some legacy RTX events are unsupported.
+  Only the first Tyrannus chapter is playable with the external files.
+• Intro and credits are unavailable. Gold is the default. The optional
+  Cozy pack is not supplied. Changing visual style needs a separate pack.
+• Interface text may stay in the installed language when resources for the
+  other edition are missing. S2_DATA_DE and S2_DATA_EN can identify a second
+  installation. Settings, save slots and progress belong in your profile.

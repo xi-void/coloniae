@@ -4,9 +4,8 @@ use super::*;
 use crate::logistics::Duty;
 use bincode::Options;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1371,12 +1370,7 @@ fn replace(
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
         ));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-        {
+        match crate::storage::private_file().open(&tmp) {
             Ok(f) => break (tmp, f),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -1389,7 +1383,7 @@ fn replace(
         let _ = fs::remove_file(tmp);
         return Err(e);
     }
-    File::open(dir)?.sync_all()
+    crate::storage::sync_directory(dir)
 }
 
 /// Owning candidate for a host that must keep another, borrowed world live
@@ -1690,7 +1684,9 @@ mod tests {
         fs::copy(&file, &copy).unwrap();
         fs::remove_file(file).unwrap();
         let s = Save::read(&copy).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&root, dir.join("alias")).unwrap();
+        #[cfg(unix)]
         assert!(s.write(&dir.join("alias/sub/slot.s2rs"), &root).is_err());
         assert_eq!(fs::read_dir(root).unwrap().count(), 0);
         let mut loaded = s.resume(&run).unwrap();

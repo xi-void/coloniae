@@ -1,11 +1,9 @@
 //! Input and view state live entirely in the opt-in shell. The host still
 //! owns file validation and launch. The only gameplay output is StartAction.
 use super::*;
+use crate::assets::visual::Directory;
 use library::Library;
-use std::{
-    fs::File,
-    time::{Instant, SystemTime},
-};
+use std::time::{Instant, SystemTime};
 
 pub struct CozySave {
     pub slot: usize,
@@ -141,7 +139,7 @@ pub(super) struct Browser {
     pub hover: Option<Target>,
     pub held: Option<Target>,
     pub hits: Vec<(Rect, Target)>,
-    pub root: File,
+    pub root: Directory,
     pub sheet: Option<visual::Image>,
     pub artwork: Option<((bool, u8), Option<visual::Image>)>,
     last_click: Option<(usize, Instant)>,
@@ -149,7 +147,7 @@ pub(super) struct Browser {
     opened_with_mouse: Option<Instant>,
 }
 impl Browser {
-    pub fn new(root: File) -> Self {
+    pub fn new(root: Directory) -> Self {
         Self {
             view: None,
             dirty: true,

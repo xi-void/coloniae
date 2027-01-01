@@ -1,0 +1,31 @@
+Coloniae II • Public Playtest 1
+
+What happened in your last settlement? A single example of a road,
+battle or decision that surprised you can help us improve the game.
+
+• Try Free Play with computer rivals. When do they expand, stop building,
+  attack or defend? Are generals and catapults effective in a siege?
+• Follow food, tools or coins through the economy. Note shortages, queues
+  and deliveries that never arrive. Try an expedition and a sea trade route.
+• Play a campaign chapter, win if you can and check the next unlock.
+  Tell us which custom books, old scenarios and fan maps work.
+• Try reading the menus and using roads, zoom and right drag. Switch
+  fullscreen, minimize, restore and change focus. On Windows tell us how
+  setup, display scaling and sound worked.
+• Save, reload, restart and continue. Compare your settlement and objectives.
+  Tell us when play slows, the picture freezes or the game closes.
+
+Report bugs and gameplay feedback in English or German at
+https://github.com/xi-void/coloniae/issues/new/choose
+
+Include version 0.1.0-playtest.1, OS, original edition, map or chapter,
+opponents, game time, exact steps and expected and actual results. Include
+resolution, window mode and backend for display problems. On Linux launch
+with S2_TIMING=1 ./coloniae to see the backend in the terminal. Windows
+uses CPU presentation. Look for %LOCALAPPDATA%\coloniae\coloniae.log
+after a desktop launch. Copy it before restarting.
+
+Reports are public. Review every attachment. Crop screenshots and redact
+private paths and account names. If safe, attach a small .s2rs file from
+just before the problem. Never post original game assets, maps, music,
+installers or keys. A written report alone is welcome.

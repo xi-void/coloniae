@@ -1,5 +1,6 @@
 //! Exercise real startup in subprocesses so tests never change the runner's
 //! HOME, XDG variables, game files or desktop. No installation is required.
+#![cfg(target_os = "linux")]
 use std::{
     env, fs,
     os::unix::{fs::symlink, net::UnixListener},

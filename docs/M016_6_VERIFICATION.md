@@ -37,6 +37,13 @@ gateway aligned to the southeast path. The four nations currently share
 one illustration. No installed graphics, original code or private saves
 are included. Keep distribution disabled pending provenance review.
 
+**Provenance follow-up, 1 January 2027.** The project maintainer confirmed
+that the Coloniae II team generated `academy.png`, `academy-map.png` and
+`academy-frame.png` specifically for Coloniae II using ChatGPT image
+generation and authorized their inclusion in Public Playtest 1. The HTML
+above describes how the gateway reached the project. This resolves the
+Academy review for this playtest. See the [artwork notice](../packaging/notices/Academy.txt).
+
 ## Training evidence
 
 [Physical tests](../src/logistics/tests/buildings/academy.rs) follow

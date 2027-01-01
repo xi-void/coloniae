@@ -1,7 +1,6 @@
 //! Pre-game host. Each launch starts a fresh pacer and replay in the same X11 window.
 //! No simulation exists during menu navigation or loading.
 use super::*;
-use minifb::MouseButton;
 
 use coloniae::{
     assets::VisualProfile,
@@ -89,10 +88,7 @@ impl Launcher {
             if !w.is_open() {
                 return Err("menu closed".into());
             }
-            if !w.get_mouse_down(MouseButton::Left)
-                && !w.get_mouse_down(MouseButton::Right)
-                && w.get_keys().is_empty()
-            {
+            if screen.released() {
                 break;
             }
         }
@@ -108,7 +104,7 @@ impl Launcher {
         let mut current = self.menu.resolution();
         let mut screen = self.screen(video)?;
         while screen.begin_frame() {
-            let active = self.cozy.is_none() || screen.window.is_active();
+            let active = (!cfg!(windows) && self.cozy.is_none()) || screen.window.is_active();
             let presses = screen.take_presses();
             let mut used = false;
             for press in presses {
@@ -287,10 +283,16 @@ fn selection(action: StartAction, files: &Files) -> Result<Session> {
             if config.randomized() {
                 // Resolve this single host input once. From here on replay
                 // and restore use only the seed in the selected options.
-                use std::io::Read;
-                let mut seed = [0; 4];
-                std::fs::File::open("/dev/urandom")?.read_exact(&mut seed)?;
-                config = config.with_seed(u32::from_le_bytes(seed));
+                #[cfg(unix)]
+                let seed = {
+                    use std::io::Read;
+                    let mut seed = [0; 4];
+                    std::fs::File::open("/dev/urandom")?.read_exact(&mut seed)?;
+                    u32::from_le_bytes(seed)
+                };
+                #[cfg(windows)]
+                let seed = windows::seed()?;
+                config = config.with_seed(seed);
             }
             launch.hq = true;
             launch.map_file = Some(path);

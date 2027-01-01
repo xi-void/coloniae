@@ -7,7 +7,6 @@ use coloniae::{
 };
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 
 const WIDTH: usize = 640;
 const HEIGHT: usize = 360;
@@ -58,11 +57,7 @@ fn read(slot: &Path, fingerprint: u32) -> Option<Vec<u32>> {
 fn write(slot: &Path, bytes: &[u8]) -> io::Result<()> {
     let target = slot.with_extension("s2rs.preview");
     let tmp = target.with_extension(format!("preview.{}.tmp", std::process::id()));
-    let mut f = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut f = coloniae::storage::private_file().open(&tmp)?;
     let result = f
         .write_all(bytes)
         .and_then(|_| f.sync_all())

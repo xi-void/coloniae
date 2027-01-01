@@ -115,7 +115,11 @@ impl Device {
         // SAFETY: use only the SDL2 audio ABI. Load every symbol before
         // initialization. Mixer lives at a stable address until close.
         unsafe {
-            let lib = Library::new("libSDL2-2.0.so.0").map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            let name = crate::windows::library("SDL2.dll")?;
+            #[cfg(unix)]
+            let name = "libSDL2-2.0.so.0";
+            let lib = Library::new(name).map_err(|e| e.to_string())?;
             macro_rules! sym {
                 ($name:literal,$ty:ty) => {
                     *lib.get::<$ty>($name).map_err(|e| e.to_string())?

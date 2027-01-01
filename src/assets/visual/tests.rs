@@ -306,6 +306,7 @@ fn reject_invalid_and_escaping_packs() {
     fs::write(dir.join("alpha.png"), png).unwrap();
     fs::write(dir.join("broken.png"), b"not a PNG").unwrap();
     fs::write(dir.join("huge.png"), vec![0; MAX_INPUT + 1]).unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&dir, dir.join("outside")).unwrap();
     let header = "schema=1\nid='cozy'\n";
     let load = |s: &str| {
@@ -389,7 +390,7 @@ fn reject_invalid_and_escaping_packs() {
             .unwrap();
         assert!(err.to_string().contains(msg), "{err}");
     }
-    assert!(read(&File::open(&dir).unwrap(), "outside/alpha.png", 1024).is_err());
+    assert!(read(&directory(&dir).unwrap(), "outside/alpha.png", 1024).is_err());
     for (id, extra, msg) in [
         ("greenland.stone.chips", "variants=2", "one fixed variant"),
         ("greenland.skeleton.small", "frames=2", "frames"),
@@ -494,7 +495,7 @@ fn visual_master_roundtrip() {
     let Some(dir) = std::env::var_os("S2_VISUAL_MASTER_DIR") else {
         return;
     };
-    let root = File::open(&dir).unwrap();
+    let root = directory(Path::new(&dir)).unwrap();
     let mut budget = MAX_PIXELS;
     let master = Image::open(&root, "master.png", &mut budget).unwrap();
     assert_eq!((master.w, master.h), (1254, 1254));

@@ -962,6 +962,7 @@ mod scale;
 mod buildings;
 mod dispatch;
 mod opening;
+#[cfg(target_os = "linux")]
 mod replenishment;
 
 fn resume_copy<'a>(run: &Replay<'a>) -> Replay<'a> {

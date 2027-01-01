@@ -8,7 +8,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs, io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -49,14 +49,20 @@ impl Key {
 }
 
 fn directory() -> Result<PathBuf> {
-    let absolute = |k| {
-        env::var_os(k)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
+    #[cfg(windows)]
+    let base = crate::storage::local_data();
+    #[cfg(unix)]
+    let base = {
+        let absolute = |k| {
+            std::env::var_os(k)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+        };
+        absolute("XDG_DATA_HOME")
+            .or_else(|| absolute("HOME").map(|p| p.join(".local/share")))
+            .map(|p| p.join(env!("CARGO_PKG_NAME")))
     };
-    absolute("XDG_DATA_HOME")
-        .or_else(|| absolute("HOME").map(|p| p.join(".local/share")))
-        .map(|p| p.join(env!("CARGO_PKG_NAME")).join("campaigns"))
+    base.map(|p| p.join("campaigns"))
         .ok_or_else(|| invalid("missing campaign data directory"))
 }
 
@@ -86,7 +92,7 @@ fn map_file(dir: &Path, name: &str) -> Result<PathBuf> {
     if name.len() > 255
         || name
             .chars()
-            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+            .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
         || !file
             .extension()
             .is_some_and(|s| s.eq_ignore_ascii_case("wld") || s.eq_ignore_ascii_case("swd"))
@@ -847,7 +853,7 @@ victory = true
 
     #[test]
     fn native_campaign_directory_order_and_version() {
-        let dir = env::temp_dir().join(format!("coloniae-native-book-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("coloniae-native-book-{}", std::process::id()));
         let folder = dir.join("north");
         fs::create_dir_all(&folder).unwrap();
         let file = folder.join("north.toml");

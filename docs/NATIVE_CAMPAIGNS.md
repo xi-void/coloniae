@@ -15,11 +15,13 @@ counts. Short side stories can appear while a numbered entry waits.
 
 ### Install a book
 
-Each immediate subdirectory of
+On Windows put books under `%LOCALAPPDATA%\coloniae\campaigns\`.
+Windows stores completion and unlock records separately under
+`%LOCALAPPDATA%\coloniae\state\campaigns\`. On Linux each immediate subdirectory of
 `${XDG_DATA_HOME:-$HOME/.local/share}/coloniae/campaigns/` is a separate
 campaign. Use the exact campaign ID for its name. Place **one** manifest
 named `campaign.toml` or `<id>.toml` beside its maps. For example, with
-the supplied TOML and a local checkout of
+a separately obtained TOML and a local checkout of
 [xi-void/rttr-tyrannus at 3488bde](https://github.com/xi-void/rttr-tyrannus/tree/3488bde5412c3760be784db661ba869b3ba0e2ab)
 in the parent of this repository, run the following from the project root.
 
@@ -134,7 +136,8 @@ fields are errors. `author`, `language` and player names are optional metadata.
 Narrative stays in the author's language when the player switches UI language.
 
 The manifest and maps must be regular files, each at most 4 MiB. Map
-names are single filenames with a WLD or SWD extension. Use exact
+names are single filenames with a WLD or SWD extension. Avoid colons,
+which the cross-platform reader rejects. Use exact
 capitalization. Paths, symlinked books, linked manifests and linked maps
 are rejected. The Gold reader checks the actual world dimensions.
 The validator lists placeholders and tries the real HQ placements of

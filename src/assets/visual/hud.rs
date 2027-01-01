@@ -2,9 +2,10 @@
 //! source canvases, including the transparent margins in the separated art.
 use super::construction::{Construction, Control};
 use super::{invalid, read, Image, Origin, Result};
+use crate::assets::visual::Directory;
 use fontdue::Font;
 use serde::Deserialize;
-use std::{collections::BTreeMap, fs::File};
+use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -160,7 +161,7 @@ pub(crate) struct Art {
 }
 
 impl Art {
-    pub(super) fn load(root: &File, spec: Spec) -> Result<Self> {
+    pub(super) fn load(root: &Directory, spec: Spec) -> Result<Self> {
         // Fixed canvases get a separate, exact allowance. Reject oversized
         // headers before allocating their pixel buffer.
         if spec.inventory.is_some() && spec.windows.is_none() {

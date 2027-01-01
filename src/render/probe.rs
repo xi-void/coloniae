@@ -27,6 +27,7 @@ pub(super) fn site(id: FlagId) {
     count("site_copies");
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn begin(identities: bool) {
     IDENTITIES.set(identities);
     WORKERS.with_borrow_mut(|ids| ids.clear());
@@ -35,6 +36,7 @@ pub(crate) fn begin(identities: bool) {
     ACTIVE.set(true);
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn finish() -> String {
     ACTIVE.set(false);
     IDENTITIES.set(false);

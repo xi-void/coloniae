@@ -161,7 +161,13 @@ impl Files {
             .unwrap_or_else(|| Path::new(map.file_name().unwrap_or_default()));
         let mut files = Self {
             root: root.into(),
-            map: name.to_string_lossy().into(),
+            // Gold map IDs always use slashes, including after a Windows
+            // directory listing or a canonicalized reload.
+            map: name
+                .iter()
+                .map(|p| p.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/"),
             current_map: map.into(),
             dir,
             clock: AutoClock::default(),
@@ -425,6 +431,15 @@ mod tests {
         let files = Files::in_dir(root, &map, None);
         assert_eq!(files.map, "DATA/MAPS/MISS203.WLD");
         assert!(files.current_map.starts_with(files.root));
+    }
+
+    #[test]
+    fn playtest_map_names_are_portable_across_native_separators() {
+        let root = Path::new("Über die Hügel");
+        let map = root.join("WORLDS").join("König und Königin.SWD");
+        let files = Files::in_dir(root, &map, None);
+        assert_eq!(files.map, "WORLDS/König und Königin.SWD");
+        assert_eq!(root.join(files.map), map);
     }
 
     #[test]

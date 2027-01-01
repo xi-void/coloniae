@@ -1,7 +1,14 @@
-//! X11 presentation. Keep one resizable client across the launcher and
+//! Host presentation. Keep one resizable client across the launcher and
 //! gameplay so that the WM retains placement and maximization on Alt+Enter.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows;
+#[cfg(windows)]
+use windows::{self as wm, self as output};
+#[cfg(target_os = "linux")]
 mod output;
 mod viewport;
+#[cfg(target_os = "linux")]
 mod wm;
 use super::{KeyEvents, Press};
 use coloniae::render::Resolution;
@@ -103,12 +110,19 @@ impl Options {
         Ok(if let Some(dir) = &self.pack {
             dir.clone()
         } else {
-            // Cargo development layout, independent of the working directory.
             let exe = std::env::current_exe()?;
-            exe.ancestors()
-                .nth(3)
-                .ok_or("supply --visual-pack DIR")?
-                .join("visuals/cozy")
+            let dir = exe.parent().ok_or("supply --visual-pack DIR")?;
+            let beside = dir.join("visuals/cozy");
+            if beside.is_dir() {
+                return Ok(beside);
+            }
+            // Only search a Cargo checkout when running from its target tree.
+            dir.ancestors()
+                .take(3)
+                .find(|p| p.file_name().is_some_and(|n| n == "target"))
+                .and_then(|p| p.parent())
+                .map(|p| p.join("visuals/cozy"))
+                .unwrap_or(beside)
         })
     }
 }
@@ -131,7 +145,7 @@ impl Video {
     pub fn open(&mut self, title: &str, logical: Resolution, cursor: bool) -> Result<&mut Screen> {
         if self.screen.is_none() {
             let (w, h) = logical.size();
-            let mut window = Window::new(
+            let window = Window::new(
                 title,
                 w,
                 h,
@@ -141,11 +155,19 @@ impl Video {
                     ..Default::default()
                 },
             )?;
+            #[cfg(unix)]
+            let mut window = window;
+            // Win32 keeps a pointer to the window between message pumps.
+            #[cfg(windows)]
+            let mut window = Box::new(window);
             let events = KeyEvents::default();
+            let held = Rc::clone(&events.held);
             let presses = Rc::clone(&events.presses);
             window.set_input_callback(Box::new(events));
             let mut output = output::Output::new(&mut window);
             let mut wm = wm::Manager::new(&window)?;
+            #[cfg(windows)]
+            wm.resize((w, h))?;
             if self
                 .overrides
                 .fullscreen
@@ -158,6 +180,7 @@ impl Video {
                 window,
                 output,
                 presses,
+                held,
                 logical,
                 wm,
                 presenter: Default::default(),
@@ -200,7 +223,11 @@ impl Button {
 pub struct Screen {
     // Release the GL surface while its X11 window still exists.
     output: output::Output,
+    #[cfg(unix)]
     pub window: Window,
+    #[cfg(windows)]
+    pub window: Box<Window>,
+    held: Rc<RefCell<std::collections::BTreeSet<minifb::Key>>>,
     presses: Rc<RefCell<Vec<Press>>>,
     logical: Resolution,
     scaling: Scaling,
@@ -230,27 +257,63 @@ impl Screen {
         }
         Ok(())
     }
+    fn client_size(&self) -> (usize, usize) {
+        #[cfg(windows)]
+        return self.wm.size(&self.window);
+        #[cfg(unix)]
+        self.window.get_size()
+    }
     pub fn viewport(&self) -> Viewport {
-        Viewport::new(self.logical, self.window.get_size(), self.scaling)
+        Viewport::new(self.logical, self.client_size(), self.scaling)
     }
     pub fn mouse(&self) -> Option<(i32, i32)> {
         let (x, y) = self.window.get_mouse_pos(MouseMode::Discard)?;
         self.viewport().logical((x as i32, y as i32))
     }
+    pub fn key_down(&self, key: minifb::Key) -> bool {
+        self.held.borrow().contains(&key)
+    }
+    fn button(&self, button: MouseButton) -> bool {
+        #[cfg(windows)]
+        return windows::button(&self.window, button);
+        #[cfg(unix)]
+        self.window.get_mouse_down(button)
+    }
+    pub fn released(&self) -> bool {
+        !self.button(MouseButton::Left)
+            && !self.button(MouseButton::Right)
+            && self.held.borrow().is_empty()
+    }
     pub fn buttons(&mut self, inside: bool) -> (bool, bool) {
+        let left = self.button(MouseButton::Left);
+        let right = self.button(MouseButton::Right);
         (
-            self.buttons[0].sample(self.window.get_mouse_down(MouseButton::Left), inside),
-            self.buttons[1].sample(self.window.get_mouse_down(MouseButton::Right), inside),
+            self.buttons[0].sample(left, inside),
+            self.buttons[1].sample(right, inside),
         )
     }
     pub fn drain_input(&mut self) {
         self.output.drain(&mut self.window);
+        #[cfg(windows)]
+        self.clear_inactive();
+    }
+    #[cfg(windows)]
+    fn clear_inactive(&mut self) {
+        if !self.window.is_active() {
+            self.presses.borrow_mut().clear();
+            self.held.borrow_mut().clear();
+        }
     }
     pub fn begin_frame(&mut self) -> bool {
         self.output.begin(&mut self.window);
+        #[cfg(windows)]
+        self.clear_inactive();
         self.window.is_open()
     }
     pub fn has_gpu(&self) -> bool {
+        #[cfg(windows)]
+        return false;
+        #[cfg(unix)]
         self.output.gpu.is_some()
     }
     pub fn present_layers(&mut self, frame: coloniae_gl_present::Pixels<'_>) -> bool {
@@ -277,7 +340,7 @@ impl Screen {
     // A temporary loading picture can have a different source size. Changing
     // its viewport must not resize the window or change input coordinates.
     pub fn present_at(&mut self, size: Resolution, frame: &[u32]) -> minifb::Result<()> {
-        let view = Viewport::new(size, self.window.get_size(), self.scaling);
+        let view = Viewport::new(size, self.client_size(), self.scaling);
         if self.output.present_gl(
             &mut self.window,
             view,
@@ -398,7 +461,8 @@ impl Wheel {
         if self.0 * delta < 0. {
             self.0 = 0.;
         }
-        self.0 += delta / 2.;
+        // minifb Win32 reports 0.1 times WHEEL_DELTA per detent.
+        self.0 += delta / if cfg!(windows) { 12. } else { 2. };
         if self.0.abs() < 1. {
             return None;
         }
@@ -408,6 +472,7 @@ impl Wheel {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn wheel_pairs_edges_accumulates_fractions_and_does_not_leak_window_scroll() {
     let mut wheel = Wheel::default();
@@ -421,4 +486,13 @@ fn wheel_pairs_edges_accumulates_fractions_and_does_not_leak_window_scroll() {
     assert_eq!(wheel.sample(1., false), None);
     assert_eq!(wheel.sample(1., true), None);
     assert_eq!(wheel.sample(1., true), Some(true));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_wheel_detent_uses_minifb_units() {
+    let mut wheel = Wheel::default();
+    assert_eq!(wheel.sample(6., true), None);
+    assert_eq!(wheel.sample(6., true), Some(true));
+    assert_eq!(wheel.sample(-12., true), Some(false));
 }

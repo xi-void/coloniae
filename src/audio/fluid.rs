@@ -30,9 +30,16 @@ pub(super) struct Synth {
 
 fn bank(p: &Preferences) -> Result<CString, String> {
     let path = if p.soundfont.as_os_str().is_empty() {
+        #[cfg(windows)]
+        return Err("select a SoundFont in config.toml".into());
+        #[cfg(unix)]
         PathBuf::from("/usr/share/sounds/sf2/default-GM.sf2")
     } else if let Ok(tail) = p.soundfont.strip_prefix("~") {
-        PathBuf::from(std::env::var_os("HOME").ok_or("no HOME for SoundFont path")?).join(tail)
+        PathBuf::from(
+            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                .ok_or("no HOME for SoundFont path")?,
+        )
+        .join(tail)
     } else {
         p.soundfont.clone()
     };
@@ -63,7 +70,13 @@ impl Synth {
             // second load. Keep the module resident, never the synth or bank.
             static LIB: std::sync::OnceLock<Result<Library, String>> = std::sync::OnceLock::new();
             let lib = LIB
-                .get_or_init(|| Library::new("libfluidsynth.so.3").map_err(|e| e.to_string()))
+                .get_or_init(|| {
+                    #[cfg(windows)]
+                    let name = crate::windows::library("libfluidsynth-3.dll")?;
+                    #[cfg(unix)]
+                    let name = "libfluidsynth.so.3";
+                    Library::new(name).map_err(|e| e.to_string())
+                })
                 .as_ref()
                 .map_err(Clone::clone)?;
             macro_rules! sym {

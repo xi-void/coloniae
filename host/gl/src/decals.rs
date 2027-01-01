@@ -3,31 +3,6 @@
 use super::*;
 use std::sync::{Arc, Weak};
 
-pub struct Decal {
-    pub pixels: Arc<Vec<u32>>,
-    pub width: usize,
-    pub at: [f32; 2],
-    pub zoom: f32,
-    pub transform: Transform,
-}
-
-pub enum Transform {
-    Flat,
-    Bend {
-        root: [f32; 2],
-        amplitude: [f32; 2],
-        sway: f32,
-        tip: f32,
-    },
-    Rotate {
-        pivot: [f32; 2],
-        angle: f32,
-        projection: f32,
-        // A displacement and receiver for the shadow pass.
-        shadow: Option<(Arc<Vec<u32>>, usize, [f32; 2])>,
-    },
-}
-
 const QUAD: &CStr = c"#version 330 core
 uniform vec4 data[6];
 out vec2 logical;

@@ -11,7 +11,9 @@ cargo build --release --locked
 ./target/release/coloniae
 ```
 
-## Player files
+## Linux player files
+
+Windows uses a fresh [local profile](PLAYER_GUIDE.md#files-and-recovery). Copy native saves and the matching external books manually when switching systems.
 
 The first launch copies files from each old directory into its new sibling.
 An absolute XDG variable selects the parent of **both** directories. An

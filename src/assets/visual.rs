@@ -8,6 +8,7 @@ mod pixels;
 pub(crate) mod vegetation;
 pub(crate) use pixels::Image;
 pub(crate) use pixels::{over, scale, shade, Level, Texture};
+#[cfg(target_os = "linux")]
 use rustix::fs::{openat2, Mode, OFlags, ResolveFlags};
 use serde::Deserialize;
 use std::{
@@ -424,7 +425,7 @@ impl Pack {
     }
     fn install<'a>(
         &mut self,
-        root: &File,
+        root: &Directory,
         r: &'a Resource,
         budget: &mut usize,
         sprite_budget: &mut usize,
@@ -516,7 +517,18 @@ impl Pack {
     }
 }
 
-pub(crate) fn directory(dir: &Path) -> Result<File> {
+#[cfg(target_os = "linux")]
+pub(crate) type Directory = File;
+#[cfg(windows)]
+pub(crate) type Directory = std::path::PathBuf;
+
+#[cfg(windows)]
+pub(crate) fn directory(dir: &Path) -> Result<Directory> {
+    dir.canonicalize()
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn directory(dir: &Path) -> Result<Directory> {
     Ok(File::from(rustix::fs::open(
         dir,
         OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY,
@@ -524,7 +536,7 @@ pub(crate) fn directory(dir: &Path) -> Result<File> {
     )?))
 }
 
-pub(crate) fn read(root: &File, name: &str, limit: usize) -> Result<Vec<u8>> {
+pub(crate) fn read(root: &Directory, name: &str, limit: usize) -> Result<Vec<u8>> {
     if name.len() > 180
         || name.split('/').any(|p| {
             p.is_empty()
@@ -538,15 +550,42 @@ pub(crate) fn read(root: &File, name: &str, limit: usize) -> Result<Vec<u8>> {
     }
     // Resolve atomically beneath the opened directory, even if a component
     // is exchanged during loading. Never block waiting for a FIFO writer.
-    let fd = openat2(
-        root,
-        name,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
-        Mode::empty(),
-        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
-    )
-    .map_err(|e| invalid(format!("{name}: {e}")))?;
-    let file = File::from(fd);
+    #[cfg(target_os = "linux")]
+    let file = {
+        let fd = openat2(
+            root,
+            name,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            Mode::empty(),
+            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+        )
+        .map_err(|e| invalid(format!("{name}: {e}")))?;
+        File::from(fd)
+    };
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        // Check every component, including junctions. Open the final entry
+        // itself so a substituted link cannot redirect the file read.
+        let mut path = root.clone();
+        for part in name.split('/') {
+            path.push(part);
+            let meta = path
+                .symlink_metadata()
+                .map_err(|e| invalid(format!("{name}: {e}")))?;
+            if meta.file_attributes() & 0x400 != 0 {
+                return Err(invalid(format!("{name}: reparse point in pack")));
+            }
+        }
+        let file = File::options()
+            .read(true)
+            .custom_flags(0x0020_0000)
+            .open(&path)?;
+        if !path.canonicalize()?.starts_with(root) {
+            return Err(invalid("pack file outside directory"));
+        }
+        file
+    };
     if !file.metadata()?.is_file() {
         return Err(invalid("expected a regular file"));
     }

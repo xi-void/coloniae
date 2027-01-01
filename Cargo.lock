@@ -59,7 +59,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "coloniae"
-version = "0.1.0"
+version = "0.1.0-playtest.1"
 dependencies = [
  "bincode",
  "bytemuck",
@@ -74,12 +74,13 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "windows-sys 0.61.2",
  "x11rb",
 ]
 
 [[package]]
 name = "coloniae-gl-present"
-version = "0.1.0"
+version = "0.1.0-playtest.1"
 dependencies = [
  "libloading",
 ]

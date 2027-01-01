@@ -9,7 +9,6 @@ use std::{
     collections::{BTreeSet, VecDeque},
     fs,
     io::{Read, Write},
-    os::unix::fs::OpenOptionsExt,
 };
 
 pub(super) use crate::assets::locale::decode;
@@ -392,11 +391,7 @@ impl Library {
             return Err(io::Error::other("favourites too large"));
         }
         let tmp = dir.join(format!(".favourites-{}.tmp", std::process::id()));
-        let mut f = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut f = crate::storage::private_file().open(&tmp)?;
         let result = f
             .write_all(data.as_bytes())
             .and_then(|_| f.sync_all())
@@ -433,6 +428,7 @@ mod tests {
         bytes[2348] = 128;
         fs::write(maps.join("east.WLD"), bytes).unwrap();
         fs::write(maps.join("broken.wld"), b"bad").unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(maps.join("west.SwD"), maps.join("link.swd")).unwrap();
         let mut l = Library {
             entries: discover(&root, &[]),

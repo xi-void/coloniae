@@ -1,8 +1,9 @@
 //! CPU and GL share premultiplied AARRGGBB. Keep straight samples through
 //! the filter, weighting RGB by coverage before rounding to eight bits.
 use super::{invalid, read, Resource, Result, Strip, HEIGHT, MAX_INPUT, WIDTH};
+use crate::assets::visual::Directory;
 use crate::render::Zoom;
-use std::{fs::File, io::Cursor};
+use std::io::Cursor;
 
 pub(crate) struct Level {
     pub pixels: Vec<u32>,
@@ -61,17 +62,17 @@ pub(crate) struct Image {
 }
 
 impl Image {
-    pub fn open(root: &File, name: &str, budget: &mut usize) -> Result<Self> {
+    pub fn open(root: &Directory, name: &str, budget: &mut usize) -> Result<Self> {
         Self::decode(root, name, budget, None)
     }
 
-    pub(super) fn atlas(root: &File, name: &str, w: usize, h: usize) -> Result<Self> {
+    pub(super) fn atlas(root: &Directory, name: &str, w: usize, h: usize) -> Result<Self> {
         Self::decode(root, name, &mut (w * h), Some((w, h)))
             .map_err(|e| invalid(format!("{name}: {e}")))
     }
 
     fn decode(
-        root: &File,
+        root: &Directory,
         name: &str,
         budget: &mut usize,
         atlas: Option<(usize, usize)>,

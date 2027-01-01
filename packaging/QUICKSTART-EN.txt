@@ -1,0 +1,65 @@
+Coloniae II • Public Playtest 1 • 0.1.0-playtest.1
+Vexilla · Viae · Vici
+
+Welcome back! You need your own installed German Gold 1.51 or English GOG
+Gold 1.51. Keep S2.EXE, DATA, GFX, DRIVERS and README.TXT together. The
+engine reads these files in place. Keep your original installation intact.
+
+Windows 10 or 11, 64-bit
+1. Right-click the ZIP and choose Extract All. Open the extracted folder.
+2. Double-click coloniae.exe. Leave SDL2.dll next to it for sound.
+3. If asked, select the folder that contains S2.EXE. If you see the
+   contents of DATA, go up one level. Confirm with OK.
+4. The game remembers your choice. To choose again, close the game,
+   press Windows+R, enter %LOCALAPPDATA%\coloniae and remove only
+   installation.txt. An automatically detected GOG copy can still open.
+   Windows support is experimental. No administrator access is needed.
+
+Linux x86_64
+Extract the tar.gz with your archive manager. Open a terminal in the folder
+containing coloniae. Use X11 or XWayland and glibc 2.35 or newer.
+On Debian install libx11-6 and libxcursor1, plus libsdl2-2.0-0 for sound.
+Start with
+
+  ./coloniae
+
+The game checks ~/Games/siedler2 then ~/Games/settlers2. Preserve filename
+case. For another location use, for example,
+
+  ./coloniae --data "$HOME/Games/Settlers II Gold"
+
+On either system --data takes priority over S2_DATA and automatic detection.
+PowerShell example in the extracted folder
+
+  .\coloniae.exe --data "D:\GOG Games\The Settlers 2 GOLD"
+
+First settlement
+Click the title. Choose Campaigns, Roman campaign, then play chapter I.
+The World campaign starts on the atlas. For Free Play choose a map and
+start with one human. Other active players are computer opponents.
+Press Enter to turn diary pages. Space shows building sites. Left-click
+a site to build. Connect the flags to your HQ by road. Right-click closes
+a window. Hold the right button and move to scroll. The wheel zooms.
+P pauses, V changes speed, Alt+Enter switches fullscreen. Choose a classic
+resolution under Options or use --resolution 1280x720. Alt+Q returns
+to the menu after confirmation.
+
+Save before leaving. Ctrl+S opens Save. Choose 1 and press Enter. Ctrl+O
+loads a slot. Continue resumes the newest compatible save. Autosave starts
+off. Back up your .s2rs files before upgrading.
+
+Windows  %LOCALAPPDATA%\coloniae contains config.toml and state\saves.
+Linux    ~/.config/coloniae/config.toml and ~/.local/state/coloniae/saves
+Campaign progress lives beside the saves folder. Linux respects XDG paths.
+
+Add a campaign under %LOCALAPPDATA%\coloniae\campaigns on Windows or
+~/.local/share/coloniae/campaigns on Linux. Use one folder per campaign
+ID with campaign.toml or ID.toml beside its exact maps. Restart and open
+Campaigns. For Die Schuhe you need the separate tyrannus folder with
+tyrannus.toml and the named SWD. Keep these files unchanged for saves.
+For a fan map, use a separate copy of Gold. Put the .SWD directly into
+WORLDS there, start with --data pointing to the copy and open Free Play,
+map selection, custom maps. Some maps cannot start.
+
+If startup fails, check the edition and folder, then try --silent.
+Read KNOWN-ISSUES.txt and PLAYTEST.txt. Thank you for trying the game!

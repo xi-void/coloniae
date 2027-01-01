@@ -1,9 +1,10 @@
 use super::*;
+use crate::assets::visual::Directory;
 mod panels;
 use crate::assets::visual::{over, scale};
 use fontdue::Font;
 pub(super) use panels::Grid;
-use std::{fs::File, sync::Arc};
+use std::sync::Arc;
 
 // All anchors are measured in the prototype's 480-line design space.
 pub(super) struct Layout {
@@ -50,7 +51,7 @@ pub(super) struct Painter {
 }
 
 impl Painter {
-    pub fn load(root: &File) -> io::Result<Self> {
+    pub fn load(root: &Directory) -> io::Result<Self> {
         let font = |name| {
             let bytes = visual::read(root, name, 512 * 1024)?;
             Font::from_bytes(bytes, fontdue::FontSettings::default()).map_err(io::Error::other)

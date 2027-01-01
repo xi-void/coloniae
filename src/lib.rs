@@ -11,6 +11,7 @@ pub mod logistics;
 pub mod render;
 pub mod roads;
 pub mod sim;
+pub mod storage;
 pub mod world;
 
 #[cfg(test)]

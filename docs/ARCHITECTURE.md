@@ -2,14 +2,26 @@
 
 Coloniae II is an independent native Rust strategy game engine compatible
 with The Settlers II Gold Edition. The `coloniae` package builds the engine
-library and Linux executable. The `coloniae-gl-present` workspace member
-handles OpenGL presentation.
+library and Linux or Windows executable. The `coloniae-gl-present` workspace member
+exposes frame types everywhere and builds its EGL implementation only on Linux.
 
 The goal is the Settlers II experience without its engine limitations. The German Gold reconstruction describes the interactions players should recognize. A rule such as a flag's ware capacity changes logistics. An exhausted DOS allocation pool does not establish a gameplay rule. Use [source evidence](ARCHAEOLOGY.md), controlled observations and behavior tests to tell them apart. Record engineering decisions and unresolved differences in [DEVIATIONS.md](DEVIATIONS.md).
 
 ## Interface boundary
 
-The host resolves XDG paths and [imports legacy data](MIGRATION.md) in
+[Public Playtest 1](PLAYTEST_BUILD.md) adds a Windows host. Win32 handles,
+monitor placement, capture and DPI awareness stay in the executable. The
+existing viewport and CPU scaler drive minifb. The Windows host retains
+the last buffer for repaint. It resolves the one host-selected random
+Free Play seed via the OS before constructing the same replay.
+
+Windows stores config and campaign books under the local app directory,
+with progress and slots in its state subdirectory. Save map components
+are joined with forward slashes. Files are flushed before replacement on
+both systems. Unix additionally syncs the containing directory. See
+[limitations](DEVIATIONS.md#playtest-1-host-support).
+
+The Linux host resolves XDG paths and [imports legacy data](MIGRATION.md) in
 `src/user_data.rs` before reading preferences, campaign progress or slots.
 The host copies files without decoding them. Storage paths, window identity
 and menu branding stay outside the replay, RNG and save format.

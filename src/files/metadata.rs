@@ -1,9 +1,8 @@
 //! Presentation-only adjunct to a v1 slot. Losing this file must never
 //! prevent loading the snapshot or enable an unexpected autosave.
 use super::{Interval, Save};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,11 +50,7 @@ impl Info {
         bytes.extend(crc32fast::hash(&bytes).to_le_bytes());
         let target = snapshot_path.with_extension("s2rs.info");
         let tmp = target.with_extension(format!("{}.tmp", std::process::id()));
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut file = coloniae::storage::private_file().open(&tmp)?;
         let result = file
             .write_all(&bytes)
             .and_then(|_| file.sync_all())
@@ -64,6 +59,6 @@ impl Info {
             let _ = fs::remove_file(tmp);
         }
         result?;
-        File::open(target.parent().unwrap())?.sync_all()
+        coloniae::storage::sync_directory(target.parent().unwrap())
     }
 }

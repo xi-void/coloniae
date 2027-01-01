@@ -1,5 +1,17 @@
 # Deliberate departures from Gold
 
+## Playtest 1 host support
+
+**Intentional engineering deviation.** On Windows, minifb presents CPU
+pixels and the host switches to a borderless monitor-sized window.
+The folder dialog precedes Gold startup. Linux keeps X11, EGL and shared
+memory. No new Gold controls or gameplay rules were added. Windows uses
+inherited user-directory permissions and lacks the Unix directory flush
+after rename. Crash durability during power loss remains unverified.
+The Windows pack reader checks components for reparse points, then checks
+containment. It lacks Linux openat2's atomic resolution against concurrent
+directory swaps. Use trusted local packs. See [release checks](PLAYTEST_BUILD.md).
+
 The preservation target is recognizable gameplay, including economic constraints. This log separates intentional decisions from incomplete coverage. Historical observations are in [ARCHAEOLOGY.md](ARCHAEOLOGY.md).
 
 For the effects in play, see [continuous workshop supply](PLAYER_GUIDE.md#keeping-workshops-supplied),

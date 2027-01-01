@@ -1,7 +1,10 @@
 # Coloniae II player guide
 
-Start with the [Debian build instructions](../README.md#build-on-debian-linux).
-Run the commands below from the repository root. Menu names in German
+Start with the [English](../packaging/QUICKSTART-EN.txt) or
+[German](../packaging/SCHNELLSTART-DE.txt) quick start.
+The shell examples use the [Linux source build](PLAYTEST_BUILD.md).
+In an extracted release, replace `./target/release/coloniae` with
+`./coloniae` on Linux or `.\coloniae.exe` in Windows PowerShell. Menu names in German
 follow the German Gold installation.
 
 | I want to… | Go to |
@@ -16,7 +19,7 @@ follow the German Gold installation.
 
 ## Run with an original installation
 
-Upgrading an existing installation automatically [imports player data](MIGRATION.md).
+On Linux, upgrading an existing installation automatically [imports player data](MIGRATION.md).
 Keep the original game folder and any custom pack paths in place.
 
 Supply your own **German Gold Edition V1.51** or **English GOG Gold V1.51**
@@ -35,11 +38,16 @@ The engine opens these files read-only. No original files are included here.
 ./target/release/coloniae --data "$HOME/Games/siedler2"
 
 # Without --data, the game checks S2_DATA, then the default folders.
-./target/release/settlers2-rs
+./target/release/coloniae
 ```
 
-With neither setting, the game looks for `S2.EXE` in `~/Games/siedler2`
+On Linux with neither setting, the game looks for `S2.EXE` in `~/Games/siedler2`
 and falls back to `~/Games/settlers2`. An explicit `--data` overrides `S2_DATA`.
+
+Windows checks `%LOCALAPPDATA%\coloniae\installation.txt`, the GOG registry
+and common Games and GOG directories. If needed, use the folder chooser.
+To reset a selection, remove only that text file. `--data` and `S2_DATA`
+override discovery for the current launch.
 
 For the rest of this guide, either add `--data DIR` to each command or set
 `S2_DATA` once in your shell. For example, for the English installation use
@@ -82,6 +90,12 @@ are computer opponents. Choose **Spielziel**, **Aufklärung**,
 For a first match on *Der Ring*, leave **Kein Spielziel** while learning
 the controls. Three allied computers together can already own three quarters
 of the settled land at the first check. See [settings and limits](M013_FREE_PLAY.md).
+
+To install a fan map, copy Gold to a separate folder. Put the SWD file
+directly in `WORLDS` in that copy, creating the folder if needed.
+Start with `--data` pointed at the copy and choose **Freies Spiel → scenario
+name → Eigene**. For standalone WLD files the Gold map browser reads
+`DATA/MAPS3` and `DATA/MAPS4`. Avoid overwriting any installed file.
 
 **Intro** and **Credits** are disabled. Some maps can appear in the list
 but fail to start, including [AKARTE08](KNOWN_ISSUES.md#startup-limitations-observed-during-m010).
@@ -278,17 +292,19 @@ Each save clears old reminders from **Post**. Cancelling leaves the reminder in 
 
 ### Files and recovery
 
-This build reads native saves from **v1 through v21**. Games with
+This build reads native saves from **v1 through v22**. Games with
 [computer surveys](NATIVE_SAVES.md#surveys-v17) can use v17.
 [Academies and computer management orders](NATIVE_SAVES.md#military-academy-v18)
 can require v18. An [alarm or returning defender](NATIVE_SAVES.md#field-defense-v19)
 can require v19. Ending a [campaign protection](NATIVE_SAVES.md#campaign-diplomacy-v20)
 by sending soldiers requires v20. Games with [computer attack history](NATIVE_SAVES.md#offensive-history-v21)
-require v21. Keep a backup before upgrading. Older builds
+require v21. External TOML missions require [v22](NATIVE_SAVES.md#native-campaigns-v22) and the original book and maps. Keep a backup before upgrading. Older builds
 cannot open newer formats, and computer players can make different
 decisions after an upgrade.
 
-The save directory is `$XDG_STATE_HOME/coloniae/saves/` or
+On Windows saves live under `%LOCALAPPDATA%\coloniae\state\saves`.
+The configuration file is `%LOCALAPPDATA%\coloniae\config.toml`.
+On Linux the save directory is `$XDG_STATE_HOME/coloniae/saves/` or
 `$HOME/.local/state/coloniae/saves/` if the XDG path is unset or
 relative. Keep it outside the game installation. The manual files are
 `slot-1.s2rs` through `slot-10.s2rs`. When replacing a valid manual save,
@@ -726,7 +742,7 @@ started with `--fullscreen` or `--windowed`. Choosing a classic mode in
 [display verification](DISPLAY_VERIFICATION.md) for precise rounding,
 input behavior and limits.
 
-The game uses OpenGL where available and can run without acceleration.
+Linux uses OpenGL where available and can run without acceleration. Windows uses CPU presentation.
 See [display benchmarks](TESTING.md#display-benchmarks) for diagnostics.
 
 ## Language and scale
@@ -761,10 +777,11 @@ and how to use two installations.
 | Alt+Q or Spiel beenden | Confirm return to the main menu. Quit the application there. |
 | Right-click inside a window or Esc | Dismiss the window. P controls the player pause separately. |
 
-For optional SoundFont playback on Debian, install `libfluidsynth3`.
+The Windows package includes SDL2. Optional FluidSynth on Windows needs an external `libfluidsynth-3.dll` with its dependencies beside the executable and a configured SoundFont. This combination needs testing. For optional SoundFont playback on Debian, install `libfluidsynth3`.
 The default FM player uses the instruments from your installation.
 
-Edit the audio section in `$XDG_CONFIG_HOME/coloniae/config.toml`
+Edit the audio section in `%LOCALAPPDATA%\coloniae\config.toml` on Windows
+or `$XDG_CONFIG_HOME/coloniae/config.toml` on Linux
 (default `~/.config/coloniae/config.toml`). Select `opl2` for the
 default Sound Blaster-style playback, `opl3` for stereo FM, `fluidsynth`
 for your own external SF2 or `none` for effects only. For example,
@@ -783,7 +800,9 @@ are read-only and remain outside the repository.
 
 ## Cozy
 
-**[Cozy](M017_1_COZY_PROFILE.md)** is an optional visual style.
+**[Cozy](M017_1_COZY_PROFILE.md)** requires an external pack, omitted from
+the playtest archives pending review. Place its `profile.toml` and assets in
+`visuals/cozy/` beside the executable or supply `--visual-pack DIR`.
 Choose **Optionen → Grafikstil** (English **Visual style**) on the Gold menu.
 It replaces the launcher, many interface elements and parts of the
 landscape. Other graphics still come from your installation. You can play

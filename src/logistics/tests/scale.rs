@@ -3,6 +3,7 @@ use super::*;
 use crate::sim::replay::save::{Save, Scenario};
 use std::time::Instant;
 
+#[cfg(target_os = "linux")]
 #[path = "../../display/benchmark.rs"]
 mod benchmark;
 

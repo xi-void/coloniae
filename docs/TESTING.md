@@ -1,8 +1,8 @@
 # Testing Coloniae II
 
-[Build on Debian](../README.md#build-on-debian-linux) · [Installation checks](#installation-checks) · [AI](#ai-and-campaigns) · [Graphics](#display-benchmarks) · [Movement](#movement-and-logistics) · [Visual packs](#visual-packs) · [Sources and license](#references-and-licensing)
+[Build on Debian](PLAYTEST_BUILD.md) · [Installation checks](#installation-checks) · [AI](#ai-and-campaigns) · [Graphics](#display-benchmarks) · [Movement](#movement-and-logistics) · [Visual packs](#visual-packs) · [Sources and license](#references-and-licensing)
 
-Run commands from the repository root. The [project conventions](../AGENTS.md)
+For the playtest, follow [targeted verification](PLAYTEST_BUILD.md) and the full-suite restriction in AGENTS.md. Run commands from the repository root. The [project conventions](../AGENTS.md)
 cover development and review. For design decisions, see the
 [engine architecture](ARCHITECTURE.md), [deviations from Gold](DEVIATIONS.md)
 and [milestones](MILESTONES.md).
@@ -386,7 +386,8 @@ This repository includes no Blue Byte or RttR source trees. The engine license
 does not cover the original game executable, graphics, maps, music or other
 game data. These files come from your own installation.
 
-Cargo publishing is disabled. Review of source provenance, rights in
-the original material, dependency attribution, [Cozy artwork](KNOWN_ISSUES.md#m0175ae--sakura-review)
-and the [shared Academy illustration](M016_6_VERIFICATION.md#decision-and-scope)
-remains open.
+Cargo publishing is disabled. The [playtest review](PLAYTEST_BUILD.md#distribution-review)
+covers source availability, dependency notices and the
+[Academy sprites](../packaging/notices/Academy.txt). The separate
+[Cozy artwork review](KNOWN_ISSUES.md#m0175ae--sakura-review) remains open.
+The playtest archives exclude that pack.

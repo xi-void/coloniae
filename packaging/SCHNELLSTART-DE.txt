@@ -1,0 +1,77 @@
+Coloniae II • Erster öffentlicher Spieltest • 0.1.0-playtest.1
+Vexilla · Viae · Vici
+
+Willkommen zurück! Sie brauchen eine eigene Installation von Die Siedler II
+Gold 1.51 auf Deutsch oder die englische GOG-Goldversion 1.51. Lassen Sie
+S2.EXE, DATA, GFX, DRIVERS und README.TXT zusammen im Spielordner.
+Coloniae II liest die Dateien, ohne die Installation zu verändern.
+
+Windows 10 und 11 mit 64 Bit
+1. Klicken Sie mit der rechten Maustaste auf die ZIP-Datei und wählen Sie
+   „Alle extrahieren“. Öffnen Sie den entpackten Ordner.
+2. Starten Sie coloniae.exe per Doppelklick. Lassen Sie SDL2.dll für den
+   Ton im selben Ordner.
+3. Falls ein Fenster zur Ordnerwahl erscheint, wählen Sie den Ordner mit
+   S2.EXE. Sind Sie schon in DATA, gehen Sie eine Ebene zurück. Klicken
+   Sie auf OK. Das Spiel merkt sich Ihre Wahl.
+4. Zum Ändern das Spiel beenden, Windows+R drücken, %LOCALAPPDATA%\coloniae
+   eingeben und nur installation.txt löschen. Eine gefundene GOG-Version
+   kann weiterhin automatisch starten. Administratorrechte sind unnötig.
+   Die Windows-Fassung ist noch experimentell.
+
+Linux x86_64
+Entpacken Sie das Archiv und öffnen Sie im Ordner mit coloniae ein Terminal.
+Sie benötigen X11 oder XWayland und glibc ab Version 2.35.
+Installieren Sie unter Debian libx11-6 und libxcursor1,
+für Ton zusätzlich libsdl2-2.0-0. Starten Sie das Spiel mit
+
+  ./coloniae
+
+Das Spiel sucht in ~/Games/siedler2 und danach in ~/Games/settlers2.
+Beachten Sie die Groß- und Kleinschreibung. Beispiel für einen anderen Ort
+
+  ./coloniae --data "$HOME/Games/Die Siedler II"
+
+Auf beiden Systemen hat --data Vorrang vor S2_DATA und der automatischen
+Suche. In Windows PowerShell geht das im entpackten Ordner zum Beispiel so
+
+  .\coloniae.exe --data "D:\GOG Games\The Settlers 2 GOLD"
+
+Ihre erste Siedlung
+Klicken Sie auf das Titelbild. Wählen Sie „Kampagnen“, „Römische Kampagne“
+und „Kapitel spielen“. Die Weltkampagne beginnt auf der Weltkarte.
+Im „Freien Spiel“ wählen Sie eine Karte und einen menschlichen Spieler.
+Die übrigen aktiven Spieler übernimmt der Computer.
+
+Mit der Eingabetaste blättern Sie im Tagebuch. Die Leertaste zeigt Bauplätze.
+Klicken Sie links auf einen Bauplatz und verbinden Sie die Fahnen per Straße
+mit dem Hauptquartier. Ein Rechtsklick schließt Fenster. Halten Sie zum
+Verschieben der Karte die rechte Maustaste gedrückt. Das Mausrad zoomt.
+P pausiert, V ändert das Tempo, Alt+Eingabe wechselt ins Vollbild. Die
+Auflösung ändern Sie unter „Optionen“ oder mit --resolution 1280x720.
+Alt+Q führt nach Bestätigung zurück ins Menü.
+
+Speichern Sie vor dem Beenden mit Strg+S, 1 und Eingabetaste. Mit Strg+O
+laden Sie einen Spielstand. „Letztes Spiel fortsetzen“ öffnet den neuesten
+passenden Spielstand. Automatisches Speichern ist anfangs ausgeschaltet.
+Sichern Sie Ihre .s2rs-Dateien vor einem Update.
+
+Windows  %LOCALAPPDATA%\coloniae enthält config.toml und state\saves.
+Linux    ~/.config/coloniae/config.toml und ~/.local/state/coloniae/saves
+Der Kampagnenfortschritt liegt neben dem Ordner saves. Linux beachtet XDG.
+
+Für zusätzliche Kampagnen legen Sie unter %LOCALAPPDATA%\coloniae\campaigns
+oder ~/.local/share/coloniae/campaigns einen Ordner mit der Kampagnen-ID an.
+Legen Sie campaign.toml oder ID.toml und die passenden Karten dort ab.
+Für „Die Schuhe“ brauchen Sie den separaten Ordner tyrannus mit tyrannus.toml
+und der zugehörigen SWD-Datei. Starten Sie das Spiel neu und öffnen Sie
+„Kampagnen“. Lassen Sie die Dateien für gespeicherte Partien unverändert.
+Eigene SWD-Karten gehören direkt in WORLDS in einer separaten Kopie von
+Gold. Starten Sie diese mit --data und wählen Sie „Freies Spiel“, den
+Kartennamen und „Eigene“. Manche Karten lassen sich noch nicht starten.
+
+Bei Problemen prüfen Sie Version und Spielordner. Versuchen Sie --silent
+für einen Start ohne Ton. Bleibt das Ladebild stehen, probieren Sie
+Alt+Eingabe. Rückmeldungen auf Deutsch sind willkommen!
+https://github.com/xi-void/coloniae/issues
+Bitte keine persönlichen Daten oder Originaldateien veröffentlichen.

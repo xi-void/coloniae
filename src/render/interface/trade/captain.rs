@@ -112,6 +112,7 @@ impl Captain {
 
 impl Interface {
     #[cfg(test)]
+    #[cfg(target_os = "linux")]
     pub(crate) fn benchmark_vessel(&mut self, run: &Replay, camera: &mut Camera, case: &str) {
         let c = run.campaign().unwrap();
         let ship = (0..c.ships().len())

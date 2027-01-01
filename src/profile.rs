@@ -107,6 +107,13 @@ impl Drop for Searches {
     }
 }
 
+// Thread CPU attribution is a Linux-only development measurement.
+#[cfg(windows)]
+pub(crate) fn cpu_ns() -> u64 {
+    0
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn cpu_ns() -> u64 {
     use rustix::time::{clock_gettime, ClockId};
     let t = clock_gettime(ClockId::ThreadCPUTime);

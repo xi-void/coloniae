@@ -1,8 +1,8 @@
 //! Fixed, independently bounded RGBA sheets. The shared controls use desktop
 //! pixels. Map cells and road texels use the world camera.
 use super::{Image, Level, Origin, Result};
+use crate::assets::visual::Directory;
 use crate::render::Zoom;
-use std::fs::File;
 
 // Atlas order, including the different Gold ordering of mine hover and helper.
 pub(crate) const SLOTS: [usize; 23] = [
@@ -97,7 +97,7 @@ pub(crate) struct Construction {
 
 // Keep the opened paths for provenance checks and the coverage catalogue.
 fn sheets(
-    root: &File,
+    root: &Directory,
     dir: &str,
     name: &str,
     w: usize,
@@ -110,7 +110,7 @@ fn sheets(
 }
 
 impl Construction {
-    pub(super) fn load(root: &File, dir: &str, origin: Origin) -> Result<Self> {
+    pub(super) fn load(root: &Directory, dir: &str, origin: Origin) -> Result<Self> {
         let (map_paths, maps) = sheets(root, dir, "map", 240, 160)?;
         let (control_paths, controls) = sheets(root, dir, "interface", 128, 128)?;
         let markers = (0..SLOTS.len())
@@ -155,7 +155,7 @@ pub(crate) struct Roads {
 }
 
 impl RoadSpec {
-    pub(super) fn load(self, root: &File) -> Result<Roads> {
+    pub(super) fn load(self, root: &Directory) -> Result<Roads> {
         let (paths, sheets) = sheets(root, &self.greenland, "roads", 64, 64)?;
         Ok(Roads {
             paths,

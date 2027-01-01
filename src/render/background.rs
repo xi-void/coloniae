@@ -1,10 +1,11 @@
 //! Cosmetic scene in source-image coordinates. Sample at any host time, including
 //! after a skipped frame. No simulation, I/O, random stream or delta integration.
 use super::Resolution;
+use crate::assets::visual::Directory;
 use crate::assets::visual::{self, over, scale, Image};
 use coloniae_gl_present::Decal;
 use serde::Deserialize;
-use std::{f64::consts::TAU, fs::File, io, time::Duration};
+use std::{f64::consts::TAU, io, time::Duration};
 
 mod sprite;
 use sprite::{Sprite, Texture};
@@ -167,7 +168,7 @@ impl Wind {
 }
 
 impl Scene {
-    pub fn load(root: &File) -> io::Result<Self> {
+    pub fn load(root: &Directory) -> io::Result<Self> {
         let bytes = visual::read(root, "menu/scene.toml", 64 * 1024)?;
         let def: Definition =
             toml::from_str(std::str::from_utf8(&bytes).map_err(invalid)?).map_err(invalid)?;

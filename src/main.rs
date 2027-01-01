@@ -1,5 +1,4 @@
-// Only the two optional system ABI adapters opt in to unsafe code.
-// The engine library retains forbid(unsafe_code).
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 #![deny(unsafe_code, unsafe_op_in_unsafe_fn)]
 mod audio;
 use audio::Audio;
@@ -7,7 +6,11 @@ use coloniae::render::{Coverage, HostRequest};
 mod construction;
 mod files;
 mod missions;
+#[cfg(target_os = "linux")]
 mod user_data;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod windows;
 use coloniae::render::{FileAction, FileMode, AUTO_SLOT};
 use coloniae::sim::replay::save::Scenario;
 use coloniae::{
@@ -16,10 +19,13 @@ use coloniae::{
 };
 use coloniae::{DISPLAY_NAME, SUBTITLE};
 use files::{Files, ResultAction};
+#[cfg(windows)]
+use windows::{self as user_data, pointer};
 mod display;
 #[path = "display/pump.rs"]
 mod pump;
 use pump::pump_until;
+#[cfg(target_os = "linux")]
 mod pointer;
 use display::Video;
 mod startup;
@@ -70,7 +76,7 @@ impl Press {
 
 #[derive(Default)]
 struct KeyEvents {
-    held: BTreeSet<Key>,
+    held: Rc<RefCell<BTreeSet<Key>>>,
     presses: Rc<RefCell<Vec<Press>>>,
 }
 
@@ -82,18 +88,23 @@ impl InputCallback for KeyEvents {
     }
 
     fn set_key_state(&mut self, key: Key, down: bool) {
+        let mut held = self.held.borrow_mut();
         if !down {
-            self.held.remove(&key);
-        } else if self.held.insert(key) {
-            let ctrl = self.held.contains(&Key::LeftCtrl) || self.held.contains(&Key::RightCtrl);
-            let alt = self.held.contains(&Key::LeftAlt) || self.held.contains(&Key::RightAlt);
-            let shift = self.held.contains(&Key::LeftShift) || self.held.contains(&Key::RightShift);
+            held.remove(&key);
+        } else if held.insert(key) {
+            let ctrl = held.contains(&Key::LeftCtrl) || held.contains(&Key::RightCtrl);
+            let alt = held.contains(&Key::LeftAlt) || held.contains(&Key::RightAlt);
+            #[cfg(windows)]
+            let alt = alt || windows::alt();
+            let shift = held.contains(&Key::LeftShift) || held.contains(&Key::RightShift);
             let event = match (key, ctrl) {
                 (Key::F3 | Key::F4, false) if shift && !alt => Press::Diagnostic(key),
                 (Key::F12, _) if shift => Press::ReloadAudio,
                 (Key::C | Key::M | Key::B, false) if shift && !alt => Press::Diagnostic(key),
                 (Key::F8 | Key::F9 | Key::F10 | Key::F11, _) if shift => Press::Campaign(key),
                 (Key::Enter | Key::NumPadEnter, _) if alt => Press::Fullscreen,
+                #[cfg(windows)]
+                (Key::F4, _) if alt => Press::ConfirmQuit,
                 (Key::Q, _) if alt => Press::ConfirmQuit,
                 (Key::W, _) if alt => Press::CloseFiles,
                 (Key::S, true) => Press::Files(FileMode::Save),
@@ -216,10 +227,16 @@ fn cancelling_a_paused_draft_requires_explicit_resume() {
 }
 
 fn main() -> std::process::ExitCode {
+    #[cfg(windows)]
+    windows::initialize();
     #[cfg(feature = "forest-wildlife")]
     eprintln!("coloniae: forest-wildlife v3 enabled");
     if let Err(e) = run() {
         eprintln!("coloniae: {e}");
+        #[cfg(windows)]
+        if env::args_os().len() == 1 {
+            windows::message(&format!("Coloniae II could not start / Start fehlgeschlagen.\n{e}\nCheck your Gold installation and %LOCALAPPDATA%\\coloniae."));
+        }
         return std::process::ExitCode::FAILURE;
     }
     std::process::ExitCode::SUCCESS
@@ -437,7 +454,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 With no mode, open the selected launcher (Gold by default). --viewer or a map alone opens the terrain viewer.\n\
                 --fullscreen / --windowed, Alt+Enter to toggle. --scaling sharp|integer|stretch.\n\
                 --resolution 640x480|800x600|1024x768|854x480|960x540|1280x720|1920x1080 sets the game framebuffer.\n\
-                --version prints the engine version. DIR defaults to S2_DATA, ~/Games/siedler2 or ~/Games/settlers2.\n\
+                --version prints the engine version. DIR overrides S2_DATA and automatic Gold discovery.\n\
                 Relative --map paths start in DIR. Relative --load paths to .s2rs saves start in the working directory.\n\
                 --campaign 1..10 or --world-campaign 1..9 starts a Gold chapter. Use continue for latest unlocked. --silent disables audio. Wheel or Page Up/Down zooms, 0 resets. F12 opens options. F8 keys, F9 README, F10 CD, F11 MIDI. Shift+F12 reloads audio. Alt+Q confirms return to menu.\n\
                 Enter closes diary. Point at a flag for F5 geologist, enemy post for F7 attack, shipyard for Shift+F8 ships, harbor for Shift+F9 expedition, destination for Shift+F10 sail, Shift+F11 found after landfall.\n\
@@ -466,19 +483,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    #[cfg(target_os = "linux")]
     let root = root
         .or_else(|| {
-            env::var_os("HOME").map(|p| {
-                let games = PathBuf::from(p).join("Games");
-                let german = games.join("siedler2");
-                if german.join("S2.EXE").is_file() {
-                    german
-                } else {
-                    games.join("settlers2")
-                }
-            })
+            let games = PathBuf::from(env::var_os("HOME")?).join("Games");
+            ["siedler2", "settlers2"]
+                .map(|name| games.join(name))
+                .into_iter()
+                .find(|dir| dir.join("S2.EXE").is_file())
         })
-        .ok_or("supply the Gold installation with --data DIR")?;
+        .ok_or("Gold 1.51 not found. Use --data DIR with the German Gold or English GOG folder containing S2.EXE, DATA and GFX.")?;
     let modes = [
         viewer,
         roads,
@@ -515,8 +529,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     // Even an explicit pack path or a direct "continue" can depend on
     // migrated files. Help and standalone asset inventories stay read-only.
+    #[cfg(windows)]
+    let Some(root) = windows::installation::resolve(
+        root,
+        modes == 0 && inventory.is_none() && map_file.is_none(),
+    )?
+    else {
+        return Ok(());
+    };
     if inventory.is_none() {
+        #[cfg(target_os = "linux")]
         user_data::migrate(&root)?;
+        #[cfg(windows)]
+        if inspect.is_none() {
+            windows::start_log(&root)?;
+        }
     }
     display.select(profile)?;
     if let Some(path) = inventory {
@@ -1135,9 +1162,9 @@ fn session(
                 ui.document_open() || ui.confirmation_open() || ui.show_winner(&replay)
             })
             && !diary
-            && !screen.window.is_key_down(Key::LeftCtrl)
-            && !screen.window.is_key_down(Key::RightCtrl);
-        let (horizontal, vertical) = pan_axes(|key| can_pan && screen.window.is_key_down(key));
+            && !screen.key_down(Key::LeftCtrl)
+            && !screen.key_down(Key::RightCtrl);
+        let (horizontal, vertical) = pan_axes(|key| can_pan && screen.key_down(key));
         // Only camera input is limited after a long window stall.
         pan_fraction += elapsed.min(Duration::from_millis(100)).as_nanos() * 420;
         let distance = (pan_fraction / 1_000_000_000) as i32;
@@ -1151,8 +1178,8 @@ fn session(
                 ui.refresh_windows(&replay);
             }
         }
-        let unfocused =
-            desktop.as_ref().is_some_and(|ui| ui.sakura_windows()) && !screen.window.is_active();
+        let unfocused = (cfg!(windows) || desktop.as_ref().is_some_and(|ui| ui.sakura_windows()))
+            && !screen.window.is_active();
         let mouse = screen.mouse().filter(|_| !unfocused);
         let (left, right) = screen.buttons(mouse.is_some());
         // A passive X11 grab has its own queue, independent of minifb.

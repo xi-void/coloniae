@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -99,11 +98,7 @@ impl Config {
             coloniae::sim::replay::save::state_directory(file.parent().unwrap(), installation)?;
         let text = toml::to_string(self).map_err(io::Error::other)?;
         let tmp = dir.join(format!(".config-{}.tmp", std::process::id()));
-        let mut f = fs::OpenOptions::new()
-            .mode(0o600)
-            .create_new(true)
-            .write(true)
-            .open(&tmp)?;
+        let mut f = coloniae::storage::private_file().open(&tmp)?;
         let result = f
             .write_all(text.as_bytes())
             .and_then(|_| f.sync_all())
@@ -112,6 +107,6 @@ impl Config {
             let _ = fs::remove_file(tmp);
         }
         result?;
-        fs::File::open(dir)?.sync_all()
+        coloniae::storage::sync_directory(dir)
     }
 }

@@ -1,5 +1,17 @@
 # Known issues from native playtesting
 
+## Public Playtest 1
+
+See the [player list](../packaging/KNOWN-ISSUES.txt). A Linux player once
+saw the loading picture persist after launching a map in a 1920 × 1080
+window until switching fullscreen. Collect the edition, map, GPU, desktop,
+S2_PRESENT backend, timing and whether Alt+Enter reveals a running game.
+On 1 January 2027 the packaged build cleared the loading image on Xvfb
+and on headless Weston with XWayland, using both CPU and OpenGL paths.
+Keep this report open until the triggering conditions are understood.
+Windows CPU presentation still needs native 10/11 acceptance, especially
+focus, monitor scaling and sound. [Verification plan](PLAYTEST_BUILD.md).
+
 [M013 verification](M013_VERIFICATION.md) covers the native changes for G01,
 G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer

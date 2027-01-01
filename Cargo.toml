@@ -2,7 +2,7 @@
 name = "coloniae"
 description = "Coloniae II is an independent native Rust strategy game engine compatible with The Settlers II Gold Edition."
 repository = "https://github.com/xi-void/coloniae"
-version = "0.1.0"
+version = "0.1.0-playtest.1"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
@@ -13,8 +13,6 @@ members = ["host/gl"]
 [dependencies]
 coloniae-gl-present = { path = "host/gl" }
 minifb = { version = "0.28", default-features = false, features = ["x11"] }
-x11rb = { version = "0.13.2", default-features = false, features = ["shm"] }
-rustix = { version = "1", features = ["fs"] }
 bytemuck = "1"
 png = "0.18.1"
 fontdue = { version = "0.9", default-features = false, features = ["std"] }
@@ -26,8 +24,22 @@ libloading = "0.8.9"
 toml = { version = "0.9", default-features = false, features = ["serde", "parse", "display", "std"] }
 oplon = "=1.0.0"
 
-[dev-dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13.2", default-features = false, features = ["shm"] }
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography",
+    "Win32_System_Com", "Win32_System_Console", "Win32_System_Registry",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 rustix = { version = "1", features = ["time"] }
+
+[dev-dependencies]
 serde_json = "1"
 
 [features]

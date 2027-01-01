@@ -2,10 +2,10 @@
 name = "coloniae-gl-present"
 description = "OpenGL presentation for Coloniae II"
 repository = "https://github.com/xi-void/coloniae"
-version = "0.1.0"
+version = "0.1.0-playtest.1"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
 
-[dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.8.9"

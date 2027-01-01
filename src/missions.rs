@@ -162,16 +162,13 @@ fn record_victory(
 fn write_progress(path: &Path, root: &Path, bits: u16) -> io::Result<()> {
     let dir = coloniae::sim::replay::save::state_directory(path.parent().unwrap(), root)?;
     let tmp = dir.join(format!(".campaign-{}.tmp", std::process::id()));
-    let mut f = fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&tmp)?;
+    let mut f = coloniae::storage::private_file().open(&tmp)?;
     let result = (|| {
         f.write_all(b"S2P1")?;
         f.write_all(&bits.to_le_bytes())?;
         f.sync_all()?;
         fs::rename(&tmp, dir.join(path.file_name().unwrap()))?;
-        fs::File::open(dir)?.sync_all()
+        coloniae::storage::sync_directory(dir)
     })();
     if result.is_err() {
         let _ = fs::remove_file(tmp);

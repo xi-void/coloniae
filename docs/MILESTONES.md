@@ -1,5 +1,12 @@
 # Coloniae II milestone roadmap
 
+**[Public Playtest 1](PLAYTEST_BUILD.md)** freezes gameplay at the recent
+M016.8d, tool supply, HQ road grid and M020.1 work. Scope covers Windows
+host integration, Linux preservation, distribution and verification.
+The [distribution review](PLAYTEST_VERIFICATION.md#release-preparation-review)
+covers the two planned packages. Native Windows 10 and 11 testing remains
+an objective for the experimental Windows playtest.
+
 See the [player guide](PLAYER_GUIDE.md) for playable features and
 [testing guide](TESTING.md) for installation checks and benchmarks.
 
