@@ -3247,3 +3247,35 @@ support to plan a sequence of sorties is native strategy. I found no
 equivalent prediction in the Gold garrison selection above. The
 [matched observations](M016_8D_VERIFICATION.md) use the installed German
 maps in the native engine. No new DOSBox observation is claimed.
+
+## M020.1 · Native campaigns and Gold boundaries
+
+**Verified original behavior.** Rechecked German Gold
+`game/setupmenu.cpp:715–742` for header-first campaign startup,
+`game/missions.cpp` for the two RTX sections, `game/events.cpp:222–325`
+for distinct ownership, sight, building and contact tests, dialog
+exclusion and chapter unlocks, and `game/missionwin.cpp:40–165`
+for the diary, objective, Continue and gate actions. The installed
+`DATA/MISSIONS/MIS_0000.RTX` uses global settings followed by map
+commands and explicit grants. The installed German `cast_01` bitmap
+measures 106 × 194. See [M009](M009_CAMPAIGN.md) and
+[M010](M010_STARTUP.md) for the original paths.
+
+**Secondary-reference behavior.** The supplied v1 TOML and
+[Die Schuhe 1.1](RTTR_COMPARISON.md#m0201--die-schuhe) describe a
+different campaign with latched events, ordered text, independent supply
+and a warehouse victory condition. These define only the external book.
+
+**Verified original behavior.** `game/setupmenu.cpp:867–900,1170–1209`
+constructs separate main entries and ten 300 × 20 Roman chapter buttons
+at (170,125) with 25 pixels between row origins. The German ONGAME
+strings 400–409 already include the Roman numeral, spaces and hyphen.
+The World screen uses its own picture and region mask. See the
+[M010 source map](M010_STARTUP.md).
+
+**Intentional engineering deviation.** The unified campaign browser,
+generated chapter prefixes for external books, paged narrative, campaign
+post and tick scheduler are documented in
+[the campaign format](NATIVE_CAMPAIGNS.md). The native X11 check used
+a disposable state directory. No new DOS comparison or general artwork
+change is claimed.

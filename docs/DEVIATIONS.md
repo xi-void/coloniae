@@ -1070,3 +1070,21 @@ save can therefore develop differently after loading. The existing
 diplomatic rules, campaign policy, physical deliveries, finite deposits,
 shared stone budgets, M015 weapon and combat rules still apply. See
 the [matched replay report](M016_8D_VERIFICATION.md).
+
+## M020.1 · Optional external campaign books
+
+**Intentional engineering deviation.** One **Kampagnen** control opens
+a shared browser. The eight main controls start at y=150 with 35 pixels
+between rows and Quit last. Roman and World retain their original
+selection screens and return to the browser. The browser and custom
+mission lists use Roman chapter controls with scrolling after ten rows.
+Custom books open only chapter I on a fresh profile and skip explicit
+placeholders when granting earned access. The two opening choices in the
+original Roman campaign are unchanged. Native missions use their own
+objective, paged text, ordered triggers, receipts and victory rules.
+The Gold loader, RTX graph, stock, construction, transport and military
+rules retain their existing paths. Only an explicit native reward credits
+new stock. It goes to one accepting depot and participates in normal
+supply thereafter. The extension requires no replacement files.
+See [evidence](ARCHAEOLOGY.md#m0201--native-campaigns-and-gold-boundaries)
+and [verification](M020_1_VERIFICATION.md).

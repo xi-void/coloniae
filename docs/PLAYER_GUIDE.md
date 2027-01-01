@@ -61,8 +61,8 @@ has its own menus.
 
 | German control | What to do |
 |---|---|
-| Römische Kampagne | Choose an unlocked chapter with **Kapitel auswählen**, then **Kapitel spielen**. |
-| Welt-Kampagne | Click an available continent, then **Start**. The cross shows the selected region. |
+| Kampagnen → Römische Kampagne | Choose an unlocked chapter with **Kapitel auswählen**, then **Kapitel spielen**. |
+| Kampagnen → Weltkampagne | Click an available continent, then **Start**. The cross shows the selected region. |
 | Freies Spiel | Click the scenario name, choose **Alte**, **Neue** or **Eigene**, select a map and click **Ok**. Cycle the supply level under **Waren im Lager** and click **Spiel starten**. |
 | Spiel laden | Click a saved game or select it with the keyboard and press Enter. Right-click the window or press Escape to cancel. |
 | Letztes Spiel fortsetzen | Open the newest valid numbered native slot, including autosaves. No automatic save occurs on exit. |
@@ -169,6 +169,23 @@ Domination requires eliminating the opposing sides' remaining completed
 buildings. See [victory conditions](M013_SAVE_INTEGRITY.md#territorial-survival-and-objectives).
 All 19 scenarios can start, but complete playthroughs of both campaigns
 remain [unverified](MILESTONES.md#current-limits).
+
+### Native campaigns
+
+Install [Die Schuhe or another native book](NATIVE_CAMPAIGNS.md) in the
+Coloniae user data directory. Open **Kampagnen** or **Campaigns** from
+the main menu. After Roman and World, each installed campaign appears
+once. Choose **Die Rüstung des Tyrannus** → **I - Die Schuhe** to start
+the first mission. All ten titles fit on one screen. Chapters II–X
+are reserved for future releases. A victory opens the next implemented
+chapter and keeps earlier victories playable. Use the wheel or Page Up
+and Page Down for longer lists. The arrows skip locked missions. **Zurück** or Escape returns
+to the campaign list, then to the main menu.
+
+The diary can span several pages. Use Enter or **Fortfahren** to advance.
+The post office shows the objective and any receipts. F2 and F1 use the
+same slots as other games. Keep the matching manifest and map for
+each save. Each book tracks completed chapters separately.
 
 ### Legacy fan campaigns
 

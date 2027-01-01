@@ -1,5 +1,7 @@
 //! Gold campaign scheduling. Static scenario inputs are rebound on load.
 mod army;
+mod native;
+pub(crate) use native::NativeState;
 mod computer;
 #[cfg(test)]
 pub(super) use computer::review_transport;
@@ -114,6 +116,8 @@ pub struct Campaign {
     pub(crate) broken_links: u8,
     #[serde(skip)]
     pub(crate) offensives: army::Offensives,
+    #[serde(skip)]
+    pub(crate) native: Option<NativeState>,
     chapter: u8,
     world_mode: bool,
     fingerprint: u32,
@@ -165,6 +169,9 @@ impl Campaign {
         self.last_text.map(usize::from)
     }
     pub fn briefing(&self) -> Option<(&[u8], &[u8])> {
+        if self.native.is_some() {
+            return self.native_briefing();
+        }
         let i = self.last_text? as usize;
         Some((self.spec.diary.get(i)?, self.spec.diary.get(i + 1)?))
     }
@@ -334,6 +341,7 @@ impl Campaign {
             })
             .collect();
         let mut session = Self {
+            native: spec.native.as_ref().map(NativeState::new),
             free: spec.free,
             broken_links: 0,
             offensives: Default::default(),
@@ -363,6 +371,9 @@ impl Campaign {
             spec: Arc::new(spec),
         };
         session.borders(&mut net, &mut l);
+        if session.native.is_some() {
+            session.advance_native(&net, &mut l, 0);
+        }
         Ok((net, l, session))
     }
 
@@ -395,6 +406,7 @@ impl Campaign {
         self.validate_free(base)?;
         self.spec = base.spec.clone();
         self.restore_diplomacy()?;
+        self.validate_native(l, tick)?;
         let w = net.base.world;
         if !self.offensives.valid(w, self.spec.players(), tick)
             || self.active.len() != 40
@@ -404,11 +416,12 @@ impl Campaign {
                 .flatten()
                 .chain(self.counts.keys())
                 .any(|i| !self.spec.events.contains_key(i))
-            || self
-                .diary
-                .into_iter()
-                .chain(self.last_text)
-                .any(|i| i as usize + 1 >= self.spec.diary.len())
+            || self.native.is_none()
+                && self
+                    .diary
+                    .into_iter()
+                    .chain(self.last_text)
+                    .any(|i| i as usize + 1 >= self.spec.diary.len())
             || self.enabled & self.spec.enabled != self.spec.enabled
             || self.unlock > 1023
             || !self.domain.valid(w, self.spec.players())
@@ -476,7 +489,7 @@ impl Campaign {
         l: &mut Logistics,
     ) -> Result<(), &'static str> {
         if cmd == Order::Continue {
-            self.diary = None;
+            self.continue_diary();
             return Ok(());
         }
         if self.halted() {
@@ -515,6 +528,7 @@ impl Campaign {
         frame: u16,
         rng: &mut GameplayRng,
     ) {
+        self.record_completions(l, tick);
         self.advance_yards(net, l, rng);
         self.check_survivors(l);
         self.sync_occupancy(net, l);
@@ -595,6 +609,10 @@ impl Campaign {
         // Only now have exposed workplaces been removed and the surviving
         // military sources had a chance to reclaim their surroundings.
         self.check_survivors(l);
+        if self.native.is_some() {
+            self.advance_native(net, l, tick);
+            return;
+        }
         if self.free.is_some() {
             self.check_free_goal(l, frame);
             return;

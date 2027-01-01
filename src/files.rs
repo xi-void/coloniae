@@ -114,7 +114,9 @@ pub fn resolve(
     root: &Path,
     override_map: Option<PathBuf>,
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let map = if let Some(specified) = override_map {
+    let map = if let Some(key) = save.native_key() {
+        key.map_path(save.map())?
+    } else if let Some(specified) = override_map {
         specified
     } else {
         let map = root.join(save.map());
@@ -238,7 +240,9 @@ impl Files {
             path.starts_with(self.root.canonicalize().ok()?)
                 .then_some(path)
         };
-        let path = if save.map() == self.map {
+        let path = if let Some(key) = save.native_key() {
+            key.map_path(save.map()).ok()
+        } else if save.map() == self.map {
             Some(self.current_map.clone())
         } else {
             installed()

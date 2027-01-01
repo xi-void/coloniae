@@ -7,6 +7,14 @@ The [Coloniae II migration](MIGRATION.md) changes the Linux host and
 project identity. The simulation milestones, open verification gates and
 pause on the visual overhaul remain in effect.
 
+**[M020.1 · Native TOML campaigns](NATIVE_CAMPAIGNS.md)** brings the
+declarative campaign work forward independently. [Verification](M020_1_VERIFICATION.md)
+covers the external Die Schuhe book, the unified **Kampagnen** browser,
+numbered mission lists, persistent unlocks, events, rewards and v22
+continuation. Tyrannus II–X are declared placeholders. A full military
+playthrough remains open. M016 verification continues independently. M017 and general modding retain
+their existing scope and order.
+
 **[M015 siege warfare](M015_VERIFICATION.md#final-review) is implemented.**
 [M014 movement and logistics](M014_VERIFICATION.md) is complete.
 [M013](M013_VERIFICATION.md) campaign acceptance and outstanding presentation
@@ -746,12 +754,12 @@ Limit M017 to built-in modules and supported local content. M018 can reuse
 the profile model for community mods. TOML for settings leaves the package
 format comparison open. M019 covers custom buildings, production chains,
 alternative economic and military rules, graphics and sound packs.
-Consider declarative TOML scripting for custom campaigns in M020.
+The [M020.1 campaign format](NATIVE_CAMPAIGNS.md) stands alone.
 M021 retains its separate decision on executable scripting.
 
 ## Future extension work
 
-M018–M021 follow M016.9 verification. The former general stages M017–M020 move forward one number. The [modding architecture](MODDING_ARCHITECTURE.md)
+Apart from M020.1, M018–M021 follow M016.9 verification. The former general stages M017–M020 move forward one number. The [modding architecture](MODDING_ARCHITECTURE.md)
 remains a proposal. Each stage preserves the default Gold profile, original
 asset adapters, native save compatibility and independent vanilla regressions.
 
@@ -759,7 +767,7 @@ asset adapters, native save compatibility and independent vanilla regressions.
 |---|---|
 | M018 · Modding infrastructure and profiles | Evaluate TOML and RON with the same fixtures. Define versioned manifests, namespaced IDs, explicit profiles, dependency resolution, stable load order, explicit patches and configurable content catalogs frozen per session. Shuffle discovery order and prove identical results. Reject cycles and conflicting writes. Keep vanilla independent of installed packs. |
 | M019 · Economy, gameplay and presentation extensions | Exercise a custom resource, profession, building, recipe and economic policy through normal placement and logistics. Add independent graphics, animations, terrain and UI bindings. Verify conservation, unchanged gameplay under cosmetic changes, profile identity checks, interrupted saves and deterministic replay using the existing native save foundation. |
-| M020 · Maps and scenarios | Test larger native worlds, campaign extensions, new scenario definitions, objectives and custom declarative events across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
+| M020 · Maps and scenarios | Extend the [M020.1](M020_1_VERIFICATION.md) campaign foundation. Test larger native worlds, future environmental storytelling, terrain transformations and more scenario definitions across save and resume. Verify trigger order, seam geometry, route limits, performance and long-run stability. Preserve the original WLD reader and installed assets. |
 | M021 · Optional scripting evaluation | Proceed only with a use case outside declarative events. Compare bounded Lua and WebAssembly candidates for isolation, deterministic execution, resource limits, save compatibility, replay and cost. Document whether any candidate meets the requirements, including the option to defer scripting. |
 
 Use the [RttR comparison](RTTR_COMPARISON.md) for experiments and bottleneck hypotheses. Keep upstream balance and optional extensions out of the default rule set.

@@ -29,6 +29,7 @@ enum Page {
 enum Item {
     Open(Page),
     Browse(View),
+    Campaigns,
     Resume,
     Load,
     Language(Language),
@@ -56,11 +57,11 @@ impl Page {
         let mut out = Vec::new();
         match self {
             Self::Main => {
+                out.push(Campaigns);
                 if resume.is_some() {
                     out.push(Resume)
                 }
                 out.extend([
-                    Browse(View::Chapters),
                     Browse(View::Maps),
                     Load,
                     Open(Self::Options),
@@ -239,14 +240,17 @@ impl CozyMenu {
     pub fn text(&mut self, ch: char) {
         self.browser.text(ch)
     }
-    pub fn wheel(&mut self, up: bool) {
+    pub fn wheel(&mut self, menu: &mut Startup, up: bool) {
         if self.browser.view.is_some() {
             self.browser.scroll(if up { -1 } else { 1 })
+        } else {
+            menu.wheel(up)
         }
     }
     pub fn enter(&mut self, menu: &mut Startup, resume: Option<usize>) {
         self.browser.change(None);
         self.resume = resume;
+        self.last = None;
         let options = menu.page == StartScreen::Options;
         if !matches!(menu.page, StartScreen::Victory { .. }) {
             menu.go(StartScreen::Main)
@@ -317,6 +321,7 @@ impl CozyMenu {
                 self.show(p, focus);
             }
             Browse(view) => self.browser.open(menu, view),
+            Campaigns => menu.go(StartScreen::Campaigns),
             Load => return Some(StartAction::Load),
             Resume => return self.resume.map(StartAction::Slot),
             Language(lang) => {
@@ -336,13 +341,25 @@ impl CozyMenu {
         None
     }
 
+    // Keep Cozy's own built-in chapter view above the shared campaign
+    // list. Closing that view reveals the same list and scroll position.
+    fn open_builtin(&mut self, menu: &mut Startup) {
+        if matches!(menu.page, StartScreen::Roman | StartScreen::World) {
+            self.browser.world = menu.page == StartScreen::World;
+            menu.go(StartScreen::Campaigns);
+            self.browser.open(menu, View::Chapters);
+        }
+    }
+
     pub fn key(&mut self, menu: &mut Startup, key: Key) -> Option<StartAction> {
         self.held = None;
         if self.browser.view.is_some() {
             return self.browser.key(menu, key);
         }
         if menu.page != StartScreen::Main || menu.ui.files.is_some() {
-            return menu.key(key);
+            let action = menu.key(key);
+            self.open_builtin(menu);
+            return action;
         }
         menu.message = None;
         let n = self.items.len();
@@ -382,7 +399,9 @@ impl CozyMenu {
                 }
                 return self.key(menu, Key::Escape);
             }
-            return menu.input(point.and_then(|p| panel.local(p)), left, right);
+            let action = menu.input(point.and_then(|p| panel.local(p)), left, right);
+            self.open_builtin(menu);
+            return action;
         }
         let down = left && !menu.ui.left;
         menu.ui.left = left;
@@ -428,6 +447,7 @@ impl CozyMenu {
             Item::Resume => tr("startup.resume"),
             Item::Load => tr("startup.load"),
             Item::Browse(view) => tr(view.title()),
+            Item::Campaigns => tr("startup.campaigns"),
             Item::Language(lang) => &self.languages[usize::from(lang == Language::De)],
             Item::Size(n) => return mode(n),
             Item::Scale => {
@@ -462,10 +482,11 @@ impl CozyMenu {
 
     pub fn compose(&mut self, menu: &mut Startup, time: Duration, gpu: bool) -> Pixels<'_> {
         let size = Resolution::ALL[menu.resolution];
-        let defer =
-            gpu && self.animated && menu.page == StartScreen::Main && menu.ui.files.is_none();
+        let panel = (menu.page != StartScreen::Main && self.browser.view.is_none())
+            || menu.ui.files.is_some();
+        let defer = gpu && self.animated && !panel;
         self.scene.draw(size, time, self.animated, defer);
-        if menu.page != StartScreen::Main || menu.ui.files.is_some() {
+        if panel {
             let panel = Panel::new(menu.size());
             let crop = menu.ui.files.as_ref().map(|d| d.area);
             panel.overlay(&mut self.scene.pixels, menu.draw_page(false), crop);

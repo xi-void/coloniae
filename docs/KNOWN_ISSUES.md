@@ -5,6 +5,21 @@ G02, W01 and L01. Matched DOS comparisons remain open. Those four original
 reports lacked an exact tick, command trace or saved game. The newer
 [fortress report](#l03-fortress-occupation) has a private save.
 
+## M020.1 · External campaigns
+
+The [v1 format](NATIVE_CAMPAIGNS.md) supports classic exploration,
+fixed alliances and individual sight. Keep the complete book and map
+that produced a save. Even a text edit changes the fingerprint.
+Keep mission titles unnumbered. The launcher adds Roman numerals and
+fits unusually wide text into the original chapter buttons. Tyrannus II–X
+are placeholders. The first map and events are the playable release.
+Progress persists across book revisions, while running saves require the
+original files.
+Validation checks placements and references. Authors still need to play
+through their objectives. The [Die Schuhe checks](M020_1_VERIFICATION.md)
+exercise story and victory conditions separately from a natural conquest
+of all five opponents. Full seafaring and conquest acceptance remains open.
+
 ## Upgrading to Coloniae II
 
 When both directories already contain a slot, the [import](MIGRATION.md)

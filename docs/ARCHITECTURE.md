@@ -2142,3 +2142,43 @@ send reinforcements. Neither a proposed route nor a soldier on the
 road counts as a defender inside. No additional authoritative state
 or save extension is required. [Investigation and measurements](M016_8D_VERIFICATION.md)
 separate the optional test observer from live decisions.
+
+## M020.1 · Native campaign boundary
+
+The [book loader](../src/assets/native.rs) discovers external directories
+and compiles a selected v1 mission against its WLD/SWD and Gold edition.
+It resolves coordinates, nation casts, team masks, inventory names,
+predicates and text before replay. It returns an ordinary Mission with an
+optional immutable story. RTX and World keep their own interpreters.
+The host owns the list of accessible chapters and atomically writes a
+per-mission completion marker only after victory. Earned access has its
+own marker keyed by the successor ID. Discovery reconciles old victories
+with newly implemented chapters, skipping explicit placeholders. Inserting
+or moving a chapter therefore keeps earlier access. Restoring a placeholder
+to playable status reuses its ID. No profile writes occur in simulation.
+
+The [launcher](../src/render/interface/paint/startup.rs) receives one
+listing per book with the campaign title, ordered chapter labels, stable
+keys and unlock flags. The two fixed rows open the existing Roman setup
+and World atlas. Custom rows open a separate mission list. It uses the
+same geometry, caption renderer, bevel and disabled tint as Roman chapters.
+Only unusually wide captions need horizontal fitting. Roman numerals
+come from the full book order. Neither numbers nor scroll offsets enter
+mission identities, profile files or saves.
+
+The [native scheduler](../src/logistics/campaign/native.rs) samples
+finished human construction on completion ticks before combat, then
+observes ownership, sight, contacts and surviving buildings after the
+border pass. Its first sample follows HQ placement. Each tick finishes
+observing all matching events before attempting any rewards. Warehouse
+acceptance, storage arithmetic and production wakeups use Logistics.
+The pending list, delivery debts and presentation cursor have separate
+lifetimes. Only a Continue order advances the current page. Rendering
+and audio read the result. [v22](NATIVE_SAVES.md#native-campaigns-v22)
+persists the dynamic state and binds it back to the exact source book.
+
+Future narrative predicates can observe more world facts at the same
+boundary. A terrain-changing effect would need an explicit version,
+ordered simulation mutation after observation, invalidation of affected
+navigation, ownership and production data, and save/replay tests.
+Version 1 has no such effect, general scripting VM or mod dependency.

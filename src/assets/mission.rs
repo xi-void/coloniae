@@ -58,6 +58,7 @@ pub(crate) struct Event {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mission {
+    pub(crate) native: Option<super::native::Story>,
     pub(crate) free: Option<crate::logistics::campaign::FreeConfig>,
     pub chapter: u8,
     pub map: u16,
@@ -149,7 +150,7 @@ impl Mission {
         Ok(m)
     }
     pub fn path(&self) -> String {
-        if self.free.is_some() {
+        if self.free.is_some() || self.native.is_some() {
             return self.world_map.clone();
         }
         if self.is_world() {
@@ -158,7 +159,7 @@ impl Mission {
         format!("DATA/MAPS/MISS{:03}.WLD", self.map)
     }
     pub fn is_world(&self) -> bool {
-        self.free.is_none() && !self.world_map.is_empty()
+        self.free.is_none() && self.native.is_none() && !self.world_map.is_empty()
     }
     pub(super) fn world_record(exe: &[u8], chapter: u8) -> Result<&[u8]> {
         if !(1..=9).contains(&chapter) {
@@ -421,6 +422,43 @@ impl Mission {
         }
         Ok(m)
     }
+}
+
+// TEXTLIST treats each pair of @ bytes like CRLF and wraps on byte cells.
+pub(crate) fn diary_lines<'a>(story: &'a [u8], hint: &'a [u8], columns: usize) -> Vec<&'a [u8]> {
+    let mut lines = Vec::new();
+    for mut text in [story, hint].into_iter().filter(|s| !s.is_empty()) {
+        if !lines.is_empty() {
+            // MISSIONWIN adds a separate string with two CRLFs.
+            // TEXTLIST appends both empty lines and the empty tail.
+            lines.extend([&[][..]; 3]);
+        }
+        loop {
+            let end = text
+                .windows(2)
+                .position(|p| p == b"@@" || p == b"\r\n")
+                .unwrap_or(text.len());
+            let mut line = &text[..end];
+            while line.len() > columns {
+                let split = line[..=columns]
+                    .iter()
+                    .rposition(|&b| b == b' ')
+                    .filter(|&n| n > 0)
+                    .unwrap_or(columns);
+                lines.push(&line[..split]);
+                line = &line[split..];
+                while line.first() == Some(&b' ') {
+                    line = &line[1..]
+                }
+            }
+            lines.push(line);
+            if end == text.len() {
+                break;
+            }
+            text = &text[end + 2..];
+        }
+    }
+    lines
 }
 
 #[cfg(test)]

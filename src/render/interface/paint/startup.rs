@@ -19,6 +19,8 @@ pub enum StartScreen {
     Main,
     Roman,
     Chapters,
+    Campaigns,
+    Missions(usize),
     World,
     Free,
     Maps,
@@ -29,6 +31,7 @@ pub enum StartScreen {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartAction {
     Campaign(bool, u8),
+    Native(crate::assets::native::Key),
     Play(PathBuf, FreeConfig),
     Resume,
     Load,
@@ -45,6 +48,7 @@ enum Action {
     Go(StartScreen),
     Start,
     Chapter(u8),
+    Pick(usize),
     SetSize(usize),
     Language,
     Scale,
@@ -103,6 +107,9 @@ pub struct Startup {
     roman: u8,
     world: u8,
     unlocked: [u16; 2],
+    native: Vec<crate::assets::native::Listing>,
+    campaign_top: usize,
+    mission_top: usize,
     world_completed: u16,
     initial: usize,
     chosen: (usize, usize),
@@ -114,6 +121,16 @@ pub struct Startup {
     pressed: Option<Action>,
     keyboard: Option<Action>,
     message: Option<&'static str>,
+}
+
+const ROWS: usize = 10;
+const BUILTINS: [(StartScreen, &str); 2] = [
+    (StartScreen::Roman, "startup.roman"),
+    (StartScreen::World, "startup.world"),
+];
+
+fn chapter_rect(row: usize) -> Rect {
+    Rect(170, 125 + 25 * row as i32, 300, 20)
 }
 
 impl Startup {
@@ -170,6 +187,9 @@ impl Startup {
             roman,
             world: 1,
             unlocked: [open, 1],
+            native: Vec::new(),
+            campaign_top: 0,
+            mission_top: 0,
             world_completed: 0,
             initial,
             chosen: (2, initial),
@@ -193,6 +213,13 @@ impl Startup {
         self.world = (1..=9)
             .find(|n| self.unlocked[1] & !self.world_completed & (1 << (n - 1)) != 0)
             .unwrap_or(1);
+    }
+    pub fn campaigns(&mut self, listings: Vec<crate::assets::native::Listing>) {
+        if self.list().is_some() {
+            self.go(StartScreen::Campaigns);
+        }
+        self.campaign_top = 0;
+        self.native = listings;
     }
     pub fn screen(&self) -> StartScreen {
         self.page
@@ -222,6 +249,12 @@ impl Startup {
         if self.page == StartScreen::Main && page == StartScreen::Free {
             self.chosen = (2, self.initial);
             self.reset_roster();
+        }
+        if page == StartScreen::Main {
+            self.campaign_top = 0;
+        }
+        if matches!(page, StartScreen::Missions(_)) {
+            self.mission_top = 0;
         }
         self.page = page;
         self.keyboard = None;
@@ -277,6 +310,73 @@ impl Startup {
         None
     }
 
+    fn parent(&self) -> StartScreen {
+        use StartScreen::*;
+        match self.page {
+            Roman | World | Missions(_) => Campaigns,
+            Chapters => Roman,
+            Maps => Free,
+            Resolution => Options,
+            _ => Main,
+        }
+    }
+
+    // Keep the campaign viewport when returning from any mission picker.
+    fn list(&self) -> Option<(usize, usize)> {
+        match self.page {
+            StartScreen::Campaigns => Some((self.campaign_top, BUILTINS.len() + self.native.len())),
+            StartScreen::Missions(i) => Some((self.mission_top, self.native[i].missions.len())),
+            _ => None,
+        }
+    }
+    fn available(&self, index: usize) -> bool {
+        match self.page {
+            StartScreen::Missions(i) => self.native[i].missions[index].unlocked,
+            _ => true,
+        }
+    }
+    fn scroll_list(&mut self, delta: isize) {
+        let Some((top, count)) = self.list() else {
+            return;
+        };
+        let next = top
+            .saturating_add_signed(delta)
+            .min(count.saturating_sub(ROWS));
+        if next != top {
+            self.keyboard = None;
+            self.pressed = None;
+            if self.page == StartScreen::Campaigns {
+                self.campaign_top = next;
+            } else {
+                self.mission_top = next;
+            }
+        }
+    }
+    pub fn wheel(&mut self, up: bool) {
+        if self.ui.files.is_none() {
+            self.scroll_list(if up { -1 } else { 1 });
+        }
+    }
+    fn navigate_list(&mut self, up: bool) {
+        let (top, count) = self.list().unwrap();
+        let current = match self.keyboard {
+            Some(Action::Pick(i)) => Some(i),
+            _ => None,
+        };
+        let next = if up {
+            (0..current.unwrap_or(count.min(top + ROWS)))
+                .rev()
+                .find(|&i| self.available(i))
+        } else {
+            (current.map_or(top, |i| i + 1)..count).find(|&i| self.available(i))
+        };
+        if let Some(i) = next {
+            let first = top.min(i).max((i + 1).saturating_sub(ROWS));
+            self.scroll_list(first as isize - top as isize);
+            self.keyboard = Some(Action::Pick(i));
+        }
+    }
+
     fn buttons(&self) -> Vec<Button> {
         use self::Action::*;
         use StartScreen::*;
@@ -294,8 +394,7 @@ impl Startup {
             Title | Victory { .. } => {}
             Main => {
                 for (i, (id, a)) in [
-                    (341, Go(Roman)),
-                    (573, Go(World)),
+                    (0, Go(Campaigns)),
                     (342, Resume),
                     (343, Load),
                     (344, Go(Free)),
@@ -308,23 +407,37 @@ impl Startup {
                 .enumerate()
                 {
                     add(
-                        Rect(60, 140 + 30 * i as i32, 200, 20),
+                        Rect(60, 150 + 35 * i as i32, 200, 20),
                         id,
                         if a == Quit { 1 } else { 3 },
                         a,
                     )
                 }
             }
+            Campaigns | Missions(_) => {
+                let (top, count) = self.list().unwrap();
+                for i in top..count.min(top + ROWS) {
+                    let action = if self.available(i) { Pick(i) } else { Disabled };
+                    add(chapter_rect(i - top), i, 3, action);
+                }
+                if top > 0 {
+                    add(Rect(170, 440, 40, 20), 0, 3, Shift(-(ROWS as isize)));
+                }
+                if top + ROWS < count {
+                    add(Rect(430, 440, 40, 20), 0, 3, Shift(ROWS as isize));
+                }
+                add(back, 354, 1, Go(self.parent()));
+            }
             Roman => {
                 add(Rect(220, 150, 200, 20), 395, 3, Go(Chapters));
                 add(Rect(220, 260, 200, 20), 396, 3, Start);
-                add(back, 397, 1, Go(Main));
+                add(back, 397, 1, Go(Campaigns));
             }
             Chapters => {
-                for i in 0..10 {
+                for i in 0..ROWS {
                     add(
-                        Rect(170, 125 + 25 * i, 300, 20),
-                        400 + i as usize,
+                        chapter_rect(i),
+                        400 + i,
                         3,
                         if self.unlocked[0] & (1 << i) != 0 {
                             Chapter(1 + i as u8)
@@ -337,7 +450,7 @@ impl Startup {
             }
             World => {
                 add(Rect(240, 380, 160, 20), 574, 1, Start);
-                add(Rect(240, 410, 160, 20), 354, 1, Go(Main));
+                add(Rect(240, 410, 160, 20), 354, 1, Go(Campaigns));
             }
             Free => {
                 let map = self.maps[self.chosen.0].get(self.chosen.1);
@@ -488,6 +601,16 @@ impl Startup {
                     _ => None,
                 }
             }
+            Pick(i) => match self.page {
+                Campaigns => self.go(BUILTINS
+                    .get(i)
+                    .map_or_else(|| Missions(i - BUILTINS.len()), |&(page, _)| page)),
+                Missions(book) => {
+                    let mission = self.native[book].missions.get(i).filter(|m| m.unlocked)?;
+                    return Some(StartAction::Native(mission.key.clone()));
+                }
+                _ => {}
+            },
             Chapter(i) => {
                 self.roman = i;
                 self.go(Roman)
@@ -523,6 +646,7 @@ impl Startup {
                 }
             }
             Row(row) => self.select(row),
+            Shift(delta) if self.list().is_some() => self.scroll_list(delta),
             Shift(delta) => {
                 self.picker.top = self
                     .picker
@@ -576,13 +700,23 @@ impl Startup {
             return None;
         }
         if key == Key::Escape {
-            self.go(match self.page {
-                Main => return Some(StartAction::Quit),
-                Chapters => Roman,
-                Maps => Free,
-                Resolution => Options,
-                _ => Main,
-            });
+            if self.page == Main {
+                return Some(StartAction::Quit);
+            }
+            self.go(self.parent());
+        } else if self.list().is_some() {
+            match key {
+                Key::Up | Key::Down => self.navigate_list(key == Key::Up),
+                Key::PageUp => self.scroll_list(-(ROWS as isize)),
+                Key::PageDown => self.scroll_list(ROWS as isize),
+                Key::Home => self.scroll_list(isize::MIN),
+                Key::End => self.scroll_list(isize::MAX),
+                Key::Enter | Key::NumPadEnter => {
+                    let action = self.keyboard.take()?;
+                    return self.apply(action);
+                }
+                _ => {}
+            }
         } else if matches!(self.page, Main | Roman | Chapters) {
             match key {
                 Key::Up | Key::Down => self.navigate(key == Key::Up),
@@ -627,8 +761,8 @@ impl Startup {
         self.ui.mouse = point;
         if right {
             self.pressed = None;
-            if cancel && self.page == Maps {
-                self.go(Free);
+            if cancel && (self.page == Maps || self.list().is_some()) {
+                self.go(self.parent());
             }
         } else if down && point.is_some() {
             self.message = None;

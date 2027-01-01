@@ -9,6 +9,18 @@ use crate::{
 };
 use std::{io::Read, path::Path};
 
+pub(super) fn fingerprint_roster(exe: &[u8], digest: &mut crc32fast::Hasher) -> Result<()> {
+    digest.update(
+        exe.get(0x1c81e0..0x1c8270)
+            .ok_or_else(|| invalid("missing Gold roster"))?,
+    );
+    digest.update(
+        exe.get(0x1ce274..0x1ce80c)
+            .ok_or_else(|| invalid("missing AI parameters"))?,
+    );
+    Ok(())
+}
+
 pub(crate) fn cast_record(exe: &[u8], id: u8) -> Result<(u8, u8, &str)> {
     let offset = 0x1c81e0 + usize::from(id) * 12;
     let row = exe
@@ -145,14 +157,7 @@ impl FreeConfig {
         let mut digest = crc32fast::Hasher::new();
         digest.update(&header);
         digest.update(&bincode::serialize(&initial).map_err(|_| invalid("invalid free setup"))?);
-        digest.update(
-            exe.get(0x1c81e0..0x1c8270)
-                .ok_or_else(|| invalid("missing Gold roster"))?,
-        );
-        digest.update(
-            exe.get(0x1ce274..0x1ce80c)
-                .ok_or_else(|| invalid("missing AI parameters"))?,
-        );
+        fingerprint_roster(&exe, &mut digest)?;
         let mut mission = Mission {
             free: Some(initial),
             enabled: u32::MAX,

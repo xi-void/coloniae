@@ -15,6 +15,7 @@ pub struct Session {
     pub inspect: Option<Node>,
     pub load_path: Option<PathBuf>,
     pub chapter: Option<(bool, u8)>,
+    pub native: Option<coloniae::assets::native::Key>,
     pub roads: bool,
     pub hq: bool,
     pub demo: bool,
@@ -143,11 +144,15 @@ impl Launcher {
                 let point = screen.mouse().filter(|_| active);
                 let (left, right) = screen.buttons(point.is_some());
                 audio.pointer(left && point.is_some());
-                let action = if let Some(cozy) = &mut self.cozy {
-                    let delta = screen.window.get_scroll_wheel().map_or(0., |(_, y)| y);
-                    if let Some(up) = wheel.sample(delta, point.is_some()) {
-                        cozy.wheel(up)
+                let delta = screen.window.get_scroll_wheel().map_or(0., |(_, y)| y);
+                if let Some(up) = wheel.sample(delta, point.is_some()) {
+                    if let Some(cozy) = &mut self.cozy {
+                        cozy.wheel(&mut self.menu, up)
+                    } else {
+                        self.menu.wheel(up)
                     }
+                }
+                let action = if let Some(cozy) = &mut self.cozy {
                     cozy.input(&mut self.menu, point, left, right)
                 } else {
                     self.menu.input(point, left, right)
@@ -219,7 +224,7 @@ impl Launcher {
         if let Some(mut menu) = replacement {
             menu.set_resolution(self.menu.resolution());
             self.menu = menu;
-            self.progress();
+            self.progress(root);
         }
         self.menu.options();
         self.cozy = shell(options);
@@ -229,7 +234,7 @@ impl Launcher {
         Ok(())
     }
 
-    fn progress(&mut self) {
+    fn progress(&mut self, root: &Path) {
         let read = |r: std::io::Result<u16>, fallback| {
             r.unwrap_or_else(|e| {
                 eprintln!("Cannot read campaign profile: {e}");
@@ -239,6 +244,7 @@ impl Launcher {
         if let Some(c) = &mut self.cozy {
             c.roman_completed(read(missions::roman_completed(), 0))
         }
+        self.menu.campaigns(missions::listings(root));
         self.menu.progress(
             read(missions::progress(false), 1),
             read(missions::progress(true), 1),
@@ -275,6 +281,7 @@ pub fn settlement<'a>(
 fn selection(action: StartAction, files: &Files) -> Result<Session> {
     let mut launch = Session::default();
     match action {
+        StartAction::Native(key) => launch.native = Some(key),
         StartAction::Campaign(world, n) => launch.chapter = Some((world, n)),
         StartAction::Play(path, mut config) => {
             if config.randomized() {
@@ -344,7 +351,7 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
         phase: 0,
     };
     host.menu.set_resolution(video.mode);
-    host.progress();
+    host.progress(&root);
     if let Some(cozy) = &mut host.cozy {
         cozy.enter(&mut host.menu, continue_slot(&root))
     }
@@ -388,7 +395,7 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
                     menu.set_resolution(host.menu.resolution());
                     menu.options();
                     host.menu = menu;
-                    host.progress();
+                    host.progress(&root);
                     if let Some(cozy) = &mut host.cozy {
                         cozy.localized(&mut host.menu)
                     }
@@ -436,7 +443,7 @@ pub fn run(root: PathBuf, audio: &mut Audio, video: &mut Video) -> Result<()> {
                     host.menu = Startup::localized(&root, audio.language())?;
                     host.menu.set_resolution(video.mode);
                 }
-                host.progress();
+                host.progress(&root);
                 host.menu.returned(if let Exit::Won(world, n) = end {
                     Some((world, n))
                 } else {
@@ -555,12 +562,17 @@ fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation()
         m.input(Some((x, y)), true, false);
         m.input(Some((x, y)), false, false)
     };
-    for (enter, play, chapter, path) in [
-        (270, (120, 423), None, "DATA/MAPS4/KARTE01.WLD"),
-        (150, (315, 270), Some((false, 1)), "DATA/MAPS/MISS200.WLD"),
-        (180, (315, 390), Some((true, 1)), "DATA/MAPS2/EUROPE.WLD"),
+    for (play, chapter, path) in [
+        ((120, 423), None, "DATA/MAPS4/KARTE01.WLD"),
+        ((315, 270), Some((false, 1)), "DATA/MAPS/MISS200.WLD"),
+        ((315, 390), Some((true, 1)), "DATA/MAPS2/EUROPE.WLD"),
     ] {
-        click(&mut menu, 120, enter);
+        if let Some((world, _)) = chapter {
+            click(&mut menu, 120, 160);
+            click(&mut menu, 315, if world { 160 } else { 135 });
+        } else {
+            click(&mut menu, 120, 265);
+        }
         for _ in 0..4 {
             menu.draw();
         }
@@ -568,7 +580,7 @@ fn installed_menu_and_direct_launch_have_identical_first_tick_and_continuation()
         compare(selection(request, &files).unwrap(), chapter, path);
         menu.returned(None);
     }
-    for _ in 0..3 {
+    for _ in 0..4 {
         assert_eq!(menu.key(Key::Down), None);
         assert_eq!(menu.key(Key::Enter), None);
     }
@@ -656,8 +668,8 @@ fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
     let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
     let mut launch = Startup::load(&root).unwrap();
     launch.key(Key::Space);
-    launch.input(Some((120, 270)), true, false);
-    launch.input(Some((120, 270)), false, false);
+    launch.input(Some((120, 265)), true, false);
+    launch.input(Some((120, 265)), false, false);
     for _ in 0..4 {
         launch.draw();
     }
@@ -727,4 +739,85 @@ fn replacement_prepares_free_roman_and_world_without_reusing_the_active_base() {
         assert_eq!(live.checkpoint(), run.checkpoint());
         previous = Some(bytes);
     }
+}
+
+#[test]
+#[ignore = "requires German Gold and the external v1 Die Schuhe campaign"]
+fn native_campaign_menu_launch_and_resume() {
+    use coloniae::sim::replay::save::Save;
+    use coloniae::sim::replay::Stamp;
+    let root = PathBuf::from(env::var_os("S2_DATA").unwrap());
+    let mut menu = Startup::load(&root).unwrap();
+    let books = missions::listings(&root);
+    let i = books
+        .iter()
+        .position(|book| {
+            book.missions
+                .iter()
+                .any(|m| m.key.campaign == "tyrannus" && m.key.mission == "die_schuhe")
+        })
+        .unwrap();
+    menu.campaigns(books);
+    menu.key(Key::Space);
+    menu.key(Key::Down);
+    menu.key(Key::Enter);
+    for _ in 0..i + 3 {
+        menu.key(Key::Down);
+    }
+    menu.key(Key::Enter);
+    assert_eq!(menu.screen(), coloniae::render::StartScreen::Missions(i));
+    menu.key(Key::Down);
+    let action = menu.key(Key::Enter).unwrap();
+    let files = Files::new(&root, Path::new(""), false);
+    let key = selection(action, &files).unwrap().native.unwrap();
+    let spec = key.load(&root).unwrap();
+    let name = spec.path();
+    let path = key.map_path(&name).unwrap();
+    let mut map = Map::load(&path).unwrap();
+    let rules = WorldRules::load(&root).unwrap();
+    let mut live = settlement(&root, &mut map, &rules, Some(spec), None).unwrap();
+    let home = live.logistics().unwrap().depot();
+    assert_eq!(home.position, Node { x: 63, y: 49 });
+    assert_eq!((home.stock.boards(), home.stock.helpers()), (22, 26));
+    let campaign = live.campaign().unwrap();
+    assert_eq!(campaign.opponents().count(), 5);
+    assert_eq!(campaign.diary(), Some(0));
+    assert!(campaign.briefing().unwrap().0.starts_with(b"Bis jetzt"));
+    live.initialize_reserve();
+    live.schedule(
+        Stamp {
+            tick: 1,
+            sequence: 0,
+        },
+        Command::Campaign(Order::Continue),
+    )
+    .unwrap();
+    for _ in 0..48 {
+        live.step();
+    }
+    assert!(live.campaign().unwrap().diary().is_none());
+    let bytes = Save::capture(&live, &name, Scenario::Settlement)
+        .unwrap()
+        .encode()
+        .unwrap();
+    assert_eq!(bytes[8..10], 22u16.to_le_bytes());
+    let save = Save::decode(&bytes).unwrap();
+    assert_eq!(save.native_key(), Some(&key));
+    assert_eq!(save.mission(), None);
+    let mut replacement = Candidate::load(
+        &root,
+        Path::new("test.s2rs"),
+        save,
+        None,
+        &Default::default(),
+        coloniae::assets::Language::En,
+        (Resolution::VGA, coloniae::render::UiScale::Auto),
+    )
+    .unwrap();
+    let mut resumed = replacement.prepared.take().unwrap();
+    assert_eq!(live.checkpoint(), resumed.checkpoint());
+    for _ in 0..100 {
+        assert_eq!(live.step(), resumed.step());
+    }
+    assert_eq!(live.checkpoint(), resumed.checkpoint());
 }

@@ -431,7 +431,7 @@ impl<'a> Renderer<'a> {
             // MIS1 only on Wasteland. Roman chapters use GLOBAL_SET_BOBS.
             let active = if c.world_mode() {
                 None
-            } else if c.is_free() {
+            } else if c.is_free() || c.native_key().is_some() {
                 (self.gfx.set == 1).then_some(1)
             } else {
                 Some(c.bobs())

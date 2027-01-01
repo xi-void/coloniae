@@ -48,7 +48,7 @@ impl Startup {
         use StartScreen::*;
         let page = match self.page {
             Title => 997,
-            Main | Roman | Chapters => 10,
+            Main | Roman | Chapters | Campaigns | Missions(_) => 10,
             Free | Maps => 15,
             Options | Resolution => 13,
             World => 990,
@@ -113,6 +113,21 @@ impl Startup {
                     Rect(170, 130, 300, 20),
                     false,
                 );
+            }
+            Campaigns => d.draw_caption(
+                art.tr("startup.campaigns"),
+                Rect(70, 40, 500, 20),
+                false,
+                None,
+                None,
+                Some(&art.large),
+            ),
+            Missions(i) => {
+                let title = &self.native[i].title;
+                // Keep longer titles clear of the logo on SETUP010.
+                let width = (settings::text_width(&art.large, title) + 2).min(440);
+                let area = Rect((320 - width / 2).max(195), 40, width, 20);
+                d.campaign_caption(title, area, false, true);
             }
             Chapters => heading(&mut d, 398, 40),
             World => {
@@ -208,7 +223,27 @@ impl Startup {
                 continue;
             }
             let title;
-            let name = if matches!(
+            let name = if self.page == Main && action == Action::Go(Campaigns) {
+                art.tr("startup.campaigns")
+            } else if let Action::Shift(delta) = action {
+                if delta < 0 {
+                    &b"<"[..]
+                } else {
+                    &b">"[..]
+                }
+            } else if self.page == Campaigns && matches!(action, Action::Pick(_)) {
+                if let Some(&(_, key)) = BUILTINS.get(label) {
+                    art.tr(key)
+                } else {
+                    &self.native[label - BUILTINS.len()].title
+                }
+            } else if let Missions(i) = self.page {
+                if matches!(action, Action::Pick(_) | Action::Disabled) {
+                    &self.native[i].missions[label].label
+                } else {
+                    text(label)
+                }
+            } else if matches!(
                 action,
                 Action::Scale | Action::Language | Action::VisualStyle
             ) {
@@ -234,7 +269,13 @@ impl Startup {
                 text(label)
             };
             d.bevel(rect, look, down, hover);
-            d.button_label(name, rect, down);
+            if matches!(self.page, Campaigns | Missions(_))
+                && matches!(action, Action::Pick(_) | Action::Disabled)
+            {
+                d.campaign_caption(name, rect, down, false);
+            } else {
+                d.button_label(name, rect, down);
+            }
             if !enabled {
                 d.tint(rect, &picture.disabled);
             }
@@ -259,6 +300,51 @@ impl Startup {
 }
 
 impl Desk<'_> {
+    // A forty-character title plus a numeral can exceed even the bitmap
+    // renderer's one-pixel tightening. Only then fit the same indexed
+    // lettering horizontally, keeping the bevel and baseline untouched.
+    fn campaign_caption(&mut self, text: &[u8], rect: Rect, down: bool, heading: bool) {
+        let font = if heading {
+            &self.ui.art.large
+        } else {
+            &self.ui.art.font
+        };
+        let draw = |d: &mut Desk, area| {
+            if heading {
+                d.draw_caption(text, area, false, None, None, Some(font));
+            } else {
+                d.button_label(text, area, down);
+            }
+        };
+        let width = settings::text_width(font, text) + 2;
+        if width <= rect.2 + text.len().saturating_sub(1) as i32 {
+            draw(self, rect);
+            return;
+        }
+        let size = Resolution {
+            w: width,
+            h: rect.3,
+        };
+        let mut strip = Surface::new(size, 0);
+        draw(
+            &mut Desk {
+                dst: &mut strip,
+                gfx: self.gfx,
+                ui: self.ui,
+            },
+            Rect(0, 0, width, rect.3),
+        );
+        let stride = self.dst.stride();
+        for (dy, row) in strip.chunks_exact(width as usize).enumerate() {
+            let start = (rect.1 as usize + dy) * stride + rect.0 as usize + 2;
+            for (x, &ink) in row.iter().enumerate() {
+                if ink != 0 {
+                    self.dst[start + x * (rect.2 - 4) as usize / width as usize] = ink;
+                }
+            }
+        }
+    }
+
     fn players(&mut self, count: u8, config: &FreeConfig) {
         let art = &self.ui.art;
         let text = |id| art.labels[&id].as_slice();

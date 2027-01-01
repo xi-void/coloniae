@@ -286,3 +286,20 @@ after transfers and save restoration. The native implementation reads the
 current ordered origin index through owner sight, rotates only visible
 targets and limits evaluated targets and walks. No outside code, AI
 parameters, difficulty bonuses, naval attacks or alliance rules were used.
+
+## M020.1 · Die Schuhe
+
+The local [xi-void/rttr-tyrannus revision 3488bde5412c3760be784db661ba869b3ba0e2ab](https://github.com/xi-void/rttr-tyrannus/tree/3488bde5412c3760be784db661ba869b3ba0e2ab)
+is the user-selected scenario reference. Its README and REPORT credit
+Peter Wiem for the map and story. No license file was present in that
+checkout. The map and supplied narrative remain user-installed content.
+
+Inspected the setup and mission handlers for the six slots, Roman stock,
+five allied opponents, ownership versus sight, cumulative harbor counts,
+arrival-order side events, earned diary order, storage retries and the
+last enemy depot condition. The native implementation uses Gold stock
+presets for the computers, the supplied explicit human stock, native
+construction completions, 15 native ticks between dialogs and the Gold
+post office. The reference samples increases in harbor count and embeds
+Lua in its saves. Coloniae rebinds a verified external book. No Lua,
+RttR artwork, lobby, AI policy or engine code is imported.

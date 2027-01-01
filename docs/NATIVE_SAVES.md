@@ -81,7 +81,7 @@ The slot file needs no separate directory index.
 the meaning of each value are part of v1, including nested engine types.
 Bump the version before changing this contract. For a supported migration,
 keep the old reader separate, translate explicitly and test exact continuation.
-Otherwise reject the older version. The reader accepts v1 through [v21](#offensive-history-v21).
+Otherwise reject the older version. The reader accepts v1 through [v22](#native-campaigns-v22).
 Identical checksums do not prove compatibility across changed engine logic.
 Record the build and compare typed checkpoints and ordered outcomes in tests.
 
@@ -782,3 +782,29 @@ their existing records. Rebinding checks seat and map bounds, chronology
 and counts. Empty histories omit the extension. Older saves resume with
 empty memory and keep any live mixed-rank marches. Only new computer
 orders require generals. Older readers cannot open v21.
+
+## Native campaigns v22
+
+Only [native TOML campaigns](NATIVE_CAMPAIGNS.md) wrap their existing
+campaign payload in v22. The normal header and CRC cover the payload.
+One byte selects an inner campaign version from 2 through 21. A
+little-endian u32 gives the byte length of a bounded (8192 byte maximum)
+bincode record, followed by that record and the inner payload. Existing
+Gold and Free Play writers retain their version selection.
+
+The record stores campaign and mission IDs, reached event indices, pending
+indices in arrival order, undelivered reward indices, per-kind completion
+totals, the next dialog tick and the current diary page. The inner
+campaign retains the open and last displayed entry, outcome, exploration,
+contacts and stock. Two appended mail variants represent a receipt index
+and victory. The ordinary post record preserves read and delete state.
+
+Rebuild the base from the external ID pair. The campaign fingerprint
+includes the exact TOML and selected map bytes, Gold cast and AI records
+and resolved inventories. Validate the map name, roster, mission number,
+landscape, rules, event indices, ordering, page bounds and outstanding
+deliveries before replacing a live session. Fresh setup runs on the
+temporary base. Restored stock and trigger state replace that setup.
+The engine never loads an absolute path, story text or executable code
+from the extension. Progress belongs to the host and is independent of
+the replay. See [M020.1 verification](M020_1_VERIFICATION.md).

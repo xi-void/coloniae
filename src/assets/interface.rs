@@ -259,6 +259,9 @@ impl InterfaceArt {
         &'a self,
         c: &'a crate::logistics::campaign::Campaign,
     ) -> Option<(&'a [u8], &'a [u8])> {
+        if c.native_key().is_some() {
+            return c.briefing();
+        }
         let i = c.briefing_index()?;
         if let Some(entries) = self.diaries.get(c.chapter() as usize) {
             if let (Some(a), Some(b)) = (entries.get(i), entries.get(i + 1)) {

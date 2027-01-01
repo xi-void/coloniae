@@ -24,7 +24,22 @@ impl Desk<'_> {
             self.draw_caption(&art.labels[&469], r, false, None, Some(26), None);
             return;
         };
+        if let Some(message) = run.campaign().and_then(|c| c.native_letter(m.notice)) {
+            for (i, line) in diary_lines(message, b"", 26).iter().enumerate() {
+                self.draw_caption(
+                    line,
+                    r.offset(4, 17 + 13 * i as i32, 222, 13),
+                    false,
+                    None,
+                    Some(26),
+                    None,
+                );
+            }
+            self.post_time(r, m.tick, pos, count);
+            return;
+        }
         let id = match m.notice {
+            Receipt(_) | Victory => return,
             Occupied => 462,
             Found(_) => 463,
             Enabled => 477,
@@ -130,7 +145,12 @@ impl Desk<'_> {
                 self.maritime_text(name, r.offset(3, 3, 224, 17), 26);
             }
         }
-        let seconds = m.tick / 8;
+        self.post_time(r, m.tick, pos, count);
+    }
+
+    fn post_time(&mut self, r: Rect, tick: u64, pos: usize, count: usize) {
+        let art = &self.ui.art;
+        let seconds = tick / 8;
         let header = String::from_utf8_lossy(&art.labels[&476])
             .replacen("%ld", &pos.to_string(), 1)
             .replacen("%ld", &count.to_string(), 1)

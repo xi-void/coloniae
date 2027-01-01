@@ -10,7 +10,7 @@ use crate::{
 use minifb::Key;
 use std::path::{Path, PathBuf};
 
-fn capture(language: Language, size: Resolution, name: &str, rgb: &[u32]) {
+pub(super) fn capture(language: Language, size: Resolution, name: &str, rgb: &[u32]) {
     assert_eq!(rgb.len(), (size.w * size.h) as usize);
     let Some(dir) = std::env::var_os("S2_UI_FRAMES") else {
         return;
@@ -47,7 +47,7 @@ fn installed_interface_matrix() {
     let mut menu = Startup::load(&root).unwrap();
     menu.key(Key::Space);
     capture(lang, Resolution::VGA, "menu", menu.draw());
-    for (name, y) in [("campaign", 150), ("free", 270), ("preferences", 300)] {
+    for (name, y) in [("campaigns", 160), ("free", 265), ("preferences", 300)] {
         menu.returned(None);
         for down in [true, false] {
             menu.input(Some((120, y)), down, false);

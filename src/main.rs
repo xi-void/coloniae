@@ -552,6 +552,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         map_file,
         stock: None,
         free: None,
+        native: None,
     };
     let mut audio = Audio::new(
         &root,
@@ -601,6 +602,7 @@ fn session(
         inspect,
         load_path,
         mut chapter,
+        native,
         roads,
         mut hq,
         demo,
@@ -626,6 +628,12 @@ fn session(
     };
     let spec = match &loaded {
         Some(snapshot) => snapshot.mission_base(root)?,
+        None if native.is_some() => {
+            let key = native.unwrap();
+            let mission = key.load(root)?;
+            map_file = Some(key.map_path(&mission.path())?);
+            Some(mission)
+        }
         None if free.is_some() => {
             let path = map_file
                 .as_deref()
@@ -1097,6 +1105,7 @@ fn session(
             .filter(|c| !recorded && !c.is_free() && c.result() == ResultState::Victory)
         {
             match missions::record(c, root) {
+                Ok(()) if c.native_key().is_some() => (),
                 Ok(()) => println!(
                     "Victory! Unlocked mask {:x}. Use {} continue.",
                     c.unlocked(),
@@ -1324,7 +1333,7 @@ fn session(
             }
         } else if diary || desktop.as_ref().is_some_and(|ui| ui.show_winner(&replay)) {
             let ui = desktop.as_mut().unwrap();
-            let won = replay.campaign().unwrap().result() == ResultState::Victory;
+            let won = replay.campaign().unwrap().final_diary();
             let mut input = |at, down| {
                 if diary {
                     ui.diary_input(at, left, down, won)
@@ -1475,6 +1484,9 @@ fn session(
                     construction::status(l, paused, demo)
                 };
                 let campaign = replay.campaign().map_or(String::new(), |c| {
+                    if let Some(key) = c.native_key() {
+                        return format!("{}/{} {:?}  ", key.campaign, key.mission, c.result());
+                    }
                     if c.is_free() {
                         return format!("FREE {:?}  ", c.result());
                     }
@@ -1561,7 +1573,11 @@ fn session(
         .campaign()
         .filter(|c| !c.is_free() && c.result() == ResultState::Victory)
     {
-        Exit::Won(c.world_mode(), c.chapter())
+        if c.native_key().is_some() {
+            Exit::Back
+        } else {
+            Exit::Won(c.world_mode(), c.chapter())
+        }
     } else {
         Exit::Back
     })

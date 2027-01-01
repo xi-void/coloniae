@@ -32,6 +32,7 @@ const ACADEMY: u16 = 18;
 const FIELD_DEFENSE: u16 = 19;
 const DIPLOMACY: u16 = 20;
 const OFFENSIVES: u16 = 21;
+const NATIVE_CAMPAIGN: u16 = 22;
 const HEADER: usize = 18;
 const LIMIT: usize = 64 * 1024 * 1024;
 
@@ -243,7 +244,9 @@ impl Save {
         if let Some(config) = &c.free {
             return config.roster().next().map(|(_, cast)| cast);
         }
-        let mission = if c.world_mode() {
+        let mission = if let Some(key) = c.native_key() {
+            key.load(root)
+        } else if c.world_mode() {
             crate::assets::Mission::world(root, c.chapter())
         } else {
             crate::assets::Mission::scripted(root, c.chapter())
@@ -252,10 +255,14 @@ impl Save {
         mission.actors.first().map(|a| a.cast)
     }
 
+    pub fn native_key(&self) -> Option<&crate::assets::native::Key> {
+        self.campaign.as_ref()?.native_key()
+    }
+
     pub fn mission(&self) -> Option<(bool, u8)> {
         self.campaign
             .as_ref()
-            .filter(|c| !c.is_free())
+            .filter(|c| !c.is_free() && c.native_key().is_none())
             .map(|c| (c.world_mode(), c.chapter()))
     }
     /// Reconstruct the campaign base before applying the snapshot. A legacy
@@ -266,6 +273,13 @@ impl Save {
         let Some(campaign) = self.campaign.as_deref() else {
             return Ok(None);
         };
+        if let Some(key) = campaign.native_key() {
+            let spec = key.load(root)?;
+            if self.map != spec.path() || self.scenario != Scenario::Settlement {
+                return Err(invalid("native campaign map mismatch"));
+            }
+            return Ok(Some(spec));
+        }
         if let Some(free) = &campaign.free {
             return free.mission(root, &self.map).map(Some);
         }
@@ -656,6 +670,18 @@ impl Save {
             } else {
                 (version, payload)
             };
+        let (version, payload) =
+            if let Some(state) = self.campaign.as_ref().and_then(|c| c.native.as_ref()) {
+                let extra = codec().serialize(state).map_err(invalid)?;
+                let mut extended = Vec::with_capacity(5 + extra.len() + payload.len());
+                extended.push(version as u8);
+                extended.extend((extra.len() as u32).to_le_bytes());
+                extended.extend(extra);
+                extended.extend(payload);
+                (NATIVE_CAMPAIGN, extended)
+            } else {
+                (version, payload)
+            };
         if payload.len() > LIMIT {
             return Err(invalid("save exceeds size limit"));
         }
@@ -696,9 +722,10 @@ impl Save {
                 | FIELD_DEFENSE
                 | DIPLOMACY
                 | OFFENSIVES
+                | NATIVE_CAMPAIGN
         ) {
             return Err(invalid(format!(
-                "unsupported native save version {version}, expected 1 through 21"
+                "unsupported native save version {version}, expected 1 through 22"
             )));
         }
         let len = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
@@ -709,6 +736,28 @@ impl Save {
         if bytes[14..18] != crc32fast::hash(payload).to_le_bytes() {
             return Err(invalid("native save checksum mismatch"));
         }
+        let (version, payload, native) = if version == NATIVE_CAMPAIGN {
+            let [inner, a, b, c, d, rest @ ..] = payload else {
+                return Err(invalid("missing native campaign record"));
+            };
+            let len = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+            if !(CAMPAIGN..=OFFENSIVES).contains(&u16::from(*inner)) || len > 8192 {
+                return Err(invalid("invalid native campaign record"));
+            }
+            let (records, body) = rest
+                .split_at_checked(len)
+                .ok_or_else(|| invalid("bad native campaign record length"))?;
+            let state: crate::logistics::campaign::NativeState = codec()
+                .with_limit(8192)
+                .deserialize(records)
+                .map_err(invalid)?;
+            if !state.key.valid() {
+                return Err(invalid("invalid native campaign identity"));
+            }
+            (u16::from(*inner), body, Some(state))
+        } else {
+            (version, payload, None)
+        };
         let (version, payload, offensives) = if version == OFFENSIVES {
             let [inner, a, b, c, d, rest @ ..] = payload else {
                 return Err(invalid("missing offensive history"));
@@ -1123,6 +1172,22 @@ impl Save {
                 .ok_or_else(|| invalid("offensive history outside campaign"))?
                 .offensives = records;
         }
+        if let Some(native) = native {
+            snapshot
+                .campaign
+                .as_mut()
+                .filter(|c| !c.is_free() && !c.world_mode() && c.chapter() != 0)
+                .ok_or_else(|| invalid("native mission outside campaign"))?
+                .native = Some(native);
+        } else if snapshot.logistics.mailbox.letters.iter().any(|m| {
+            matches!(
+                m.notice,
+                crate::logistics::mail::Notice::Receipt(_)
+                    | crate::logistics::mail::Notice::Victory
+            )
+        }) {
+            return Err(invalid("native mail outside campaign"));
+        }
         if snapshot.encode_version(extended)? != bytes {
             return Err(invalid("noncanonical save records"));
         }
@@ -1152,6 +1217,15 @@ impl Save {
     /// Build a separate candidate using the immutable inputs of a fresh
     /// or currently running settlement. The caller swaps only on success.
     pub fn resume<'a>(mut self, base: &Replay<'a>) -> io::Result<Replay<'a>> {
+        if self.native_key().is_some()
+            && (self.scenario != Scenario::Settlement
+                || base.campaign().and_then(|c| c.native_key()) != self.native_key()
+                || base
+                    .campaign()
+                    .is_none_or(|c| c.native_map() != Some(&self.map)))
+        {
+            return Err(invalid("native campaign identity or map mismatch"));
+        }
         let original = base
             .logistics()
             .ok_or_else(|| invalid("load requires a settlement"))?;

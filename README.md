@@ -15,6 +15,8 @@ XWayland without DOSBox or Wine.
 - <a name="campaign-play"></a>Explore [ten Roman missions and nine World Campaign maps](docs/PLAYER_GUIDE.md#campaign-play).
   The Roman campaign includes [expeditions and sea trade](docs/PLAYER_GUIDE.md#ships-and-trade-routes).
   Full playthroughs of both campaigns still need verification.
+- Install [native TOML campaigns](docs/NATIVE_CAMPAIGNS.md) alongside Gold.
+  **Die Schuhe** uses the external Tyrannus manifest and its SWD map.
 - **Revisit a [legacy fan campaign](docs/PLAYER_GUIDE.md#legacy-fan-campaigns).**
   The engine reads Gold `.WLD` maps and runs `.RTX` scripts natively.
   A scout exploring a pass can trigger a diary entry. A geologist finding

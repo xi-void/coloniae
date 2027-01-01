@@ -26,6 +26,8 @@ pub(crate) enum Notice {
     Hit,
     Attacked,
     SaveDue { hour: bool },
+    Receipt(u8),
+    Victory,
 }
 
 impl Notice {
@@ -178,10 +180,16 @@ impl Mailbox {
                 && m.builder < 7
                 && m.at.is_none_or(|n| n == world.wrap(n))
                 && m.building.is_none_or(|kind| kind < 32)
-                && m.at.is_none() == matches!(m.notice, Enabled | SaveDue { .. })
+                && m.at.is_none()
+                    == matches!(m.notice, Enabled | SaveDue { .. } | Receipt(_) | Victory)
                 && match m.notice {
                     Found(i) => i <= 4 && m.building.is_none(),
-                    ShipBuilt | ExpeditionReady | Landed | SaveDue { .. } => m.building.is_none(),
+                    ShipBuilt
+                    | ExpeditionReady
+                    | Landed
+                    | SaveDue { .. }
+                    | Receipt(_)
+                    | Victory => m.building.is_none(),
                     _ => m.building.is_some(),
                 };
             previous = (m.id, m.tick);

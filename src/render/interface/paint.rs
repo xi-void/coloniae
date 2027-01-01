@@ -581,10 +581,11 @@ impl Desk<'_> {
         let (x, y) = (self.ui.size.w / 2 - 300, self.ui.size.h / 2 - 220);
         self.frame(Rect(x, y, 600, 440), P::Green);
         let title = Rect(x + 36, y + 1, 529, 20);
+        let heading = c.diary_title().unwrap_or(&art.labels[&180]);
         if self.skin().is_some() {
-            self.title(&art.labels[&180], title, P::ActiveTitle);
+            self.title(heading, title, P::ActiveTitle);
         } else {
-            self.label(&art.labels[&180], title, false);
+            self.label(heading, title, false);
         }
         let cast = &art.sprites["cast_01"];
         let width = art.cast_width;
@@ -595,7 +596,11 @@ impl Desk<'_> {
             (x + 570 - width + width / 2, y + 410 - height + height / 2),
         );
         let columns = ((560 - width) / 8 - 4) as usize;
-        let lines = diary_lines(story, hint, columns);
+        let lines = if c.native_key().is_some() {
+            diary_lines(story, b"", 48)
+        } else {
+            diary_lines(story, hint, columns)
+        };
         for (i, line) in lines.iter().enumerate().take(390 / 14 - 1) {
             for (j, &ch) in line.iter().enumerate() {
                 if let Some((advance, glyph)) = ch
@@ -615,7 +620,7 @@ impl Desk<'_> {
                 }
             }
         }
-        let won = c.result() == crate::logistics::campaign::ResultState::Victory;
+        let won = c.final_diary();
         for (r, gate) in Interface::diary_controls(self.ui.size, won) {
             if gate && !won {
                 continue;
@@ -675,42 +680,7 @@ impl Desk<'_> {
     }
 }
 
-// TEXTLIST treats each pair of @ bytes like CRLF and wraps on byte cells.
-fn diary_lines<'a>(story: &'a [u8], hint: &'a [u8], columns: usize) -> Vec<&'a [u8]> {
-    let mut lines = Vec::new();
-    for mut text in [story, hint].into_iter().filter(|s| !s.is_empty()) {
-        if !lines.is_empty() {
-            // MISSIONWIN adds a separate string with two CRLFs.
-            // TEXTLIST appends both empty lines and the empty tail.
-            lines.extend([&[][..]; 3]);
-        }
-        loop {
-            let end = text
-                .windows(2)
-                .position(|p| p == b"@@" || p == b"\r\n")
-                .unwrap_or(text.len());
-            let mut line = &text[..end];
-            while line.len() > columns {
-                let split = line[..=columns]
-                    .iter()
-                    .rposition(|&b| b == b' ')
-                    .filter(|&n| n > 0)
-                    .unwrap_or(columns);
-                lines.push(&line[..split]);
-                line = &line[split..];
-                while line.first() == Some(&b' ') {
-                    line = &line[1..]
-                }
-            }
-            lines.push(line);
-            if end == text.len() {
-                break;
-            }
-            text = &text[end + 2..];
-        }
-    }
-    lines
-}
+use crate::assets::mission::diary_lines;
 
 #[test]
 fn diary_cell_wrap_preserves_each_gold_line_break() {

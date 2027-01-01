@@ -9,6 +9,7 @@ mod graphics;
 pub(crate) mod visual;
 pub use visual::{VisualProfile, Visuals};
 pub(crate) mod mission;
+pub mod native;
 pub use mission::Mission;
 mod interface;
 pub(crate) use interface::theme;

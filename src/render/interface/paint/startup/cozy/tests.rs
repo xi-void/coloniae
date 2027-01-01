@@ -5,7 +5,7 @@ fn menus_and_picking_follow_the_same_order() {
     let main = Page::Main.items(None);
     assert!(
         main == [
-            Item::Browse(View::Chapters),
+            Item::Campaigns,
             Item::Browse(View::Maps),
             Item::Load,
             Item::Open(Page::Options),
@@ -13,7 +13,7 @@ fn menus_and_picking_follow_the_same_order() {
         ]
     );
     let resume = Page::Main.items(Some(1));
-    assert!(resume[0] == Item::Resume && resume[1..] == main);
+    assert!(resume[0] == Item::Campaigns && resume[1] == Item::Resume && resume[2..] == main[1..]);
 
     for mode in Resolution::ALL {
         let (w, h) = mode.size();
@@ -45,6 +45,9 @@ fn cozy_launcher_actions_and_uninterrupted_scene() {
     assert_eq!(shell.title(&menu), "Coloniae II");
     let at = Duration::from_secs(5);
     let before = shell.draw(&mut menu, at).to_vec();
+    shell.key(&mut menu, Key::Enter);
+    assert_eq!(menu.screen(), StartScreen::Campaigns);
+    shell.key(&mut menu, Key::Down);
     shell.key(&mut menu, Key::Enter);
     let during = shell.draw(&mut menu, at).to_vec();
     assert_ne!(before[50], during[50]); // dimmed
@@ -81,6 +84,8 @@ fn cozy_launcher_actions_and_uninterrupted_scene() {
     );
     shell.input(&mut menu, None, false, true);
     shell.input(&mut menu, None, false, false);
+    assert_eq!(menu.screen(), StartScreen::Campaigns);
+    shell.key(&mut menu, Key::Escape);
     assert_eq!(shell.draw(&mut menu, at), before);
     for down in [true, false] {
         shell.input(&mut menu, Some((174, 247)), down, false);
@@ -162,6 +167,7 @@ fn cozy_launcher_actions_and_uninterrupted_scene() {
     shell.key(&mut de, Key::Up);
     assert_eq!(shell.key(&mut de, Key::Enter), Some(StartAction::Quit));
     shell.enter(&mut de, Some(7));
+    shell.key(&mut de, Key::Down);
     assert_eq!(shell.key(&mut de, Key::Enter), Some(StartAction::Slot(7)));
     shell.refresh_resume(Some(4));
     assert_eq!(shell.key(&mut de, Key::Enter), Some(StartAction::Slot(4)));
